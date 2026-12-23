@@ -12,7 +12,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
 // silt browns the water. food scales sugar and amino acids. rocks: [how many per square, smallest, largest, kinds].
-const B = (id, T, pH, light, like, c, o) => ({ id, ...PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
+const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26 },
     { rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
