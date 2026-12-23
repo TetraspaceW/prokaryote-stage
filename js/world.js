@@ -1,147 +1,127 @@
-// The pool: a vertical slice of shallow vent water, sunlit on top, hot and sulfidic below.
-import { Rng, clamp, TAU, angDiff, hashStr, smooth } from './util.js';
+// The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
+// simulated; the land beyond is worked out by biomes.js when the window gets there.
+import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, heatDrive } from './chem.js';
-import { live, newCell, speedAt, comfort, fit, AA, GLC, rim } from './cell.js';
+import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
+import { Land, CHUNK, REGION } from './biomes.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
+const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
+const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
 const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square at concentration 1
-const NPC_CAP = 150;
+const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a region, and what a window of water holds
+const KEEP = 9; // regions whose species are remembered
+const LAG = 0.15; // seconds a Brownian push lasts
 
 export class World {
-  constructor(seed) {
+  constructor(seed, home, x, y) {
     this.seed = seed;
     this.rng = Rng(hashStr(seed + '/world'));
-    const r = this.rng, flip = r() < 0.5;
-    const fx = x => (flip ? W - x : x);
-    this.vents = [
-      { x: fx(48 + r.range(-8, 8)), k: 'alk', T: 74, pH: 3.1, h: 52 },
-      { x: fx(104 + r.range(-8, 8)), k: 'alk', T: 40, pH: 1.7, h: 26 },
-      { x: fx(236 + r.range(-8, 8)), k: 'acid', T: 98, pH: -3.4, h: 60 },
-      { x: fx(288 + r.range(-6, 6)), k: 'acid', T: 62, pH: -2.3, h: 32 },
-    ];
-    for (const v of this.vents) v.y = H - 9 - v.h;
-    this.flip = flip;
-    this.t = 0; this.fieldT = 0; this.o2 = 0;
-    this.F = Array.from({ length: NF }, () => new Float32Array(GX * GY));
-    this.B = Array.from({ length: NF }, () => new Float32Array(GX * GY));
-    this.tmp = new Float32Array(GX * GY);
-    this.Tg = new Float32Array(GX * GY); this.Pg = new Float32Array(GX * GY); this.Lg = new Float32Array(GX * GY);
-    this.floorT = Float32Array.from({ length: W * 2 + 2 }, (_, i) => this.floorY(i / 2));
+    this.land = new Land(seed, home);
+    this.t = 0; this.fieldT = 0; this.ring = 0;
+    const grid = () => new Float32Array(GX * GY);
+    this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
+    this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid();
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
-    this.makeSolids(); this.makeClimate();
-    for (let i = 0; i < NF; i++) this.F[i].set(this.B[i]);
-    this.wells = []; this.flakes = []; this.puffs = []; this.cells = []; this.species = []; this.fx = []; this.sounds = [];
-    for (let i = 0; i < 24; i++) this.spawnWell(true);
-    for (let i = 0; i < 46; i++) this.spawnFlake(r.range(0, W), r.range(4, H - 14), r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34));
+    this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
+    this.wells = []; this.flakes = []; this.puffs = []; this.cells = []; this.away = []; this.species = []; this.fx = []; this.sounds = [];
+    this.life = new Map(); // species by region
     this.player = null; this.log = []; this.all = []; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.menace = 0; // how boldly hunters treat the player; rises over the first generations
-    this.conj = {}; this.eaten = 0;
+    this.conj = {}; this.eaten = 0; this.moves = 0;
+    const s = this.land.site(0, 0); this.ox = this.oy = NaN; this.focus(x === undefined ? s.x : x, y === undefined ? s.y : y);
   }
 
-  floorY(x) {
-    const s = this.vents[0].x * 0.13;
-    let y = H - 9 - 3.2 * Math.sin(x * 0.045 + s) - 1.6 * Math.sin(x * 0.13 + 2 * s);
-    for (const v of this.vents) y -= v.h * Math.exp(-(((x - v.x) / 5.6) ** 2)) * 0.96 + v.h * 0.18 * Math.exp(-(((x - v.x) / 19) ** 2));
-    return y;
+  // ---------- the sliding window. ox, oy: its top left corner
+  focus(x, y) {
+    if (Math.abs(x - this.ox - W / 2) <= 30 && Math.abs(y - this.oy - H / 2) <= 20) return;
+    const nx = Math.round((x - W / 2) / SLIDE) * SLIDE, ny = Math.round((y - H / 2) / SLIDE) * SLIDE, dx = nx - this.ox, dy = ny - this.oy, jump = !(Math.abs(dx) < W && Math.abs(dy) < H);
+    this.ox = nx; this.oy = ny; this.moves++; // drawing code watches this
+    this.layRocks(); this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
+    const inn = (o, m) => this.inside(o.x, o.y, m);
+    this.wells = this.wells.filter(o => inn(o, 0)); this.flakes = this.flakes.filter(o => inn(o, 2)); this.puffs = this.puffs.filter(o => inn(o, 4)); this.cull();
+    // Whatever was already living and drifting in the water that has just come into reach
+    for (const q of jump ? [[nx, ny, W, H]] : [dx && [dx > 0 ? nx + W - dx : nx, ny, Math.abs(dx), H], dy && [dx > 0 ? nx : nx - dx, dy > 0 ? ny + H - dy : ny, W - Math.abs(dx), Math.abs(dy)]].filter(Boolean)) this.furnish(q);
+    this.people();
   }
-
-  floorAt(x) { const u = clamp(x, 0, W) * 2, i = u | 0; return this.floorT[i] + (this.floorT[i + 1] - this.floorT[i]) * (u - i); } // table lookup for per-step use
-
-  makeSolids() {
-    const r = this.rng, s = this.solids = [];
-    for (let x = -4; x < W + 4;) {
-      const y = this.floorY(x), slope = Math.abs(this.floorY(x + 1) - this.floorY(x - 1)) / 2;
-      const R = r.range(3, 5.4) / (1 + slope * 0.13);
-      s.push({ x, y: y + R * 0.85, r: R, k: 'rock', seed: r() * 999 });
-      x += R * 1.15 / Math.sqrt(1 + slope * slope);
+  inside(x, y, m = 0) { return x > this.ox - m && y > this.oy - m && x < this.ox + W + m && y < this.oy + H + m; }
+  // Relatives left behind stay where they are, asleep, until the window comes back; everyone else is let go
+  cull() {
+    const gone = c => !c.held && !this.inside(c.x, c.y, 2), here = c => this.inside(c.x, c.y, -2), kin = this.away.some(here) ? this.away.filter(here) : NONE;
+    if (this.cells.some(gone)) {
+      for (const c of this.cells) if (gone(c)) { c.hold = null; if (c.sp.kin) this.away.push(c); }
+      this.cells = this.cells.filter(c => !gone(c));
     }
-    for (let i = 0; i < 34; i++) {
-      const x = r.range(8, W - 8), y = r.range(14, H - 30), R = r.range(1.6, 4.6);
-      if (y > this.floorY(x) - 10 || s.some(o => Math.hypot(o.x - x, o.y - y) < o.r + R + 7)) continue;
-      s.push({ x, y, r: R, k: r() < 0.3 ? 'pyrite' : r() < 0.5 ? 'clay' : 'quartz', seed: r() * 999 });
-    }
-    this.solidGrid = new Map();
-    s.forEach((o, i) => {
-      for (let gx = Math.floor((o.x - o.r - 3) / 10); gx <= (o.x + o.r + 3) / 10; gx++) for (let gy = Math.floor((o.y - o.r - 3) / 10); gy <= (o.y + o.r + 3) / 10; gy++) {
-        const k = gx * 1000 + gy; if (!this.solidGrid.has(k)) this.solidGrid.set(k, []); this.solidGrid.get(k).push(i);
-      }
-    });
+    if (kin.length) { this.away = this.away.filter(c => !kin.includes(c)); this.cells.push(...kin); }
   }
-
-  makeClimate() {
-    const B = this.B, n1 = (x, y) => 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2);
+  // Move every grid by whole squares and work out the squares that were not there before
+  slide(di, dj) {
+    const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
+    for (const l of [this.F, this.B]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
+    for (const k of ['Tg', 'Pg', 'Lg', 'Sg']) this[k] = move(this[k]);
     for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-      const x = (i + 0.5) * GS, y = (j + 0.5) * GS, k = j * GX + i, d = y / H;
-      let T = 21 + 17 * Math.pow(d, 1.5), pH = 7.3, alk = 0, acid = 0;
-      for (const v of this.vents) {
-        const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75));
-        T += v.T * Math.exp(-q / 17) * 0.86; pH += v.pH * Math.exp(-q / 34);
-        if (v.k === 'alk') alk += Math.exp(-q / 30) * v.T / 74; else acid += Math.exp(-q / 34) * v.T / 98;
-      }
-      const light = Math.exp(-3.3 * d) * 1.06, n = n1(x, y);
-      this.Tg[k] = T; this.Pg[k] = pH; this.Lg[k] = clamp(light);
-      const set = (id, v) => { B[IX[id]][k] = clamp(v, 0, 1.2); };
-      set('co2', 0.34 + 0.3 * acid + 0.12 * alk + 0.06 * n);
-      set('o2', 0.2 * Math.exp(-d * 9) + 0.02);
-      set('nh3', 0.13 + 0.1 * n + 0.34 * alk + 0.1 * acid);
-      set('glc', 0.03 + 0.03 * n);
-      set('aa', 0.03 + 0.03 * (1 - n) + 0.03 * alk);
-      set('ace', 0.05 + 0.34 * alk);
-      set('ch4', 0.03 + 0.5 * alk);
-      set('h2s', 0.02 + 0.75 * acid + 0.1 * smooth(0.55, 1, d));
-      set('so4', 0.24 * Math.exp(-d * 2.4) + 0.08 + 0.06 * acid);
-      set('h2', 0.01 + 0.85 * alk + 0.1 * acid + 0.03 * smooth(0.7, 1, d)); // rock and hot water make it under the white chimneys
-      set('n2', 0.42);
-      set('no3', 0.32 * Math.exp(-d * 3.6) + 0.015);
+      if (i + di >= 0 && i + di < GX && j + dj >= 0 && j + dj < GY) { i = Math.min(GX, GX - di) - 1; continue; } // this whole run came along
+      const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
+      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
     }
   }
+  layRocks() {
+    const x0 = Math.floor((this.ox - REACH) / CHUNK), x1 = Math.floor((this.ox + W + REACH) / CHUNK), y0 = Math.floor((this.oy - REACH) / CHUNK), y1 = Math.floor((this.oy + H + REACH) / CHUNK), was = this.chunks, now = this.chunks = new Map();
+    this.solids = []; this.vents = []; this.rocks.fill(NONE);
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const k = i + ',' + j, c = was.get(k) || this.land.chunk(i, j); now.set(k, c); this.solids.push(...c.solids); this.vents.push(...c.vents); }
+    for (const o of this.solids) { // in every square within 3 um of it
+      const g = v => Math.floor(v / 10) + 2, X = o.x - this.ox, Y = o.y - this.oy;
+      for (let j = Math.max(0, g(Y - o.r - 3)); j <= Math.min(RY10 - 1, g(Y + o.r + 3)); j++) for (let i = Math.max(0, g(X - o.r - 3)); i <= Math.min(RX10 - 1, g(X + o.r + 3)); i++) { const k = j * RX10 + i; if (this.rocks[k] === NONE) this.rocks[k] = []; this.rocks[k].push(o); }
+    }
+  }
+  solidsNear(x, y) { const i = Math.floor((x - this.ox) / 10) + 2, j = Math.floor((y - this.oy) / 10) + 2; return i < 0 || j < 0 || i >= RX10 || j >= RY10 ? NONE : this.rocks[j * RX10 + i]; }
+  // Food and cells for a rectangle nobody has been watching, as many as such an area usually has
+  furnish([x, y, w, h]) {
+    const r = this.rng, part = w * h / (W * H), some = n => Math.floor(n * part + r());
+    for (let i = some(WELLS); i > 0; i--) this.spawnWell(true, r.range(x, x + w), r.range(y, y + h));
+    for (let i = some(FLAKES); i > 0; i--) this.spawnFlake(r.range(x, x + w), r.range(y, y + h), r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34));
+    if (this.peopled) { this.people(); for (const s of this.wild()) for (let i = some(12 * this.presence(s)); i > 0 && this.cells.length < NPC_CAP; i--) this.addCell(s, [x, y, w, h]); }
+  }
 
-  cellIx(x, y) { return clamp(Math.floor(y / GS), 0, GY - 1) * GX + clamp(Math.floor(x / GS), 0, GX - 1); }
+  cellIx(x, y) { return clamp(Math.floor((y - this.oy) / GS), 0, GY - 1) * GX + clamp(Math.floor((x - this.ox) / GS), 0, GX - 1); }
   sample(A, x, y) {
-    const u = clamp(x / GS - 0.5, 0, GX - 1.001), v = clamp(y / GS - 0.5, 0, GY - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * GX + i;
+    const u = clamp((x - this.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - this.oy) / GS - 0.5, 0, GY - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * GX + i;
     return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + GX] * (1 - a) + A[k + GX + 1] * a) * b;
   }
   T(x, y) { return this.sample(this.Tg, x, y); }
   pH(x, y) { return this.sample(this.Pg, x, y); }
   light(x, y) { return this.sample(this.Lg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
-  climate(x, y) { return { T: this.T(x, y), pH: this.pH(x, y), light: this.light(x, y), c: Array.from({ length: NF }, (_, i) => this.sample(this.B[i], x, y)) }; }
+  // The resting water anywhere on the map, in the window or not
+  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
   envAt(x, y) {
     const w = this, k = this.cellIx(x, y); // one set of bilinear weights serves every field at this spot
-    const u = clamp(x / GS - 0.5, 0, GX - 1.001), v = clamp(y / GS - 0.5, 0, GY - 1.001), q = (v | 0) * GX + (u | 0), a = u - (u | 0), b = v - (v | 0);
+    const u = clamp((x - this.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - this.oy) / GS - 0.5, 0, GY - 1.001), q = (v | 0) * GX + (u | 0), a = u - (u | 0), b = v - (v | 0);
     const w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, at = A => A[q] * w0 + A[q + 1] * w1 + A[q + GX] * w2 + A[q + GX + 1] * w3;
     return { T: at(w.Tg), pH: at(w.Pg), light: at(w.Lg), conc: i => at(w.F[i]), avail: i => w.F[i][k] * HOLDS[i], give: (i, a) => { w.F[i][k] = clamp(w.F[i][k] + a / HOLDS[i], 0, 2.5); } };
   }
-  zone(x, y) {
-    let near = null, bd = 34;
-    for (const v of this.vents) { const d = Math.hypot(x - v.x, (y - v.y) * (y < v.y ? 0.7 : 0.6)); if (d < bd) { bd = d; near = v; } }
-    if (near) return near.k === 'alk' ? 'Alkaline chimney' : 'Black smoker';
-    if (y < H * 0.24) return 'Sunlit shallows';
-    if (y > H * 0.8) return 'Sediment';
-    return y > H * 0.52 ? 'Dim water' : 'Mid-water';
-  }
+  zone(x, y) { return this.land.regionAt(x, y).b.name; }
 
   // Patches of dissolved food well up slowly, so nothing pops into view.
-  spawnWell(old) {
-    const r = this.rng;
-    const kind = r.weighted(['glc', 'aa', 'nh3', 'ace', 'no3'], k => ({ glc: 8.5, aa: 5, nh3: 1.3, ace: 0.8, no3: 0.7 }[k]));
-    const x = r.range(8, W - 8), y = r.range(8, this.floorY(clamp(x, 8, W - 8)) - 4);
-    const w = { i: IX[kind], x, y, r: r.range(6, 11), left: r.range(120, 260), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
+  spawnWell(old, x, y) {
+    const r = this.rng, kind = r.weighted([GLC, AA, IX.nh3, IX.ace, IX.no3], (_, k) => [8.5, 5, 1.3, 0.8, 0.7][k]);
+    if (!old) { x = this.ox + r.range(8, W - 8); y = this.oy + r.range(8, H - 8); }
+    const w = { i: kind, x, y, r: r.range(6, 11), left: r.range(120, 260), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
     this.wells.push(w);
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }
   pour(w, amt) {
     const n = Math.ceil(w.r / GS * 1.6); let sum = 0; const ks = [];
-    const ci = Math.floor(w.x / GS), cj = Math.floor(w.y / GS);
+    const ci = Math.floor((w.x - this.ox) / GS), cj = Math.floor((w.y - this.oy) / GS);
     for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (w.r * w.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / HOLDS[w.i], 0, 1.3);
+    if (sum) for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / HOLDS[w.i], 0, 1.3);
   }
   spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
 
@@ -164,12 +144,13 @@ export class World {
   upwell(dt) {
     for (const w of this.wells) { const p = Math.min(w.left, 22 * dt); this.pour(w, p); w.left -= p; w.x += w.dx * dt; w.y += w.dy * dt; }
     this.wells = this.wells.filter(w => w.left > 0);
-    // Standing stock of food is regulated, so the pool neither starves nor turns to soup.
+    // Standing stock of food is regulated, so the water neither starves nor turns to soup.
     let stock = 0; const g = this.F[GLC], h = this.F[AA];
     for (let k = 0; k < g.length; k += 3) stock += g[k] + h[k];
     this.stock = stock * 3 / g.length;
-    if (this.stock < 0.27 && this.wells.length < 16) this.spawnWell();
-    if (this.flakes.length < 40 && this.rng() < 0.5) this.spawnFlake(this.rng.range(4, W - 4), 1, this.rng() < 0.5 ? 'sugar' : 'protein', this.rng.range(10, 34));
+    const r = this.rng, eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 };
+    if (this.stock < 0.27 * this.land.regionAt(eye.x, eye.y).b.food && this.wells.length < 16) this.spawnWell();
+    if (this.flakes.length < 40 && r() < 0.5) { const x = this.ox + r.range(4, W - 4), y = this.oy + r.range(4, H - 40); if (Math.abs(x - eye.x) > 70 || y < eye.y - 45) this.spawnFlake(x, y, r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34)); }
   }
 
   flow(x, y) {
@@ -179,69 +160,73 @@ export class World {
     return [u, v];
   }
 
-  solidsNear(x, y) { return this.solidGrid.get(Math.floor(x / 10) * 1000 + Math.floor(y / 10)) || NONE; }
-
   hitSolids(c) {
     const ph = c.sp.ph, R = ph.radius, l = ph.sh.l / 2 * (1 + c.grow * 0.8);
     // Grid squares reach 3 um past each rock, so a short cell in an empty square cannot be touching one
     if (l + R > 3 || this.solidsNear(c.x, c.y) !== NONE) this.pushOut(c, R, l);
-    c.x = clamp(c.x, R + 0.4, W - R - 0.4); c.y = clamp(c.y, R + 0.6, Math.min(H - 6, this.floorAt(c.x) + 1.5));
   }
   pushOut(c, R, l) {
     const cs = Math.cos(c.dir), sn = Math.sin(c.dir);
     for (const o of [-1, 0, 1]) {
       if (o && l < 0.15) continue;
       const px = c.x + cs * l * o, py = c.y + sn * l * o;
-      for (const i of this.solidsNear(px, py)) {
-        const s = this.solids[i], dx = px - s.x, dy = py - s.y, d = Math.hypot(dx, dy) || 0.01, m = s.r + R - d;
-        if (m > 0) { c.x += dx / d * m; c.y += dy / d * m; c.touch = i; }
+      for (const s of this.solidsNear(px, py)) {
+        const dx = px - s.x, dy = py - s.y, d = Math.hypot(dx, dy) || 0.01, m = s.r + R - d;
+        if (m > 0) { c.x += dx / d * m; c.y += dy / d * m; c.touch = s; }
       }
     }
   }
 
-  populate(ring) {
-    while (this.species.filter(s => !s.kin).length < 9) this.addSpecies(ring);
-    this.balancePop(true);
+  // ---------- who lives here. Each region has its own species, made when the window first nears it.
+  populate(ring) { this.ring = ring; this.peopled = true; this.people(); this.balancePop(true); }
+  wild() { return this.species.filter(s => !s.kin); }
+  // How much of a species' home region this window is, 0 to 1
+  presence(s) { return this.share[s.home.k] || 0; }
+  people() {
+    if (!this.peopled) return; const share = this.share = {}, L = this.land;
+    for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].key; share[q] = (share[q] || 0) + L.W[k] / 9; } }
+    for (const k in share) if (share[k] < 0.08) delete share[k];
+    const key = Object.keys(share).sort().join(' '); if (key === this.here) return; this.here = key;
+    for (const k in share) { let l = this.life.get(k); if (l) this.life.delete(k); else l = this.settlers(k); this.life.set(k, this.catchUp(l)); } // most recent last
+    for (const k of this.life.keys()) { if (this.life.size <= KEEP) break; if (!(k in share)) this.life.delete(k); }
+    this.species = this.species.filter(s => s.kin).concat(...Object.keys(share).map(k => this.life.get(k).list));
   }
-  addSpecies(ring, home) {
-    const r = this.rng, spots = [[0.3, 0.08], [0.7, 0.12], [0.5, 0.35], [0.2, 0.45], [0.8, 0.5], ...this.vents.map(v => [v.x / W, (v.y - 6) / H]), [0.5, 0.7]];
-    const taken = this.species.filter(s => !s.kin).map(s => s.home.k);
-    let k = r.int(0, spots.length - 1);
-    for (let i = 0; i < 6 && taken.includes(k); i++) k = r.int(0, spots.length - 1);
-    if (home) k = home.k;
-    const x = clamp(spots[k][0] * W + r.range(-14, 14), 6, W - 6), y = clamp(spots[k][1] * H + r.range(-10, 10), 6, this.floorY(x) - 6);
-    const sp = newSpecies(r, this.climate(x, y), ring, { k, x, y });
-    this.species.push(sp);
-    return sp;
+  settlers(k) { const [i, j] = k.split(',').map(Number), site = this.land.site(i, j), r = Rng(hashStr(this.seed + '/life/' + k)); return { ring: this.ring, list: Array.from({ length: KINDS }, () => this.newKind(r, site)) }; }
+  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.climate(x, y), this.ring, { k: site.key, x, y }); }
+  catchUp(l) { // they went on evolving while nobody looked
+    for (let n = Math.min(4, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) mutate(s, this.rng, this.climate(s.home.x, s.home.y), this.ring);
+    l.ring = this.ring; return l;
   }
-  spotFor(sp, far) {
-    const r = this.rng;
+  // Each species keeps to its own scattered patches
+  spotFor(sp, far, [x0, y0, w, h] = [this.ox, this.oy, W, H]) {
+    const r = this.rng, eye = far && (this.player || this.eye);
     for (let i = 0; i < 24; i++) {
-      const a = r() * TAU, d = Math.sqrt(r()) * 52, x = clamp(sp.home.x + Math.cos(a) * d * 1.3, 4, W - 4), y = clamp(sp.home.y + Math.sin(a) * d, 4, this.floorY(x) - 3);
-      if (far && this.player && Math.hypot(x - this.player.x, y - this.player.y) < 48) continue;
-      if (i < 12 && comfort(sp.ph, this.T(x, y), this.pH(x, y)) < 0.5) continue;
-      if (this.solidsNear(x, y).some(q => Math.hypot(this.solids[q].x - x, this.solids[q].y - y) < this.solids[q].r + 1.5)) continue;
+      const x = r.range(x0, x0 + w), y = r.range(y0, y0 + h);
+      if (eye && Math.hypot(x - eye.x, y - eye.y) < 48) continue;
+      if (i < 12 && Math.sin(x / 26 + sp.id * 2.4) * Math.sin(y / 23 + sp.id * 1.3) < 0.1) continue;
+      if (i < 18 && comfort(sp.ph, this.T(x, y), this.pH(x, y)) < 0.4) continue;
+      if (this.solidsNear(x, y).some(s => Math.hypot(s.x - x, s.y - y) < s.r + 1.5)) continue;
       return [x, y];
     }
     return null;
   }
+  addCell(s, box) {
+    const p = this.spotFor(s, true, box); if (!p) return false;
+    const c = newCell(s, p[0], p[1], this.rng); c.gAA = s.ph.cost.aa * this.rng() * 0.7; c.gGlc = s.ph.cost.glc * this.rng() * 0.7; this.cells.push(c); return true;
+  }
   balancePop(first) {
-    const wild = this.species.filter(s => !s.kin);
-    const n = {}; for (const c of this.cells) n[c.sp.id] = (n[c.sp.id] || 0) + 1;
-    for (const s of wild) {
-      const want = first ? this.rng.int(11, 16) : 7;
-      for (let i = n[s.id] || 0; i < want && this.cells.length < NPC_CAP; i++) {
-        const p = this.spotFor(s, !first); if (!p) break;
-        const c = newCell(s, p[0], p[1], this.rng); c.gAA = s.ph.cost.aa * this.rng() * 0.7; c.gGlc = s.ph.cost.glc * this.rng() * 0.7; this.cells.push(c);
-      }
+    const n = this.census();
+    for (const s of this.wild()) {
+      const want = (first ? this.rng.int(11, 16) : 7) * this.presence(s);
+      for (let i = n[s.id] || 0; i < want && this.cells.length < NPC_CAP; i++) if (!this.addCell(s)) break;
     }
   }
   census() { const n = {}; for (const c of this.cells) n[c.sp.id] = (n[c.sp.id] || 0) + 1; return n; }
 
   // Between generations everyone else evolves too.
   evolve(ring) {
-    const r = this.rng, news = [], n = this.census();
-    const wild = this.species.filter(s => !s.kin);
+    const r = this.rng, news = [], n = this.census(), wild = this.wild(); this.ring = ring;
+    for (const k in this.share) this.life.get(k).ring = ring;
     for (const s of wild) {
       s.last = s.pop || 0; s.pop = n[s.id] || 0;
       const at = this.climate(s.home.x, s.home.y), how = mutate(s, r, at, ring);
@@ -249,10 +234,10 @@ export class World {
     }
     const weak = wild.filter(s => s.age > 2).sort((a, b) => (a.pop + a.fit * 3) - (b.pop + b.fit * 3))[0];
     if (weak && r() < 0.5) {
-      this.species = this.species.filter(s => s !== weak);
-      this.cells = this.cells.filter(c => c.sp !== weak);
+      const { list } = this.life.get(weak.home.k), [i, j] = weak.home.k.split(',').map(Number), nu = this.newKind(r, this.land.site(i, j));
+      list[list.indexOf(weak)] = nu; this.species[this.species.indexOf(weak)] = nu; this.cells = this.cells.filter(c => c.sp !== weak);
       news.unshift({ sp: weak.name, id: weak.id, text: 'went extinct' });
-      const nu = this.addSpecies(ring); news.push({ sp: nu.name, id: nu.id, text: 'colonised its ' + this.zone(nu.home.x, nu.home.y).toLowerCase() + ' niche' });
+      news.push({ sp: nu.name, id: nu.id, text: 'colonized its ' + this.zone(nu.home.x, nu.home.y).toLowerCase() + ' niche' });
     }
     // cells keep living, but on their updated genome
     for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); c.gAA = Math.min(c.gAA, c.sp.ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, c.sp.ph.cost.glc * 0.9); c.grow = 0; }
@@ -298,7 +283,7 @@ export class World {
     const ph = c.sp.ph; if (!ph.reach) return false;
     let best = null, bd = ph.reach + ph.L / 2;
     for (const o of this.cells.concat(this.player || [])) if (o !== c && !o.dead && !(c === this.player && o.sp === c.sp)) { const d = Math.hypot(o.x - c.x, o.y - c.y) - o.sp.ph.L / 2; if (d < bd) { bd = d; best = { cell: o, d: Math.hypot(o.x - c.x, o.y - c.y) }; } }
-    for (const g of [-1, 0, 1]) for (const h of [-1, 0, 1]) for (const i of this.solidsNear(c.x + g * 6, c.y + h * 6)) { const s = this.solids[i], d = Math.hypot(s.x - c.x, s.y - c.y) - s.r; if (d < bd - 0.8) { bd = d; best = { solid: i, a: Math.atan2(c.y - s.y, c.x - s.x) }; } }
+    for (const g of [-1, 0, 1]) for (const h of [-1, 0, 1]) for (const s of this.solidsNear(c.x + g * 6, c.y + h * 6)) { const d = Math.hypot(s.x - c.x, s.y - c.y) - s.r; if (d < bd - 0.8) { bd = d; best = { solid: s, a: Math.atan2(c.y - s.y, c.x - s.x) }; } }
     if (!best) return false;
     c.hold = { ...best, t: 0 }; return best.cell ? 'cell' : 'solid';
   }
@@ -326,8 +311,18 @@ export class World {
     }
   }
 
+  // Brownian motion as short random pushes and twists, smooth over LAG so that it jiggles instead of flickering
+  jiggle(c, dt) {
+    const ph = c.sp.ph, n = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+    if (!(c.shakeT > this.t) || c.shakePh !== ph) {
+      const T = this.T(c.x, c.y), R = Math.max(ph.a, ph.L * 0.4) + (ph.F ? 0.55 : 0); // long bodies and trailing flagella are hard to twist
+      c.push = Math.sqrt(brownian(T, ph.a) / LAG); c.twist = Math.sqrt(0.75 * brownian(T, R) / (R * R) / LAG); c.shakeT = this.t + 0.3; c.shakePh = ph;
+    }
+    const keep = Math.exp(-dt / LAG), kick = Math.sqrt(1 - keep * keep) * (c.hold ? 0.25 : 1);
+    c.bx = c.bx * keep + n() * kick * c.push; c.by = c.by * keep + n() * kick * c.push; c.br = c.br * keep + n() * kick * c.twist;
+  }
   moveCell(c, dt) {
-    const ph = c.sp.ph, r = Math.random;
+    const ph = c.sp.ph; this.jiggle(c, dt);
     let sp = 0;
     if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
@@ -340,12 +335,12 @@ export class World {
     }
     const turn = (ph.F ? 4.2 : 2.4) / (0.7 + ph.L * 0.35), d = angDiff(c.dir, c.want);
     if (c.thrust > 0 || c.turning) c.dir += clamp(d, -turn * dt, turn * dt);
-    c.dir += (r() - 0.5) * 0.9 * Math.sqrt(dt) / ph.L; // Brownian tumbling
-    const go = sp * (c.thrust > 0 ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 0);
-    const [u, v] = this.flow(c.x, c.y), jig = 0.55 / ph.a * Math.sqrt(dt);
-    c.vx = Math.cos(c.dir) * go + u + (c.px || 0); c.vy = Math.sin(c.dir) * go + v + (c.py || 0); c.px = c.py = 0;
+    c.dir += c.br * dt;
+    const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors creeps the way it wants, however it is turned
+    const [u, v] = this.flow(c.x, c.y);
+    c.vx = Math.cos(way) * go + c.bx + u + (c.px || 0); c.vy = Math.sin(way) * go + c.by + v + (c.py || 0); c.px = c.py = 0;
     c.speed = go;
-    c.x += c.vx * dt + (r() - 0.5) * jig; c.y += c.vy * dt + (r() - 0.5) * jig;
+    c.x += c.vx * dt; c.y += c.vy * dt;
     c.phase += dt * (c.thrust > 0 && c.atp > 0.5 ? 13 : 1.2);
     c.slow = Math.max(0, c.slow - dt); c.cd = Math.max(0, c.cd - dt); c.shield = Math.max(0, c.shield - dt * 0.6); c.flash = Math.max(0, c.flash - dt * 2.5);
     if (c.hold) this.holdOn(c, dt);
@@ -354,13 +349,13 @@ export class World {
   holdOn(c, dt) {
     const h = c.hold, ph = c.sp.ph; h.t += dt;
     if (h.solid !== undefined) {
-      const s = this.solids[h.solid], R = s.r + ph.radius + Math.min(0.5, ph.reach * 0.2);
+      const s = h.solid, R = s.r + ph.radius + Math.min(0.5, ph.reach * 0.2);
       if (c.thrust > 0) h.a += clamp(Math.sin(c.want - h.a), -1, 1) * dt * 2.2 / s.r; // crawl along the surface
       const tx = s.x + Math.cos(h.a) * R, ty = s.y + Math.sin(h.a) * R, k = 1 - Math.exp(-dt * 5);
       c.x += (tx - c.x) * k; c.y += (ty - c.y) * k;
       if (c.thrust > 0 && Math.cos(c.want - h.a) > 0.92 && h.t > 0.5) { h.pull = (h.pull || 0) + dt; if (h.pull > 0.35 + ph.grip * 0.3) c.hold = null; } else h.pull = 0;
     } else {
-      const o = h.cell; if (o.dead) { c.hold = null; return; }
+      const o = h.cell; if (o.dead || !this.inside(o.x, o.y, 2)) { c.hold = null; return; }
       const dx = o.x - c.x, dy = o.y - c.y, d = Math.hypot(dx, dy) || 0.01, L = (ph.L + o.sp.ph.L) * 0.42 + 0.25;
       if (d > L) { const m = (d - L) * Math.min(1, dt * 4); c.x += dx / d * m * 0.5; c.y += dy / d * m * 0.5; o.x -= dx / d * m * 0.5; o.y -= dy / d * m * 0.5; o.slow = Math.max(o.slow, 0.2); }
       if (d > L + ph.reach * 1.8 + ph.grip) c.hold = null;
@@ -379,7 +374,7 @@ export class World {
     const better = v - c.mem;
     c.thrust = c.atp > ph.atpCap * 0.12 || !ph.F ? (ph.F ? 0.75 : 0.5) : 0;
     if (rnd() < dt * (better > 0.004 ? 0.18 : better < -0.004 ? 1.5 : 0.6)) c.want = c.dir + (rnd() - 0.5) * 3.8;
-    if (c.y < 3) c.want = Math.PI / 2 + (rnd() - 0.5); if (c.touch !== undefined && rnd() < 0.3) { c.want += Math.PI * (0.6 + rnd() * 0.8); }
+    if (c.touch !== undefined && rnd() < 0.3) { c.want += Math.PI * (0.6 + rnd() * 0.8); }
     c.touch = undefined;
     // hunters close in and let go
     if (sp.hunter && c.atp > ph.atpCap * 0.4) {
@@ -405,11 +400,11 @@ export class World {
   buildHash() {
     const all = this.all; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
     this.head.fill(-1); if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
-    for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp(c.y >> 3, 0, HY - 1) * HX + clamp(c.x >> 3, 0, HX - 1); c.ix = i; this.link[i] = this.head[k]; this.head[k] = i; }
+    for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp((c.y - this.oy) >> 3, 0, HY - 1) * HX + clamp((c.x - this.ox) >> 3, 0, HX - 1); c.ix = i; this.link[i] = this.head[k]; this.head[k] = i; }
     return all;
   }
   near(x, y, r) {
-    const out = this.found, x0 = clamp((x - r - 1) >> 3, 0, HX - 1), x1 = clamp((x + r + 1) >> 3, 0, HX - 1), y0 = clamp((y - r - 1) >> 3, 0, HY - 1), y1 = clamp((y + r + 1) >> 3, 0, HY - 1), all = this.all; out.length = 0;
+    const out = this.found, X = x - this.ox, Y = y - this.oy, x0 = clamp((X - r - 1) >> 3, 0, HX - 1), x1 = clamp((X + r + 1) >> 3, 0, HX - 1), y0 = clamp((Y - r - 1) >> 3, 0, HY - 1), y1 = clamp((Y + r + 1) >> 3, 0, HY - 1), all = this.all; out.length = 0;
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) for (let k = this.head[j * HX + i]; k >= 0; k = this.link[k]) { const c = all[k], dx = c.x - x, dy = c.y - y; if (dx * dx + dy * dy < r * r) out.push(c); }
     return out; // reused by the next call
   }
@@ -461,10 +456,10 @@ export class World {
   }
 
   step(dt) {
-    this.t += dt; this.fieldT += dt;
+    this.t += dt; this.fieldT += dt; const eye = this.player || this.eye; if (eye) this.focus(eye.x, eye.y);
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.fieldT = 0; }
     // Far from whoever is being watched, cells take every third step, three times as long
-    const eye = this.player || this.eye, turn = this.tick = (this.tick + 1) % 3, now = dt;
+    const turn = this.tick = (this.tick + 1) % 3, now = dt;
     const all = this.buildHash();
     for (const c of all) { c.lag = (c.lag || 0) + now; c.rest = !!eye && c !== eye && c.ix % 3 !== turn && ((c.x - eye.x) ** 2 > 3025 || Math.abs(c.y - eye.y) > 40) && !c.hold && !c.held; }
     this.collide(all);
@@ -486,14 +481,14 @@ export class World {
       if (c.hp <= 0 && !c.dead) this.lyse(c);
     }
     if (kids.length) this.cells.push(...kids);
-    this.cells = this.cells.filter(c => !c.dead);
+    this.cells = this.cells.filter(c => !c.dead); this.cull();
     this.stepPuffs(dt);
     for (const f of this.flakes) {
       const [u, v] = this.flow(f.x, f.y); f.x += u * 0.7 * dt; f.y += (v * 0.7 + 0.32) * dt; f.a += f.w * dt; f.dig = Math.max(0, f.dig - dt);
-      const fl = this.floorAt(f.x) - 0.6; if (f.y > fl) { f.y = fl; f.m -= dt * 0.12; }
+      for (const s of this.solidsNear(f.x, f.y)) { const dx = f.x - s.x, dy = f.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { f.x = s.x + dx / d * s.r; f.y = s.y + dy / d * s.r; } }
       const leak = Math.min(f.m, 0.14 * dt); f.m -= leak * 0.5; this.add(f.k === 'protein' ? AA : GLC, f.x, f.y, leak * 2);
     }
-    this.flakes = this.flakes.filter(f => f.m > 0.6 && f.x > -2 && f.x < W + 2);
+    this.flakes = this.flakes.filter(f => f.m > 0.6 && this.inside(f.x, f.y, 2));
     if ((this.popT = (this.popT || 0) + dt) > 6) { this.popT = 0; this.balancePop(false); }
     for (const e of this.fx) e.t += dt; this.fx = this.fx.filter(e => e.t < 3);
     const p = this.player;

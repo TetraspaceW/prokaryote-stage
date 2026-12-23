@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Prokaryotic stage</title>
-<meta name="claude:search" content="A Spore-like, Thrive-like evolution game about bacteria and archaea. Swim a microbe through a sunlit vent pool, soak up glucose and amino acids, divide, then spend mutation points in a cell editor and on a hexagonal web of macromolecular complexes until phagocytosis is unlocked. Cells are drawn as colourful molecular cross-sections in deep teal water. Also: microbe simulator, cell stage, prokaryote game.">
+<meta name="claude:search" content="A Spore-like, Thrive-like evolution game about bacteria and archaea. Swim a microbe through different environments, soak up glucose and amino acids, divide, then spend mutation points in a cell editor and on a hexagonal web of macromolecular complexes until phagocytosis is unlocked. Cells are drawn as colourful molecular cross-sections in deep teal water. Also: microbe simulator, cell stage, prokaryote game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" sizes="96x96" href="favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="fonts" rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
@@ -12,8 +13,11 @@
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/util.js">
 <link rel="modulepreload" href="js/chem.js">
+<link rel="modulepreload" href="js/copy.js">
+<link rel="modulepreload" href="js/biomes.js">
 <link rel="modulepreload" href="js/parts.js">
 <link rel="modulepreload" href="js/cell.js">
+<link rel="modulepreload" href="js/web.js">
 <link rel="modulepreload" href="js/metabolism.js">
 <link rel="modulepreload" href="js/species.js">
 <link rel="modulepreload" href="js/world.js">
@@ -25,15 +29,15 @@
 <link rel="modulepreload" href="js/sound.js">
 </head>
 <body>
-<canvas id="scene" aria-label="The pool, seen through a microscope"></canvas>
+<canvas id="scene" aria-label="The current environment, seen through a microscope"></canvas>
 
 <div id="hud" hidden>
   <div id="who" class="card">
     <strong id="spName"></strong><span id="spGen"></span>
     <div class="gauges">
-      <div class="gauge" title="Temperature here, and the band your complexes like"><span>Heat</span><i id="gT"><b></b></i><em id="vT"></em></div>
-      <div class="gauge" title="Acidity here, and the band your complexes like"><span>pH</span><i id="gP"><b></b></i><em id="vP"></em></div>
-      <div class="gauge" title="Light reaching this depth"><span>Light</span><i id="gL"><b></b></i><em id="vL"></em></div>
+      <div class="gauge" title="Temperature and the temperature band the cell is adapted to"><span>Heat</span><i id="gT"><b></b></i><em id="vT"></em></div>
+      <div class="gauge" title="pH and the acidity band the cell is adapted to"><span>pH</span><i id="gP"><b></b></i><em id="vP"></em></div>
+      <div class="gauge" title="Light level and the light needed by the cell"><span>Light</span><i id="gL"><b></b></i><em id="vL"></em></div>
     </div>
   </div>
   <div id="stores" class="card" aria-label="What the cell is holding"></div>
@@ -61,23 +65,22 @@
 
 <section id="editor" hidden aria-label="Evolution editor">
   <header>
-    <div class="tabs" role="tablist"><button role="tab" id="tCell" data-tab="cell">Cell</button><button role="tab" id="tWeb" data-tab="web">Complex web</button><button role="tab" id="tPool" data-tab="pool">Pool</button></div>
+    <div class="tabs" role="tablist"><button role="tab" id="tCell" data-tab="cell">Cell</button><button role="tab" id="tWeb" data-tab="web">Complex web</button><button role="tab" id="tMap" data-tab="map">Map</button></div>
     <div id="mp" title="Mutation points"><b id="mpN"></b> <span><i>mutation </i>points</span></div>
     <div class="row"><button id="bUndo" title="Undo (Ctrl+Z)">Undo</button><button id="bRedo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="bRelease" class="go">Release cell</button></div>
   </header>
-  <div id="stage"><canvas id="web" tabindex="0" aria-label="Macromolecular complex web. Arrow keys move, Enter unlocks."></canvas><canvas id="bigmap" aria-label="Map of the pool"></canvas><div id="stats"></div><div id="stagetip"></div></div>
+  <div id="stage"><canvas id="web" tabindex="0" aria-label="Macromolecular complex web. Arrow keys move, Enter unlocks."></canvas><canvas id="bigmap" aria-label="Map"></canvas><div id="stats"></div><div id="stagetip"></div></div>
   <aside id="panel"></aside>
 </section>
 
 <section id="title">
   <div id="titlebox">
-    <h1>Prokaryotic stage</h1>
-    <p>One membrane, a pool of vent water, and every chemistry life ever tried. Eat, divide, mutate. The stage ends when your lineage learns to swallow another cell.</p>
+    <h1>Prokaryotic Stage</h1>
     <div id="starts" role="radiogroup" aria-label="Starting organism"></div>
     <div id="begin">
       <label for="inName">Species name<input id="inName" maxlength="34" autocomplete="off" spellcheck="false"></label>
       <label for="inSeed">World seed<input id="inSeed" maxlength="20" autocomplete="off" spellcheck="false"></label>
-      <button id="bStart" class="go">Start swimming</button><button id="bResume" hidden>Resume</button><button id="bHelp2">Guide</button>
+      <button id="bStart" class="go">New game</button><button id="bResume" hidden>Resume</button><button id="bHelp2">Guide</button>
     </div>
   </div>
 </section>

@@ -1,51 +1,42 @@
-// Draws everything alive or solid in the pool on the 2D canvas above the water shader.
+// Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
 import { AGENTS } from './parts.js';
 
 import { bodySprite, draftSprite, drawTails, shade, hsl } from './draw.js';
-import { W, H, GX, GY } from './world.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
 // Same colour ramp as the shader, for rocks and maps
-export function waterColor(L, T, pH) {
+export function waterColor(L, T, pH, silt = 0) {
   const s = [[8, 34, 46], [19, 77, 88], [60, 143, 138], [168, 224, 196]];
   let c = L < 0.14 ? mix(s[0], s[1], L / 0.14) : L < 0.45 ? mix(s[1], s[2], (L - 0.14) / 0.31) : mix(s[2], s[3], Math.min(1, (L - 0.45) / 0.5));
+  c = mix(c, [84, 64, 43], silt * 0.49); c = mix(c, [56, 97, 158], clamp((18 - T) / 13) * 0.36);
   c = mix(c, [204, 77, 51], clamp((T - 40) / 60) * 0.62); c = mix(c, [107, 110, 41], clamp((6.4 - pH) / 2.6) * 0.38); return mix(c, [128, 102, 158], clamp((pH - 8.2) / 2.2) * 0.36);
 }
 
-function rockLook(w) {
-  if (w.looks) return w.looks;
-  const base = { rock: [92, 104, 112], quartz: [206, 188, 196], clay: [156, 116, 112], pyrite: [214, 176, 78] };
-  w.looks = w.solids.map(s => {
-    const r = Rng(Math.floor(s.seed * 1000)), n = 8 + Math.floor(s.r), pts = [];
-    for (let i = 0; i < n; i++) { const a = (i + r() * 0.5) / n * TAU, q = s.r * r.range(0.88, 1.07); pts.push([Math.cos(a) * q, Math.sin(a) * q]); }
-    const poly = (k, dx, dy, f) => { const p = new Path2D(); pts.forEach(([x, y], i) => { if (!f || f(x, y)) p.lineTo(x * k + dx, y * k + dy); else if (f) p.lineTo(x * 0.1 + dx, y * 0.1 + dy); }); p.closePath(); return p; };
-    let c = base[s.k], v = w.vents.find(v => Math.abs(v.x - s.x) < 22 && s.k === 'rock' && s.y > v.y - 6);
-    if (v) { const k = 1 - Math.abs(v.x - s.x) / 22; c = mix(c, v.k === 'alk' ? [226, 216, 200] : [120, 62, 44], k * 0.85); }
-    const L = clamp(w.light(clamp(s.x, 1, W - 1), clamp(s.y, 1, H - 1)) * 1.1 + 0.3), T = w.T(clamp(s.x, 1, W - 1), clamp(s.y, 1, H - 1)), deep = [14, 44, 56];
-    c = mix(deep, c, clamp(L + (T > 45 ? 0.15 : 0), 0.28, 1));
-    return { s, body: poly(1, 0, 0), lit: poly(0.8, -s.r * 0.08, -s.r * 0.12), top: poly(0.5, -s.r * 0.2, -s.r * 0.26), a: css(mix(c, deep, 0.4)), b: css(c), t: css(mix(c, [255, 250, 230], 0.24)), k: css(mix(c, [6, 20, 28], 0.8)), specks: Array.from({ length: 5 + s.r * 2 | 0 }, () => { const a = r() * TAU, d = Math.sqrt(r()) * s.r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r.range(0.06, 0.2)]; }) };
-  });
-  const p = new Path2D(); p.moveTo(-60, H + 200); p.lineTo(-60, w.floorY(0) + 2); for (let x = 0; x <= W; x += 1) p.lineTo(x, w.floorY(x) + 2.2); p.lineTo(W + 60, w.floorY(W) + 2); p.lineTo(W + 60, H + 200); p.closePath(); w.floorPath = p;
-  return w.looks;
+const ROCK = { rock: [92, 104, 112], quartz: [206, 188, 196], clay: [156, 116, 112], pyrite: [214, 176, 78], carbonate: [214, 208, 190], salt: [232, 226, 232], ice: [186, 222, 240], chimney: [226, 216, 200], smoker: [112, 70, 54] };
+function rockLook(w, s) {
+  if (s.look) return s.look;
+  const r = Rng(Math.floor(s.seed * 1000)), n = 8 + Math.floor(s.r), pts = [], at = w.climate(s.x, s.y), deep = [14, 44, 56];
+  for (let i = 0; i < n; i++) { const a = (i + r() * 0.5) / n * TAU, q = s.r * r.range(0.88, 1.07); pts.push([Math.cos(a) * q, Math.sin(a) * q]); }
+  const poly = (k, dx, dy) => { const p = new Path2D(); for (const [x, y] of pts) p.lineTo(x * k + dx, y * k + dy); p.closePath(); return p; };
+  const c = mix(deep, ROCK[s.k], clamp(at.light * 1.1 + 0.3 + (at.T > 45 ? 0.15 : 0), 0.34, 1));
+  return s.look = { body: poly(1, 0, 0), lit: poly(0.8, -s.r * 0.08, -s.r * 0.12), top: poly(0.5, -s.r * 0.2, -s.r * 0.26), a: css(mix(c, deep, 0.4)), b: css(c), t: css(mix(c, [255, 250, 230], 0.24)), k: css(mix(c, [6, 20, 28], 0.8)), specks: Array.from({ length: 5 + s.r * 2 | 0 }, () => { const a = r() * TAU, d = Math.sqrt(r()) * s.r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r.range(0.06, 0.2)]; }) };
 }
 
-export function paintMap(cv, w, marks) {
-  const c = cv.getContext('2d');
-  if (w.mapBase === undefined) {
-    const b = document.createElement('canvas'); b.width = GX; b.height = GY; const q = b.getContext('2d'), im = q.createImageData(GX, GY);
-    for (let k = 0; k < GX * GY; k++) { const col = waterColor(w.Lg[k], w.Tg[k], w.Pg[k]); im.data.set([col[0], col[1], col[2], 255], k * 4); }
-    q.putImageData(im, 0, 0); w.mapBase = b;
+// A map of the regions around at.x, at.y, at.span um wide. Its colours are the water's own. known: the only regions to show, if not all
+const DARK = [11, 33, 43];
+export function paintMap(cv, w, at, marks, known) {
+  const c = cv.getContext('2d'), k = cv.width / at.span, dots = known ? Math.ceil(96 * Math.max(1, cv.width / cv.height)) : 96, st = at.span / dots, x0 = at.x - at.span / 2, y0 = at.y - cv.height / k / 2, i0 = Math.floor(x0 / st) - 1, j0 = Math.floor(y0 / st) - 1, nx = dots + 3, ny = Math.ceil(cv.height / k / st) + 3;
+  const key = [w.seed, i0, j0, st, ny, known && known.map(s => s.key)].join(); let b = cv.base;
+  if (!b || b.key !== key) { // kept until the view has moved by one dot of it
+    b = cv.base = document.createElement('canvas'); b.key = key; b.width = nx; b.height = ny; const q = b.getContext('2d'), im = q.createImageData(nx, ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const o = w.land.water((i0 + i + 0.5) * st, (j0 + j + 0.5) * st), l = w.land, dim = known ? l.hood.reduce((t, s, k) => t - (known.includes(s) ? l.W[k] : 0), 1) : 0, col = mix(waterColor(o.light, o.T, o.pH, o.silt), DARK, clamp(dim)); im.data.set([col[0], col[1], col[2], 255], (j * nx + i) * 4); }
+    q.putImageData(im, 0, 0);
   }
-  const kx = cv.width / W, ky = cv.height / H; let bg = w.mapBg;
-  if (!bg || bg.width !== cv.width || bg.height !== cv.height) {
-    bg = w.mapBg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height; const q = bg.getContext('2d'); q.imageSmoothingEnabled = true; q.drawImage(w.mapBase, 0, 0, cv.width, cv.height);
-    q.fillStyle = 'rgb(9,26,34)'; q.beginPath(); q.moveTo(0, cv.height); for (let x = 0; x <= W; x += 0.8) q.lineTo(x * kx, w.floorY(x) * ky); q.lineTo(cv.width, cv.height); q.fill();
-  }
-  c.drawImage(bg, 0, 0);
-  for (const m of marks) { c.beginPath(); c.arc(m.x * kx, m.y * ky, m.r, 0, TAU); c.fillStyle = m.c; c.fill(); if (m.o) { c.strokeStyle = m.o; c.lineWidth = m.r * 0.45; c.stroke(); } }
+  c.imageSmoothingEnabled = true; c.drawImage(b, (i0 * st - x0) * k, (j0 * st - y0) * k, nx * st * k, ny * st * k);
+  for (const m of marks) { c.beginPath(); c.arc((m.x - x0) * k, (m.y - y0) * k, m.r, 0, TAU); c.fillStyle = m.c; c.fill(); if (m.o) { c.strokeStyle = m.o; c.lineWidth = m.r * 0.45; c.stroke(); } }
 }
 
 export class Scene {
@@ -58,10 +49,9 @@ export class Scene {
   pool(w, v, o) {
     const c = this.c, cv = this.cv, p = v.ppu, see = (x, y, m) => { const a = this.sx(v, x), b = this.sy(v, y), q = m * p; return a > -q && b > -q && a < cv.width + q && b < cv.height + q; };
     const um = () => c.setTransform(p, 0, 0, p, v.cx - v.x * p, v.cy - v.y * p);
-    um(); const looks = rockLook(w);
-    c.fillStyle = '#0a212b'; c.fill(w.floorPath);
-    for (const k of looks) if (see(k.s.x, k.s.y, k.s.r * 1.2)) {
-      c.save(); c.translate(k.s.x, k.s.y); c.lineJoin = 'round'; c.strokeStyle = k.k; c.lineWidth = 0.26; c.stroke(k.body); c.fillStyle = k.a; c.fill(k.body); c.fillStyle = k.b; c.fill(k.lit); c.fillStyle = k.t; c.fill(k.top);
+    um();
+    for (const s of w.solids) if (see(s.x, s.y, s.r * 1.2)) {
+      const k = rockLook(w, s); c.save(); c.translate(s.x, s.y); c.lineJoin = 'round'; c.strokeStyle = k.k; c.lineWidth = 0.26; c.stroke(k.body); c.fillStyle = k.a; c.fill(k.body); c.fillStyle = k.b; c.fill(k.lit); c.fillStyle = k.t; c.fill(k.top);
       c.fillStyle = k.k; c.globalAlpha = 0.28; c.beginPath(); for (const [x, y, r] of k.specks) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); c.restore();
     }
     for (const f of w.flakes) if (see(f.x, f.y, 3)) this.flake(f);
@@ -95,7 +85,7 @@ export class Scene {
     const c = this.c, p = v.ppu, s = q.sp.id === 'draft' ? draftSprite(q.sp, v.res || p) : bodySprite(q.sp, Math.min(6, Math.floor(q.grow * 6 + 1e-6)), v.res || p, me), x = this.sx(v, q.x), y = this.sy(v, q.y);
     if (!s) return; // its sprite comes in the next frame or two
     if (q.hold) { // a pilus pulled taut
-      let tx, ty; if (q.hold.cell) { tx = q.hold.cell.x; ty = q.hold.cell.y; } else { const k = w.solids[q.hold.solid], a = Math.atan2(q.y - k.y, q.x - k.x); tx = k.x + Math.cos(a) * k.r * 0.96; ty = k.y + Math.sin(a) * k.r * 0.96; }
+      let tx, ty; if (q.hold.cell) { tx = q.hold.cell.x; ty = q.hold.cell.y; } else { const k = q.hold.solid, a = Math.atan2(q.y - k.y, q.x - k.x); tx = k.x + Math.cos(a) * k.r * 0.96; ty = k.y + Math.sin(a) * k.r * 0.96; }
       c.setTransform(1, 0, 0, 1, 0, 0); c.lineCap = 'round'; for (const [cl, lw] of [['#4b2f12', 0.11], ['#ffb257', 0.06]]) { c.strokeStyle = cl; c.lineWidth = lw * p; c.beginPath(); for (const d of [-0.1, 0.1]) { c.moveTo(x + d * p, y); c.lineTo(this.sx(v, tx) + d * 2 * p, this.sy(v, ty)); } c.stroke(); }
     }
     if (me && o.halo) { c.setTransform(1, 0, 0, 1, x, y); c.rotate(q.dir); const a = (s.sh.l / 2 + s.sh.r + s.ww + 0.34) * p, b = (s.sh.r + s.ww + 0.34) * p; c.strokeStyle = 'rgba(240,249,238,.5)'; c.lineWidth = 0.05 * p; c.beginPath(); c.ellipse(0, 0, a, b, 0, 0, TAU); c.stroke(); }
@@ -125,7 +115,7 @@ export class Scene {
     let slot = 0;
     for (const i of ph.use) {
       if (i === IX.co2 || i >= NF) continue; const need = 1 - q.st[i] / ph.caps[i]; let bx = 0, by = 0, top = 0; const here = w.conc(i, q.x, q.y);
-      for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; for (const d of [7, 15]) { const u = clamp(q.x + Math.cos(a) * d, 0, W), z = clamp(q.y + Math.sin(a) * d, 0, H), n = Math.max(0, w.conc(i, u, z) - here); bx += Math.cos(a) * n / d; by += Math.sin(a) * n / d; top = Math.max(top, n); } }
+      for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; for (const d of [7, 15]) { const u = q.x + Math.cos(a) * d, z = q.y + Math.sin(a) * d, n = Math.max(0, w.conc(i, u, z) - here); bx += Math.cos(a) * n / d; by += Math.sin(a) * n / d; top = Math.max(top, n); } }
       const str = clamp(top * 2.4) * clamp(need * 1.6), S = q.sense[i] = q.sense[i] || { x: bx, y: by, s: 0 }; S.x += (bx - S.x) * 0.06; S.y += (by - S.y) * 0.06; S.s += (str - S.s) * 0.06;
       if (S.s < 0.12) continue; const a = Math.atan2(S.y, S.x), rr = R + slot++ * 0.28 * p, z = (0.16 + 0.2 * S.s) * p;
       c.setTransform(1, 0, 0, 1, x + Math.cos(a) * rr, y + Math.sin(a) * rr); c.rotate(a); c.lineJoin = 'round'; c.beginPath(); c.moveTo(z, 0); c.lineTo(-z * 0.5, z * 0.72); c.lineTo(-z * 0.15, 0); c.lineTo(-z * 0.5, -z * 0.72); c.closePath(); c.strokeStyle = '#0b2630'; c.lineWidth = z * 0.42; c.stroke(); c.fillStyle = CHEM[i].col; c.fill();
