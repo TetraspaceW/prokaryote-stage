@@ -1,0 +1,162 @@
+// Chemistry. Every energy is a bond (atomisation) energy in MJ/mol, as in the design table, so
+//   energy needed by a reaction = sum(reactants) - sum(products)
+// Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
+import { clamp } from './util.js';
+
+export const EL = ['C', 'H', 'N', 'O', 'S'];
+
+// The first six are the design table (ammonia corrected to NH3: 1.16 MJ is three N-H bonds).
+// The rest use the same bond-energy bookkeeping and exist so early-Earth metabolisms are possible.
+export const CHEM = [
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, gas: 1, col: '#a9c3c9' },
+  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, gas: 1, col: '#ff8a76' },
+  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, gas: 1, col: '#6d9bff' },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, gas: 0, col: '#fbeeb0' },
+  { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, gas: 0, col: '#d3a4ff' },
+  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, gas: 0, col: '#ffb066' },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, gas: 1, col: '#7ce6c3' },
+  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, gas: 1, col: '#d3d948' },
+  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, gas: 0, col: '#d9a441' },
+  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, gas: 1, col: '#8a90e6' },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, gas: 0, col: '#f587bd' },
+  // Unlimited: the cell sits in one and the spec makes the other implicit.
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, free: 1, col: '#9adcf0' },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, free: 1, col: '#ffffff' },
+];
+export const NF = 11; // number of limited compounds: these have a field in the world and a store in the cell
+export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
+export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
+
+// Known metabolisms, keyed reactants>products.
+const KNOWN = {
+  'co2+h2o>glc+o2': ['Oxygenic photosystem', 'Cyanobacteria'],
+  'glc+o2>co2+h2o': ['Aerobic respiratory chain', 'Escherichia coli'],
+  'co2+h2>ch4+h2o': ['Methyl-CoM reductase', 'Methanocaldococcus'],
+  'co2+h2>ace+h2o': ['Wood–Ljungdahl complex', 'Acetobacterium woodii'],
+  'ace>ch4+co2': ['Acetoclastic complex', 'Methanosarcina'],
+  'glc>ace': ['Homoacetic fermentase', 'Moorella thermoacetica'],
+  'ch4+o2>co2+h2o': ['Methane monooxygenase', 'Methylococcus'],
+  'ch4+no3>co2+h2o+n2': ['Denitrifying methane oxidase', 'Methylomirabilis'],
+  'ch4+so4>co2+h2o+h2s': ['Reverse methanogenase', 'ANME archaea'],
+  'h2+so4>h2o+h2s': ['Sulfate reductase', 'Desulfovibrio'],
+  'ace+so4>co2+h2o+h2s': ['Acetate–sulfate reductase', 'Desulfobacter'],
+  'h2s+o2>so4': ['Sulfide oxidase', 'Thiobacillus'],
+  'h2s+no3>h2o+n2+so4': ['Sulfide–nitrate oxidase', 'Thiomargarita'],
+  'nh3+o2>h2o+no3': ['Ammonia monooxygenase', 'Nitrospira'],
+  'nh3+no3>h2o+n2': ['Hydrazine synthase', 'Brocadia (anammox)'],
+  'h2+no3>h2o+n2': ['Denitrification chain', 'Paracoccus'],
+  'h2+no3>h2o+nh3': ['Nitrate ammonifier', 'Wolinella'],
+  'h2+n2>nh3': ['Nitrogenase', 'Azotobacter'],
+  'h2+o2>h2o': ['Knallgas hydrogenase', 'Aquifex'],
+  'co2+h2o+h2s>glc+so4': ['Purple sulfur photosystem', 'Allochromatium'],
+  'co2+h2>glc+h2o': ['Reverse Krebs complex', 'Chlorobium'],
+  'glc+nh3>aa+h2o': ['Transaminase', 'nearly all cells'],
+  'co2+h2+nh3>aa+h2o': ['Reductive aminase', 'Methanococcus'],
+  'ace+o2>co2+h2o': ['Acetate oxidase', 'Pseudomonas'],
+  'aa+o2>co2+h2o+nh3': ['Amino acid oxidase', 'Pseudomonas'],
+  'glc+no3>co2+h2o+n2': ['Nitrate respiratory chain', 'Pseudomonas'],
+  'glc+so4>co2+h2o+h2s': ['Sulfate respiratory chain', 'Desulfotomaculum'],
+  'ace>glc': ['Glyoxylate shunt', 'Escherichia coli'],
+  'h2o>h2+o2': ['Photosystem II core', 'Cyanobacteria'],
+  'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
+  'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
+};
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+
+// Smallest whole-number balance of a set of species, or null if there is not exactly one.
+function balance(set) {
+  const m = EL.map(e => set.map(i => CHEM[i].a[e] || 0));
+  const k = set.length, piv = [];
+  let row = 0;
+  for (let c = 0; c < k && row < EL.length; c++) {
+    let p = -1;
+    for (let r = row; r < EL.length; r++) if (Math.abs(m[r][c]) > 1e-9 && (p < 0 || Math.abs(m[r][c]) > Math.abs(m[p][c]))) p = r;
+    if (p < 0) continue;
+    [m[row], m[p]] = [m[p], m[row]];
+    const d = m[row][c];
+    for (let j = 0; j < k; j++) m[row][j] /= d;
+    for (let r = 0; r < EL.length; r++) if (r !== row) { const f = m[r][c]; if (f) for (let j = 0; j < k; j++) m[r][j] -= f * m[row][j]; }
+    piv.push(c); row++;
+  }
+  if (piv.length !== k - 1) return null;
+  const free = [...Array(k).keys()].find(c => !piv.includes(c));
+  const v = Array(k).fill(0);
+  v[free] = 1;
+  piv.forEach((c, r) => { v[c] = -m[r][free]; });
+  if (v.some(x => Math.abs(x) < 1e-9)) return null;
+  for (let s = 1; s <= 120; s++) {
+    const w = v.map(x => x * s);
+    if (w.every(x => Math.abs(x - Math.round(x)) < 1e-6)) {
+      const q = w.map(Math.round), g = q.reduce((a, b) => gcd(Math.abs(a), Math.abs(b)));
+      return q.map(x => x / g);
+    }
+  }
+  return null;
+}
+
+const VALUE = { glc: 9, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
+const ROOT = { co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
+
+function makeReaction(set, q, dir) {
+  const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
+  const re = side(-1), pr = side(1);
+  const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
+  const ids = l => l.map(x => CHEM[x[0]].id).sort();
+  const key = ids(re).join('+') + '>' + ids(pr).join('+');
+  const known = KNOWN[key];
+  const lim = l => l.filter(x => x[0] < NF);
+  if (!lim(pr).length && key !== 'h2+o2>h2o') return null;
+  if (!lim(re).length && key !== 'h2o>h2+o2') return null;
+  if (!known) {
+    // Chemically balanced, but nothing alive would do it: free hydrogen beside oxygen, and similar.
+    if (has(re, 'o2') && (has(pr, 'h2') || has(re, 'h2'))) return null;
+    if (has(pr, 'o2') && (!has(re, 'h2o') || has(re, 'h2') || has(pr, 'h2'))) return null;
+    if (lim(re).length > 3 || lim(pr).length > 3 || re.length > 3 || pr.length > 3) return null;
+    if (Math.max(...lim(re).concat(lim(pr)).map(x => x[1])) > 8) return null;
+    if (lim(re).length + lim(pr).length > 4) return null;
+    if (has(re, 'n2') && has(re, 'o2')) return null;
+    if (has(re, 'no3') && has(pr, 'h2')) return null;
+  }
+  const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
+  const E = sum(re) - sum(pr);
+  if (Math.abs(E) < 0.004) return null;
+  const norm = Math.max(...lim(re).concat(lim(pr)).map(x => x[1]));
+  if (Math.abs(E) / norm > 1.2) return null;
+  const mainP = pr[0][0];
+  let name = known && known[0];
+  if (!name) {
+    const donor = lim(re).find(x => !['no3', 'so4', 'o2'].includes(CHEM[x[0]].id)) || re[0];
+    const R = ROOT[CHEM[donor[0]].id], P = ROOT[CHEM[mainP].id];
+    if (has(re, 'o2')) name = R + ' oxidase';
+    else if (['no3', 'so4'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : 'sulfate') + ' oxidoreductase';
+    else if (has(re, 'h2')) name = R + '–' + P + ' reductase';
+    else if (has(pr, 'h2')) name = R + ' dehydrogenase';
+    else if (lim(re).length === 1 && lim(pr).length > 1) name = R + ' lyase';
+    else name = P + ' synthase';
+    name = name[0].toUpperCase() + name.slice(1);
+  }
+  return { key, name, who: known ? known[1] : null, re, pr, reL: lim(re), prL: lim(pr), E, norm, mainP, atp: Math.max(0, -E) * ATP_PER_MJ };
+}
+
+export const REACTIONS = (() => {
+  const out = [], n = CHEM.length;
+  const rec = (start, set) => {
+    if (set.length >= 2) {
+      const q = balance(set);
+      if (q) for (const d of [1, -1]) { const r = makeReaction(set, q, d); if (r) out.push(r); }
+    }
+    if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(i));
+  };
+  rec(0, []);
+  return out;
+})();
+export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
+
+export function formula(r, html = false) {
+  const side = l => l.map(([i, n]) => (n > 1 ? n + ' ' : '') + (html ? `<b style="color:${CHEM[i].col}">${CHEM[i].short}</b>` : CHEM[i].short)).join(' + ');
+  return side(r.re) + ' → ' + side(r.pr);
+}
+
+// Local drive for reactions that need energy. Heat-driven complexes work from ~45 °C up.
+export const heatDrive = T => clamp((T - 42) / 45);

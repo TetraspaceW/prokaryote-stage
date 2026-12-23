@@ -1,0 +1,195 @@
+// Glue: the loop, input, camera, HUD and the screens around the pool.
+import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
+import { CHEM, IX, NF } from './chem.js';
+import { STARTS, AGENTS } from './parts.js';
+import { AA, GLC, fit } from './cell.js';
+import { Game } from './game.js';
+import { mutate } from './species.js';
+import { Water } from './water.js';
+import { Scene, paintMap } from './scene.js';
+import { Editor, esc, portrait } from './editor.js';
+import { sound } from './sound.js';
+
+const $ = id => document.getElementById(id), KEY = 'prokaryotic-stage-1';
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The shader draws off-screen and is copied into the scene: as its own page layer, a flipped WebGL
+// canvas can lose the part mirrored under an opaque panel.
+const waterCv = document.createElement('canvas');
+const app = {
+  m: null, mode: 'title', view: { x: 160, y: 60, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 1,
+  water: new Water(waterCv), scene: new Scene($('scene')), t: 0,
+};
+const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
+
+function resize() {
+  const d = app.dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight; $('scene').width = Math.round(w * d); $('scene').height = Math.round(h * d);
+  const k = Math.min(d, 1.5) * app.wscale; waterCv.width = Math.round(w * k); waterCv.height = Math.round(h * k);
+  if (app.mode === 'editor') app.frameCell();
+}
+
+// ---------- camera
+app.frameCell = () => { // in the editor the camera closes in on the draft cell
+  if (app.mode !== 'editor' || !app.ed.sp) return; const r = $('stage').getBoundingClientRect(), d = app.dpr, sh = app.ed.sp.ph.sh, tails = app.ed.sp.ph.F ? 1.5 : 0.8, foot = r.width > 600 ? 84 : 100;
+  app.want = { ppu: Math.min(r.width / (sh.l + 2 * sh.r + 2 * tails), Math.max(120, r.height - foot) / (2 * sh.r + 1.7)) * d, cx: (r.left + r.width / 2) * d, cy: (r.top + 14 + (r.height - foot) / 2) * d };
+};
+function camera(dt) {
+  const v = app.view, cv = $('scene'), k = calm ? 1 : 1 - Math.exp(-dt * 5.5), p = app.m.world.player, d = app.dpr;
+  if (app.mode === 'editor') { v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(app.want.ppu), k)); v.cx = lerp(v.cx, app.want.cx, k); v.cy = lerp(v.cy, app.want.cy, k); v.x = lerp(v.x, p.x, k); v.y = lerp(v.y, p.y, k); p.dir += angDiff(p.dir, 0) * k; return; }
+  const small = Math.min(innerWidth, innerHeight * 1.5) / 900, z = app.zoom * clamp(small, 0.62, 1.35) * d; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(z), k)); v.cx = lerp(v.cx, cv.width / 2, k); v.cy = lerp(v.cy, cv.height / 2, k);
+  if (app.star && app.star.dead) app.star = app.m.world.cells[0]; const f = app.mode === 'title' ? app.star : p, q = calm ? 1 : 1 - Math.exp(-dt * 7); if (f) { const ty = f.y + (app.mode === 'title' ? cv.height * 0.24 / v.ppu : 0); v.x = lerp(v.x, f.x, q); v.y = lerp(v.y, ty, q); }
+}
+
+// ---------- the loop
+let prev = 0, slow = 0, frames = 0;
+function frame(now) {
+  requestAnimationFrame(frame); const raw = (now - prev) / 1000; prev = now; const dt = Math.min(raw, 0.08); app.t += dt;
+  if (raw < 0.2 && document.visibilityState === 'visible') { slow += raw; if (++frames === 90) { if (slow / 90 > 0.026 && app.wscale > 0.5) { app.wscale *= 0.75; resize(); } slow = frames = 0; } }
+  const m = app.m; if (!m) return; const w = m.world, live = (app.mode === 'swim' && !app.paused) || app.mode === 'title' || app.mode === 'dead';
+  if (live) {
+    if (app.mode === 'swim') steer(); const T = dt * (app.mode === 'swim' ? app.speed : 1), n = Math.ceil(T * 40) || 1; for (let i = 0; i < n; i++) w.step(T / n);
+    if (app.mode === 'swim') { m.time += dt; events(); }
+  }
+  camera(dt); if (app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
+  draw(); if (app.mode === 'swim' && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
+}
+function draw() {
+  const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'), wk = waterCv.width / cv.width; app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
+  app.water.draw({ x: v.x - (v.cx - cv.width / 2) / v.ppu, y: v.y - (v.cy - cv.height / 2) / v.ppu }, v.ppu * wk, app.t, app.dim, calm);
+  const s = app.scene; s.backdrop(waterCv);
+  if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, {}); app.ed.draw(s.c, v); } return; }
+  s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title' }); if (app.mode === 'swim') s.senses(m.world, v);
+}
+
+// ---------- playing
+function steer() {
+  const p = app.m.world.player, v = app.view, d = app.dpr, k = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0), dx = k('d', 'arrowright') - k('a', 'arrowleft'), dy = k('s', 'arrowdown') - k('w', 'arrowup');
+  const px = ptr.x * d - ((p.x - v.x) * v.ppu + v.cx), py = ptr.y * d - ((p.y - v.y) * v.ppu + v.cy);
+  if (dx || dy) { p.want = Math.atan2(dy, dx); p.thrust = 1; } else if (ptr.down && Math.hypot(px, py) > 14 * d) { p.want = Math.atan2(py, px); p.thrust = 1; } else p.thrust = 0;
+  p.aim = ptr.seen && app.t - ptr.seen < 6 ? Math.atan2(py, px) : p.dir; if (p.meal) p.thrust *= 0.4;
+}
+function secrete() { const m = app.m, p = m.world.player, s = p.sp.ph.sec; if (!s.length) return hint('Your cell has no secretion complex yet.', 3); app.agent %= s.length; if (m.world.secrete(p, app.agent)) { sound.play('puff'); m.told.sec = 1; } else if (p.cd <= 0) { sound.play('no'); hint(AGENTS[s[app.agent].p.agent].cost.glc ? 'Slime needs 2 glucose and some ATP.' : 'Not enough amino acids or ATP to secrete that.', 2.5); } }
+function attach() { const w = app.m.world, p = w.player, r = w.attach(p); if (r === false) { sound.play('no'); hint(p.sp.ph.reach ? 'Nothing within reach of your pili.' : 'Your cell has no pili or fimbriae yet.', 2.5); } else { sound.play('grab'); if (r === 'solid') hint('Holding on. The current cannot move you; swim straight out to let go.', 3); } }
+function engulf() { const w = app.m.world, r = w.engulf(w.player); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
+function divide() { if (app.mode !== 'swim' || !app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
+function enterEditor() { app.mode = 'editor'; keys.clear(); ptr.down = false; $('hud').hidden = true; app.ed.open(); app.frameCell(); }
+app.release = () => { const m = app.m; m.closeEditor(); m.world.player.want = 0; app.ed.close(); app.mode = 'swim'; $('hud').hidden = false; buildHud(); save(); sound.play('split'); if (m.gen === 2) hint('A new generation. Your relatives carry the same changes.', 5); };
+app.later = () => { clearTimeout(app.sv); app.sv = setTimeout(save, 500); };
+
+function events() {
+  const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock' }[e.kind]); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
+  if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, and light or heat if they depend on it.', 'denatured by the water': 'The water was too far from the temperature or pH its complexes work at. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.kin.length ? `The lineage goes on: ${m.kin.length} sister ${m.kin.length === 1 ? 'cell is' : 'cells are'} still swimming.` : 'No sisters are left, but a dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
+}
+
+// ---------- HUD
+const GT = [0, 120], GP = [2, 12]; let rows = [];
+function band(el, lo, hi, f) { const st = []; for (let i = 0; i <= 24; i++) st.push(`rgba(127,220,154,${(f(lerp(lo, hi, i / 24)) * 0.95).toFixed(2)}) ${(i / 24 * 100).toFixed(1)}%`); el.style.background = `linear-gradient(90deg, ${st.join(',')}), #0a1d25`; }
+function buildHud() {
+  const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; $('spGen').textContent = 'Generation ' + m.gen;
+  const avg = f => { let s = 0, w = 0; for (const i of it) { s += f(i.p) * i.p.size; w += i.p.size; } return w ? s / w : 1; };
+  band($('gT'), ...GT, T => avg(p => fit(p, T, p.pH))); band($('gP'), ...GP, q => avg(p => fit(p, p.T, q))); $('gL').style.background = ph.enz.some(e => e.p.source === 'light') ? 'linear-gradient(90deg,#0a1d25,#7fdc9a)' : '';
+  const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => i < NF);
+  const sensed = i => (m.sensed && m.sensed[i] !== undefined ? m.sensed[i] : ph.use.includes(i) && i !== IX.co2 && (i === GLC || i === AA || !ph.makes.includes(i))); app.water.show = Array.from({ length: NF }, (_, i) => sensed(i)); app.water.refresh();
+  $('stores').innerHTML = list.map(i => `<button data-i="${i}" aria-pressed="${sensed(i)}" style="--c:${CHEM[i].col}" title="${CHEM[i].name} (${CHEM[i].short}). Click to show or hide it in the water."><s></s><u>${CHEM[i].name}</u><i><b></b></i><em></em><small></small></button>`).join('');
+  rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); $('stores').style.top = $('who').offsetTop + $('who').offsetHeight + 8 + 'px';
+  $('aSecrete').hidden = !ph.sec.length; $('aSwap').hidden = ph.sec.length < 2; $('aAttach').hidden = !ph.reach; $('aEngulf').hidden = !m.won; hud();
+}
+function hud() {
+  const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = w.light(p.x, p.y), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
+  at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); $('vT').textContent = Math.round(T) + ' °C'; $('vP').textContent = q.toFixed(1); $('vL').textContent = Math.round(L * 100) + '%';
+  for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; r.n.textContent = v < 9.95 ? v.toFixed(1) : Math.round(v); r.d.textContent = n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''; r.d.className = n > 0 ? 'up' : 'dn'; }
+  $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; $('vAtp').textContent = Math.round(p.atp) + ' / ' + Math.round(ph.atpCap); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; $('vHp').textContent = Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax);
+  const tot = ph.cost.aa + ph.cost.glc; $('bAa').style.width = p.gAA / tot * 100 + '%'; $('bGlc').style.width = p.gGlc / tot * 100 + '%'; const la = ph.cost.aa - p.gAA, lg = ph.cost.glc - p.gGlc;
+  $('vGrow').textContent = p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${[la > 0.5 && Math.ceil(la) + ' amino acids', lg > 0.5 && Math.ceil(lg) + ' glucose'].filter(Boolean).join(' and ') || 'a moment'}`;
+  $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
+  if (ph.sec.length) { app.agent %= ph.sec.length; const n = AGENTS[ph.sec[app.agent].p.agent].name; if ($('aSecrete').dataset.n !== n) { $('aSecrete').dataset.n = n; $('aSecrete').innerHTML = `${n === 'Exopolysaccharide' ? 'Slime' : n}<kbd>Space</kbd>`; } }
+  $('zone').textContent = w.zone(p.x, p.y); if (app.t - (app.mt || 0) > 0.4) { app.mt = app.t; paintMap($('map'), w, m.kin.map(c => ({ x: c.x, y: c.y, r: 2.4, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 5.5, c: '#ff7f5f', o: '#ffffff' })); }
+}
+let hintEnd = 0;
+function hint(t, s = 6) { $('hint').textContent = t; $('hint').classList.add('on'); hintEnd = app.t + s; }
+function hints() {
+  const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
+  if (app.t > hintEnd) $('hint').classList.remove('on'); if (app.t < hintEnd - 0.4) return;
+  const power = ph.enz.slice().sort((a, b) => b.rx.atp / b.rx.norm - a.rx.atp / a.rx.norm)[0], need = power && power.rx.reL.map(x => CHEM[x[0]].name.toLowerCase()).join(' and ');
+  if (p.comfort < 0.3 && app.t - (app.w1 || -99) > 14) { app.w1 = app.t; const T = w.T(p.x, p.y), avgT = ph.g.items.reduce((s, i) => s + i.p.T, 0) / ph.g.items.length; return hint(Math.abs(T - avgT) > 14 ? (T > avgT ? 'Too hot here: your complexes are unfolding. Swim somewhere cooler.' : 'Too cold here for your complexes. Find warmer water.') : 'The pH here is wrong for your complexes. Watch the green band.', 5); }
+  if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(`Energy is running low. Your ${power ? power.p.name.toLowerCase() + ' needs ' + need : 'cell has no enzymes'}.`, 5); }
+  once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food. Glucose is pale yellow and amino acids are lilac; drift through to soak them up.', 8)
+    || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.') || once('photo', m.time > 26 && ph.enz.some(e => e.p.source === 'light'), 'You eat light. Stay near the surface, and look for ammonia (blue).')
+    || once('vent', m.time > 26 && m.start.id === 'methanogen', 'Vent water keeps you running. The green bands show the heat and pH you can stand.') || once('dive', m.time > 26 && m.start.id === 'sulfur', 'Nitrate is near the surface, sulfide near the black smokers. Fill up on one, then swim to the other.', 9)
+    || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
+    || once('sec', ph.sec.length, 'Space secretes. Aim with the pointer; enzymes also digest drifting flakes into food.') || once('att', ph.reach, 'Press E near a rock to hold on, or near another species for four seconds to take its plasmid.', 8) || once('eng', m.won, 'Press Q against a smaller cell to swallow it.');
+}
+
+// ---------- sheets
+let onClose = null;
+function sheet(html, done) { app.paused = true; $('sheet').innerHTML = html; $('modal').hidden = false; onClose = done || null; ($('sheet').querySelector('.go') || $('sheet')).focus({ preventScroll: true }); $('sheet').scrollTop = 0; }
+function closeSheet() { if ($('modal').hidden) return; $('modal').hidden = true; app.paused = false; $('bPause').textContent = 'Pause'; const f = onClose; onClose = null; if (f) f(); }
+$('modal').addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === $('modal') && !onClose)) closeSheet(); if (e.target.closest('[data-new]')) { onClose = null; closeSheet(); toTitle(); } if (e.target.closest('#bSound')) e.target.textContent = sound.toggle() ? 'Sound is on' : 'Sound is off'; });
+function guide() {
+  sheet(`<h2>Guide</h2><p>Take in amino acids and glucose until the cell has copied itself, then divide. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
+<h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr></table>
+<h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must get it from light or heat; if negative, the cell banks it as ATP. Water and hydrogen never run out.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${c.name}${c.id === 'aa' ? ' (as alanine)' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
+<h3>Staying alive</h3><p>Each complex has a temperature and pH it likes. The green bands on the gauges show where yours work. Sunlight fades with depth. White chimneys are hot and alkaline, black smokers are hotter and acidic.</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
+<div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
+}
+app.victory = () => {
+  const m = app.m; sound.play('win'); save(); const h = m.history, max = Math.max(...h.map(x => x.L), m.sp.ph.L);
+  sheet(`<canvas id="vic"></canvas><h2>Phagocytosis</h2><p><i>${esc(m.name)}</i> can fold its membrane around another cell. Swallowing something without digesting it is how mitochondria began, so the prokaryotic stage ends here.</p><div class="big3"><div><b>${m.gen}</b>${m.gen === 1 ? 'generation' : 'generations'}</div><div><b>${Math.max(1, Math.round(m.time / 60))}</b>minutes swimming</div><div><b>${m.g.items.length}</b>complexes</div></div><div class="lineage" title="Cell length by generation">${h.map(x => `<i style="height:${Math.round(x.L / max * 100)}%"></i>`).join('')}</div><p class="note">Cell length by generation, from ${h[0] ? h[0].L.toFixed(1) : m.sp.ph.L.toFixed(1)} to ${m.sp.ph.L.toFixed(1)} µm.</p><div class="row"><button class="go" data-close>Keep swimming and engulf</button><button data-new>New lineage</button></div>`, () => {});
+  portrait($('vic'), m.g, m.sp.hue, Math.min(620, innerWidth - 80), 190);
+};
+
+// ---------- saving
+function save() { if (!app.m || app.mode === 'title') return; try { localStorage.setItem(KEY, JSON.stringify(app.m.save())); } catch { /* private mode: play on without it */ } }
+function stored() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); keys.clear(); ptr.down = false; });
+
+// ---------- title
+let chosen = 'fermenter', hello = 0;
+function useGame(m) { app.m = m; app.water.bind(m.world); }
+function toTitle() {
+  app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
+  useGame(new Game({ start: 'phototroph', seed: 'aquarium', name: 'x' })); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
+}
+// A crowd of evolved species around one well-equipped cell, as the picture behind the title
+function showcase() {
+  const w = app.m.world, r = Rng(41); w.species = w.species.filter(s => s.kin); w.cells = []; for (let i = 0; i < 9; i++) { const s = w.addSpecies(5); for (let k = 0; k < 14; k++) mutate(s, r, w.climate(s.home.x, s.home.y), 5); }
+  w.balancePop(true); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length), X = 160, Y = 42;
+  l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
+  w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
+}
+function rename() { const s = STARTS.find(x => x.id === chosen); $('inName').value = speciesName(Rng(Date.now() + hello++), { methane: s.id === 'methanogen', light: s.id === 'phototroph', sulfur: s.id === 'sulfur', long: true }); }
+function cards() {
+  $('starts').innerHTML = STARTS.map(s => `<button role="radio" data-s="${s.id}" aria-checked="${s.id === chosen}"><canvas></canvas><b>${s.title}</b><em>${s.tag}</em><span>${s.blurb}</span></button>`).join('');
+  [...$('starts').children].forEach((b, k) => { const s = STARTS[k]; portrait(b.firstChild, { items: s.put.map(([i, f]) => (s.parts[i].type === 'micro' ? { p: s.parts[i], x: 0.25, y: 0.1 } : { p: s.parts[i], s: f })), wall: s.wall, extra: 0 }, s.hue, 200, 104); });
+  if ($('starts').scrollWidth > $('starts').clientWidth) { const b = $('starts').querySelector('[aria-checked=true]'); $('starts').scrollLeft = b.offsetLeft - $('starts').offsetLeft - 60; }
+}
+$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); chosen = b.dataset.s; for (const x of $('starts').children) x.setAttribute('aria-checked', x === b); rename(); });
+$('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = [...$('starts').children], n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+function begin(m) { useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); } }
+$('bStart').onclick = () => { sound.wake(); sound.play('split'); document.activeElement.blur(); begin(new Game({ start: chosen, seed: $('inSeed').value.trim() || 'pool', name: $('inName').value.trim() || 'Nameless microbe' })); save(); };
+$('bResume').onclick = () => { sound.wake(); let m = null; try { m = Game.load(stored()); } catch (e) { console.error(e); } if (m) { document.activeElement.blur(); begin(m); } else $('bResume').hidden = true; };
+$('bHelp').onclick = $('bHelp2').onclick = guide;
+
+// ---------- input
+const sc = $('scene');
+sc.addEventListener('pointerdown', e => { sound.wake(); ptr.x = e.clientX; ptr.y = e.clientY; if (e.button === 2) { if (app.mode === 'swim') secrete(); return; } ptr.down = true; sc.setPointerCapture(e.pointerId); if (e.pointerType === 'mouse') ptr.seen = app.t; });
+sc.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; if (e.pointerType === 'mouse') ptr.seen = app.t; }); for (const k of ['pointerup', 'pointercancel']) sc.addEventListener(k, () => { ptr.down = false; });
+sc.addEventListener('contextmenu', e => e.preventDefault()); sc.addEventListener('wheel', e => { e.preventDefault(); app.zoom = clamp(app.zoom * Math.exp(-e.deltaY * 0.001), 13, 74); }, { passive: false });
+const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.paused ? 'Play' : 'Pause'; }, faster = () => { app.speed = { 1: 2, 2: 4, 4: 1 }[app.speed]; $('bSpeed').textContent = app.speed + '×'; };
+$('bPause').onclick = pause; $('bSpeed').onclick = faster; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
+$('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); b.blur(); });
+for (const b of document.querySelectorAll('#hud button')) b.addEventListener('pointerup', () => b.blur());
+addEventListener('keydown', e => {
+  if (e.target.matches && e.target.matches('input')) { if (e.key === 'Enter') $('bStart').click(); return; } const k = e.key.toLowerCase(); sound.wake();
+  if (!$('modal').hidden) { if (k === 'escape' ) closeSheet(); return; }
+  if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.sel = null; app.ed.ghost = null; app.ed.pick = -1; app.ed.panel(); app.ed.tip(); } return; }
+  if (app.mode !== 'swim' || e.ctrlKey || e.metaKey || e.altKey) return; if ('wasd'.includes(k) || k.startsWith('arrow')) { keys.add(k); e.preventDefault(); } if (e.repeat) return;
+  if (k === ' ') { e.preventDefault(); if (!app.paused) secrete(); } if (k === 'tab' && app.m.sp.ph.sec.length > 1) { e.preventDefault(); app.agent++; } if (k === 'e' && !app.paused) attach(); if (k === 'q' && app.m.won && !app.paused) engulf(); if (k === 'r' && !app.paused) divide(); if (k === 'f') faster(); if (k === 'p') pause(); if (k === 'h') guide();
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { keys.clear(); ptr.down = false; }); addEventListener('resize', resize);
+
+// ---------- start
+app.ed = new Editor(app); resize();
+const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => (app.m && app.mode !== 'title' ? { save: app.m.save() } : {}));
+const boot = data => { toTitle(); if (data && data.save) { try { const m = Game.load(data.save); if (m) begin(m); } catch (e) { console.error(e); } } requestAnimationFrame(t => { prev = t; frame(t); }); };
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+if (location.hash === '#debug') window.app = app;
