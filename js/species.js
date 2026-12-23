@@ -3,10 +3,10 @@ import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost, swimSpeed } from './cell.js';
+import { express, fit, comfort, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
 
-// Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
-// transporters and the water allow, swimming whenever it can, as wild cells do.
+// Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
+// transporters and the water allow, swimming whenever it can, as wild cells do. t: seconds to copy itself.
 export function appraise(g, at) {
   const ph = express(g), v = cruise(ph, at);
   const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
@@ -25,7 +25,7 @@ export function appraise(g, at) {
   const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
   const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
   const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
-  return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
+  return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
 }
 
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
@@ -46,20 +46,13 @@ function randomPart(rng, at, ring, type, rx) {
   return makePart(type, o, rng);
 }
 
-function randomGenome(rng, at, ring) {
-  const items = [], add = (t, rx, n = 1) => { const p = randomPart(rng, at, ring, t, rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05);
-  add('enzyme', power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, rng.int(1, 3));
-  if (at.light > 0.35 && rng() < 0.7) add('enzyme', RX[at.c[IX.h2s] > 0.15 ? 'co2+h2o+h2s>glc+so4' : 'co2+h2o>glc+o2'], 2);
-  else if (rng() < 0.4) add('enzyme', at.c[IX.h2] > 0.12 ? RX['co2+h2>glc+h2o'] : null);
-  if (rng() < 0.55) add('enzyme', RX[rng() < 0.6 || at.c[IX.h2] < 0.12 ? 'glc+nh3>aa+h2o' : 'co2+h2+nh3>aa+h2o']);
-  if (rng() < 0.35) add('enzyme');
-  if (rng() < 0.72) add('movement', null, rng.int(1, 3));
-  if (rng() < 0.32) add('secretion');
-  if (rng() < 0.4) add('attachment', null, rng.int(1, 4));
-  if (rng() < 0.3) add('micro');
-  if (rng() < 0.25) add('plasmid');
-  return { items, wall: { type: rng.pick(ring > 2 ? Object.keys(WALLS) : ['peptidoglycan', 'peptidoglycan', 'peptidoglycan', 'glycoprotein']), nm: Math.round(rng.range(6, 46)) }, extra: 0 };
+// A bare cell like the protobiont: two enzymes in a thin wall. Anything more has to evolve.
+function simpleGenome(rng, at, ring) {
+  const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
+  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
+  add(power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, pair ? 2 : 1);
+  if (!pair) add(null, 1);
+  return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
 }
 
 let nextId = 1;
@@ -75,19 +68,19 @@ export function dress(sp, rng) {
   return sp;
 }
 
-export function newSpecies(rng, at, ring, home) {
-  let best = null, bs = -1;
+// worth(g): how well a genome should do, as learned from the pool
+export function newSpecies(rng, at, ring, home, worth) {
+  let best = null, bs = -Infinity;
   for (let i = 0; i < 26; i++) {
-    const g = randomGenome(rng, at, ring), a = appraise(g, at);
-    if (a.score > bs) { bs = a.score; best = g; }
+    const g = simpleGenome(rng, at, ring), s = worth(g);
+    if (s > bs) { bs = s; best = g; }
   }
-  return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0, fit: bs, age: 0 }, rng);
+  return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);
 }
 
 // A generation of selection on one species. Returns a sentence when something visible changed.
-export function mutate(sp, rng, at, ring) {
-  const cur = appraise(sp.g, at), now = cur.score;
-  let best = null, bs = now * 1.02, how = '';
+export function mutate(sp, rng, at, ring, worth) {
+  let best = null, bs = worth(sp.g), how = '';
   for (let i = 0; i < 14; i++) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
@@ -102,11 +95,19 @@ export function mutate(sp, rng, at, ring) {
       const d = Math.round(rng.range(-14, 16)); g.wall.nm = clamp(g.wall.nm + d, 4, 80); msg = (d < 0 ? 'thinned' : 'thickened') + ' its wall to ' + g.wall.nm + ' nm';
     } else if (ring > 1) { g.wall.type = rng.pick(Object.keys(WALLS)); msg = 'switched to a ' + WALLS[g.wall.type].name.toLowerCase() + ' wall'; }
     if (!g.items.some(x => x.p.type === 'enzyme') || !msg) continue;
-    const s = appraise(g, at).score * rng.range(0.92, 1.12);
+    const s = worth(g);
     if (s > bs) { bs = s; best = g; how = msg; }
   }
-  sp.age++;
   if (!best) return null;
-  sp.g = best; sp.fit = bs; dress(sp, rng);
+  sp.g = best; dress(sp, rng);
   return how;
+}
+
+// A daughter species: kin in name, colour and genome, a few steps of selection towards its own home.
+export function branch(sp, rng, at, ring, home, taken, worth) {
+  const genus = sp.name.split(' ')[0]; let name = sp.name;
+  for (let i = 0; i < 99 && taken.includes(name); i++) name = genus + ' ' + speciesName(rng).split(' ')[1];
+  const d = { id: nextId++, name, g: sp.g, hue: (sp.hue + rng.pick([-1, 1]) * rng.int(20, 50) + 360) % 360, home: { ...home, T: at.T, pH: at.pH }, nerve: clamp(sp.nerve + rng.norm() * 0.15), born: 0, deaths: 0, kills: 0 };
+  for (let i = 0; i < 4; i++) mutate(d, rng, at, ring, worth);
+  return dress(d, rng);
 }

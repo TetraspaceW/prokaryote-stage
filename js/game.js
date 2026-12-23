@@ -1,5 +1,5 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
-import { World } from './world.js';
+import { World, region } from './world.js';
 import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
@@ -80,8 +80,7 @@ export class Game {
   closeEditor() {
     this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
-    for (const c of [p, ...this.kin]) { c.hp = Math.max(c.hp, 1); c.hp = c.sp.ph.hpMax; c.atp = Math.max(c.atp, c.sp.ph.atpCap * 0.55); c.gAA = c.gGlc = c.grow = 0; for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], c.sp.ph.caps[i]); }
-    w.menace = Math.min(1, (this.gen - 1) * 0.2);
+    for (const c of [p, ...this.kin]) { c.hp = c.sp.ph.hpMax; c.atp = Math.max(c.atp, c.sp.ph.atpCap * 0.55); c.gAA = c.gGlc = c.grow = 0; for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], c.sp.ph.caps[i]); }
   }
 
   // --- editor transactions; every change can be undone until the cell is released
@@ -117,12 +116,12 @@ export class Game {
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
-    const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
+    const p = this.world.player, n = this.world.census(), G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
-      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })) })),
+      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
     };
   }
   static load(d) {
@@ -134,9 +133,9 @@ export class Game {
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
-    if (!old) for (const l of d.life) w.life.set(l.k, { ring: l.ring, list: l.list.map(s => dress({ ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) });
+    if (!old) for (const l of d.life) w.life.set(l.k, region({ ring: l.ring, sel: l.sel, list: l.list.map(s => dress({ pop: 12, ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));
-    w.populate(ringAt(m.gen - 1)); w.menace = Math.min(1, (m.gen - 1) * 0.2); w.eaten = d.eaten || 0;
+    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) { if (at) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; }
     m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;

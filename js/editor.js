@@ -55,8 +55,8 @@ export class Editor {
   // The water the draft is judged in: where the cell is, or a region picked on the map
   water() {
     const m = this.m, w = m.world, p = w.player;
-    if (!this.home) { const at = w.homeWater(p.x, p.y); this.home = { at, b: forecast(m.sp.g, at) }; } // the same water wild species are judged in
-    if (!this.base) { const s = this.plan; if (s) { const at = w.homeWater(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
+    if (!this.home) { const at = w.around(p.x, p.y); this.home = { at, b: forecast(m.sp.g, at) }; } // the world stands still while the editor is open
+    if (!this.base) { const s = this.plan; if (s) { const at = w.expect(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
     return this.base;
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }

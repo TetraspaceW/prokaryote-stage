@@ -246,7 +246,7 @@ export function newCell(sp, x, y, rng = Math.random) {
   st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
     sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
-    want: rng() * TAU, thrust: 0, phase: rng() * 9, age: 0, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), eff: 1,
+    want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1),
   };
 }
 
@@ -271,7 +271,7 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
 
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
 export function live(c, env, dt, o = {}) {
-  const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf * (o.uptake || 1);
+  const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
   const before = o.trace ? Float64Array.from(st) : null, atp0 = c.atp;
   for (let i = 0; i < NF; i++) {
     const ce = env.conc(i), cap = ph.caps[i];
@@ -279,7 +279,6 @@ export function live(c, env, dt, o = {}) {
     if (CHEM[i].gas || !ph.keep[i]) {
       const loose = Math.max(0, st[i] - ph.M[i]);
       d = 1.7 * (CHEM[i].quick || 1) * SA * (ce - loose / ph.cap) * dt;
-      if (ph.M[i] && st[i] < ph.M[i] && d < 0) d = 0;
     } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
     if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
@@ -297,7 +296,6 @@ export function live(c, env, dt, o = {}) {
     let block = 1, builds = false;
     for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
     let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
-    if (food && !builds && atpFull > 0.55) idle *= 0.4; // spare building blocks when energy is fine
     if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
     const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
@@ -317,7 +315,7 @@ export function live(c, env, dt, o = {}) {
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
   if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
-    const rate = dt / 45 * (o.growth || 1);
+    const rate = dt / 45;
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
     const sugar = Math.min(want - fat, Math.max(0, st[GLC] - ph.cap * 0.1)), g = fat + sugar;
