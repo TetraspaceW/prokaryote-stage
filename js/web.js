@@ -11,8 +11,16 @@ export const kid = (q, r) => q + ',' + r;
 const SPOTS = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]]; // where the starting organism's own complexes go
 const PATCH = 4.4; // how far apart patches of one kind are
 const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08 }, KINDS = Object.keys(SHARE);
-const HEAT = 15, ACID = 1.6; // how far apart two waters must be in °C and pH to count as one step different
+const HEAT = 15, ACID = 1.6; // °C and pH that matter about equally to a complex: one unit of difference between waters
+const KEEP = 0.85, STEP = 0.17; // how much of its neighbours' direction the drift keeps, and the size of its random steps, in those units
 const LIMIT = f => [Math.min(...BIOMES.map(f)), Math.max(...BIOMES.map(f))], [T0, T1] = LIMIT(b => b.T), [P0, P1] = LIMIT(b => b.pH);
+// Water a complex could be made for: at most ROOM units from some biome, or from the way between two biomes that are not too different
+const ROOM = 0.45, WAYS = BIOMES.flatMap((a, i) => BIOMES.slice(i + 1).map(b => [a.T / HEAT, a.pH / ACID, (b.T - a.T) / HEAT, (b.pH - a.pH) / ACID])).filter(([, , x, y]) => Math.hypot(x, y) < 2.45);
+function livable(x, y) {
+  let bd = 1e9, X = x, Y = y;
+  for (const [ax, ay, dx, dy] of WAYS) { const k = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)), px = ax + dx * k, py = ay + dy * k, d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; X = px; Y = py; } }
+  const k = Math.min(1, ROOM / (bd || 1)); return [clamp(X + (x - X) * k, T0 / HEAT, T1 / HEAT), clamp(Y + (y - Y) * k, P0 / ACID, P1 / ACID)];
+}
 const phagoOdds = ring => Math.min(0.1, 0.002 * Math.max(0, ring - 3) ** 2);
 
 class Web {
@@ -20,8 +28,14 @@ class Web {
     this.endless = true; this.seed = seed; this.start = start; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
     this.T = start.parts[0].T; this.pH = start.parts[0].pH; const rng = Rng(seed);
     if (rules < 5) this.wedges(rng);
+    else if (rules > 5) this.steps = new Map([['0,0', { x: this.T / HEAT, y: this.pH / ACID, vx: 0, vy: 0 }]]);
     else { const field = () => Array.from({ length: 14 }, () => { const a = rng() * TAU, k = TAU / rng.range(9, 26); return [Math.cos(a) * k, Math.sin(a) * k, rng() * TAU]; }); this.heat = field(); this.acid = field(); }
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
+  }
+  variety(R) { // the share of biomes whose water the drift comes to within so many rings
+    const left = new Set(BIOMES);
+    for (let q = -R; q <= R; q++) for (let r = Math.max(-R, -q - R); r <= Math.min(R, R - q); r++) { const s = this.step(q, r); for (const b of left) if (Math.hypot(s.x - b.T / HEAT, s.y - b.pH / ACID) < 0.7) left.delete(b); }
+    return 1 - left.size / BIOMES.length;
   }
   // Neighbouring tiles fall into patches of one kind, whose first member the others take after
   patch(q, r) {
@@ -34,10 +48,16 @@ class Web {
     if (!best.lead) { const r = Math.round(best.y * PATCH / 1.5), q = Math.round(best.x * PATCH / Math.sqrt(3) - r / 2); best.lead = makePart(best.type, this.climate(q, r, best.g), best.g); }
     return best;
   }
-  // Temperature and pH drift from tile to tile, further from home the further out, but never far from water that some biome really has
+  // Temperature and pH drift: each tile takes after the ones it grows out from, plus a small step that tends to carry on the way they were going
+  step(q, r) {
+    const id = kid(q, r); let s = this.steps.get(id); if (s) return s;
+    const ring = hexDist(q, r), g = Rng(hashStr(this.seed + '/step/' + id)), from = DIRS.map(([a, b]) => [q + a, r + b]).filter(n => hexDist(...n) < ring).map(n => this.step(...n)), mean = k => from.reduce((t, f) => t + f[k], 0) / from.length;
+    const x = mean('x'), y = mean('y'), [X, Y] = livable(x + mean('vx') * KEEP + g.norm() * STEP, y + mean('vy') * KEEP + g.norm() * STEP); s = { x: X, y: Y, vx: X - x, vy: Y - y };
+    this.steps.set(id, s); return s;
+  }
   climate(q, r, g) {
     const ring = hexDist(q, r); let T, pH;
-    if (this.ways) { const w = this.way(q, r), at = !w.home && g() < smooth(1, 5, ring) ? w.b : this; T = at.T + g.norm() * 4.5; pH = at.pH + g.norm() * 0.35; } else {
+    if (this.steps) { const s = this.step(q, r); T = s.x * HEAT; pH = s.y * ACID; } else if (this.ways) { const w = this.way(q, r), at = !w.home && g() < smooth(1, 5, ring) ? w.b : this; T = at.T + g.norm() * 4.5; pH = at.pH + g.norm() * 0.35; } else {
       const x = Math.sqrt(3) * (q + r / 2), y = 1.5 * r, far = Math.sqrt(Math.min(ring, 14)), drift = f => f.reduce((s, [a, b, c]) => s + Math.cos(a * x + b * y + c), 0) * Math.sqrt(2 / f.length) * far;
       T = this.T + drift(this.heat) * 7; pH = this.pH + drift(this.acid) * 0.7;
       const gap = b => Math.hypot((T - b.T) / HEAT, (pH - b.pH) / ACID), b = BIOMES.reduce((m, b) => (gap(b) < gap(m) ? b : m)), k = Math.min(1, 0.6 / (gap(b) || 1));
@@ -85,8 +105,9 @@ export function makeWeb(seedStr, start, rules) {
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;
+    if (rules > 5) s += w.variety(10);
     if (s > bestScore) { best = w; bestScore = s; }
-    if (s >= 6.99) break;
+    if (s >= (rules > 5 ? 7.99 : 6.99)) break;
   }
   return best;
 }
