@@ -31,10 +31,7 @@ export const START_TEXT = {
 export const HINTS = {
   // New, about 45 s in: a region is about 1 mm across, which takes a whole generation of straight swimming with one flagellum. The map is in the editor
   region: '',
-  // These are as they were, and now wrong or misleading: there is no surface, and the next region is most of a generation's swim away
-  photo: 'You eat light. Stay near the surface, and look for ammonia (blue).',
-  vent: 'The green bands show the heat and pH you can stand. Keep to the part of the plume that suits you.',
-  dive: 'Nitrate is near the surface, sulfide near the black smokers. Fill up on one, then swim to the other.',
+  // These are as they were, and now a little misleading: the next region is most of a generation's swim away
   hot: 'Too hot here: your complexes are unfolding. Swim somewhere cooler.',
   cold: 'Too cold here for your complexes. Find warmer water.',
 };
