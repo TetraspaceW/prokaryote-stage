@@ -337,16 +337,17 @@ export class World {
 
   // Between generations everyone else evolves too, each biome by itself.
   evolve(ring) {
-    const r = this.rng, news = [], first = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
+    const r = this.rng, news = [], first = [], came = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
     for (const s of this.wild()) s.pop = this.density(s, n);
     for (const k in this.share) {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
       const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = mutate(s, r, at, ring, this.worth(l, at, s)); if (how) news.push(item(s, how)); }
-      if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
+      if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); came.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
     for (const s of this.wild()) if (n[s.id] >= SPLIT_MIN && r() < n[s.id] / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + BIOME[d.home.k].name.toLowerCase() : ''))); }
-    this.gather(); LOST.did.clear(); news.unshift(...first);
+    this.gather(); for (const s of came) for (let i = Math.max(1, Math.round(s.pop * this.presence(s))); i > 0; i--) this.addCell(s); // even into full water, or they could never arrive
+    LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
     for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); c.gAA = Math.min(c.gAA, c.sp.ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, c.sp.ph.cost.glc * 0.9); c.grow = 0; }
     return this.log = news;
