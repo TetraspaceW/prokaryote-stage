@@ -1,0 +1,127 @@
+// Draws everything alive or solid in the pool on the 2D canvas above the water shader.
+import { Rng, TAU, clamp, lerp } from './util.js';
+import { CHEM, IX, NF } from './chem.js';
+import { AGENTS } from './parts.js';
+
+import { bodySprite, drawTails, shade, hsl } from './draw.js';
+import { W, H, GX, GY } from './world.js';
+
+const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
+// Same colour ramp as the shader, for rocks and maps
+export function waterColor(L, T, pH) {
+  const s = [[8, 34, 46], [19, 77, 88], [60, 143, 138], [168, 224, 196]];
+  let c = L < 0.14 ? mix(s[0], s[1], L / 0.14) : L < 0.45 ? mix(s[1], s[2], (L - 0.14) / 0.31) : mix(s[2], s[3], Math.min(1, (L - 0.45) / 0.5));
+  c = mix(c, [204, 77, 51], clamp((T - 40) / 60) * 0.62); c = mix(c, [107, 110, 41], clamp((6.4 - pH) / 2.6) * 0.38); return mix(c, [128, 102, 158], clamp((pH - 8.2) / 2.2) * 0.36);
+}
+
+function rockLook(w) {
+  if (w.looks) return w.looks;
+  const base = { rock: [92, 104, 112], quartz: [206, 188, 196], clay: [156, 116, 112], pyrite: [214, 176, 78] };
+  w.looks = w.solids.map(s => {
+    const r = Rng(Math.floor(s.seed * 1000)), n = 8 + Math.floor(s.r), pts = [];
+    for (let i = 0; i < n; i++) { const a = (i + r() * 0.5) / n * TAU, q = s.r * r.range(0.88, 1.07); pts.push([Math.cos(a) * q, Math.sin(a) * q]); }
+    const poly = (k, dx, dy, f) => { const p = new Path2D(); pts.forEach(([x, y], i) => { if (!f || f(x, y)) p.lineTo(x * k + dx, y * k + dy); else if (f) p.lineTo(x * 0.1 + dx, y * 0.1 + dy); }); p.closePath(); return p; };
+    let c = base[s.k], v = w.vents.find(v => Math.abs(v.x - s.x) < 22 && s.k === 'rock' && s.y > v.y - 6);
+    if (v) { const k = 1 - Math.abs(v.x - s.x) / 22; c = mix(c, v.k === 'alk' ? [226, 216, 200] : [120, 62, 44], k * 0.85); }
+    const L = clamp(w.light(clamp(s.x, 1, W - 1), clamp(s.y, 1, H - 1)) * 1.1 + 0.3), T = w.T(clamp(s.x, 1, W - 1), clamp(s.y, 1, H - 1)), deep = [14, 44, 56];
+    c = mix(deep, c, clamp(L + (T > 45 ? 0.15 : 0), 0.28, 1));
+    return { s, body: poly(1, 0, 0), lit: poly(0.8, -s.r * 0.08, -s.r * 0.12), top: poly(0.5, -s.r * 0.2, -s.r * 0.26), a: css(mix(c, deep, 0.4)), b: css(c), t: css(mix(c, [255, 250, 230], 0.24)), k: css(mix(c, [6, 20, 28], 0.8)), specks: Array.from({ length: 5 + s.r * 2 | 0 }, () => { const a = r() * TAU, d = Math.sqrt(r()) * s.r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r.range(0.06, 0.2)]; }) };
+  });
+  const p = new Path2D(); p.moveTo(-60, H + 200); p.lineTo(-60, w.floorY(0) + 2); for (let x = 0; x <= W; x += 1) p.lineTo(x, w.floorY(x) + 2.2); p.lineTo(W + 60, w.floorY(W) + 2); p.lineTo(W + 60, H + 200); p.closePath(); w.floorPath = p;
+  return w.looks;
+}
+
+export function paintMap(cv, w, marks) {
+  const c = cv.getContext('2d');
+  if (w.mapBase === undefined) {
+    const b = document.createElement('canvas'); b.width = GX; b.height = GY; const q = b.getContext('2d'), im = q.createImageData(GX, GY);
+    for (let k = 0; k < GX * GY; k++) { const col = waterColor(w.Lg[k], w.Tg[k], w.Pg[k]); im.data.set([col[0], col[1], col[2], 255], k * 4); }
+    q.putImageData(im, 0, 0); w.mapBase = b;
+  }
+  c.imageSmoothingEnabled = true; c.drawImage(w.mapBase, 0, 0, cv.width, cv.height);
+  const kx = cv.width / W, ky = cv.height / H;
+  c.fillStyle = 'rgb(9,26,34)'; c.beginPath(); c.moveTo(0, cv.height); for (let x = 0; x <= W; x += 0.8) c.lineTo(x * kx, w.floorY(x) * ky); c.lineTo(cv.width, cv.height); c.fill();
+  for (const m of marks) { c.beginPath(); c.arc(m.x * kx, m.y * ky, m.r, 0, TAU); c.fillStyle = m.c; c.fill(); if (m.o) { c.strokeStyle = m.o; c.lineWidth = m.r * 0.45; c.stroke(); } }
+}
+
+export class Scene {
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d'); }
+  // v = {x,y,ppu,cx,cy} in device pixels
+  sx(v, x) { return (x - v.x) * v.ppu + v.cx; }
+  sy(v, y) { return (y - v.y) * v.ppu + v.cy; }
+  backdrop(w) { const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.imageSmoothingEnabled = true; c.drawImage(w, 0, 0, this.cv.width, this.cv.height); }
+
+  pool(w, v, o) {
+    const c = this.c, cv = this.cv, p = v.ppu, see = (x, y, m) => { const a = this.sx(v, x), b = this.sy(v, y), q = m * p; return a > -q && b > -q && a < cv.width + q && b < cv.height + q; };
+    const um = () => c.setTransform(p, 0, 0, p, v.cx - v.x * p, v.cy - v.y * p);
+    um(); const looks = rockLook(w);
+    c.fillStyle = '#0a212b'; c.fill(w.floorPath);
+    for (const k of looks) if (see(k.s.x, k.s.y, k.s.r * 1.2)) {
+      c.save(); c.translate(k.s.x, k.s.y); c.lineJoin = 'round'; c.strokeStyle = k.k; c.lineWidth = 0.26; c.stroke(k.body); c.fillStyle = k.a; c.fill(k.body); c.fillStyle = k.b; c.fill(k.lit); c.fillStyle = k.t; c.fill(k.top);
+      c.fillStyle = k.k; c.globalAlpha = 0.28; c.beginPath(); for (const [x, y, r] of k.specks) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); c.restore();
+    }
+    for (const f of w.flakes) if (see(f.x, f.y, 3)) this.flake(f);
+    for (const q of w.puffs) if (see(q.x, q.y, q.r + 1)) this.puff(q);
+    const list = w.cells.filter(q => see(q.x, q.y, 5 + q.sp.ph.L)), me = w.player;
+    if (me && !me.dead && o.player !== false) list.push(me);
+    for (const q of list) this.cell(q, v, w, q === me, o);
+    um(); for (const e of w.fx) if (see(e.x, e.y, 6)) this.effect(e, o);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  flake(f) {
+    const c = this.c, r = 0.26 * Math.sqrt(f.m), sug = f.k === 'sugar', col = sug ? '#f3e6b4' : '#c9a5ee', g = Rng(Math.floor(f.seed * 1000));
+    c.save(); c.translate(f.x, f.y); c.rotate(f.a); c.lineJoin = c.lineCap = 'round';
+    if (sug) { // branching sugar chains
+      for (const [cl, w] of [[shade(col, -0.68), 0.24], [col, 0.14]]) { c.strokeStyle = cl; c.lineWidth = w; c.beginPath(); const q = Rng(Math.floor(f.seed * 1000)); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + q() * 0.6; c.moveTo(0, 0); const x = Math.cos(a) * r * 0.55, y = Math.sin(a) * r * 0.55; c.lineTo(x, y); for (const d of [-0.6, 0.55]) { c.moveTo(x, y); c.lineTo(x + Math.cos(a + d) * r * q.range(0.35, 0.6), y + Math.sin(a + d) * r * q.range(0.35, 0.6)); } } c.stroke(); }
+    } else { const L = Array.from({ length: 9 }, () => { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r * g.range(0.22, 0.38)]; }); for (const [cl, e] of [[shade(col, -0.68), 0.08], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x + q + e, y); c.arc(x, y, q + e, 0, TAU); } c.fill(); } c.fillStyle = shade(col, 0.4); c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x, y - q * 0.3); c.arc(x, y - q * 0.3, q * 0.36, 0, TAU); } c.fill(); }
+    c.restore();
+  }
+
+  puff(p) {
+    const c = this.c, col = AGENTS[p.agent].col, a = clamp(1 - p.t / p.life);
+    if (p.agent === 'slime') { c.globalAlpha = 0.3 * a; c.fillStyle = col; c.beginPath(); for (let i = 0; i <= 40; i++) { const t = i / 40 * TAU, r = p.r * (1 + 0.08 * Math.sin(t * 5 + p.t)); c.lineTo(p.x + Math.cos(t) * r, p.y + Math.sin(t) * r); } c.fill(); c.globalAlpha = 0.7 * a; c.strokeStyle = shade(col, 0.4); c.lineWidth = 0.07; c.stroke(); c.globalAlpha = 1; return; }
+    c.globalAlpha = 0.18 * a; c.fillStyle = col; c.beginPath(); c.arc(p.x, p.y, p.r, 0, TAU); c.fill(); c.globalAlpha = Math.min(1, a * 1.5);
+    const n = 26; for (const [cl, e] of [[shade(col, -0.7), 0.035], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (let i = 0; i < n; i++) { const t = i * 2.4 + p.t * (i % 2 ? 0.5 : -0.4), d = Math.sqrt((i + 0.5) / n) * p.r, x = p.x + Math.cos(t) * d, y = p.y + Math.sin(t) * d, r = 0.1 + e; c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); }
+    c.globalAlpha = 1;
+  }
+
+  cell(q, v, w, me, o) {
+    const c = this.c, p = v.ppu, s = bodySprite(q.sp, Math.min(6, Math.floor(q.grow * 6 + 1e-6)), p), x = this.sx(v, q.x), y = this.sy(v, q.y);
+    if (q.hold) { // a pilus pulled taut
+      let tx, ty; if (q.hold.cell) { tx = q.hold.cell.x; ty = q.hold.cell.y; } else { const k = w.solids[q.hold.solid], a = Math.atan2(q.y - k.y, q.x - k.x); tx = k.x + Math.cos(a) * k.r * 0.96; ty = k.y + Math.sin(a) * k.r * 0.96; }
+      c.setTransform(1, 0, 0, 1, 0, 0); c.lineCap = 'round'; for (const [cl, lw] of [['#4b2f12', 0.11], ['#ffb257', 0.06]]) { c.strokeStyle = cl; c.lineWidth = lw * p; c.beginPath(); for (const d of [-0.1, 0.1]) { c.moveTo(x + d * p, y); c.lineTo(this.sx(v, tx) + d * 2 * p, this.sy(v, ty)); } c.stroke(); }
+    }
+    if (me && o.halo) { c.setTransform(1, 0, 0, 1, x, y); c.rotate(q.dir); const a = (s.sh.l / 2 + s.sh.r + s.ww + 0.34) * p, b = (s.sh.r + s.ww + 0.34) * p; c.strokeStyle = 'rgba(240,249,238,.5)'; c.lineWidth = 0.05 * p; c.beginPath(); c.ellipse(0, 0, a, b, 0, 0, TAU); c.stroke(); }
+    const sc = q.sunk ? 1 - q.sunk * 0.55 : 1; c.setTransform(sc, 0, 0, sc, x, y); c.rotate(q.dir);
+    if (q.sunk) c.globalAlpha = 1 - q.sunk * 0.6;
+    c.save(); c.scale(p, p); drawTails(c, s, q.phase, q.thrust || 0); c.restore();
+    const iw = s.cv.width / s.res * p, ih = s.cv.height / s.res * p; c.drawImage(s.cv, -iw / 2, -ih / 2, iw, ih);
+    if (q.meal) { c.strokeStyle = 'rgba(240,249,238,.9)'; c.lineWidth = 0.12 * p; const R = (s.sh.r + 0.5 + q.meal.t * 0.3) * p; c.beginPath(); c.arc(0, 0, R, 0.4 - q.meal.t * 0.4, TAU - 0.4 + q.meal.t * 0.4); c.stroke(); }
+    if (q.flash > 0.05 || (q.hp < q.sp.ph.hpMax * 0.4)) { const f = Math.max(q.flash * 0.6, 0.22); c.globalAlpha = f; c.fillStyle = '#ff5140'; const h = s.sh.l / 2 * p, r = (s.sh.r + s.ww) * p; c.beginPath(); c.arc(h, 0, r, -Math.PI / 2, Math.PI / 2); c.arc(-h, 0, r, Math.PI / 2, -Math.PI / 2); c.fill(); }
+    c.globalAlpha = 1;
+    if (q.shield > 0) { c.globalAlpha = Math.min(0.5, q.shield * 0.12); c.strokeStyle = '#a5e8dc'; c.lineWidth = 0.22 * p; c.beginPath(); c.ellipse(0, 0, (s.sh.l / 2 + s.sh.r + s.ww + 0.25) * p, (s.sh.r + s.ww + 0.25) * p, 0, 0, TAU); c.stroke(); c.globalAlpha = 1; }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  effect(e, o) {
+    const c = this.c, k = clamp(e.t / 1.6);
+    if (e.kind === 'lyse' && k < 1) { const g = Rng(Math.floor(e.x * 100)); c.globalAlpha = 1 - k; for (let i = 0; i < 22; i++) { const a = g() * TAU, d = (0.3 + g() * 2.4) * Math.sqrt(k) * e.r * 0.6, r = 0.05 + g() * 0.1; c.fillStyle = i % 4 ? hsl(e.hue + (i % 3) * 25, 50, 66) : '#ffd84a'; c.beginPath(); c.arc(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, r, 0, TAU); c.fill(); } c.globalAlpha = 1; }
+    if (e.kind !== 'lyse' && k < 1) { c.globalAlpha = (1 - k) * 0.8; c.strokeStyle = e.kind === 'conj' ? '#ffe26b' : '#f0f9ee'; c.lineWidth = 0.12 * (1 - k); c.beginPath(); c.arc(e.x, e.y, 0.8 + k * 4, 0, TAU); c.stroke(); c.globalAlpha = 1; }
+  }
+
+  // Chemoreception: marks on a ring round the cell, pointing up the gradient of whatever it is short of
+  senses(w, v) {
+    const q = w.player, c = this.c, p = v.ppu, ph = q.sp.ph, R = (ph.L / 2 * (1 + q.grow * 0.5) + 1.15) * p, x = this.sx(v, q.x), y = this.sy(v, q.y); q.sense = q.sense || {};
+    let slot = 0;
+    for (const i of ph.use) {
+      if (i === IX.co2 || i >= NF) continue; const need = 1 - q.st[i] / ph.caps[i]; let bx = 0, by = 0, top = 0; const here = w.conc(i, q.x, q.y);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; for (const d of [7, 15]) { const u = clamp(q.x + Math.cos(a) * d, 0, W), z = clamp(q.y + Math.sin(a) * d, 0, H), n = Math.max(0, w.conc(i, u, z) - here); bx += Math.cos(a) * n / d; by += Math.sin(a) * n / d; top = Math.max(top, n); } }
+      const str = clamp(top * 2.4) * clamp(need * 1.6), S = q.sense[i] = q.sense[i] || { x: bx, y: by, s: 0 }; S.x += (bx - S.x) * 0.06; S.y += (by - S.y) * 0.06; S.s += (str - S.s) * 0.06;
+      if (S.s < 0.12) continue; const a = Math.atan2(S.y, S.x), rr = R + slot++ * 0.28 * p, z = (0.16 + 0.2 * S.s) * p;
+      c.setTransform(1, 0, 0, 1, x + Math.cos(a) * rr, y + Math.sin(a) * rr); c.rotate(a); c.lineJoin = 'round'; c.beginPath(); c.moveTo(z, 0); c.lineTo(-z * 0.5, z * 0.72); c.lineTo(-z * 0.15, 0); c.lineTo(-z * 0.5, -z * 0.72); c.closePath(); c.strokeStyle = '#0b2630'; c.lineWidth = z * 0.42; c.stroke(); c.fillStyle = CHEM[i].col; c.fill();
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+}

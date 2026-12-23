@@ -1,0 +1,197 @@
+// Cells and their parts, drawn like a molecular cross-section: flat colour, dark keyline, lumpy proteins.
+// Everything here works in micrometres; callers set the scale.
+import { Rng, TAU, clamp, lerp, smooth } from './util.js';
+import { CHEM } from './chem.js';
+import { WALLS, AGENTS, TYPES, rxOf } from './parts.js';
+import { shape, pack, rim, widthOf, radiusOf } from './cell.js';
+
+const INK = [12, 36, 45], PAPER = [255, 252, 238];
+const memo = new Map();
+const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+export function shade(c, k) {
+  const key = c + k; let v = memo.get(key);
+  if (!v) { const a = hex(c), b = k < 0 ? INK : PAPER, t = Math.abs(k); v = '#' + a.map((x, i) => Math.round(lerp(x, b[i], t)).toString(16).padStart(2, '0')).join(''); memo.set(key, v); }
+  return v;
+}
+export function hsl(h, s, l) {
+  h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+  const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return '#' + f(0) + f(8) + f(4);
+}
+const dot = (c, x, y, r) => { c.moveTo(x + r, y); c.arc(x, y, Math.max(0, r), 0, TAU); };
+
+// A protein: a clump of spheres sharing one outline
+function clump(c, list, col, ow = 0.018) {
+  c.fillStyle = shade(col, -0.72); c.beginPath(); for (const [x, y, r] of list) dot(c, x, y, r + ow); c.fill();
+  c.fillStyle = col; c.beginPath(); for (const [x, y, r] of list) dot(c, x, y, r); c.fill();
+  c.fillStyle = shade(col, 0.38); c.beginPath(); for (const [x, y, r] of list) dot(c, x + r * 0.22, y - r * 0.28, r * 0.46); c.fill();
+}
+
+export const partColor = p => p.type === 'enzyme' ? shade(CHEM[rxOf(p).mainP].col, -0.12) : p.type === 'secretion' ? AGENTS[p.agent].col : p.type === 'micro' ? CHEM[p.res].col : TYPES[p.type].col;
+
+// Rim parts: origin on the membrane, +x pointing out of the cell. wall = um of wall outside the membrane.
+export function drawRimPart(c, p, wall = 0.1, live = false) {
+  const r = Rng(p.seed), s = p.size, w = widthOf(p) / 2, col = partColor(p);
+  if (p.type === 'enzyme') {
+    const n = Math.max(2, Math.round(1 + s * 0.8)), L = [];
+    for (let i = 0; i < n; i++) { const y = (i - (n - 1) / 2) / n * w * 2, q = w / n * 1.05; L.push([0.045 + r() * 0.02, y, q], [-0.075 - r() * 0.03, y + r.range(-0.02, 0.02), q * r.range(0.9, 1.15)]); }
+    for (let i = 0; i < 1 + s * 0.6; i++) L.push([-0.15 - r() * 0.05 * s, r.range(-w, w) * 0.6, w * r.range(0.28, 0.44)]);
+    clump(c, L, col);
+    if (p.source === 'light') { const g = '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); }
+    if (p.source === 'heat') clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#f2603c', 0.012);
+    c.fillStyle = shade(col, -0.6); c.beginPath(); c.ellipse(-0.02, 0, 0.055, 0.018 + 0.006 * s, 0, 0, TAU); c.fill(); // the channel
+  } else if (p.type === 'movement') {
+    const b = '#8fb8c4', k = 0.75 + s * 0.13;
+    clump(c, [[-0.13, -0.05 * k, 0.05 * k], [-0.13, 0.05 * k, 0.05 * k], [-0.15, 0, 0.05 * k]], shade(b, -0.25));
+    c.lineCap = 'round';
+    for (const [x, h] of [[-0.06, 0.1], [0.02, 0.12], [0.06 + wall * 0.8, 0.085]]) { c.strokeStyle = shade(b, -0.72); c.lineWidth = 0.075; line(c, x, -h * k, x, h * k); c.strokeStyle = b; c.lineWidth = 0.04; line(c, x, -h * k, x, h * k); }
+    c.strokeStyle = shade(col, -0.72); c.lineWidth = 0.09; line(c, -0.08, 0, 0.12 + wall, 0); c.strokeStyle = col; c.lineWidth = 0.055; line(c, -0.08, 0, 0.12 + wall, 0);
+    if (!live) { c.save(); filament(c, p, 1, 0, 0.9, 0.12 + wall); c.restore(); }
+  } else if (p.type === 'secretion') {
+    const k = 0.8 + s * 0.1, b = '#d9c7e8';
+    clump(c, [[-0.17, 0, 0.075 * k], [-0.12, -0.075 * k, 0.05 * k], [-0.12, 0.075 * k, 0.05 * k]], col);
+    c.lineCap = 'round';
+    for (const [x, h] of [[-0.04, 0.12], [0.03, 0.135], [0.06 + wall * 0.7, 0.1]]) { c.strokeStyle = shade(b, -0.72); c.lineWidth = 0.085; line(c, x, -h * k, x, h * k); c.strokeStyle = b; c.lineWidth = 0.05; line(c, x, -h * k, x, h * k); }
+    c.strokeStyle = shade(b, -0.72); c.lineWidth = 0.09; line(c, 0, 0, 0.28 + wall, 0); c.strokeStyle = shade(b, 0.3); c.lineWidth = 0.05; line(c, 0, 0, 0.28 + wall, 0);
+    clump(c, [[0.31 + wall, 0, 0.035 + 0.01 * s]], col, 0.012);
+  } else if (p.type === 'attachment') {
+    c.lineCap = 'round';
+    clump(c, [[-0.05, -0.05, 0.05], [-0.05, 0.05, 0.05], [0.03, 0, 0.055]], shade(col, -0.18));
+    const n = p.kind === 'pilus' ? 1 : 5 + Math.round(s), L = p.kind === 'pilus' ? 0.45 + Math.min(5, p.reach) * 0.09 : 0.3 + Math.min(3, p.reach) * 0.14;
+    for (let i = 0; i < n; i++) {
+      const a = n > 1 ? (i / (n - 1) - 0.5) * 1.5 : r.range(-0.1, 0.1), l = L * r.range(0.85, 1.1), y0 = n > 1 ? (i / (n - 1) - 0.5) * w * 1.7 : 0;
+      const x1 = Math.cos(a * 0.55) * l + wall, y1 = y0 + Math.sin(a * 0.55) * l, b = r.range(-0.07, 0.07);
+      for (const [cl, lw] of [[shade(col, -0.72), 0.052], [col, 0.026]]) { c.strokeStyle = cl; c.lineWidth = lw; c.beginPath(); c.moveTo(0.02, y0 * 0.7); c.quadraticCurveTo(x1 * 0.5, (y0 + y1) / 2 + b, x1, y1); c.stroke(); }
+      if (p.kind === 'pilus') clump(c, [[x1, y1, 0.035]], shade(col, 0.2), 0.012);
+    }
+  }
+}
+const line = (c, x0, y0, x1, y1) => { c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+
+// Rotating helical filament, seen from the side. (ux,uy) is the way it leaves, trailing towards (bx,by).
+export function filament(c, p, ux, uy, scale = 1, x0 = 0, y0 = 0, phase = 0, bx = ux, by = uy, spread = 1) {
+  const arc = p.kind === 'archaellum', len = (arc ? 1.7 + p.size * 0.35 : 2.5 + p.size * 0.6) * scale, wl = arc ? 0.62 : 1.05, A = (arc ? 0.075 : 0.135) * spread, n = Math.ceil(len / 0.075);
+  let x = x0, y = y0; const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i * len / n, m = smooth(0, 0.9, u); let dx = lerp(ux, bx, m), dy = lerp(uy, by, m); const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+    if (i) { x += dx * len / n; y += dy * len / n; }
+    const o = A * smooth(0, 0.5, u) * Math.sin(u / wl * TAU - phase); pts.push(x - dy * o, y + dx * o);
+  }
+  const col = partColor(p); c.lineCap = c.lineJoin = 'round';
+  for (const [cl, w] of [[shade(col, -0.75), arc ? 0.07 : 0.095], [arc ? shade(col, 0.25) : col, arc ? 0.032 : 0.05]]) { c.strokeStyle = cl; c.lineWidth = w; c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.stroke(); }
+}
+
+export function drawInner(c, p) {
+  const r = radiusOf(p), g = Rng(p.seed), col = partColor(p);
+  if (p.type === 'micro') {
+    const pt = (k, q) => [Math.cos(k * TAU / 6 + 0.26) * q, Math.sin(k * TAU / 6 + 0.26) * q], hexa = q => { c.beginPath(); for (let k = 0; k < 6; k++) c.lineTo(...pt(k, q)); c.closePath(); };
+    c.lineJoin = 'round'; hexa(r); c.fillStyle = shade(col, -0.35); c.fill(); c.strokeStyle = shade(col, -0.75); c.lineWidth = 0.06; c.stroke(); c.strokeStyle = shade(col, 0.15); c.lineWidth = 0.028; c.stroke();
+    c.fillStyle = shade(col, 0.1); c.beginPath(); for (let k = 0; k < 26 * r * 5; k++) { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.74; dot(c, Math.cos(a) * d, Math.sin(a) * d, 0.021); } c.fill();
+    c.strokeStyle = shade(col, 0.45); c.globalAlpha = 0.5; c.lineWidth = 0.012; for (let k = 0; k < 6; k += 2) line(c, 0, 0, ...pt(k, r * 0.94)); c.globalAlpha = 1;
+  } else if (p.type === 'plasmid') ring(c, 0, 0, r * 0.82, 5, r * 0.2, col, 0.05);
+}
+function ring(c, x, y, R, k, amp, col, w, ph = 0) {
+  c.lineJoin = 'round';
+  c.beginPath(); for (let i = 0; i <= 90; i++) { const a = i / 90 * TAU, q = R + Math.sin(a * k + ph) * amp; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath();
+  c.strokeStyle = shade(col, -0.72); c.lineWidth = w; c.stroke(); c.strokeStyle = col; c.lineWidth = w * 0.52; c.stroke();
+}
+
+function capsule(c, sh, off) { const r = Math.max(0.01, sh.r + off), h = sh.l / 2; c.beginPath(); c.arc(h, 0, r, -Math.PI / 2, Math.PI / 2); c.arc(-h, 0, r, Math.PI / 2, -Math.PI / 2); c.closePath(); }
+export const wallW = nm => 0.02 + nm * 0.0036;
+
+// The whole body except moving filaments. grow 0..1 shows the copy being built.
+export function drawBody(c, g, hue, grow = 0, o = {}) {
+  const sh = shape(g, grow), extra = [];
+  if (grow > 0) { const n = Math.floor(grow * g.items.length + 1e-6); for (let i = 0; i < n; i++) { const it = g.items[i]; extra.push(it.s !== undefined ? { p: it.p, s: (it.s + 0.5) % 1, copy: 1 } : { p: it.p, x: -(it.x || 0) - 0.3, y: -(it.y || 0), copy: 1 }); } }
+  const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = WALLS[g.wall.type], rng = Rng(77 + Math.round(hue));
+  const px = o.px || 0.03, fine = px < 0.02; // um per pixel decides how much detail is worth drawing
+  // wall
+  capsule(c, sh, 0.05 + ww); c.fillStyle = W.col; c.fill(); c.strokeStyle = shade(W.dark, -0.55); c.lineWidth = 0.035; c.stroke();
+  c.lineCap = 'round';
+  const n = Math.round(sh.P / (fine ? 0.055 : 0.12)), layers = Math.max(1, Math.round(ww / 0.05));
+  if (g.wall.type === 'glycoprotein') {
+    c.fillStyle = W.dark; c.beginPath(); const m = Math.round(sh.P / 0.1);
+    for (let j = 0; j < layers; j += 1) for (let i = 0; i < m; i++) { const q = rim(sh, (i + (j % 2) * 0.5) / m, 0.075 + (j + 0.4) * ww / layers); dot(c, q.x, q.y, 0.02); } c.fill();
+  } else {
+    c.strokeStyle = W.dark; c.lineWidth = g.wall.type === 'polysaccharide' ? 0.016 : 0.014; c.beginPath();
+    for (let j = 0; j < layers; j++) for (let i = 0; i < n; i++) {
+      const s = (i + rng() * 0.8) / n, a = rim(sh, s, 0.065 + (j + rng() * 0.7) * ww / layers);
+      if (g.wall.type === 'polysaccharide') { const b = rim(sh, s + 1.5 / n, 0.065 + (j + rng()) * ww / layers), m = rim(sh, s + 0.7 / n, 0.06 + (j + 0.5 + rng() * 0.6) * ww / layers); c.moveTo(a.x, a.y); c.quadraticCurveTo(m.x, m.y, b.x, b.y); }
+      else { const b = i % 3 ? rim(sh, s + 0.9 / n, 0.065 + (j + rng() * 0.8) * ww / layers) : rim(sh, s, 0.065 + Math.min(1, (j + 1) / layers) * ww); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); }
+    }
+    c.stroke();
+  }
+  // cytoplasm
+  const cyt = hsl(hue, 46, 80);
+  capsule(c, sh, 0); c.fillStyle = cyt; c.fill();
+  c.save(); capsule(c, sh, -0.03); c.clip();
+  const lobes = k.lobes;
+  c.fillStyle = hsl(hue, 52, 88); c.beginPath(); for (const b of lobes) dot(c, b.x, b.y, b.r * 1.06); c.fill();
+  // crowding: ribosomes and small proteins
+  const area = Math.PI * sh.r ** 2 + 2 * sh.r * sh.l, N = Math.round(area * (fine ? 82 : 46)), rib = [], prot = [];
+  for (let i = 0; i < N; i++) {
+    const x = rng.range(-sh.l / 2 - sh.r, sh.l / 2 + sh.r), y = rng.range(-sh.r, sh.r), hx = clamp(x, -sh.l / 2, sh.l / 2);
+    if (Math.hypot(x - hx, y) > sh.r - 0.05) continue;
+    if (lobes.some(b => Math.hypot(b.x - x, b.y - y) < b.r * 0.92) && rng() < 0.86) continue;
+    (rng() < 0.42 ? rib : prot).push([x, y, rng.range(0.026, 0.045)]);
+  }
+  const small = (L, col) => { if (fine) return clump(c, L, col, 0.009); c.fillStyle = shade(col, -0.5); c.beginPath(); for (const q of L) dot(c, q[0], q[1], q[2] + 0.012); c.fill(); c.fillStyle = col; c.beginPath(); for (const q of L) dot(c, q[0], q[1], q[2]); c.fill(); };
+  small(prot, hsl(hue + 12, 46, 62)); small(rib.flatMap(q => [q, [q[0] + q[2] * 1.1, q[1] + q[2] * 0.7, q[2] * 0.72]]), hsl(hue + 52, 36, 54));
+  // DNA
+  lobes.forEach((b, i) => { ring(c, b.x, b.y, b.r * 0.52, 7, b.r * 0.4, '#ffd84a', 0.036, i * 1.7); ring(c, b.x, b.y, b.r * 0.46, 5, b.r * 0.32, '#ffc02e', 0.03, i + 1); });
+  if (lobes.length > 1) { c.strokeStyle = '#ffd84a'; c.lineWidth = 0.022; c.beginPath(); lobes.forEach((b, i) => (i ? c.lineTo(b.x, b.y) : c.moveTo(b.x, b.y))); c.stroke(); }
+  c.restore();
+  for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p); c.restore(); }
+  // membrane: two leaflets of lipid
+  const lip = '#f3e3b0', key = '#23454d';
+  capsule(c, sh, 0); c.strokeStyle = key; c.lineWidth = 0.115; c.stroke(); c.strokeStyle = shade(lip, -0.28); c.lineWidth = 0.085; c.stroke();
+  if (fine) {
+    c.fillStyle = lip; c.beginPath(); const m = Math.round(sh.P / 0.036); for (let i = 0; i < m; i++) { const a = rim(sh, i / m, 0.032), b = rim(sh, (i + 0.5) / m, -0.032); dot(c, a.x, a.y, 0.0165); dot(c, b.x, b.y, 0.0155); } c.fill();
+  } else { c.strokeStyle = lip; c.lineWidth = 0.022; capsule(c, sh, 0.03); c.stroke(); capsule(c, sh, -0.03); c.stroke(); }
+  for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }
+  if (grow > 0.8) { // the septum closes in from both sides
+    const d = (grow - 0.8) * 5 * sh.r * 0.8; c.fillStyle = W.col; c.strokeStyle = key; c.lineWidth = 0.03;
+    for (const s of [1, -1]) { c.beginPath(); c.moveTo(-0.11, s * (sh.r + 0.06)); c.quadraticCurveTo(-0.02, s * (sh.r - d * 0.6), 0, s * (sh.r - d)); c.quadraticCurveTo(0.02, s * (sh.r - d * 0.6), 0.11, s * (sh.r + 0.06)); c.closePath(); c.fill(); c.stroke(); }
+  }
+  return { sh, k, ww };
+}
+
+// ---- sprites: rigid bodies are cached per genome, growth stage and zoom
+const cache = new Map(); let stamp = 0;
+export function bodySprite(sp, stage, ppu) {
+  const bucket = Math.round(Math.log(ppu) / Math.log(1.22)), res = Math.pow(1.22, bucket), key = sp.id + '/' + stage + '/' + bucket;
+  let s = cache.get(key);
+  if (!s || s.ph !== sp.ph) {
+    const grow = stage / 6, sh = shape(sp.g, grow), pad = 1.15 + wallW(sp.g.wall.nm), w = (sh.l + 2 * sh.r + 2 * pad) * res, h = (2 * sh.r + 2 * pad) * res;
+    const cv = document.createElement('canvas'); cv.width = Math.ceil(w); cv.height = Math.ceil(h);
+    const c = cv.getContext('2d'); c.translate(cv.width / 2, cv.height / 2); c.scale(res, res);
+    const d = drawBody(c, sp.g, sp.hue, grow, { px: 1 / res });
+    s = { cv, res, ph: sp.ph, sh: d.sh, ww: d.ww, tails: d.k.rim.filter(a => a.it.p.type === 'movement').map(a => ({ p: a.it.p, q: rim(d.sh, a.s, 0.12 + d.ww) })), pili: d.k.rim.filter(a => a.it.p.type === 'attachment').map(a => ({ p: a.it.p, q: rim(d.sh, a.s, 0.1 + d.ww) })) };
+    cache.set(key, s);
+    if (cache.size > 90) { const old = [...cache.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, 30); old.forEach(e => cache.delete(e[0])); }
+  }
+  s.used = ++stamp; return s;
+}
+export const dropSprites = id => { for (const k of cache.keys()) if (k.startsWith(id + '/')) cache.delete(k); };
+
+export function drawTails(c, s, phase, thrust, alpha = 1) {
+  s.tails.forEach((t, i) => { filament(c, t.p, t.q.nx, t.q.ny, 1, t.q.x, t.q.y, phase + i * 0.9, -1, t.q.y * 0.35 * (1 - thrust * 0.7), 0.7 + 0.3 * thrust); });
+}
+
+// Whole part as an icon: a patch of membrane, or the free body
+export function drawIcon(c, p, size) {
+  c.save(); c.translate(size / 2, size / 2); c.lineCap = 'round';
+  if (p.type === 'phago') { phagoIcon(c, size); c.restore(); return; }
+  if (TYPES[p.type].cat === 'internal') { const k = size * 0.36 / radiusOf(p); c.scale(k, k); drawInner(c, p); }
+  else {
+    const k = size / 1.02 * (p.type === 'enzyme' ? 1.12 : 0.86); c.rotate(-Math.PI / 2); c.scale(k, k); c.translate(p.type === 'enzyme' ? 0.03 : -0.24, 0);
+    c.strokeStyle = '#23454d'; c.lineWidth = 0.115; line(c, 0, -0.34, 0, 0.34); c.strokeStyle = '#d8c58f'; c.lineWidth = 0.085; line(c, 0, -0.34, 0, 0.34);
+    c.fillStyle = '#f3e3b0'; c.beginPath(); for (let i = 0; i < 18; i++) { dot(c, 0.032, -0.33 + i * 0.039, 0.0165); dot(c, -0.032, -0.31 + i * 0.037, 0.0155); } c.fill();
+    if (p.type === 'movement') { drawRimPart(c, p, 0.02, true); filament(c, p, 1, 0, 0.2, 0.14); } else drawRimPart(c, p, 0.02);
+  }
+  c.restore();
+}
+function phagoIcon(c, s) {
+  const r = s * 0.34; c.lineWidth = s * 0.13; c.strokeStyle = '#0c242d'; c.beginPath(); c.arc(0, 0, r, 0.55, TAU - 0.55); c.stroke(); c.lineWidth = s * 0.075; c.strokeStyle = '#ffffff'; c.stroke();
+  c.fillStyle = '#ff7f5f'; c.beginPath(); c.arc(s * 0.1, 0, s * 0.11, 0, TAU); c.fill();
+}

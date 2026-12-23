@@ -1,0 +1,92 @@
+// The water: one full-screen shader fed by the simulation's own fields, so what you see is what is there.
+import { CHEM, NF } from './chem.js';
+import { GX, GY, W, H } from './world.js';
+
+const VS = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
+const FS = `precision highp float;
+uniform vec2 res,cam;uniform float ppu,time,calm,dim;uniform sampler2D env,food;uniform vec4 vent[4];
+float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n+3.7));}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.1;a*=.5;}return s;}
+vec3 ramp(float l){vec3 a=vec3(.030,.135,.180),b=vec3(.075,.300,.345),c=vec3(.235,.560,.540),d=vec3(.660,.880,.770);
+ return l<.14?mix(a,b,l/.14):l<.45?mix(b,c,(l-.14)/.31):mix(c,d,min(1.,(l-.45)/.5));}
+void main(){
+ vec2 w=cam+(gl_FragCoord.xy*vec2(1.,-1.)+vec2(-.5,.5)*res)/ppu;
+ vec2 wp=w+vec2(vn(w*.16+time*.05),vn(w*.16+9.-time*.04))*4.-2.;
+ vec2 uv=wp/vec2(${W}.,${H}.);
+ vec4 e=texture2D(env,w/vec2(${W}.,${H}.));vec4 f=texture2D(food,uv);
+ float T=e.r*130.,pH=e.g*14.,L=e.b;
+ float n=fbm(w*.07+vec2(time*.02,0.)),n2=fbm(w*.31+vec2(-time*.03,time*.02));
+ vec3 c=ramp(clamp(L+(n-.5)*.16*(.25+L),0.,1.));
+ float hot=smoothstep(40.,100.,T+(n2-.5)*10.);
+ c=mix(c,vec3(.80,.30,.20),hot*.62);
+ c=mix(c,vec3(.42,.43,.16),(1.-smoothstep(3.8,6.4,pH))*.38*(1.-hot*.6));
+ c=mix(c,vec3(.50,.40,.62),smoothstep(8.2,10.4,pH)*.36*(1.-hot*.5));
+ float ray=vn(vec2(w.x*.11+w.y*.045+time*.05,time*.06))*vn(vec2(w.x*.035+w.y*.014-time*.03,3.));
+ c+=vec3(.95,1.,.78)*smoothstep(.22,.75,ray)*L*L*.42;
+ for(int i=0;i<4;i++){vec2 d=w-vent[i].xy;float up=-d.y+3.;if(up>0.&&up<95.){float wd=2.2+up*.17;float m=(vn(vec2(d.x*.2,up*.12-time*.9))-.5)*up*.16;
+  float s=exp(-(d.x+m)*(d.x+m)/(wd*wd))*(1.-up/95.)*smoothstep(0.,3.,up)*(.35+1.1*fbm(vec2(w.x*.4,w.y*.28+time*1.7)))*min(1.,vent[i].w*1.3);
+  c=mix(c,vent[i].z>0.?vec3(.90,.88,.86):vec3(.075,.06,.065),clamp(s,0.,.78));}}
+ float A=f.a*1.6;vec3 fc=f.a>.004?f.rgb/max(f.a,.004):vec3(1.);
+ float d=A*(.45+1.15*n2);
+ c=mix(c,mix(c,fc,.8),smoothstep(.05,.95,d)*.62);
+ // dissolved molecules, denser where there is more to eat
+ for(int k=0;k<2;k++){float g=k==0?.62:.41;vec2 q=w/g+float(k)*17.3;vec2 id=floor(q);vec2 r=h2(id+float(k)*31.);
+  vec2 j=.5+.3*(r-.5)+(calm>.5?vec2(0.):.06*vec2(sin(time*(1.5+r.x*3.)+r.y*40.),cos(time*(1.3+r.y*3.)+r.x*40.)));
+  float R=(k==0?.15:.14)*(.65+.6*r.y),dd=length(fract(q)-j),pxl=1.4/(ppu*g);
+  float Ad=texture2D(food,(id+j-float(k)*17.3)*g/vec2(${W}.,${H}.)).a*1.6;
+  float on=step(fract(r.x*7.13+r.y*3.1),Ad*.62+.012)*(1.-dim*1.5);
+  c=mix(c,c*.42,on*(1.-smoothstep(R+.015,R+.05+pxl,dd))*.55);c=mix(c,mix(fc,vec3(1.),.22),on*(1.-smoothstep(R-pxl-.03,R,dd))*.92);}
+ vec2 v=(gl_FragCoord.xy/res-.5);c*=1.-dot(v,v)*.42;
+ c=mix(c,vec3(.035,.115,.145),dim);
+ gl_FragColor=vec4(c,1.);}`;
+
+export class Water {
+  constructor(canvas) {
+    this.cv = canvas; this.food = new Uint8Array(GX * GY * 4); this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false);
+    this.cols = CHEM.slice(0, NF).map(c => [1, 3, 5].map(i => parseInt(c.col.slice(i, i + 2), 16)));
+    const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+    if (!gl) { this.c2 = canvas.getContext('2d'); return; }
+    this.setup();
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
+    canvas.addEventListener('webglcontextrestored', () => { this.setup(); this.lost = false; if (this.world) this.bind(this.world); });
+  }
+  setup() {
+    const gl = this.gl, mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+    const p = this.p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const a = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    this.u = {}; for (const k of ['res', 'cam', 'ppu', 'time', 'calm', 'dim', 'env', 'food', 'vent']) this.u[k] = gl.getUniformLocation(p, k);
+    this.tex = [0, 1].map(i => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; });
+    gl.uniform1i(this.u.env, 0); gl.uniform1i(this.u.food, 1);
+  }
+  upload(i, data) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GX, GY, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
+  bind(world) {
+    this.world = world;
+    for (let k = 0; k < GX * GY; k++) { this.env[k * 4] = Math.min(255, world.Tg[k] / 130 * 255); this.env[k * 4 + 1] = world.Pg[k] / 14 * 255; this.env[k * 4 + 2] = world.Lg[k] * 255; this.env[k * 4 + 3] = 255; }
+    this.refresh(); if (this.gl) this.upload(0, this.env);
+  }
+  // Tint = the compounds currently being sensed, weighted by concentration (alpha premultiplied)
+  refresh() {
+    const w = this.world, F = this.food, on = this.cols.map((c, i) => [i, c]).filter(([i]) => this.show[i]);
+    for (let k = 0; k < GX * GY; k++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (const [i, c] of on) { const base = CHEM[i].gas ? 0.3 : 0.06, v = Math.max(0, w.F[i][k] - base) * (CHEM[i].gas ? 0.7 : 1); r += c[0] * v; g += c[1] * v; b += c[2] * v; a += v; }
+      const m = a > 1.5 ? 1.5 / a : 1; F[k * 4] = r * m / 1.6; F[k * 4 + 1] = g * m / 1.6; F[k * 4 + 2] = b * m / 1.6; F[k * 4 + 3] = a * m * 255 / 1.6;
+    }
+    if (this.gl && !this.lost) this.upload(1, F);
+  }
+  draw(cam, ppu, time, dim = 0, calm = false) {
+    const w = this.world; if (!w || this.lost) return;
+    if (!this.gl) return this.flat(cam, ppu, dim);
+    const gl = this.gl, u = this.u, cv = this.cv;
+    gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(u.res, cv.width, cv.height); gl.uniform2f(u.cam, cam.x, cam.y); gl.uniform1f(u.ppu, ppu); gl.uniform1f(u.time, time % 3000); gl.uniform1f(u.dim, dim); gl.uniform1f(u.calm, calm ? 1 : 0);
+    gl.uniform4fv(u.vent, w.vents.flatMap(v => [v.x, v.y, v.k === 'alk' ? 1 : -1, v.T / 98])); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  flat(cam, ppu, dim) { // no WebGL: a plain gradient of the same light
+    const c = this.c2, cv = this.cv, w = this.world, g = c.createLinearGradient(0, 0, 0, cv.height), at = y => { const L = Math.exp(-3.3 * Math.max(0, y) / H) * (1 - dim); return `rgb(${20 + 130 * L | 0},${60 + 150 * L | 0},${72 + 120 * L | 0})`; };
+    for (let i = 0; i <= 4; i++) g.addColorStop(i / 4, at(cam.y + (i / 4 - 0.5) * cv.height / ppu)); c.fillStyle = g; c.fillRect(0, 0, cv.width, cv.height);
+    const s = 2.5 * ppu; for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { const k = (j * GX + i) * 4, x = (i * 2.5 - cam.x) * ppu + cv.width / 2, y = (j * 2.5 - cam.y) * ppu + cv.height / 2; if (x < -s || y < -s || x > cv.width || y > cv.height || this.food[k + 3] < 12) continue; const a = this.food[k + 3] / 255; c.fillStyle = `rgba(${this.food[k] / a | 0},${this.food[k + 1] / a | 0},${this.food[k + 2] / a | 0},${a * 0.6})`; c.fillRect(x, y, s + 1, s + 1); }
+  }
+}

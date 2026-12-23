@@ -1,0 +1,139 @@
+// Campaign state: generations, mutation points, the editor's transactions, saving.
+import { World, W, H } from './world.js';
+import { STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, makeWeb, unlockCost, placeCost } from './parts.js';
+import { express, newCell, comfort, nucleoidMin, AA, GLC } from './cell.js';
+import { dress, setNextId } from './species.js';
+import { IX } from './chem.js';
+
+export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
+const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
+
+export class Game {
+  constructor(o) {
+    const s = STARTS.find(x => x.id === o.start) || STARTS[0];
+    this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
+    this.web = makeWeb(o.seed + s.id, s); this.startTiles = Object.keys(this.web.unlocked).length;
+    this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {};
+    const ids = Object.keys(this.web.unlocked);
+    this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tiles[ids[i]].part, x: 0.25, y: 0.1 } : { p: this.web.tiles[ids[i]].part, s: f })), wall: { ...s.wall }, extra: 0 };
+    this.world = new World(o.seed + s.id);
+    this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: 0, y: 0, T: s.parts[0].T, pH: s.parts[0].pH, k: -1 }, born: 0, deaths: 0, kills: 0 };
+    this.world.species.push(this.sp);
+    if (!o.bare) { this.world.populate(0); this.spawn(this.startSpot(), true); }
+  }
+  startSpot() {
+    const s = this.start, w = this.world;
+    if (s.at === 'alk') { const v = w.vents.find(v => v.k === 'alk'); return [v.x + 9, v.y - 7]; }
+    return [(w.flip ? 1 - s.at[0] : s.at[0]) * W, s.at[1] * H];
+  }
+  // Nearest open, comfortable water to a point
+  settle([x, y]) {
+    const w = this.world; let best = [x, y], bs = -1e9;
+    for (let r = 0; r < 40; r += 4) for (let a = 0; a < 12; a++) {
+      const px = x + Math.cos(a * 0.524) * r, py = y + Math.sin(a * 0.524) * r;
+      if (px < 5 || px > W - 5 || py < 5 || py > w.floorY(px) - 4 || w.solids.some(s => Math.hypot(s.x - px, s.y - py) < s.r + 2.5)) continue;
+      const v = Math.min(0.8, comfort(this.sp.ph, w.T(px, py), w.pH(px, py))) * 3 - r * 0.02; if (v > bs) { bs = v; best = [px, py]; }
+    }
+    return best;
+  }
+  spawn(at, fresh) {
+    const w = this.world, [x, y] = this.settle(at), c = newCell(this.sp, x, y);
+    w.player = c; c.dir = c.want = 0; c.thrust = 0;
+    if (fresh) { // something to eat within sight
+      w.pour({ i: GLC, x: x + 9, y: y - 3, r: 6 }, 90); w.pour({ i: AA, x: x - 6, y: y + 6, r: 6 }, 90);
+      for (const o of w.cells) if (Math.hypot(o.x - x, o.y - y) < 12) { const p = w.spotFor(o.sp, true); if (p) { o.x = p[0]; o.y = p[1]; } }
+      if (c.sp.ph.M[IX.no3]) c.st[IX.no3] = c.sp.ph.caps[IX.no3] * 0.8;
+      for (let k = 0; k < 2; k++) { const q = newCell(this.sp, x - 4 + k * 9, y - 4 + k * 7); w.cells.push(q); }
+    }
+    return c;
+  }
+  get ring() { return Math.max(0, ...Object.keys(this.web.unlocked).map(k => this.web.tiles[k].ring)); }
+  get unlockedCount() { return Object.keys(this.web.unlocked).length - this.startTiles; }
+  get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
+  get kin() { return this.world.cells.filter(c => c.sp === this.sp && !c.dead); }
+
+  // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
+  rebirth() {
+    const w = this.world, p = w.player, k = this.kin.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    this.deaths++;
+    if (k) { w.cells = w.cells.filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; return 'sister'; }
+    this.spawn(this.lastBirth || this.startSpot()); return 'spore';
+  }
+
+  divide() {
+    const w = this.world, p = w.player; if (p.grow < 1 || this.phase !== 'swim') return false;
+    if (p.hold) p.hold = null;
+    w.cells.push(w.divide(p));
+    this.lastBirth = [p.x, p.y]; this.sp.born++;
+    this.history.push({ gen: this.gen, V: this.sp.ph.V, L: this.sp.ph.L, n: this.g.items.length, cx: this.sp.ph.cx });
+    this.gained = MP_GEN + this.sp.ph.mpBonus + Object.keys(w.conj).length * CONJ_MP; this.conjN = Object.keys(w.conj).length;
+    this.mp += this.gained; w.conj = {};
+    this.news = w.evolve(1 + Math.floor(this.gen * 0.6));
+    this.openEditor(); return true;
+  }
+  openEditor() { this.phase = 'editor'; this.undoStack = []; this.redoStack = []; this.g = cloneG(this.sp.g); this.placedNow = new Set(); }
+  closeEditor() {
+    this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
+    this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
+    for (const c of [p, ...this.kin]) { c.hp = Math.max(c.hp, 1); c.hp = c.sp.ph.hpMax; c.atp = Math.max(c.atp, c.sp.ph.atpCap * 0.55); c.gAA = c.gGlc = c.grow = 0; for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], c.sp.ph.caps[i]); }
+    w.menace = Math.min(1, (this.gen - 1) * 0.2);
+  }
+
+  // --- editor transactions; every change can be undone until the cell is released
+  mark() { this.undoStack.push(this.snap()); this.redoStack = []; if (this.undoStack.length > 80) this.undoStack.shift(); }
+  snap() { return { g: cloneG(this.g), mp: this.mp, un: { ...this.web.unlocked }, spent: this.spent, placed: new Set(this.placedNow) }; }
+  restore(s) { this.g = s.g; this.mp = s.mp; this.web.unlocked = s.un; this.spent = s.spent; this.placedNow = s.placed; }
+  undo() { if (!this.undoStack.length) return false; this.redoStack.push(this.snap()); this.restore(this.undoStack.pop()); return true; }
+  redo() { if (!this.redoStack.length) return false; this.undoStack.push(this.snap()); this.restore(this.redoStack.pop()); return true; }
+  pay(n) { this.mp -= n; this.spent += n; }
+
+  unlock(id) {
+    const c = unlockCost(this.web, id); if (!(c <= this.mp)) return false;
+    this.mark(); this.pay(c); this.web.unlocked[id] = 1;
+    if (this.web.tiles[id].part.type === 'phago') { this.won = true; }
+    return true;
+  }
+  place(p, at) {
+    const c = placeCost(p); if (c > this.mp || this.g.items.length >= 40) return false;
+    this.mark(); this.pay(c); const it = { p, ...at }; this.g.items.push(it); this.placedNow.add(this.g.items.length - 1); return true;
+  }
+  remove(i) {
+    const it = this.g.items[i], fresh = this.placedNow.has(i);
+    if (!fresh && this.mp < REMOVE_COST) return false;
+    this.mark(); this.pay(fresh ? -placeCost(it.p) : REMOVE_COST); this.g.items.splice(i, 1);
+    this.placedNow = new Set([...this.placedNow].filter(k => k !== i).map(k => (k > i ? k - 1 : k))); return true;
+  }
+  setWall(nm) {
+    nm = Math.max(WALL_MIN, Math.min(WALL_MAX, nm)); const d = Math.abs(nm - this.g.wall.nm), c = Math.ceil(d / 2);
+    if (!d || c > this.mp) return false; this.pay(c); this.g.wall.nm = nm; return true;
+  }
+  setWallType(t) { if (!this.wallOpen || t === this.g.wall.type || this.mp < WALL_SWITCH || !WALLS[t]) return false; this.mark(); this.pay(WALL_SWITCH); this.g.wall.type = t; return true; }
+  setExtra(v) { v = Math.max(0, Math.min(40, v)); const d = v - (this.g.extra || 0); if (!d || Math.ceil(Math.abs(d) / 2) > this.mp) return false; this.pay(Math.ceil(Math.abs(d) / 2)); this.g.extra = v; return true; }
+  nucMin() { return nucleoidMin(this.g); }
+
+  save() {
+    const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
+    return {
+      v: 1, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
+      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
+      wild: this.world.species.filter(s => !s.kin).map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })),
+    };
+  }
+  static load(d) {
+    if (!d || d.v !== 1) return null;
+    const G = g => ({ wall: g.w, extra: g.e || 0, items: g.i });
+    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true }), w = m.world;
+    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
+    m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1]));
+    const own = g => { for (const it of g.items) if (it.p.id && m.web.tiles[it.p.id]) it.p = m.web.tiles[it.p.id].part; return g; };
+    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
+    for (const s of d.wild) w.species.push(dress({ ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng));
+    setNextId(1 + Math.max(0, ...d.wild.map(s => s.id)));
+    w.populate(1); w.menace = Math.min(1, (m.gen - 1) * 0.2); w.eaten = d.eaten || 0;
+    const c = m.spawn(d.p ? [d.p.x, d.p.y] : m.startSpot(), true);
+    if (d.p) { c.x = d.p.x; c.y = d.p.y; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; }
+    m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;
+    return m;
+  }
+}
