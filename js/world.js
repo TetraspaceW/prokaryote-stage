@@ -84,6 +84,22 @@ export class World {
     }
     if (kin.length) { this.away = this.away.filter(c => !kin.includes(c)); this.cells.push(...kin); }
   }
+  // The water goes on past the window, so for wild cells that swim out others swim in: as many as left if their kind is as
+  // common out there as in here, more if it is commoner. They come in across from where one left, or wherever their biome is.
+  trade() {
+    let n = null; const r = this.rng;
+    for (const c of this.cells.slice()) {
+      if (c.sp.kin || c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
+      n = n || this.census(); const s = c.sp, k = s.pop * this.presence(s) / n[s.id];
+      for (let i = Math.floor(k + r()); i > 0; i--) {
+        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
+        q.x = c.x < this.ox ? this.ox + W - 1 : c.x > this.ox + W ? this.ox + 1 : c.x; q.y = c.y < this.oy ? this.oy + H - 1 : c.y > this.oy + H ? this.oy + 1 : c.y;
+        for (let t = 0; t < 12 && !this.opens(q); t++) { const side = r.int(0, 3), u = r(); q.x = this.ox + (side === 0 ? 1 : side === 1 ? W - 1 : u * W); q.y = this.oy + (side === 2 ? 1 : side === 3 ? H - 1 : u * H); q.dir = q.want = [0, Math.PI, Math.PI / 2, -Math.PI / 2][side] + r.range(-1, 1); }
+        if (this.opens(q) && this.cells.length <= NPC_CAP) this.cells.push(q);
+      }
+    }
+  }
+  opens(c) { return this.land.regionAt(c.x, c.y).b.id === c.sp.home.k && !this.solidsNear(c.x, c.y).some(s => Math.hypot(s.x - c.x, s.y - c.y) < s.r + 1.5); }
   // Move every grid by whole squares and work out the squares that were not there before
   slide(di, dj) {
     const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
@@ -569,7 +585,7 @@ export class World {
       if (c.hp <= 0 && !c.dead) this.lyse(c);
     }
     if (kids.length) this.cells.push(...kids);
-    this.cells = this.cells.filter(c => !c.dead); this.cull();
+    this.cells = this.cells.filter(c => !c.dead); this.trade(); this.cull();
     this.stepPuffs(dt);
     for (const f of this.flakes) {
       const [u, v] = this.flow(f.x, f.y); f.x += u * 0.7 * dt; f.y += (v * 0.7 + 0.32) * dt; f.a += f.w * dt; f.dig = Math.max(0, f.dig - dt);
