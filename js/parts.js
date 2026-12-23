@@ -32,11 +32,7 @@ const pct = v => Math.round(v * 100) / 100;
 const KNOWN_W = r => (r.who ? 7 : 0.35);
 
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
-const shares = (a, b) => {
-  const s = new Set(a.reL.concat(a.prL).map(x => x[0])); let n = 0;
-  for (const x of b.reL.concat(b.prL)) if (s.has(x[0])) n++;
-  return n;
-};
+const shares = (a, b) => { let m = a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
 export function makePart(type, o, rng) {
   const tier = 1 + (o.ring || 0) * 0.11;

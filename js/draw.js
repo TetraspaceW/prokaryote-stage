@@ -100,12 +100,23 @@ function capsule(c, sh, off) { const r = Math.max(0.01, sh.r + off), h = sh.l / 
 export const wallW = nm => 0.02 + nm * 0.0036;
 
 // The whole body except moving filaments. grow 0..1 shows the copy being built.
+// o.only picks one layer: 'wall', 'inside' (cytoplasm, DNA, membrane) or 'rim' (complexes set in the membrane).
 export function drawBody(c, g, hue, grow = 0, o = {}) {
   const sh = shape(g, grow), extra = [];
   if (grow > 0) { const n = Math.floor(grow * g.items.length + 1e-6); for (let i = 0; i < n; i++) { const it = g.items[i]; extra.push(it.s !== undefined ? { p: it.p, s: (it.s + 0.5) % 1, copy: 1 } : { p: it.p, x: -(it.x || 0) - 0.3, y: -(it.y || 0), copy: 1 }); } }
-  const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = WALLS[g.wall.type], rng = Rng(77 + Math.round(hue));
-  const px = o.px || 0.03, fine = px < 0.02; // um per pixel decides how much detail is worth drawing
-  // wall
+  const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = WALLS[g.wall.type], seed = 77 + Math.round(hue), done = { sh, k, ww };
+  const px = o.px || 0.03, key = '#23454d'; // um per pixel decides how much detail is worth drawing
+  if (!o.only || o.only === 'wall') drawWall(c, g, sh, ww, W, Rng(seed + 500), px < 0.02);
+  if (!o.only || o.only === 'inside') drawInside(c, hue, sh, k, Rng(seed), px < 0.02, key);
+  if (o.only && o.only !== 'rim') return done;
+  for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }
+  if (grow > 0.8) { // the septum closes in from both sides
+    const d = (grow - 0.8) * 5 * sh.r * 0.8; c.fillStyle = W.col; c.strokeStyle = key; c.lineWidth = 0.03;
+    for (const s of [1, -1]) { c.beginPath(); c.moveTo(-0.11, s * (sh.r + 0.06)); c.quadraticCurveTo(-0.02, s * (sh.r - d * 0.6), 0, s * (sh.r - d)); c.quadraticCurveTo(0.02, s * (sh.r - d * 0.6), 0.11, s * (sh.r + 0.06)); c.closePath(); c.fill(); c.stroke(); }
+  }
+  return done;
+}
+function drawWall(c, g, sh, ww, W, rng, fine) {
   capsule(c, sh, 0.05 + ww); c.fillStyle = W.col; c.fill(); c.strokeStyle = shade(W.dark, -0.55); c.lineWidth = 0.035; c.stroke();
   c.lineCap = 'round';
   const n = Math.round(sh.P / (fine ? 0.055 : 0.12)), layers = Math.max(1, Math.round(ww / 0.05));
@@ -121,7 +132,8 @@ export function drawBody(c, g, hue, grow = 0, o = {}) {
     }
     c.stroke();
   }
-  // cytoplasm
+}
+function drawInside(c, hue, sh, k, rng, fine, key) {
   const cyt = hsl(hue, 46, 80);
   capsule(c, sh, 0); c.fillStyle = cyt; c.fill();
   c.save(); capsule(c, sh, -0.03); c.clip();
@@ -143,36 +155,57 @@ export function drawBody(c, g, hue, grow = 0, o = {}) {
   c.restore();
   for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p); c.restore(); }
   // membrane: two leaflets of lipid
-  const lip = '#f3e3b0', key = '#23454d';
+  const lip = '#f3e3b0';
   capsule(c, sh, 0); c.strokeStyle = key; c.lineWidth = 0.115; c.stroke(); c.strokeStyle = shade(lip, -0.28); c.lineWidth = 0.085; c.stroke();
   if (fine) {
     c.fillStyle = lip; c.beginPath(); const m = Math.round(sh.P / 0.036); for (let i = 0; i < m; i++) { const a = rim(sh, i / m, 0.032), b = rim(sh, (i + 0.5) / m, -0.032); dot(c, a.x, a.y, 0.0165); dot(c, b.x, b.y, 0.0155); } c.fill();
   } else { c.strokeStyle = lip; c.lineWidth = 0.022; capsule(c, sh, 0.03); c.stroke(); capsule(c, sh, -0.03); c.stroke(); }
-  for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }
-  if (grow > 0.8) { // the septum closes in from both sides
-    const d = (grow - 0.8) * 5 * sh.r * 0.8; c.fillStyle = W.col; c.strokeStyle = key; c.lineWidth = 0.03;
-    for (const s of [1, -1]) { c.beginPath(); c.moveTo(-0.11, s * (sh.r + 0.06)); c.quadraticCurveTo(-0.02, s * (sh.r - d * 0.6), 0, s * (sh.r - d)); c.quadraticCurveTo(0.02, s * (sh.r - d * 0.6), 0.11, s * (sh.r + 0.06)); c.closePath(); c.fill(); c.stroke(); }
-  }
-  return { sh, k, ww };
 }
 
 // ---- sprites: rigid bodies are cached per genome, growth stage and zoom
-const cache = new Map(); let stamp = 0;
-export function bodySprite(sp, stage, ppu) {
-  const bucket = Math.round(Math.log(ppu) / Math.log(1.22)), res = Math.pow(1.22, bucket), key = sp.id + '/' + stage + '/' + bucket;
-  let s = cache.get(key);
-  if (!s || s.ph !== sp.ph) {
-    const grow = stage / 6, sh = shape(sp.g, grow), pad = 1.15 + wallW(sp.g.wall.nm), w = (sh.l + 2 * sh.r + 2 * pad) * res, h = (2 * sh.r + 2 * pad) * res;
-    const cv = document.createElement('canvas'); cv.width = Math.ceil(w); cv.height = Math.ceil(h);
-    const c = cv.getContext('2d'); c.translate(cv.width / 2, cv.height / 2); c.scale(res, res);
-    const d = drawBody(c, sp.g, sp.hue, grow, { px: 1 / res });
-    s = { cv, res, ph: sp.ph, sh: d.sh, ww: d.ww, tails: d.k.rim.filter(a => a.it.p.type === 'movement').map(a => ({ p: a.it.p, q: rim(d.sh, a.s, 0.12 + d.ww) })), pili: d.k.rim.filter(a => a.it.p.type === 'attachment').map(a => ({ p: a.it.p, q: rim(d.sh, a.s, 0.1 + d.ww) })) };
-    cache.set(key, s);
-    if (cache.size > 90) { const old = [...cache.entries()].sort((a, b) => a[1].used - b[1].used).slice(0, 30); old.forEach(e => cache.delete(e[0])); }
+const cache = new Map(), MAX_PX = 16e6; let stamp = 0, held = 0, built = 0, most = 1, owing = false;
+export const newFrame = (n = 1) => { stamp++; built = 0; most = n; owing = false; }; // n: how many sprites it may make
+export const forgetSprites = () => { cache.clear(); held = 0; }; // species ids start again in a new pool
+export const unfinished = () => owing; // did this frame make do without a sprite?
+const canvasFor = (sh, ww, res, old) => {
+  const pad = 1.15 + ww, w = 2 * Math.ceil((sh.l / 2 + sh.r + pad) * res), h = 2 * Math.ceil((sh.r + pad) * res), cv = old || document.createElement('canvas');
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); }
+  return cv;
+};
+const centred = (cv, res) => { const c = cv.getContext('2d'); c.setTransform(res, 0, 0, res, cv.width / 2, cv.height / 2); return c; };
+const sprite = (cv, res, ph, d) => { const ends = (type, off) => d.k.rim.filter(a => a.it.p.type === type).map(a => ({ p: a.it.p, q: rim(d.sh, a.s, off + d.ww) })); return { cv, res, ph, sh: d.sh, ww: d.ww, tails: ends('movement', 0.12), used: stamp }; };
+
+// ppu is the zoom to draw for. Few new sprites are made each frame, being the dearest thing there is to draw; past
+// that, a cell borrows its sprite from another zoom, stage or last generation, or (unless it must be seen) waits.
+export function bodySprite(sp, stage, ppu, must = true) {
+  const bucket = Math.round(Math.log(ppu) / Math.log(1.22)), key = sp.id + '/' + stage + '/' + bucket; let s = cache.get(key);
+  if (s && s.ph === sp.ph) { s.used = stamp; return s; }
+  if (built >= most) {
+    let best = null, bd = 1e9; const own = sp.id + '/';
+    for (const [k, q] of cache) if (k.startsWith(own)) { const [, st, b] = k.split('/'), d = (q.ph === sp.ph ? 0 : 1000) + Math.abs(st - stage) * 10 + Math.abs(b - bucket); if (d < bd) { bd = d; best = q; } }
+    if (best || !must) { owing = true; if (best) best.used = stamp; return best; }
   }
-  s.used = ++stamp; return s;
+  const res = Math.pow(1.22, bucket), grow = stage / 6, cv = canvasFor(shape(sp.g, grow), wallW(sp.g.wall.nm), res, s && s.cv);
+  if (s) held -= s.cv.width * s.cv.height;
+  s = sprite(cv, res, sp.ph, drawBody(centred(cv, res), sp.g, sp.hue, grow, { px: 1 / res })); cache.set(key, s); held += cv.width * cv.height;
+  if (held > MAX_PX) for (const [k, q] of [...cache].sort((a, b) => a[1].used - b[1].used)) { if (held < MAX_PX * 0.7 || q.used > stamp - 2) break; cache.delete(k); held -= q.cv.width * q.cv.height; }
+  built++; return s;
 }
-export const dropSprites = id => { for (const k of cache.keys()) if (k.startsWith(id + '/')) cache.delete(k); };
+
+// The cell on the editor's bench changes with every nudge, so its layers are kept apart and only the ones that
+// differ are redrawn.
+const bench = { wall: {}, inside: {} };
+export function draftSprite(sp, ppu) {
+  if (bench.s && bench.s.ph === sp.ph && bench.s.res === ppu) return bench.s;
+  const g = sp.g, sh = shape(g), ww = wallW(g.wall.nm), px = 1 / ppu, cv = bench.cv = canvasFor(sh, ww, ppu, bench.cv), c = cv.getContext('2d'), base = [ppu, sp.hue, sh.r, sh.l];
+  const layer = (only, w, sig) => {
+    const L = bench[only]; if (L.sig !== sig) { L.cv = canvasFor(sh, w, ppu, L.cv); drawBody(centred(L.cv, ppu), g, sp.hue, 0, { px, only }); L.sig = sig; }
+    c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
+  };
+  layer('wall', ww, [...base, g.wall.type, g.wall.nm].join());
+  layer('inside', 0, [...base, sh.nucA, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
+  return bench.s = sprite(cv, ppu, sp.ph, drawBody(centred(cv, ppu), g, sp.hue, 0, { px, only: 'rim' }));
+}
 
 export function drawTails(c, s, phase, thrust, alpha = 1) {
   s.tails.forEach((t, i) => { filament(c, t.p, t.q.nx, t.q.ny, 1, t.q.x, t.q.y, phase + i * 0.9, -1, t.q.y * 0.35 * (1 - thrust * 0.7), 0.7 + 0.3 * thrust); });

@@ -2,11 +2,13 @@
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
 import { STARTS, AGENTS } from './parts.js';
+import { World } from './world.js';
 import { AA, GLC, fit } from './cell.js';
 import { Game } from './game.js';
 import { mutate } from './species.js';
 import { Water } from './water.js';
 import { Scene, paintMap } from './scene.js';
+import { newFrame, unfinished, forgetSprites } from './draw.js';
 import { Editor, esc, portrait } from './editor.js';
 import { sound } from './sound.js';
 
@@ -21,8 +23,9 @@ const app = {
 };
 const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
 
+const MAX_PIXELS = 9.5e6; // about a 4K screen; beyond that the extra sharpness is not worth the frames
 function resize() {
-  const d = app.dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight; $('scene').width = Math.round(w * d); $('scene').height = Math.round(h * d);
+  const w = innerWidth, h = innerHeight, d = app.dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h))); app.stale = true; $('scene').width = Math.round(w * d); $('scene').height = Math.round(h * d);
   const k = Math.min(d, 1.5) * app.wscale; waterCv.width = Math.round(w * k); waterCv.height = Math.round(h * k);
   if (app.mode === 'editor') app.frameCell();
 }
@@ -34,30 +37,44 @@ app.frameCell = () => { // in the editor the camera closes in on the draft cell
 };
 function camera(dt) {
   const v = app.view, cv = $('scene'), k = calm ? 1 : 1 - Math.exp(-dt * 5.5), p = app.m.world.player, d = app.dpr;
-  if (app.mode === 'editor') { v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(app.want.ppu), k)); v.cx = lerp(v.cx, app.want.cx, k); v.cy = lerp(v.cy, app.want.cy, k); v.x = lerp(v.x, p.x, k); v.y = lerp(v.y, p.y, k); p.dir += angDiff(p.dir, 0) * k; return; }
-  const small = Math.min(innerWidth, innerHeight * 1.5) / 900, z = app.zoom * clamp(small, 0.62, 1.35) * d; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(z), k)); v.cx = lerp(v.cx, cv.width / 2, k); v.cy = lerp(v.cy, cv.height / 2, k);
-  if (app.star && app.star.dead) app.star = app.m.world.cells[0]; const f = app.mode === 'title' ? app.star : p, q = calm ? 1 : 1 - Math.exp(-dt * 7); if (f) { const ty = f.y + (app.mode === 'title' ? cv.height * 0.24 / v.ppu : 0); v.x = lerp(v.x, f.x, q); v.y = lerp(v.y, ty, q); }
+  if (app.mode === 'editor') { v.res = app.want.ppu; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(app.want.ppu), k)); v.cx = lerp(v.cx, app.want.cx, k); v.cy = lerp(v.cy, app.want.cy, k); v.x = lerp(v.x, p.x, k); v.y = lerp(v.y, p.y, k); p.dir += angDiff(p.dir, 0) * k; return; }
+  const small = Math.min(innerWidth, innerHeight * 1.5) / 900, z = app.zoom * clamp(small, 0.62, 1.35) * d; if (z !== app.zTo) { app.zTo = z; app.zAt = app.t; } if (!v.res || app.t - app.zAt > 0.12) v.res = z; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(z), k)); v.cx = lerp(v.cx, cv.width / 2, k); v.cy = lerp(v.cy, cv.height / 2, k);
+  if (app.star && app.star.dead) app.star = app.m.world.cells[0]; app.m.world.eye = app.star; const f = app.mode === 'title' ? app.star : p, q = calm ? 1 : 1 - Math.exp(-dt * 7); if (f) { const ty = f.y + (app.mode === 'title' ? cv.height * 0.24 / v.ppu : 0); v.x = lerp(v.x, f.x, q); v.y = lerp(v.y, ty, q); }
 }
 
 // ---------- the loop
-let prev = 0, slow = 0, frames = 0;
+let prev = 0, slow = 0, late = 0, frames = 0, tried = 0;
+// Mostly late frames mean the water is too much for this machine, so draw it smaller. If that does not help, the
+// limit is elsewhere (a phone saving power, say), so put the sharpness back and leave it.
+function pace(raw) {
+  slow += raw; if (raw > 0.026) late++; if (++frames < 90) return;
+  const avg = slow / frames, bad = late > 60; slow = late = frames = 0; if (tried < 0) return;
+  if (tried && avg > tried * 0.88) { app.wscale /= 0.75; tried = -1; resize(); } else if (bad && app.wscale > 0.5) { tried = avg; app.wscale *= 0.75; resize(); } else tried = 0;
+}
+// True when this frame would look the same as the last
+function still(v) {
+  const now = [v.x, v.y, v.ppu, v.cx, v.cy, app.dim], near = [1e-3, 1e-3, 0.02, 0.05, 0.05, 2e-3], ed = app.mode === 'editor' && app.ed.tab !== 'cell', was = app.last; app.last = now;
+  if (app.stale || !was || !(ed || (app.mode === 'swim' && app.paused))) { app.stale = false; return false; }
+  return ed || now.every((q, i) => Math.abs(q - was[i]) < near[i]);
+}
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - prev) / 1000; prev = now; const dt = Math.min(raw, 0.08); app.t += dt;
-  if (raw < 0.2 && document.visibilityState === 'visible') { slow += raw; if (++frames === 90) { if (slow / 90 > 0.026 && app.wscale > 0.5) { app.wscale *= 0.75; resize(); } slow = frames = 0; } }
   const m = app.m; if (!m) return; const w = m.world, live = (app.mode === 'swim' && !app.paused) || app.mode === 'title' || app.mode === 'dead';
   if (live) {
     if (app.mode === 'swim') steer(); const T = dt * (app.mode === 'swim' ? app.speed : 1), n = Math.ceil(T * 40) || 1; for (let i = 0; i < n; i++) w.step(T / n);
     if (app.mode === 'swim') { m.time += dt; events(); }
   }
-  camera(dt); if (app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
-  draw(); if (app.mode === 'swim' && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
+  if (app.mode === 'editor') app.ed.tick();
+  camera(dt); if (live && app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
+  if (!still(app.view)) { draw(); if (raw < 0.2 && document.visibilityState === 'visible') pace(raw); }
+  if (app.mode === 'swim' && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
 }
 function draw() {
-  const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'), wk = waterCv.width / cv.width; app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
+  newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'), wk = waterCv.width / cv.width; app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
   app.water.draw({ x: v.x - (v.cx - cv.width / 2) / v.ppu, y: v.y - (v.cy - cv.height / 2) / v.ppu }, v.ppu * wk, app.t, app.dim, calm);
   const s = app.scene; s.backdrop(waterCv);
   if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, {}); app.ed.draw(s.c, v); } return; }
-  s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title' }); if (app.mode === 'swim') s.senses(m.world, v);
+  s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title' }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
 }
 
 // ---------- playing
@@ -93,16 +110,17 @@ function buildHud() {
   rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); $('stores').style.top = $('who').offsetTop + $('who').offsetHeight + 8 + 'px';
   $('aSecrete').hidden = !ph.sec.length; $('aSwap').hidden = ph.sec.length < 2; $('aAttach').hidden = !ph.reach; $('aEngulf').hidden = !m.won; hud();
 }
+const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = w.light(p.x, p.y), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
-  at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); $('vT').textContent = Math.round(T) + ' °C'; $('vP').textContent = q.toFixed(1); $('vL').textContent = Math.round(L * 100) + '%';
-  for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; r.n.textContent = v < 9.95 ? v.toFixed(1) : Math.round(v); r.d.textContent = n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''; r.d.className = n > 0 ? 'up' : 'dn'; }
-  $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; $('vAtp').textContent = Math.round(p.atp) + ' / ' + Math.round(ph.atpCap); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; $('vHp').textContent = Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax);
+  at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');
+  for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); put(r.d, n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''); const c = n > 0 ? 'up' : 'dn'; if (r.d.className !== c) r.d.className = c; }
+  $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; put($('vAtp'), Math.round(p.atp) + ' / ' + Math.round(ph.atpCap)); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; put($('vHp'), Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax));
   const tot = ph.cost.aa + ph.cost.glc; $('bAa').style.width = p.gAA / tot * 100 + '%'; $('bGlc').style.width = p.gGlc / tot * 100 + '%'; const la = ph.cost.aa - p.gAA, lg = ph.cost.glc - p.gGlc;
-  $('vGrow').textContent = p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${[la > 0.5 && Math.ceil(la) + ' amino acids', lg > 0.5 && Math.ceil(lg) + ' glucose'].filter(Boolean).join(' and ') || 'a moment'}`;
+  put($('vGrow'), p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${[la > 0.5 && Math.ceil(la) + ' amino acids', lg > 0.5 && Math.ceil(lg) + ' glucose'].filter(Boolean).join(' and ') || 'a moment'}`);
   $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
   if (ph.sec.length) { app.agent %= ph.sec.length; const n = AGENTS[ph.sec[app.agent].p.agent].name; if ($('aSecrete').dataset.n !== n) { $('aSecrete').dataset.n = n; $('aSecrete').innerHTML = `${n === 'Exopolysaccharide' ? 'Slime' : n}<kbd>Space</kbd>`; } }
-  $('zone').textContent = w.zone(p.x, p.y); if (app.t - (app.mt || 0) > 0.4) { app.mt = app.t; paintMap($('map'), w, m.kin.map(c => ({ x: c.x, y: c.y, r: 2.4, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 5.5, c: '#ff7f5f', o: '#ffffff' })); }
+  put($('zone'), w.zone(p.x, p.y)); if (app.t - (app.mt || 0) > 0.4) { app.mt = app.t; paintMap($('map'), w, m.kin.map(c => ({ x: c.x, y: c.y, r: 2.4, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 5.5, c: '#ff7f5f', o: '#ffffff' })); }
 }
 let hintEnd = 0;
 function hint(t, s = 6) { $('hint').textContent = t; $('hint').classList.add('on'); hintEnd = app.t + s; }
@@ -144,10 +162,11 @@ setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener
 
 // ---------- title
 let chosen = 'fermenter', hello = 0;
-function useGame(m) { app.m = m; app.water.bind(m.world); }
+function useGame(m) { app.m = m; forgetSprites(); app.water.bind(m.world); }
 function toTitle() {
   app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
-  useGame(new Game({ start: 'phototroph', seed: 'aquarium', name: 'x' })); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
+  // Just a pool: there is no lineage yet
+  useGame({ world: new World('reef') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
@@ -164,7 +183,7 @@ function cards() {
 }
 $('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); chosen = b.dataset.s; for (const x of $('starts').children) x.setAttribute('aria-checked', x === b); rename(); });
 $('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = [...$('starts').children], n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
-function begin(m) { useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); } }
+function begin(m) { useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); } }
 $('bStart').onclick = () => { sound.wake(); sound.play('split'); document.activeElement.blur(); begin(new Game({ start: chosen, seed: $('inSeed').value.trim() || 'pool', name: $('inName').value.trim() || 'Nameless microbe' })); save(); };
 $('bResume').onclick = () => { sound.wake(); let m = null; try { m = Game.load(stored()); } catch (e) { console.error(e); } if (m) { document.activeElement.blur(); begin(m); } else $('bResume').hidden = true; };
 $('bHelp').onclick = $('bHelp2').onclick = guide;
@@ -176,7 +195,7 @@ sc.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; 
 sc.addEventListener('contextmenu', e => e.preventDefault()); sc.addEventListener('wheel', e => { e.preventDefault(); app.zoom = clamp(app.zoom * Math.exp(-e.deltaY * 0.001), 13, 74); }, { passive: false });
 const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.paused ? 'Play' : 'Pause'; }, faster = () => { app.speed = { 1: 2, 2: 4, 4: 1 }[app.speed]; $('bSpeed').textContent = app.speed + '×'; };
 $('bPause').onclick = pause; $('bSpeed').onclick = faster; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
-$('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); b.blur(); });
+$('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); app.stale = true; b.blur(); });
 for (const b of document.querySelectorAll('#hud button')) b.addEventListener('pointerup', () => b.blur());
 addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('input')) { if (e.key === 'Enter') $('bStart').click(); return; } const k = e.key.toLowerCase(); sound.wake();
@@ -188,6 +207,7 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { keys.clear(); ptr.down = false; }); addEventListener('resize', resize);
 
 // ---------- start
+document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: $('fonts').href })); // preloaded in the page; added here so a slow font host cannot hold up the game
 app.ed = new Editor(app); resize();
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => (app.m && app.mode !== 'title' ? { save: app.m.save() } : {}));
 const boot = data => { toTitle(); if (data && data.save) { try { const m = Game.load(data.save); if (m) begin(m); } catch (e) { console.error(e); } } requestAnimationFrame(t => { prev = t; frame(t); }); };
