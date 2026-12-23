@@ -1,7 +1,7 @@
 // The web of hexagonal tiles that complexes are discovered on. It has no edge: a tile is worked out from the seed when it is first looked at.
 import { Rng, TAU, clamp, hashStr, angDiff, smooth } from './util.js';
 import { RX } from './chem.js';
-import { BIOMES, richIn } from './biomes.js';
+import { BIOMES, richIn, levels } from './biomes.js';
 import { fit, works } from './cell.js';
 import { makePart, waters, rxOf } from './parts.js';
 
@@ -25,7 +25,7 @@ const phagoOdds = ring => Math.min(0.1, 0.002 * Math.max(0, ring - 3) ** 2);
 
 class Web {
   constructor(seed, start, rules) {
-    this.endless = true; this.now = rules > 6; this.seed = seed; this.start = start; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
+    this.endless = true; this.rules = rules; this.seed = seed; this.start = start; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
     this.T = start.parts[0].T; this.pH = start.parts[0].pH; const rng = Rng(seed);
     if (rules < 5) this.wedges(rng);
     else if (rules > 5) this.steps = new Map([['0,0', { x: this.T / HEAT, y: this.pH / ACID, vx: 0, vy: 0 }]]);
@@ -63,7 +63,7 @@ class Web {
       const gap = b => Math.hypot((T - b.T) / HEAT, (pH - b.pH) / ACID), b = BIOMES.reduce((m, b) => (gap(b) < gap(m) ? b : m)), k = Math.min(1, 0.6 / (gap(b) || 1));
       T = clamp(b.T + (T - b.T) * k + g.norm() * 3, T0, T1); pH = clamp(b.pH + (pH - b.pH) * k + g.norm() * 0.25, P0, P1);
     }
-    return { ring, T, pH, water: waters(T, pH), now: this.now };
+    return { ring, T, pH, water: waters(T, pH), rules: this.rules };
   }
   tile(id) {
     let t = this.memo.get(id);
@@ -96,7 +96,7 @@ class Web {
 // What a cell that stays at home could use. An enzyme needs something to work on: what the first complexes make, or what the home water is rich in
 function usable(start, rules) {
   const { T, pH } = start.parts[0]; if (rules < 7) return p => rules < 4 || fit(p, T, pH) > 0.5;
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(richIn(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(richIn(home, levels(home, rules))); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
   return p => works(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.some(([i]) => have.has(i)));
 }
 export function makeWeb(seedStr, start, rules) {

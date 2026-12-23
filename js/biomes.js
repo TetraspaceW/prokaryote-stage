@@ -12,12 +12,12 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
 // silt browns the water. food scales sugar and amino acids. rocks: [how many per square, smallest, largest, kinds].
-const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, web: {}, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
+const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, past: [], ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26 },
     { rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
-  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.16, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12 },
-    { web: { o2: 0.05 }, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
+  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12 },
+    { past: [[7, { o2: 0.05 }], [8, { o2: 0.16 }]], rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
   B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02 },
     { silt: 1, food: 1.15, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
   B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2 },
@@ -44,7 +44,9 @@ export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
 const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
-export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
+export const richIn = (b, c = b.c) => [...c.keys()].filter(i => c[i] > 0.12 && c[i] > USUAL[i] * 1.25).sort((x, y) => c[y] / USUAL[y] - c[x] / USUAL[x]);
+// The complex web is grown from these levels, so webs from before some rules need them as they were then: past is [[rules, what differed before]]
+export const levels = (b, rules) => { const p = b.past.find(([r]) => rules < r); return !p ? b.c : p.c || (p.c = b.c.map((v, i) => p[1][CHEM[i].id] || v)); };
 
 const ease = t => t * t * (3 - 2 * t);
 // Borders bend; x, y and the answer are in regions

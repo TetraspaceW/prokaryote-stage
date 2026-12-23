@@ -1,7 +1,7 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
 import { CHEM, IX, NF, REACTIONS, RX, formula, heatDrive } from './chem.js';
-import { BIOMES } from './biomes.js';
+import { BIOMES, levels } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
 export const TYPES = {
@@ -39,8 +39,7 @@ const EARLY = REACTIONS.filter(r => !r.late);
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
 // How far a reaction could go in one biome's water, and which biomes have water like this
-// A biome's web holds levels that have changed since, as they were: webs up to rules 6 were grown from them, so saves would lose theirs
-const runs = (r, b, now) => { let ok = r.E < 0 ? 1 : Math.max(b.light, heatDrive(b.T)); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : (!now && b.web[CHEM[i].id]) || b.c[i]); return ok; };
+const runs = (r, b, c) => { let ok = r.E < 0 ? 1 : Math.max(b.light, heatDrive(b.T)); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : c[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -75,7 +74,7 @@ export function makePart(type, o, rng) {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.now), 0));
+        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, levels(b, o.rules || 1)), 0));
         return w;
       });
     }
