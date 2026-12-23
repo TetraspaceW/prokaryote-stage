@@ -14,6 +14,7 @@
 <link rel="modulepreload" href="js/chem.js">
 <link rel="modulepreload" href="js/parts.js">
 <link rel="modulepreload" href="js/cell.js">
+<link rel="modulepreload" href="js/metabolism.js">
 <link rel="modulepreload" href="js/species.js">
 <link rel="modulepreload" href="js/world.js">
 <link rel="modulepreload" href="js/game.js">
@@ -42,6 +43,11 @@
       <button id="bSpeed" title="Time (F)">1×</button><button id="bPause" title="Pause (P)">Pause</button><button id="bHelp" title="Guide (H)">Guide</button>
     </div>
   </div>
+  <section id="metab" class="card" aria-label="Metabolism">
+    <button id="mHead" title="Show more or less (M)"><b>Metabolism</b><em id="mNet"></em><s></s></button>
+    <div id="mRows" class="procs"></div>
+    <dl id="mSum"><dt>Upkeep</dt><dd id="mKeep"></dd><dt>Swimming</dt><dd id="mSwim"></dd><dt>Copying</dt><dd id="mCopy"></dd><dt>Balance</dt><dd id="mBal"></dd></dl>
+  </section>
   <div id="hint" role="status" aria-live="polite"></div>
   <div id="dock">
     <div class="card" id="vitals">

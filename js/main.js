@@ -10,6 +10,7 @@ import { Water } from './water.js';
 import { Scene, paintMap } from './scene.js';
 import { newFrame, unfinished, forgetSprites } from './draw.js';
 import { Editor, esc, portrait } from './editor.js';
+import { processes, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
 const $ = id => document.getElementById(id), KEY = 'prokaryotic-stage-1';
@@ -27,7 +28,7 @@ const MAX_PIXELS = 9.5e6; // about a 4K screen; beyond that the extra sharpness 
 function resize() {
   const w = innerWidth, h = innerHeight, d = app.dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h))); app.stale = true; $('scene').width = Math.round(w * d); $('scene').height = Math.round(h * d);
   const k = Math.min(d, 1.5) * app.wscale; waterCv.width = Math.round(w * k); waterCv.height = Math.round(h * k);
-  if (app.mode === 'editor') app.frameCell();
+  if (app.mode === 'editor') app.frameCell(); else if (!$('hud').hidden) fold();
 }
 
 // ---------- camera
@@ -73,8 +74,8 @@ function draw() {
   newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'), wk = waterCv.width / cv.width; app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
   app.water.draw({ x: v.x - (v.cx - cv.width / 2) / v.ppu, y: v.y - (v.cy - cv.height / 2) / v.ppu }, v.ppu * wk, app.t, app.dim, calm);
   const s = app.scene; s.backdrop(waterCv);
-  if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, {}); app.ed.draw(s.c, v); } return; }
-  s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title' }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
+  if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, { mark: app.ed.marked() }); app.ed.draw(s.c, v); } return; }
+  s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title', mark: app.mode === 'swim' && app.mark }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
 }
 
 // ---------- playing
@@ -107,8 +108,36 @@ function buildHud() {
   const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => i < NF);
   const sensed = i => (m.sensed && m.sensed[i] !== undefined ? m.sensed[i] : ph.use.includes(i) && i !== IX.co2 && (i === GLC || i === AA || !ph.makes.includes(i))); app.water.show = Array.from({ length: NF }, (_, i) => sensed(i)); app.water.refresh();
   $('stores').innerHTML = list.map(i => `<button data-i="${i}" aria-pressed="${sensed(i)}" style="--c:${CHEM[i].col}" title="${CHEM[i].name} (${CHEM[i].short}). Click to show or hide it in the water."><s></s><u>${CHEM[i].name}</u><i><b></b></i><em></em><small></small></button>`).join('');
-  rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); $('stores').style.top = $('who').offsetTop + $('who').offsetHeight + 8 + 'px';
+  rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); buildMetab(ph);
   $('aSecrete').hidden = !ph.sec.length; $('aSwap').hidden = ph.sec.length < 2; $('aAttach').hidden = !ph.reach; $('aEngulf').hidden = !m.won; hud();
+}
+// The metabolism card: rows of what each reaction is doing, from metabolism.js
+const ui = (() => { try { return JSON.parse(localStorage.getItem(KEY + '-ui')) || {}; } catch { return {}; } })();
+let procs = [], picked = null, over = null;
+function buildMetab(ph) {
+  const old = picked; procs = processes(ph); picked = over = null;
+  if (procs.length) listInto($('mRows'), procs, g => `Point out ${g.enz.length > 1 ? 'these complexes' : 'this complex'} on your cell`); else $('mRows').innerHTML = '<p>This cell has no enzymes, so it makes no ATP.</p>';
+  if (old) picked = procs.find(g => g.rx === old.rx && g.source === old.source) || null;
+  $('mSwim').hidden = $('mSwim').previousSibling.hidden = !ph.F; mark(); fold();
+}
+function mark() { for (const g of procs) g.el.b.setAttribute('aria-pressed', g === picked); const g = over || picked; app.mark = g ? g.items : null; app.stale = true; more(); }
+function fold() { const full = ui.metab === undefined ? innerWidth > 860 : ui.metab; $('metab').classList.toggle('full', full); $('mHead').setAttribute('aria-expanded', full); place(); }
+function toggleMetab() { ui.metab = !$('metab').classList.contains('full'); try { localStorage.setItem(KEY + '-ui', JSON.stringify(ui)); } catch { /* not kept, then */ } fold(); }
+// Both side columns stack under cards whose height varies, and must stay clear of the dock
+function place() {
+  if ($('hud').hidden) return;
+  $('stores').style.top = $('who').offsetTop + $('who').offsetHeight + 8 + 'px';
+  const m = $('metab'), d = $('dock').getBoundingClientRect(), top = $('topright').offsetTop + $('topright').offsetHeight + 8; m.style.top = top + 'px';
+  m.style.maxHeight = (m.getBoundingClientRect().left < d.right + 8 ? d.top : innerHeight - 4) - top - 8 + 'px'; more();
+}
+function more() { const r = $('mRows'); r.classList.toggle('more', r.scrollTop + r.clientHeight < r.scrollHeight - 4); } // fade the last row when others follow
+function metab(p, T, pH) {
+  const at = { T, pH }, l = ledger(p);
+  for (const g of procs) {
+    const r = reading(p, g, at), w = Math.round(r.f * 100) + '%'; put(g.el.em, signed(r.made)); put(g.el.say, r.text);
+    if (g.el.bar.style.width !== w) g.el.bar.style.width = w; if (g.el.b.dataset.mood !== r.mood) g.el.b.dataset.mood = r.mood;
+  }
+  put($('mNet'), $('metab').classList.contains('full') ? 'ATP/s' : signed(l.net) + (innerWidth < 640 ? '' : ' ATP/s')); put($('mKeep'), signed(l.keep)); put($('mSwim'), signed(l.swim)); put($('mCopy'), signed(l.copy)); put($('mBal'), signed(l.net));
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
 function hud() {
@@ -116,6 +145,7 @@ function hud() {
   at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');
   for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); put(r.d, n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''); const c = n > 0 ? 'up' : 'dn'; if (r.d.className !== c) r.d.className = c; }
   $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; put($('vAtp'), Math.round(p.atp) + ' / ' + Math.round(ph.atpCap)); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; put($('vHp'), Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax));
+  metab(p, T, q);
   const tot = ph.cost.aa + ph.cost.glc; $('bAa').style.width = p.gAA / tot * 100 + '%'; $('bGlc').style.width = p.gGlc / tot * 100 + '%'; const la = ph.cost.aa - p.gAA, lg = ph.cost.glc - p.gGlc;
   put($('vGrow'), p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${[la > 0.5 && Math.ceil(la) + ' amino acids', lg > 0.5 && Math.ceil(lg) + ' glucose'].filter(Boolean).join(' and ') || 'a moment'}`);
   $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
@@ -127,13 +157,14 @@ function hint(t, s = 6) { $('hint').textContent = t; $('hint').classList.add('on
 function hints() {
   const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
   if (app.t > hintEnd) $('hint').classList.remove('on'); if (app.t < hintEnd - 0.4) return;
-  const power = ph.enz.slice().sort((a, b) => b.rx.atp / b.rx.norm - a.rx.atp / a.rx.norm)[0], need = power && power.rx.reL.map(x => CHEM[x[0]].name.toLowerCase()).join(' and ');
+  const power = ph.enz.slice().sort((a, b) => b.rx.atp / b.rx.norm - a.rx.atp / a.rx.norm)[0], row = power && procs.find(g => g.rx === power.rx), why = row && p.run ? reading(p, row, { T: w.T(p.x, p.y), pH: w.pH(p.x, p.y) }) : null;
   if (p.comfort < 0.3 && app.t - (app.w1 || -99) > 14) { app.w1 = app.t; const T = w.T(p.x, p.y), avgT = ph.g.items.reduce((s, i) => s + i.p.T, 0) / ph.g.items.length; return hint(Math.abs(T - avgT) > 14 ? (T > avgT ? 'Too hot here: your complexes are unfolding. Swim somewhere cooler.' : 'Too cold here for your complexes. Find warmer water.') : 'The pH here is wrong for your complexes. Watch the green band.', 5); }
-  if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(`Energy is running low. Your ${power ? power.p.name.toLowerCase() + ' needs ' + need : 'cell has no enzymes'}.`, 5); }
+  if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(!power ? 'Energy is running low, and your cell has no enzymes.' : why && why.mood !== 'good' && why.mood !== 'rest' && why.text ? `Energy is running low. ${power.p.name}: ${why.text.toLowerCase()}.` : 'Energy is running low. Your cell spends ATP faster than it makes it.', 5); }
   once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food. Glucose is pale yellow and amino acids are lilac; drift through to soak them up.', 8)
     || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.') || once('photo', m.time > 26 && ph.enz.some(e => e.p.source === 'light'), 'You eat light. Stay near the surface, and look for ammonia (blue).')
     || once('vent', m.time > 26 && m.start.id === 'methanogen', 'The green bands show the heat and pH you can stand. Keep to the part of the plume that suits you.')
     || once('h2', m.time > (m.start.id === 'methanogen' ? 14 : 20) && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the white chimneys, and some fermenters give it off.', 8) || once('dive', m.time > 26 && m.start.id === 'sulfur', 'Nitrate is near the surface, sulfide near the black smokers. Fill up on one, then swim to the other.', 9)
+    || once('metab', m.time > 34 && procs.length, 'The metabolism panel shows what each reaction is doing and what holds it back. Pick one to see its complexes on your cell.', 9)
     || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
     || once('sec', ph.sec.length, 'Space secretes. Aim with the pointer; enzymes also digest drifting flakes into food.') || once('att', ph.reach, 'Press E near a rock to hold on, or near another species for four seconds to take its plasmid.', 8) || once('eng', m.won, 'Press Q against a smaller cell to swallow it.');
 }
@@ -145,7 +176,8 @@ function closeSheet() { if ($('modal').hidden) return; $('modal').hidden = true;
 $('modal').addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === $('modal') && !onClose)) closeSheet(); if (e.target.closest('[data-new]')) { onClose = null; closeSheet(); toTitle(); } if (e.target.closest('#bSound')) e.target.textContent = sound.toggle() ? 'Sound is on' : 'Sound is off'; });
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in amino acids and glucose until the cell has copied itself, then divide. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
-<h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr></table>
+<h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
+<h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>
 <h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must get it from light or heat; if negative, the cell banks it as ATP. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the white chimneys, and some fermenters give it off as waste.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${c.name}${c.id === 'aa' ? ' (as alanine)' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
 <h3>Staying alive</h3><p>Each complex has a temperature and pH it likes. The green bands on the gauges show where yours work. Sunlight fades with depth. White chimneys are hot, alkaline and rich in hydrogen. Black smokers are hotter, acidic and rich in sulfide.</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
 <div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
@@ -195,6 +227,11 @@ sc.addEventListener('pointerdown', e => { sound.wake(); ptr.x = e.clientX; ptr.y
 sc.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; if (e.pointerType === 'mouse') ptr.seen = app.t; }); for (const k of ['pointerup', 'pointercancel']) sc.addEventListener(k, () => { ptr.down = false; });
 sc.addEventListener('contextmenu', e => e.preventDefault()); sc.addEventListener('wheel', e => { e.preventDefault(); app.zoom = clamp(app.zoom * Math.exp(-e.deltaY * 0.001), 13, 74); }, { passive: false });
 const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.paused ? 'Play' : 'Pause'; }, faster = () => { app.speed = { 1: 2, 2: 4, 4: 1 }[app.speed]; $('bSpeed').textContent = app.speed + '×'; };
+$('mHead').onclick = toggleMetab; $('mRows').addEventListener('scroll', more, { passive: true });
+const sides = new ResizeObserver(place); sides.observe($('who')); sides.observe($('topright')); // their text and fonts arrive after the panel does
+const rowOf = e => { const b = e.target.closest && e.target.closest('[data-k]'); return b ? procs[b.dataset.k] : null; };
+$('mRows').addEventListener('click', e => { const g = rowOf(e); if (!g) return; picked = picked === g ? null : g; if (e.detail) { over = null; g.el.b.blur(); } sound.play('tick'); mark(); });
+$('mRows').addEventListener('pointerover', e => { const g = e.pointerType === 'mouse' ? rowOf(e) : null; if (g !== over) { over = g; mark(); } }); $('mRows').addEventListener('pointerleave', () => { if (over) { over = null; mark(); } });
 $('bPause').onclick = pause; $('bSpeed').onclick = faster; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
 $('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); app.stale = true; b.blur(); });
 for (const b of document.querySelectorAll('#hud button')) b.addEventListener('pointerup', () => b.blur());
@@ -203,7 +240,7 @@ addEventListener('keydown', e => {
   if (!$('modal').hidden) { if (k === 'escape' ) closeSheet(); return; }
   if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.sel = null; app.ed.ghost = null; app.ed.pick = -1; app.ed.panel(); app.ed.tip(); } return; }
   if (app.mode !== 'swim' || e.ctrlKey || e.metaKey || e.altKey) return; if ('wasd'.includes(k) || k.startsWith('arrow')) { keys.add(k); e.preventDefault(); } if (e.repeat) return;
-  if (k === ' ') { e.preventDefault(); if (!app.paused) secrete(); } if (k === 'tab' && app.m.sp.ph.sec.length > 1) { e.preventDefault(); app.agent++; } if (k === 'e' && !app.paused) attach(); if (k === 'q' && app.m.won && !app.paused) engulf(); if (k === 'r' && !app.paused) divide(); if (k === 'f') faster(); if (k === 'p') pause(); if (k === 'h') guide();
+  if (k === ' ') { e.preventDefault(); if (!app.paused) secrete(); } if (k === 'tab' && app.m.sp.ph.sec.length > 1) { e.preventDefault(); app.agent++; } if (k === 'e' && !app.paused) attach(); if (k === 'q' && app.m.won && !app.paused) engulf(); if (k === 'r' && !app.paused) divide(); if (k === 'f') faster(); if (k === 'p') pause(); if (k === 'm') toggleMetab(); if (k === 'h') guide();
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { keys.clear(); ptr.down = false; }); addEventListener('resize', resize);
 

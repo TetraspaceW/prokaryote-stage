@@ -103,6 +103,9 @@ export class Scene {
     if (q.sunk) c.globalAlpha = 1 - q.sunk * 0.6;
     c.save(); c.scale(p, p); drawTails(c, s, q.phase, q.thrust || 0); c.restore();
     const iw = s.cv.width / s.res * p, ih = s.cv.height / s.res * p; c.drawImage(s.cv, -iw / 2, -ih / 2, iw, ih);
+    if (o.mark && (me || q.sp.id === 'draft')) for (const t of s.spots) if (o.mark.has(t.i)) { // the complexes behind the chosen reaction
+      c.beginPath(); c.arc(t.q.x * p, t.q.y * p, (t.w / 2 + 0.07) * p, 0, TAU); for (const [cl, lw] of [['#0b2630', 0.11], ['#ffe26b', 0.055]]) { c.strokeStyle = cl; c.lineWidth = lw * clamp(p, 36, 80); c.stroke(); }
+    }
     if (q.meal) { c.strokeStyle = 'rgba(240,249,238,.9)'; c.lineWidth = 0.12 * p; const R = (s.sh.r + 0.5 + q.meal.t * 0.3) * p; c.beginPath(); c.arc(0, 0, R, 0.4 - q.meal.t * 0.4, TAU - 0.4 + q.meal.t * 0.4); c.stroke(); }
     if (q.flash > 0.05 || (q.hp < q.sp.ph.hpMax * 0.4)) { const f = Math.max(q.flash * 0.6, 0.22); c.globalAlpha = f; c.fillStyle = '#ff5140'; const h = s.sh.l / 2 * p, r = (s.sh.r + s.ww) * p; c.beginPath(); c.arc(h, 0, r, -Math.PI / 2, Math.PI / 2); c.arc(-h, 0, r, Math.PI / 2, -Math.PI / 2); c.fill(); }
     c.globalAlpha = 1;
