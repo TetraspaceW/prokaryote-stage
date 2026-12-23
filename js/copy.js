@@ -3,16 +3,16 @@
 
 // Biome names. These are placeholders.
 export const PLACES = {
-  shallows: 'Sunlit shallows', // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
-  open: 'Twilight water', // 25 °C, pH 7.4, dim. Nothing stands out
+  shallows: 'Shallows ', // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
+  open: 'Open seawater', // 25 °C, pH 7.4, dim. Nothing stands out
   mud: 'Warm mud', // 33 °C, pH 6.9, dark. Most sugar and amino acids; acetate, methane
   mat: 'Sulfur mat', // 35 °C, pH 6.6, nearly dark. Sulfide and nitrate together
   seep: 'Cold seep', // 8 °C, pH 7.8, dark. Methane and sulfate
-  ice: 'Ice edge', // 4 °C, pH 8, bright. Oxygen and nitrate
+  ice: 'Sea ice', // 4 °C, pH 8, bright. Oxygen and nitrate
   alkaline: 'Alkaline vents', // 58 °C, pH 8.8, dark. Hydrogen, methane, acetate, ammonia
   smoker: 'Black smokers', // 78 °C, pH 4.6, dark. Sulfide; hot enough to drive heat enzymes
   spring: 'Hot spring', // 56 °C, pH 7.6, bright
-  acid: 'Acid pool', // 38 °C, pH 2.9, half lit. Sulfate, some sulfide
+  acid: 'Acidic pool', // 38 °C, pH 2.9, half lit. Sulfate, some sulfide
   soda: 'Soda lake', // 30 °C, pH 10.2, bright. Carbon dioxide, ammonia
 };
 
@@ -30,7 +30,7 @@ export const START_TEXT = {
 
 export const HINTS = {
   // New, about 45 s in: a region is about 1 mm across, which takes a whole generation of straight swimming with one flagellum. The map is in the editor
-  region: '',
+  region: 'If the current environment doesn\'t suit you, swimming in one direction for long enough will take you to a different region.',
   hot: 'Too hot here; your enzymes are denaturing. Find somewhere cooler.',
   cold: 'Too cold here; your enzymes are inactive. Find somewhere warmer.',
 };
