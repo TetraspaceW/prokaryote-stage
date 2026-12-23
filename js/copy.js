@@ -35,5 +35,5 @@ export const HINTS = {
   cold: 'Too cold here; your enzymes are inactive. Find somewhere warmer.',
 };
 
-// Under "Staying alive" in the guide. As it was; "Sunlight fades with depth" is no longer true
+// Under "Staying alive" in the guide
 export const GUIDE_PLACES = 'Each macromolecular complex has a temperature and pH it works best at; the ideal conditions for your cell are displayed in the green bands on the gauges. Shallows, hot springs and soda lakes are close to the surface, and are bright; acidic pools are illuminated but less bright. Alkaline vents, black smokers and hot springs are hot; cold seep and sea ice are cold. Acidic pools are highly acidic; black smokers are acidic; alkaline vents are basic; soda pools are highly basic. Sulfur mats and warm mud are warm and slightly acidic. Open seawater is moderate in all three factors.';
