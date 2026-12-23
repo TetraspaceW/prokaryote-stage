@@ -123,10 +123,9 @@ const part = (type, o, seed) => makePart(type, { ring: 0, ...o }, Rng('start' + 
 const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, size, source }, rx);
 export const STARTS = [
   {
-    id: 'protobiont', title: 'Your protobiont', tag: 'Carried over from the last stage', biome: 'open',
-    blurb: 'A bare membrane that ferments sugar and barely moves. It brings 120 banked mutation points, so you decide what it becomes.',
+    id: 'acetogen', ...START_TEXT.protobiont, tag: 'Carried over from the last stage', biome: 'alkaline',
     hue: 172, mp: 120, wall: { type: 'peptidoglycan', nm: 6 },
-    parts: [E('glc>ace', 1.9, 32, 7.2, 1.8)], put: [[0, 0.12], [0, 0.62]],
+    parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
   {
     id: 'fermenter', title: 'Fermenter', tag: 'Like Clostridium', biome: 'mud',
@@ -153,4 +152,8 @@ export const STARTS = [
     parts: [E('h2s+no3>h2o+n2+so4', 1.8, 38, 6.4, 2.2), E('glc+nh3>aa+h2o', 1.1, 36, 6.8, 1.5), part('movement', { kind: 'flagellum', force: 0.14, size: 2, T: 36, pH: 6.6 }, 'c'), part('micro', { res: IX.no3, size: 2.2, T: 36, pH: 6.6 }, 'd')],
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],
   },
+];
+// Starts that are no longer offered, for the saves that began with them
+export const PAST_STARTS = [
+  { id: 'protobiont', biome: 'open', hue: 172, mp: 120, wall: { type: 'peptidoglycan', nm: 6 }, parts: [E('glc>ace', 1.9, 32, 7.2, 1.8)], put: [[0, 0.12], [0, 0.62]] },
 ];

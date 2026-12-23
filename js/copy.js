@@ -18,6 +18,9 @@ export const PLACES = {
 
 // Starting organisms whose old text (kept here as it was) no longer matches the world
 export const START_TEXT = {
+  // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It no longer ferments.
+  // No flagellum. Has a 6 nm wall, so not quite a bare membrane. The 120 points are right
+  protobiont: { title: 'Your protobiont', blurb: 'A bare membrane that ferments sugar and barely moves. It brings 120 banked mutation points, so you decide what it becomes.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight and water, then performs respiration.' },
   // Starts among alkaline vents. The whole region is hot and has hydrogen; there is more of both by a chimney

@@ -1,6 +1,6 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World } from './world.js';
-import { STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
+import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC } from './cell.js';
 import { dress, setNextId } from './species.js';
@@ -14,7 +14,7 @@ const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall },
 
 export class Game {
   constructor(o) {
-    const s = STARTS.find(x => x.id === o.start) || STARTS[0];
+    const s = STARTS.concat(PAST_STARTS).find(x => x.id === o.start) || STARTS[0];
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
     this.rules = o.rules || RULES; this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {};
