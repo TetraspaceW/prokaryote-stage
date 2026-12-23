@@ -80,14 +80,16 @@ export function newSpecies(rng, at, ring, home) {
 
 // A generation of selection on one species. Returns a sentence when something visible changed.
 export function mutate(sp, rng, at, ring) {
-  const now = appraise(sp.g, at).score;
+  const cur = appraise(sp.g, at), now = cur.score;
+  // Soft cap by metabolism: a cell can run about 8·√(gross ATP/s) complexes; past that, new ones rarely take.
+  const most = 8 * Math.sqrt(Math.max(0.05, cur.atp + cur.ph.keepUp)), room = 1 / (1 + (sp.g.items.length / most) ** 2);
   let best = null, bs = now * 1.02, how = '';
   for (let i = 0; i < 14; i++) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
     if (roll < 0.5 || g.items.length < 3) {
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5 }[x]));
-      if (g.items.length > 16) continue;
+      if (rng() >= room) continue;
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
