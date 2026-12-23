@@ -70,15 +70,20 @@ const inside = (sh, b, pad) => {
   if (d > m) { const f = m / d; b.x = hx + dx * f; b.y *= f; }
 };
 
+// Where each rim complex ends up once none overlap
+export function settleRim(items, sh) {
+  const l = [];
+  items.forEach((it, i) => { if (onRim(it.p)) l.push({ it, i, s: it.s, w: widthOf(it.p) }); });
+  relaxRim(l, sh.P); return l;
+}
+
 // Settles everything in place; returns bodies for drawing. Nucleoid is a chain of lobes along the axis.
 export function pack(g, sh, extraItems = []) {
   const items = g.items.concat(extraItems);
-  const rimL = [], bodies = [];
+  const rimL = settleRim(items, sh), bodies = [];
   items.forEach((it, i) => {
-    if (onRim(it.p)) rimL.push({ it, i, s: it.s, w: widthOf(it.p) });
-    else bodies.push({ it, i, x: (it.x || 0) * (1 + sh.l / (2 * sh.r)), y: it.y || 0, r: radiusOf(it.p) });
+    if (!onRim(it.p)) bodies.push({ it, i, x: (it.x || 0) * (1 + sh.l / (2 * sh.r)), y: it.y || 0, r: radiusOf(it.p) });
   });
-  relaxRim(rimL, sh.P);
   const rc = Math.min(sh.r * 0.56, Math.sqrt(sh.nucA / Math.PI));
   const n = clamp(Math.round(sh.nucA / (Math.PI * rc * rc) * 1.15), 1, 7);
   const lobes = [];
@@ -108,8 +113,7 @@ export function express(g) {
   const use = new Set([AA, GLC]), makes = new Set();
   let size = 0, aa = 0;
   const boost = 1 + 0.012 * (g.extra || 0) / (1 + 0.012 * (g.extra || 0)); // spare genome copies raise expression
-  const packd = pack(g, sh);
-  const sOf = new Map(packd.rim.map(a => [a.i, a.s]));
+  const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
     if (p.type === 'enzyme') {

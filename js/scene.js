@@ -3,7 +3,7 @@ import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
 import { AGENTS } from './parts.js';
 
-import { bodySprite, drawTails, shade, hsl } from './draw.js';
+import { bodySprite, draftSprite, drawTails, shade, hsl } from './draw.js';
 import { W, H, GX, GY } from './world.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
@@ -39,15 +39,18 @@ export function paintMap(cv, w, marks) {
     for (let k = 0; k < GX * GY; k++) { const col = waterColor(w.Lg[k], w.Tg[k], w.Pg[k]); im.data.set([col[0], col[1], col[2], 255], k * 4); }
     q.putImageData(im, 0, 0); w.mapBase = b;
   }
-  c.imageSmoothingEnabled = true; c.drawImage(w.mapBase, 0, 0, cv.width, cv.height);
-  const kx = cv.width / W, ky = cv.height / H;
-  c.fillStyle = 'rgb(9,26,34)'; c.beginPath(); c.moveTo(0, cv.height); for (let x = 0; x <= W; x += 0.8) c.lineTo(x * kx, w.floorY(x) * ky); c.lineTo(cv.width, cv.height); c.fill();
+  const kx = cv.width / W, ky = cv.height / H; let bg = w.mapBg;
+  if (!bg || bg.width !== cv.width || bg.height !== cv.height) {
+    bg = w.mapBg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height; const q = bg.getContext('2d'); q.imageSmoothingEnabled = true; q.drawImage(w.mapBase, 0, 0, cv.width, cv.height);
+    q.fillStyle = 'rgb(9,26,34)'; q.beginPath(); q.moveTo(0, cv.height); for (let x = 0; x <= W; x += 0.8) q.lineTo(x * kx, w.floorY(x) * ky); q.lineTo(cv.width, cv.height); q.fill();
+  }
+  c.drawImage(bg, 0, 0);
   for (const m of marks) { c.beginPath(); c.arc(m.x * kx, m.y * ky, m.r, 0, TAU); c.fillStyle = m.c; c.fill(); if (m.o) { c.strokeStyle = m.o; c.lineWidth = m.r * 0.45; c.stroke(); } }
 }
 
 export class Scene {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d'); }
-  // v = {x,y,ppu,cx,cy} in device pixels
+  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); }
+  // v = {x,y,ppu,cx,cy} in device pixels; v.res is the zoom the camera is heading for, which sprites are made for
   sx(v, x) { return (x - v.x) * v.ppu + v.cx; }
   sy(v, y) { return (y - v.y) * v.ppu + v.cy; }
   backdrop(w) { const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.imageSmoothingEnabled = true; c.drawImage(w, 0, 0, this.cv.width, this.cv.height); }
@@ -63,9 +66,10 @@ export class Scene {
     }
     for (const f of w.flakes) if (see(f.x, f.y, 3)) this.flake(f);
     for (const q of w.puffs) if (see(q.x, q.y, q.r + 1)) this.puff(q);
-    const list = w.cells.filter(q => see(q.x, q.y, 5 + q.sp.ph.L)), me = w.player;
-    if (me && !me.dead && o.player !== false) list.push(me);
-    for (const q of list) this.cell(q, v, w, q === me, o);
+    const me = w.player, shown = me && !me.dead && o.player !== false; // sprites are rationed, so the player's comes first
+    if (shown) bodySprite(me.sp, Math.min(6, Math.floor(me.grow * 6 + 1e-6)), v.res || p);
+    for (const q of w.cells) if (see(q.x, q.y, 5 + q.sp.ph.L)) this.cell(q, v, w, false, o);
+    if (shown) this.cell(me, v, w, true, o);
     um(); for (const e of w.fx) if (see(e.x, e.y, 6)) this.effect(e, o);
     c.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -88,7 +92,8 @@ export class Scene {
   }
 
   cell(q, v, w, me, o) {
-    const c = this.c, p = v.ppu, s = bodySprite(q.sp, Math.min(6, Math.floor(q.grow * 6 + 1e-6)), p), x = this.sx(v, q.x), y = this.sy(v, q.y);
+    const c = this.c, p = v.ppu, s = q.sp.id === 'draft' ? draftSprite(q.sp, v.res || p) : bodySprite(q.sp, Math.min(6, Math.floor(q.grow * 6 + 1e-6)), v.res || p, me), x = this.sx(v, q.x), y = this.sy(v, q.y);
+    if (!s) return; // its sprite comes in the next frame or two
     if (q.hold) { // a pilus pulled taut
       let tx, ty; if (q.hold.cell) { tx = q.hold.cell.x; ty = q.hold.cell.y; } else { const k = w.solids[q.hold.solid], a = Math.atan2(q.y - k.y, q.x - k.x); tx = k.x + Math.cos(a) * k.r * 0.96; ty = k.y + Math.sin(a) * k.r * 0.96; }
       c.setTransform(1, 0, 0, 1, 0, 0); c.lineCap = 'round'; for (const [cl, lw] of [['#4b2f12', 0.11], ['#ffb257', 0.06]]) { c.strokeStyle = cl; c.lineWidth = lw * p; c.beginPath(); for (const d of [-0.1, 0.1]) { c.moveTo(x + d * p, y); c.lineTo(this.sx(v, tx) + d * 2 * p, this.sy(v, ty)); } c.stroke(); }

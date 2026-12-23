@@ -3,11 +3,14 @@ import { CHEM, NF } from './chem.js';
 import { GX, GY, W, H } from './world.js';
 
 const VS = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
-const FS = `precision highp float;
-uniform vec2 res,cam;uniform float ppu,time,calm,dim;uniform sampler2D env,food;uniform vec4 vent[4];
+// Everything smooth is drawn first at a quarter of the size, then the molecules go over it at full size:
+// the noise behind the water is by far the dearest part and has no detail to lose.
+const SHRINK = 4;
+const HEAD = `precision highp float;
+uniform vec2 res,cam;uniform float ppu,time,calm,dim;uniform sampler2D env,food,back;uniform vec4 vent[4];
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n+3.7));}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+`;
+const BACK = HEAD + `float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.1;a*=.5;}return s;}
 vec3 ramp(float l){vec3 a=vec3(.030,.135,.180),b=vec3(.075,.300,.345),c=vec3(.235,.560,.540),d=vec3(.660,.880,.770);
  return l<.14?mix(a,b,l/.14):l<.45?mix(b,c,(l-.14)/.31):mix(c,d,min(1.,(l-.45)/.5));}
@@ -31,6 +34,12 @@ void main(){
  float A=f.a*1.6;vec3 fc=f.a>.004?f.rgb/max(f.a,.004):vec3(1.);
  float d=A*(.45+1.15*n2);
  c=mix(c,mix(c,fc,.8),smoothstep(.05,.95,d)*.62);
+ gl_FragColor=vec4(c,1.);}`;
+const FRONT = HEAD + `vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n+3.7));}
+void main(){
+ vec2 w=cam+(gl_FragCoord.xy*vec2(1.,-1.)+vec2(-.5,.5)*res)/ppu;
+ vec3 c=texture2D(back,gl_FragCoord.xy/res).rgb;
+ vec4 f=texture2D(food,w/vec2(${W}.,${H}.));vec3 fc=f.a>.004?f.rgb/max(f.a,.004):vec3(1.);
  // dissolved molecules, denser where there is more to eat
  for(int k=0;k<2;k++){float g=k==0?.62:.41;vec2 q=w/g+float(k)*17.3;vec2 id=floor(q);vec2 r=h2(id+float(k)*31.);
   vec2 j=.5+.3*(r-.5)+(calm>.5?vec2(0.):.06*vec2(sin(time*(1.5+r.x*3.)+r.y*40.),cos(time*(1.3+r.y*3.)+r.x*40.)));
@@ -44,24 +53,32 @@ void main(){
 
 export class Water {
   constructor(canvas) {
-    this.cv = canvas; this.food = new Uint8Array(GX * GY * 4); this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false);
+    this.cv = canvas; this.food = new Uint8Array(GX * GY * 4); this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false); this.mix = new Float32Array(GX * GY * 4);
     this.cols = CHEM.slice(0, NF).map(c => [1, 3, 5].map(i => parseInt(c.col.slice(i, i + 2), 16)));
-    const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false });
-    if (!gl) { this.c2 = canvas.getContext('2d'); return; }
+    const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    if (!gl) { this.c2 = canvas.getContext('2d', { alpha: false }); return; }
     this.setup();
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.setup(); this.lost = false; if (this.world) this.bind(this.world); });
   }
   setup() {
-    const gl = this.gl, mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
-    const p = this.p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const a = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    this.u = {}; for (const k of ['res', 'cam', 'ppu', 'time', 'calm', 'dim', 'env', 'food', 'vent']) this.u[k] = gl.getUniformLocation(p, k);
-    this.tex = [0, 1].map(i => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; });
-    gl.uniform1i(this.u.env, 0); gl.uniform1i(this.u.food, 1);
+    const gl = this.gl, mk = (p, t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(p, o); return o; };
+    this.pass = [BACK, FRONT].map(src => {
+      const p = gl.createProgram(), sh = [mk(p, gl.VERTEX_SHADER, VS), mk(p, gl.FRAGMENT_SHADER, src)]; gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); return { p, sh };
+    });
+    for (const q of this.pass) { // both are compiling by now; asking about one waits for it
+      if (!gl.getProgramParameter(q.p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(q.p), ...q.sh.map(o => gl.getShaderInfoLog(o)));
+      gl.useProgram(q.p); q.u = {}; for (const k of ['res', 'cam', 'ppu', 'time', 'calm', 'dim', 'env', 'food', 'back', 'vent']) q.u[k] = gl.getUniformLocation(q.p, k);
+      gl.uniform1i(q.u.env, 0); gl.uniform1i(q.u.food, 1); gl.uniform1i(q.u.back, 2);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    [0, 1, 2].forEach(i => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); });
+    this.small = { fb: gl.createFramebuffer(), tex: gl.getParameter(gl.TEXTURE_BINDING_2D), w: 0, h: 0 }; this.sent = [];
   }
-  upload(i, data) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GX, GY, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); }
+  upload(i, data) {
+    const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i);
+    if (this.sent[i]) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GX, GY, gl.RGBA, gl.UNSIGNED_BYTE, data); else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GX, GY, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); this.sent[i] = true; }
+  }
   bind(world) {
     this.world = world;
     for (let k = 0; k < GX * GY; k++) { this.env[k * 4] = Math.min(255, world.Tg[k] / 130 * 255); this.env[k * 4 + 1] = world.Pg[k] / 14 * 255; this.env[k * 4 + 2] = world.Lg[k] * 255; this.env[k * 4 + 3] = 255; }
@@ -69,20 +86,23 @@ export class Water {
   }
   // Tint = the compounds currently being sensed, weighted by concentration (alpha premultiplied)
   refresh() {
-    const w = this.world, F = this.food, on = this.cols.map((c, i) => [i, c]).filter(([i]) => this.show[i]);
-    for (let k = 0; k < GX * GY; k++) {
-      let r = 0, g = 0, b = 0, a = 0;
-      for (const [i, c] of on) { const base = CHEM[i].gas ? 0.3 : 0.06, v = Math.max(0, w.F[i][k] - base) * (CHEM[i].gas ? 0.7 : 1); r += c[0] * v; g += c[1] * v; b += c[2] * v; a += v; }
-      const m = a > 1.5 ? 1.5 / a : 1; F[k * 4] = r * m / 1.6; F[k * 4 + 1] = g * m / 1.6; F[k * 4 + 2] = b * m / 1.6; F[k * 4 + 3] = a * m * 255 / 1.6;
+    const w = this.world, F = this.food, M = this.mix, N = GX * GY; M.fill(0);
+    for (let i = 0; i < NF; i++) if (this.show[i]) {
+      const f = w.F[i], [r, g, b] = this.cols[i], gas = CHEM[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
+      for (let j = 0, q = 0; j < N; j++, q += 4) { const v = (f[j] - base) * k; if (v > 0) { M[q] += r * v; M[q + 1] += g * v; M[q + 2] += b * v; M[q + 3] += v; } }
     }
+    for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; F[q] = M[q] * m; F[q + 1] = M[q + 1] * m; F[q + 2] = M[q + 2] * m; F[q + 3] = a * m * 255; }
     if (this.gl && !this.lost) this.upload(1, F);
   }
   draw(cam, ppu, time, dim = 0, calm = false) {
     const w = this.world; if (!w || this.lost) return;
     if (!this.gl) return this.flat(cam, ppu, dim);
-    const gl = this.gl, u = this.u, cv = this.cv;
-    gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(u.res, cv.width, cv.height); gl.uniform2f(u.cam, cam.x, cam.y); gl.uniform1f(u.ppu, ppu); gl.uniform1f(u.time, time % 3000); gl.uniform1f(u.dim, dim); gl.uniform1f(u.calm, calm ? 1 : 0);
-    gl.uniform4fv(u.vent, w.vents.flatMap(v => [v.x, v.y, v.k === 'alk' ? 1 : -1, v.T / 98])); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const gl = this.gl, cv = this.cv, S = this.small, sw = Math.ceil(cv.width / SHRINK), sh = Math.ceil(cv.height / SHRINK), vents = w.vents.flatMap(v => [v.x, v.y, v.k === 'alk' ? 1 : -1, v.T / 98]);
+    if (S.w !== sw || S.h !== sh) { S.w = sw; S.h = sh; gl.activeTexture(gl.TEXTURE2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, sw, sh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, S.tex, 0); }
+    this.pass.forEach(({ p, u }, i) => {
+      const W = i ? cv.width : sw, H = i ? cv.height : sh; gl.bindFramebuffer(gl.FRAMEBUFFER, i ? null : S.fb); gl.viewport(0, 0, W, H); gl.useProgram(p);
+      gl.uniform2f(u.res, W, H); gl.uniform2f(u.cam, cam.x, cam.y); gl.uniform1f(u.ppu, ppu * W / cv.width); gl.uniform1f(u.time, time % 3000); gl.uniform1f(u.dim, dim); gl.uniform1f(u.calm, calm ? 1 : 0); gl.uniform4fv(u.vent, vents); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    });
   }
   flat(cam, ppu, dim) { // no WebGL: a plain gradient of the same light
     const c = this.c2, cv = this.cv, w = this.world, g = c.createLinearGradient(0, 0, 0, cv.height), at = y => { const L = Math.exp(-3.3 * Math.max(0, y) / H) * (1 - dim); return `rgb(${20 + 130 * L | 0},${60 + 150 * L | 0},${72 + 120 * L | 0})`; };

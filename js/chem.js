@@ -136,7 +136,8 @@ function makeReaction(set, q, dir) {
     else name = P + ' synthase';
     name = name[0].toUpperCase() + name.slice(1);
   }
-  return { key, name, who: known ? known[1] : null, re, pr, reL: lim(re), prL: lim(pr), E, norm, mainP, atp: Math.max(0, -E) * ATP_PER_MJ };
+  const mask = lim(re).concat(lim(pr)).reduce((m, x) => m | (1 << x[0]), 0);
+  return { key, name, mask, who: known ? known[1] : null, re, pr, reL: lim(re), prL: lim(pr), E, norm, mainP, atp: Math.max(0, -E) * ATP_PER_MJ };
 }
 
 export const REACTIONS = (() => {
