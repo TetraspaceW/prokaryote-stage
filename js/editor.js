@@ -70,7 +70,7 @@ export class Editor {
   }
   tip(t) {
     const m = this.m, part = this.sel && this.sel.type;
-    $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points to spend. Open the complex web to find something new, or add more of what you have.' : 'Pick a complex to add, or drag one to move it. Scroll over the cell to change wall thickness.'))
+    $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points to spend. Open the complex web to find something new, or add more of what you have.' : 'Pick a complex to add, or drag one to move it.'))
       : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : '';
     if (this.tab === 'cell' && m.g.items.length >= 40) $('stagetip').textContent = 'The cell is full: 40 complexes is the most it can carry.';
   }
@@ -155,7 +155,7 @@ export class Editor {
     if (a === 'use') { const p = m.web.tiles[this.tile].part; this.show('cell'); this.sel = p; this.panel(); this.tip(); }
   }
   removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.pick = -1; this.touch(); this.panel(); }
-  burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per scroll
+  burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per scroll or run of clicks
   wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
   dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, 40); if (v === (m.g.extra || 0) || m.mp < 1) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
   soon() { clearTimeout(this.pt); this.pt = setTimeout(() => this.app.mode === 'editor' && this.panel(), 60); }
@@ -213,7 +213,8 @@ export class Editor {
   wheel(e) {
     if (this.tab === 'web') { const r = this.webEl.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2 + this.cam.x, my = e.clientY - r.top - r.height / 2 + this.cam.y, s = clamp(this.cam.s * Math.exp(-e.deltaY * 0.0012), 20, 92), k = s / this.cam.s; this.cam.x += mx * (k - 1); this.cam.y += my * (k - 1); this.cam.s = s; this.drawWeb(); return; }
     if (this.tab === 'map') { const r = this.stageEl.getBoundingClientRect(), o = this.map, was = o.span; o.span = this.spanFor(was * Math.exp(e.deltaY * 0.0012)); const k = (was - o.span) / r.width; o.x += (e.clientX - r.left - r.width / 2) * k; o.y += (e.clientY - r.top - r.height / 2) * k; this.drawMap(); return; }
-    this.wacc = (this.wacc || 0) + e.deltaY; if (Math.abs(this.wacc) < 30) return; const d = this.wacc < 0 ? 2 : -2; this.wacc = 0; if (this.hover && this.hover.core) this.dna(d); else this.wall(d);
+    if (!this.hover || !this.hover.core) { this.wacc = 0; return; }
+    this.wacc = (this.wacc || 0) + e.deltaY; if (Math.abs(this.wacc) < 30) return; const d = this.wacc < 0 ? 2 : -2; this.wacc = 0; this.dna(d);
   }
   // Overlays on the cell: ghost and selection
   draw(c, v) {
