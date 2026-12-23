@@ -1,19 +1,19 @@
 // Words for the player, to be written by hand. Comments are facts to write from, not suggested wording.
 // An empty string is simply not shown.
 
-// Names are placeholders. note: shown on the map when the place is picked.
+// Biome names. These are placeholders.
 export const PLACES = {
-  shallows: { name: 'Sunlit shallows', note: '' }, // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
-  open: { name: 'Twilight water', note: '' }, // 25 °C, pH 7.4, dim. Nothing stands out
-  mud: { name: 'Warm mud', note: '' }, // 33 °C, pH 6.9, dark. Most sugar and amino acids; acetate, methane
-  mat: { name: 'Sulfur mat', note: '' }, // 35 °C, pH 6.6, nearly dark. Sulfide and nitrate together
-  seep: { name: 'Cold seep', note: '' }, // 8 °C, pH 7.8, dark. Methane and sulfate
-  ice: { name: 'Ice edge', note: '' }, // 4 °C, pH 8, bright. Oxygen and nitrate
-  alkaline: { name: 'White chimneys', note: '' }, // 58 °C, pH 8.8, dark. Hydrogen, methane, acetate, ammonia
-  smoker: { name: 'Black smokers', note: '' }, // 78 °C, pH 4.6, dark. Sulfide; hot enough to drive heat enzymes
-  spring: { name: 'Hot spring', note: '' }, // 56 °C, pH 7.6, bright
-  acid: { name: 'Acid pool', note: '' }, // 38 °C, pH 2.9, half lit. Sulfate, some sulfide
-  soda: { name: 'Soda lake', note: '' }, // 30 °C, pH 10.2, bright. Carbon dioxide, ammonia
+  shallows: 'Sunlit shallows', // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
+  open: 'Twilight water', // 25 °C, pH 7.4, dim. Nothing stands out
+  mud: 'Warm mud', // 33 °C, pH 6.9, dark. Most sugar and amino acids; acetate, methane
+  mat: 'Sulfur mat', // 35 °C, pH 6.6, nearly dark. Sulfide and nitrate together
+  seep: 'Cold seep', // 8 °C, pH 7.8, dark. Methane and sulfate
+  ice: 'Ice edge', // 4 °C, pH 8, bright. Oxygen and nitrate
+  alkaline: 'White chimneys', // 58 °C, pH 8.8, dark. Hydrogen, methane, acetate, ammonia
+  smoker: 'Black smokers', // 78 °C, pH 4.6, dark. Sulfide; hot enough to drive heat enzymes
+  spring: 'Hot spring', // 56 °C, pH 7.6, bright
+  acid: 'Acid pool', // 38 °C, pH 2.9, half lit. Sulfate, some sulfide
+  soda: 'Soda lake', // 30 °C, pH 10.2, bright. Carbon dioxide, ammonia
 };
 
 // Starting organisms whose old text (kept here as it was) no longer matches the world
