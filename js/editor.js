@@ -16,7 +16,7 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
 const isRim = p => TYPES[p.type].cat !== 'internal';
 export const iconInto = (cv, p, px = 104) => { cv.width = cv.height = px; drawIcon(cv.getContext('2d'), p, px); };
 const mbp = v => (v * 0.055).toFixed(2) + ' Mbp';
-export const keyFact = p => p.type === 'enzyme' ? formula(rxOf(p)) : p.type === 'secretion' ? AGENTS[p.agent].noun[0].toUpperCase() + AGENTS[p.agent].noun.slice(1) + ', potency ×' + p.power.toFixed(2) : facts(p)[0].join(' ') + ( p.type === 'attachment' ? ', ' + facts(p)[1].join(' ').toLowerCase() : '');
+export const keyFact = p => p.type === 'enzyme' ? formula(rxOf(p)) : p.type === 'secretion' ? AGENTS[p.agent].noun[0].toUpperCase() + AGENTS[p.agent].noun.slice(1) + ', potency ×' + p.power.toFixed(2) : facts(p)[0].join(' ') + (p.type === 'attachment' ? ', ' + facts(p)[1].join(' ').toLowerCase() : '');
 
 export function portrait(cv, g, hue, w, h) {
   const d = Math.min(2, devicePixelRatio || 1); cv.width = w * d; cv.height = h * d; const c = cv.getContext('2d'), sh = shape(g), tails = g.items.some(i => i.p.type === 'movement');
@@ -71,7 +71,7 @@ export class Editor {
   }
   tip(t) {
     const m = this.m, part = this.sel && this.sel.type;
-    $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points to spend. Open the complex web to find something new, or add more of what you have.' : 'Pick a complex to add, or drag one to move it.'))
+    $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points. Mutation points can be spent on buying new complexes, or on researching new complexes in the complex web tab.' : ''))
       : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : '';
     if (this.tab === 'cell' && m.g.items.length >= 40) $('stagetip').textContent = 'The cell is full: 40 complexes is the most it can carry.';
   }
