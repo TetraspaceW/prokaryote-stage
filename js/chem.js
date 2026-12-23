@@ -1,4 +1,4 @@
-// Chemistry. Every energy is a bond (atomisation) energy in MJ/mol, as in the design table, so
+// Chemistry. Every energy is a bond (atomization) energy in MJ/mol, as in the design table, so
 //   energy needed by a reaction = sum(reactants) - sum(products)
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
 import { clamp } from './util.js';
@@ -161,8 +161,10 @@ export const REACTIONS = (() => {
 })();
 export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
 
+// A compound's formula. As HTML it says which chemical it is when you point at it.
+export const symbol = (i, html = false) => (html ? `<abbr title="${CHEM[i].name}" style="--c:${CHEM[i].col}">${CHEM[i].short}</abbr>` : CHEM[i].short);
 export function formula(r, html = false) {
-  const side = l => l.map(([i, n]) => (n > 1 ? n + ' ' : '') + (html ? `<b style="color:${CHEM[i].col}">${CHEM[i].short}</b>` : CHEM[i].short)).join(' + ');
+  const side = l => l.map(([i, n]) => (n > 1 ? n + ' ' : '') + symbol(i, html)).join(' + ');
   return side(r.re) + ' → ' + side(r.pr);
 }
 

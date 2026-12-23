@@ -2,7 +2,7 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, heatDrive } from './chem.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC } from './cell.js';
+import { express, fit, AA, GLC, drive } from './cell.js';
 
 // Rough steady-state fitness of a genome at one spot: energy first, then building blocks.
 export function appraise(g, at) {
@@ -13,7 +13,7 @@ export function appraise(g, at) {
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
   for (const e of order) {
     const rx = e.rx; let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-    if (rx.E > 0) k *= e.p.source === 'heat' ? heatDrive(at.T) : at.light;
+    if (rx.E > 0) k *= drive(e.p, at.T, at.light);
     for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
     for (const [i, n] of rx.reL) supply[i] -= k * n;
     for (const [i, n] of rx.prL) supply[i] += k * n;
