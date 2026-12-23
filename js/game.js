@@ -81,7 +81,9 @@ export class Game {
   closeEditor() {
     this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
-    for (const c of [p, ...this.kin]) { c.hp = c.sp.ph.hpMax; c.atp = Math.max(c.atp, c.sp.ph.atpCap * 0.55); c.gAA = c.gGlc = c.grow = 0; for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], c.sp.ph.caps[i]); }
+    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); p.gAA = p.gGlc = p.grow = 0; // only the cell that was edited comes out refreshed
+    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); c.gAA = Math.min(c.gAA, ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, ph.cost.glc * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
+    for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
   }
 
   // --- editor transactions; every change can be undone until the cell is released
