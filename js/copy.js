@@ -20,7 +20,7 @@ export const PLACES = {
 export const START_TEXT = {
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight and water, then performs respiration.' },
-  // Starts among white chimneys. The whole region is hot and has hydrogen; there is more of both by a chimney
+  // Starts among alkaline vents. The whole region is hot and has hydrogen; there is more of both by a chimney
   methanogen: { title: 'Vent methanogen', blurb: 'Lives on the hydrogen seeping from alkaline vents, using it to reduce CO₂ to methane.' },
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
@@ -36,4 +36,4 @@ export const HINTS = {
 };
 
 // Under "Staying alive" in the guide. As it was; "Sunlight fades with depth" is no longer true
-export const GUIDE_PLACES = 'Each complex has a temperature and pH it likes. The green bands on the gauges show where yours work. Sunlight fades with depth. White chimneys are hot, alkaline and rich in hydrogen. Black smokers are hotter, acidic and rich in sulfide.';
+export const GUIDE_PLACES = 'Each complex has a temperature and pH it likes. The green bands on the gauges show where yours work. Sunlight fades with depth. Alkaline vents are hot and rich in hydrogen. Black smokers are hotter, acidic and rich in sulfide.';
