@@ -1,12 +1,13 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World } from './world.js';
-import { STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, makeWeb, unlockCost, placeCost } from './parts.js';
+import { STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
+import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC } from './cell.js';
 import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
-const RULES = 3; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before it had climates
+const RULES = 5; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before it had climates, 3 from before it was endless, 4 from when each direction led to one biome
 const MAP = 2; // which map positions belong to: 1 was a single small pool
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
@@ -18,7 +19,7 @@ export class Game {
     this.rules = o.rules || RULES; this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {};
     const ids = Object.keys(this.web.unlocked);
-    this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tiles[ids[i]].part, x: 0.25, y: 0.1 } : { p: this.web.tiles[ids[i]].part, s: f })), wall: { ...s.wall }, extra: 0 };
+    this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
     this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
     this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: 0, y: 0, T: s.parts[0].T, pH: s.parts[0].pH, k: -1 }, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
@@ -50,7 +51,7 @@ export class Game {
     }
     return c;
   }
-  get ring() { return Math.max(0, ...Object.keys(this.web.unlocked).map(k => this.web.tiles[k].ring)); }
+  get ring() { return Math.max(0, ...Object.keys(this.web.unlocked).map(k => this.web.tile(k).ring)); }
   get unlockedCount() { return Object.keys(this.web.unlocked).length - this.startTiles; }
   get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
   get kin() { return this.world.cells.concat(this.world.away).filter(c => c.sp === this.sp && !c.dead); }
@@ -84,8 +85,8 @@ export class Game {
 
   // --- editor transactions; every change can be undone until the cell is released
   mark() { this.undoStack.push(this.snap()); this.redoStack = []; if (this.undoStack.length > 80) this.undoStack.shift(); }
-  snap() { return { g: cloneG(this.g), mp: this.mp, un: { ...this.web.unlocked }, spent: this.spent, placed: new Set(this.placedNow) }; }
-  restore(s) { this.g = s.g; this.mp = s.mp; this.web.unlocked = s.un; this.spent = s.spent; this.placedNow = s.placed; }
+  snap() { return { g: cloneG(this.g), mp: this.mp, un: { ...this.web.unlocked }, spent: this.spent, won: this.won, placed: new Set(this.placedNow) }; }
+  restore(s) { this.g = s.g; this.mp = s.mp; this.web.unlocked = s.un; this.spent = s.spent; this.won = this.web.done = s.won; this.placedNow = s.placed; }
   undo() { if (!this.undoStack.length) return false; this.redoStack.push(this.snap()); this.restore(this.undoStack.pop()); return true; }
   redo() { if (!this.redoStack.length) return false; this.undoStack.push(this.snap()); this.restore(this.redoStack.pop()); return true; }
   pay(n) { this.mp -= n; this.spent += n; }
@@ -93,7 +94,7 @@ export class Game {
   unlock(id) {
     const c = unlockCost(this.web, id); if (!(c <= this.mp)) return false;
     this.mark(); this.pay(c); this.web.unlocked[id] = 1;
-    if (this.web.tiles[id].part.type === 'phago') { this.won = true; }
+    if (this.web.tile(id).part.type === 'phago') this.won = this.web.done = true;
     return true;
   }
   place(p, at) {
@@ -129,8 +130,8 @@ export class Game {
     const old = d.map !== MAP, at = !old && d.p ? [d.p.x, d.p.y] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
-    m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1]));
-    const own = g => { for (const it of g.items) if (it.p.id && m.web.tiles[it.p.id]) it.p = m.web.tiles[it.p.id].part; return g; };
+    m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
+    const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
     if (!old) for (const l of d.life) w.life.set(l.k, { ring: l.ring, list: l.list.map(s => dress({ ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) });
     setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));

@@ -2,7 +2,8 @@
 import { TAU, clamp } from './util.js';
 import { CHEM } from './chem.js';
 import { REGION, richIn } from './biomes.js';
-import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost, unlockCost, openNeighbours, neighbours, DIRS, kid } from './parts.js';
+import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
+import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, comfort, forecast, fit } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
@@ -83,7 +84,7 @@ export class Editor {
       const it = m.g.items[this.pick];
       if (it) { const fresh = m.placedNow.has(this.pick); h += this.head(it.p) + this.factsHtml(it.p) + `<button class="wide" data-act="remove">${fresh ? 'Take back (refunds ' + placeCost(it.p) + ')' : 'Remove (costs ' + REMOVE_COST + ')'}</button>`; }
       if (first) h += doing;
-      const have = Object.keys(m.web.unlocked).map(k => m.web.tiles[k].part).filter(p => p.type !== 'phago');
+      const have = Object.keys(m.web.unlocked).map(k => m.web.tile(k).part).filter(p => p.type !== 'phago');
       for (const cat of Object.keys(CATS)) {
         const l = have.filter(p => TYPES[p.type].cat === cat);
         h += `<h3>${CATS[cat]}</h3>` + (l.length ? `<div class="parts">${l.map(p => this.partRow(p, this.sel === p)).join('')}</div>` : `<p class="note">None unlocked yet. Look on the complex web.</p>`);
@@ -105,7 +106,7 @@ export class Editor {
   }
   marked() { const g = this.tab === 'cell' && this.proc && this.procs && this.procs.find(g => this.proc === g.rx.key + g.source); return g ? g.items : null; }
   paintIcons(root) {
-    for (const cv of root.querySelectorAll('canvas[data-icon]')) { const t = this.m.web.tiles[cv.dataset.icon]; if (t) iconInto(cv, t.part, cv.clientWidth > 60 ? 168 : 104); }
+    for (const cv of root.querySelectorAll('canvas[data-icon]')) { const t = this.m.web.tile(cv.dataset.icon); if (t) iconInto(cv, t.part, cv.clientWidth > 60 ? 168 : 104); }
     for (const cv of root.querySelectorAll('canvas[data-sp]')) { const s = this.m.world.species.find(x => x.id == cv.dataset.sp); if (s) portrait(cv, s.g, s.hue, 76, 52); }
   }
   head(p) { return `<div class="tilehead"><canvas data-icon="${esc(p.id)}"></canvas><div><h2>${esc(p.name)}</h2><span class="tag">${p.type === 'phago' ? 'The end of this stage' : TYPES[p.type].name}</span></div></div>`; }
@@ -119,8 +120,8 @@ export class Editor {
     return h + `<dl class="facts">${facts(p).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%</dd></dl>`;
   }
   tilePanel() {
-    const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), t = m.web.tiles[id], p = t.part, open = m.web.unlocked[id], n = openNeighbours(m.web, id), c = unlockCost(m.web, id);
-    if (p.type === 'phago') return this.head(p) + `<p>A soft wall and an inner skeleton, so the membrane can fold around another cell and swallow it whole. Unlocking this ends the prokaryotic stage.</p>` + (open ? '<p class="good">Unlocked.</p>' : n ? `<button class="go wide" data-act="unlock" ${c > m.mp ? 'disabled' : ''}>Unlock for ${c}</button>${c > m.mp ? `<p class="note" style="margin-top:8px">You have ${m.mp}. Points carry over between generations.</p>` : ''}` : '<p class="note">Open a path of tiles to reach it.</p>');
+    const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), t = m.web.tile(id), p = t.part, open = m.web.unlocked[id], n = openNeighbours(m.web, id), c = unlockCost(m.web, id);
+    if (p.type === 'phago' && (m.web.goal || this.sight(id) < 3)) return this.head(p) + `<p>A soft wall and an inner skeleton, so the membrane can fold around another cell and swallow it whole. Unlocking this ends the prokaryotic stage.</p>` + (open ? '<p class="good">Unlocked.</p>' : n ? `<button class="go wide" data-act="unlock" ${c > m.mp ? 'disabled' : ''}>Unlock for ${c}</button>${c > m.mp ? `<p class="note" style="margin-top:8px">You have ${m.mp}. Points carry over between generations.</p>` : ''}` : '<p class="note">Open a path of tiles to reach it.</p>');
     if (!open && this.sight(id) > 1) return `<h2>${this.sight(id) === 2 ? TYPES[p.type].name : 'Unknown complex'}</h2><p class="note">${this.sight(id) === 2 ? 'Something of this kind lies here. Open a tile beside it to learn more.' : 'Too far from anything your lineage can make.'}</p>`;
     let h = this.head(p) + this.factsHtml(p);
     if (open) h += `<button class="go wide" data-act="use">Place on the cell (${placeCost(p)} each)</button>`;
@@ -145,17 +146,17 @@ export class Editor {
   click(e) {
     const m = this.m, b = e.target.closest('button'); if (!b || b.disabled) return; const a = b.dataset.act;
     if (b.dataset.k) { const g = this.procs[b.dataset.k], k = g.rx.key + g.source; this.proc = this.proc === k ? null : k; sound.play('tick'); this.reactions(); $('edRows').children[b.dataset.k].focus({ preventScroll: true }); return; }
-    if (b.dataset.part) { const p = m.web.tiles[b.dataset.part].part; this.sel = this.sel === p ? null : p; this.pick = -1; sound.play('tick'); this.panel(); this.tip(); return; }
+    if (b.dataset.part) { const p = m.web.tile(b.dataset.part).part; this.sel = this.sel === p ? null : p; this.pick = -1; sound.play('tick'); this.panel(); this.tip(); return; }
     if (b.dataset.wall) { sound.play(m.setWallType(b.dataset.wall) ? 'unlock' : 'no'); this.touch(); this.panel(); return; }
     if (a === 'back') { const p = m.world.player; this.map.x = p.x; this.map.y = p.y; this.choose(null); }
     if (a === 'remove') this.removePick();
     if (a === 'thin' || a === 'thick') this.wall(a === 'thin' ? -2 : 2);
     if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -2 : 2);
     if (a === 'unlock') this.unlock(this.tile);
-    if (a === 'use') { const p = m.web.tiles[this.tile].part; this.show('cell'); this.sel = p; this.panel(); this.tip(); }
+    if (a === 'use') { const p = m.web.tile(this.tile).part; this.show('cell'); this.sel = p; this.panel(); this.tip(); }
   }
   removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.pick = -1; this.touch(); this.panel(); }
-  burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per scroll or run of clicks
+  burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per run of clicks
   wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
   dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, 40); if (v === (m.g.extra || 0) || m.mp < 1) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
   soon() { clearTimeout(this.pt); this.pt = setTimeout(() => this.app.mode === 'editor' && this.panel(), 60); }
@@ -199,7 +200,7 @@ export class Editor {
     if (this.drag) { const d = this.drag; if (!d.live && Math.hypot(x - d.x, y - d.y) < 0.05) return; if (!d.live) { m.mark(); d.live = true; } const it = m.g.items[d.i]; if (it) { this.moved = [it, x, y]; } return; }
     if (this.sel) { this.ghost = this.spotAt(this.sel, x, y); this.stageEl.style.cursor = 'copy'; return; }
     const h = this.hit(x, y); this.hover = h; this.stageEl.style.cursor = h.i >= 0 ? 'grab' : 'default';
-    if (h.i >= 0) this.tip(m.g.items[h.i].p.name + ': ' + keyFact(m.g.items[h.i].p)); else if (h.core) this.tip('Nucleoid. Scroll here to add spare genome copies.'); else this.tip();
+    if (h.i >= 0) this.tip(m.g.items[h.i].p.name + ': ' + keyFact(m.g.items[h.i].p)); else if (h.core) this.tip('Nucleoid.'); else this.tip();
   }
   // Once a frame: a mouse can report many moves in that time
   tick() {
@@ -213,8 +214,6 @@ export class Editor {
   wheel(e) {
     if (this.tab === 'web') { const r = this.webEl.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2 + this.cam.x, my = e.clientY - r.top - r.height / 2 + this.cam.y, s = clamp(this.cam.s * Math.exp(-e.deltaY * 0.0012), 20, 92), k = s / this.cam.s; this.cam.x += mx * (k - 1); this.cam.y += my * (k - 1); this.cam.s = s; this.drawWeb(); return; }
     if (this.tab === 'map') { const r = this.stageEl.getBoundingClientRect(), o = this.map, was = o.span; o.span = this.spanFor(was * Math.exp(e.deltaY * 0.0012)); const k = (was - o.span) / r.width; o.x += (e.clientX - r.left - r.width / 2) * k; o.y += (e.clientY - r.top - r.height / 2) * k; this.drawMap(); return; }
-    if (!this.hover || !this.hover.core) { this.wacc = 0; return; }
-    this.wacc = (this.wacc || 0) + e.deltaY; if (Math.abs(this.wacc) < 30) return; const d = this.wacc < 0 ? 2 : -2; this.wacc = 0; this.dna(d);
   }
   // Overlays on the cell: ghost and selection
   draw(c, v) {
@@ -236,19 +235,21 @@ export class Editor {
   }
   pos(t, s = this.cam.s) { return [s * Math.sqrt(3) * (t.q + t.r / 2), s * 1.5 * t.r]; }
   fitWeb() { // frame what is open plus its frontier
-    const r = this.stageEl.getBoundingClientRect(), m = this.m; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const t of Object.values(m.web.tiles)) if (this.sight(t.part.id) < 2) { const [x, y] = this.pos(t, 1); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const r = this.stageEl.getBoundingClientRect(), m = this.m; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; this.sight('0,0'); for (const id in this.seen) if (this.seen[id] < 2) { const [x, y] = this.pos(m.web.tile(id), 1); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     this.cam.s = clamp(Math.min(r.width / (x1 - x0 + 3.4), r.height / (y1 - y0 + 3.4)), 34, 74); this.cam.x = (x0 + x1) / 2 * this.cam.s; this.cam.y = (y0 + y1) / 2 * this.cam.s;
   }
-  tileAt(e) { const r = this.webEl.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2 + this.cam.x) / this.cam.s, y = (e.clientY - r.top - r.height / 2 + this.cam.y) / this.cam.s; let R = y / 1.5, Q = x / Math.sqrt(3) - R / 2, S = -Q - R, q = Math.round(Q), t = Math.round(R), s = Math.round(S); const a = Math.abs(q - Q), b = Math.abs(t - R), c = Math.abs(s - S); if (a > b && a > c) q = -t - s; else if (b > c) t = -q - s; return this.m.web.tiles[kid(q, t)] ? kid(q, t) : null; }
+  tileAt(e) { const r = this.webEl.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2 + this.cam.x) / this.cam.s, y = (e.clientY - r.top - r.height / 2 + this.cam.y) / this.cam.s; let R = y / 1.5, Q = x / Math.sqrt(3) - R / 2, S = -Q - R, q = Math.round(Q), t = Math.round(R), s = Math.round(S); const a = Math.abs(q - Q), b = Math.abs(t - R), c = Math.abs(s - S); if (a > b && a > c) q = -t - s; else if (b > c) t = -q - s; return this.m.web.endless || this.m.web.tile(kid(q, t)) ? kid(q, t) : null; }
   icon(p, px) { const b = px > 90 ? 160 : 90, k = p.id + b; let cv = this.icons.get(k); if (!cv || cv.seed !== p.seed) { cv = document.createElement('canvas'); iconInto(cv, p, b); cv.seed = p.seed; this.icons.set(k, cv); } return cv; }
   paintWeb() {
     if (this.tab !== 'web' || !this.m) return; const cv = this.webEl, r = this.stageEl.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), m = this.m; if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
     const c = cv.getContext('2d'), S = this.cam.s; c.setTransform(d, 0, 0, d, 0, 0); c.fillStyle = '#081d26'; c.fillRect(0, 0, r.width, r.height); c.translate(r.width / 2 - this.cam.x, r.height / 2 - this.cam.y);
     const hexa = (x, y, q) => { c.beginPath(); for (let i = 0; i < 6; i++) { const a = (i + 0.5) / 6 * TAU; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); };
-    const all = Object.values(m.web.tiles).filter(t => { const [x, y] = this.pos(t); return Math.abs(x - this.cam.x) < r.width / 2 + S && Math.abs(y - this.cam.y) < r.height / 2 + S; });
     c.lineJoin = 'round'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    for (const t of all) {
-      const id = t.part.id, k = this.sight(id), [x, y] = this.pos(t), col = TYPES[t.part.type].col, goal = t.part.type === 'phago'; hexa(x, y, S * 0.94);
+    const R0 = Math.floor((this.cam.y - r.height / 2) / S / 1.5 - 0.6), R1 = Math.ceil((this.cam.y + r.height / 2) / S / 1.5 + 0.6), W3 = Math.sqrt(3);
+    for (let R = R0; R <= R1; R++) for (let Q = Math.floor((this.cam.x - r.width / 2) / S / W3 - R / 2 - 0.5); Q <= (this.cam.x + r.width / 2) / S / W3 - R / 2 + 0.5; Q++) {
+      const id = kid(Q, R), k = this.sight(id), [x, y] = this.pos({ q: Q, r: R }), t = k < 3 || m.web.goal ? m.web.tile(id) : null;
+      if (!t) { if (m.web.endless) { hexa(x, y, S * 0.94); c.fillStyle = '#0d2934'; c.fill(); } continue; } // too far away to tell what it is
+      const col = TYPES[t.part.type].col, goal = t.part.type === 'phago'; hexa(x, y, S * 0.94);
       if (k === 0) { c.fillStyle = shade(col, 0.12); c.fill(); hexa(x, y, S * 0.76); c.fillStyle = shade(col, 0.72); c.fill(); }
       else if (k === 1) { c.fillStyle = shade(col, -0.62); c.fill(); hexa(x, y, S * 0.89); c.strokeStyle = shade(col, -0.05); c.lineWidth = S * 0.075; c.stroke(); }
       else if (k === 2) { c.fillStyle = shade(col, -0.76); c.fill(); }
@@ -259,19 +260,25 @@ export class Editor {
       if (k === 1) { const cost = unlockCost(m.web, id), can = cost <= m.mp; c.font = `800 ${Math.max(14, S * 0.34)}px Gabarito, sans-serif`; c.fillStyle = can ? '#ffe26b' : '#8fb0ae'; c.fillText(cost, x, y + S * 0.52); }
       else if (k === 2 && !goal && S > 31) { c.fillStyle = shade(col, -0.3); c.font = `700 ${Math.max(13, S * 0.27)}px Gabarito, sans-serif`; c.fillText({ enzyme: 'Enzyme', movement: 'Move', secretion: 'Secrete', attachment: 'Attach', micro: 'Store', plasmid: 'Plasmid' }[t.part.type], x, y); }
     }
-    for (const [id, col] of [[this.over, 'rgba(240,249,238,.55)'], [this.tile, '#f0f9ee']]) if (id && m.web.tiles[id]) { const [x, y] = this.pos(m.web.tiles[id]); hexa(x, y, S * 0.97); c.strokeStyle = col; c.lineWidth = 3.5; c.stroke(); }
-    if (m.web.hot !== null && m.web.hot !== undefined) for (const [t, a] of [['Heat', m.web.hot], ['Cold', m.web.hot + Math.PI], ['Alkaline', m.web.alk], ['Acid', m.web.alk + Math.PI]]) { // which way each climate lies
-      const X = Math.cos(a), Y = Math.sin(a), q = Math.min((r.width / 2 - 52) / Math.max(1e-6, Math.abs(X)), (r.height / 2 - 24) / Math.max(1e-6, Math.abs(Y))), tip = $('stagetip').getBoundingClientRect(), x = this.cam.x + X * q; c.font = '700 15px Gabarito, sans-serif'; const w = c.measureText(t).width + 38; let y = this.cam.y + Y * q, low = tip.bottom - r.top + 22;
-      if (X * q + r.width / 2 - w / 2 < tip.right - r.left + 6 && Y * q + r.height / 2 < low) y = this.cam.y - r.height / 2 + low; // below the tip, not under it
-      c.fillStyle = 'rgba(16,51,63,.94)'; c.beginPath(); c.roundRect(x - w / 2, y - 14, w, 28, 14); c.fill(); c.fillStyle = '#f0f9ee'; c.fillText(t, x - 8, y + 1); c.save(); c.translate(x + w / 2 - 14, y); c.rotate(a); c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, 5); c.lineTo(-4, -5); c.fill(); c.restore();
+    for (const [id, col] of [[this.over, 'rgba(240,249,238,.55)'], [this.tile, '#f0f9ee']]) if (id) { const [q0, r0] = id.split(',').map(Number), [x, y] = this.pos({ q: q0, r: r0 }); hexa(x, y, S * 0.97); c.strokeStyle = col; c.lineWidth = 3.5; c.stroke(); }
+    // which way each climate lies. Spread along the edges, clear of the tip and of one another
+    const { hot, alk, ways } = m.web, out = Math.hypot(this.cam.x, this.cam.y) + Math.hypot(r.width, r.height), tip = $('stagetip').getBoundingClientRect(), taken = [[tip.left - r.left, tip.top - r.top, tip.right - r.left, tip.bottom - r.top]];
+    const small = r.width < 600, like = (a, b) => Math.exp(-0.5 * (((a.T - b.T) / 15) ** 2 + ((a.pH - b.pH) / 1.6) ** 2)) > 0.5; // on a phone one name stands for all with similar water
+    const posts = ways ? ways.filter((w, i) => !small || !ways.slice(0, i).some(v => like(v.b, w.b))).map(w => [w.b.name, Math.atan2(Math.sin(w.a) * out - this.cam.y, Math.cos(w.a) * out - this.cam.x)]) : hot || hot === 0 ? [['Heat', hot], ['Cold', hot + Math.PI], ['Alkaline', alk], ['Acid', alk + Math.PI]] : [];
+    c.font = `700 ${small ? 14 : 15}px Gabarito, sans-serif`; const low = tip.bottom - r.top + 22;
+    for (const [t, a] of posts) {
+      const w = c.measureText(t).width + 38, X = Math.cos(a), Y = Math.sin(a), hw = r.width / 2 - w / 2 - 8, hh = r.height / 2 - 22, side = Math.abs(X) * hh > Math.abs(Y) * hw, q = side ? hw / Math.abs(X) : hh / Math.abs(Y), x0 = X * q + r.width / 2, y0 = Y * q + r.height / 2; let at = null;
+      for (let n = 0; n < 120 && !at; n++) { const o = (n >> 1) * (n >> 1 & 1 ? 1 : -1) * 4, x = side ? x0 : clamp(x0 + o, w / 2 + 8, r.width - w / 2 - 8), y = side ? clamp(y0 + o, 22, r.height - 22) : n & 1 && y0 < low ? low : y0; if (!taken.some(b => x - w / 2 < b[2] + 6 && x + w / 2 > b[0] - 6 && y - 14 < b[3] + 6 && y + 14 > b[1] - 6)) at = [x, y]; }
+      if (!at) continue; taken.push([at[0] - w / 2, at[1] - 14, at[0] + w / 2, at[1] + 14]); const x = at[0] - r.width / 2 + this.cam.x, y = at[1] - r.height / 2 + this.cam.y;
+      c.fillStyle = 'rgba(16,51,63,.94)'; c.beginPath(); c.roundRect(x - w / 2, y - 14, w, 28, 14); c.fill(); c.fillStyle = '#f0f9ee'; c.fillText(t, x - 8, y + 1); c.save(); c.translate(x + w / 2 - 14, y); c.rotate(a); c.beginPath(); c.moveTo(8, 0); c.lineTo(-6, 5.5); c.lineTo(-3, 0); c.lineTo(-6, -5.5); c.fill(); c.restore();
     }
-    // where the goal lies, when it is off screen
-    const [gx, gy] = this.pos(m.web.tiles[m.web.goal]), ox = gx - this.cam.x, oy = gy - this.cam.y, hw = r.width / 2 - 40, hh = r.height / 2 - 40;
+    if (!m.web.goal) return; // older webs: where the goal lies, when it is off screen
+    const [gx, gy] = this.pos(m.web.tile(m.web.goal)), ox = gx - this.cam.x, oy = gy - this.cam.y, hw = r.width / 2 - 40, hh = r.height / 2 - 40;
     if (Math.abs(ox) > hw + 30 || Math.abs(oy) > hh + 30) { const k = Math.min(hw / Math.abs(ox || 1), hh / Math.abs(oy || 1)), x = this.cam.x + ox * k, y = this.cam.y + oy * k, a = Math.atan2(oy, ox); c.save(); c.translate(x, y); c.font = '700 16px Gabarito, sans-serif'; const w = 150, tx = clamp(0, -hw + w / 2 - ox * k - 20, hw - w / 2 - ox * k + 20); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(tx - w / 2, -17, w, 34, 17); c.fill(); c.fillStyle = '#0b2630'; c.fillText('Phagocytosis', tx - 12, 1); c.translate(tx + w / 2 - 17, 0); c.rotate(a); c.beginPath(); c.moveTo(7, 0); c.lineTo(-5, 6); c.lineTo(-5, -6); c.fill(); c.restore(); }
   }
   webKey(e) {
-    const k = { ArrowRight: 0, ArrowLeft: 3, ArrowUp: 2, ArrowDown: 5 }[e.key], m = this.m; const t = m.web.tiles[this.tile]; if (!t) return;
-    if (k !== undefined) { e.preventDefault(); e.stopPropagation(); let i = k; if (e.key === 'ArrowUp' && t.r % 2) i = 1; if (e.key === 'ArrowDown' && t.r % 2) i = 4; const n = m.web.tiles[kid(t.q + DIRS[i][0], t.r + DIRS[i][1])]; if (n) { this.tile = n.part.id; const [x, y] = this.pos(n), r = this.stageEl.getBoundingClientRect(); this.cam.x = clamp(this.cam.x, x - r.width / 2 + 60, x + r.width / 2 - 60); this.cam.y = clamp(this.cam.y, y - r.height / 2 + 60, y + r.height / 2 - 60); this.panel(); this.drawWeb(); } }
+    const k = { ArrowRight: 0, ArrowLeft: 3, ArrowUp: 2, ArrowDown: 5 }[e.key], m = this.m; const t = m.web.tile(this.tile); if (!t) return;
+    if (k !== undefined) { e.preventDefault(); e.stopPropagation(); let i = k; if (e.key === 'ArrowUp' && t.r % 2) i = 1; if (e.key === 'ArrowDown' && t.r % 2) i = 4; const n = m.web.tile(kid(t.q + DIRS[i][0], t.r + DIRS[i][1])); if (n) { this.tile = n.part.id; const [x, y] = this.pos(n), r = this.stageEl.getBoundingClientRect(); this.cam.x = clamp(this.cam.x, x - r.width / 2 + 60, x + r.width / 2 - 60); this.cam.y = clamp(this.cam.y, y - r.height / 2 + 60, y + r.height / 2 - 60); this.panel(); this.drawWeb(); } }
     if (e.key === 'Enter') { e.preventDefault(); if (!m.web.unlocked[this.tile]) this.unlock(this.tile); }
   }
   // ---------- the map
