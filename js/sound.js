@@ -1,4 +1,4 @@
-// Small synthesised sounds. Silent until the first click, as browsers require.
+// Small synthesized sounds. Silent until the first click, as browsers require.
 let ac = null, out = null, last = {};
 export const sound = {
   on: true,

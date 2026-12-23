@@ -3,7 +3,7 @@
 
 // Biome names. These are placeholders.
 export const PLACES = {
-  shallows: 'Shallows ', // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
+  shallows: 'Shallows', // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
   open: 'Open seawater', // 25 °C, pH 7.4, dim. Nothing stands out
   mud: 'Warm mud', // 33 °C, pH 6.9, dark. Most sugar and amino acids; acetate, methane
   mat: 'Sulfur mat', // 35 °C, pH 6.6, nearly dark. Sulfide and nitrate together

@@ -3,7 +3,7 @@ import { clamp } from './util.js';
 import { CHEM } from './chem.js';
 import { drawBlob } from './draw.js';
 
-// Everyday words for the compounds whose formulas are hard to recognise
+// Everyday words for the compounds whose formulas are hard to recognize
 const WORD = { glc: 'glucose', aa: 'amino\u00a0acid', ace: 'acetate', no3: 'nitrate', so4: 'sulfate', h2s: 'sulfide' };
 const word = (i, n) => { const c = CHEM[i], w = WORD[c.id] || c.short; return c.id === 'aa' && n > 1 ? w + 's' : w; };
 const plain = i => (CHEM[i].id === 'co2' ? CHEM[i].short : WORD[CHEM[i].id] ? word(i, 2).replace('\u00a0', ' ') : CHEM[i].name.toLowerCase());

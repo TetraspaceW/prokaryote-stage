@@ -236,7 +236,7 @@ export class World {
       const { list } = this.life.get(weak.home.k), [i, j] = weak.home.k.split(',').map(Number), nu = this.newKind(r, this.land.site(i, j));
       list[list.indexOf(weak)] = nu; this.species[this.species.indexOf(weak)] = nu; this.cells = this.cells.filter(c => c.sp !== weak);
       news.unshift({ sp: weak.name, id: weak.id, text: 'went extinct' });
-      news.push({ sp: nu.name, id: nu.id, text: 'colonised its ' + this.zone(nu.home.x, nu.home.y).toLowerCase() + ' niche' });
+      news.push({ sp: nu.name, id: nu.id, text: 'colonized its ' + this.zone(nu.home.x, nu.home.y).toLowerCase() + ' niche' });
     }
     // cells keep living, but on their updated genome
     for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); c.gAA = Math.min(c.gAA, c.sp.ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, c.sp.ph.cost.glc * 0.9); c.grow = 0; }

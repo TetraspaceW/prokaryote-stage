@@ -1,4 +1,4 @@
-// Chemistry. Every energy is a bond (atomisation) energy in MJ/mol, as in the design table, so
+// Chemistry. Every energy is a bond (atomization) energy in MJ/mol, as in the design table, so
 //   energy needed by a reaction = sum(reactants) - sum(products)
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
 import { clamp } from './util.js';
