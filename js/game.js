@@ -7,7 +7,7 @@ import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
-const RULES = 9; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before it had climates, 3 from before it was endless, 4 from when each direction led to one biome, 5 from when climate did not drift from neighbour to neighbour, 6 from when enzymes near the start needed nothing to work on, 7 from when the open sea had more oxygen, 8 from when one thing to work on was enough for an enzyme
+const RULES = 9; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless. 3 to 8 were only tried out on the way to 9
 const MAP = 2; // which map positions belong to: 1 was a single small pool
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
@@ -125,7 +125,7 @@ export class Game {
     };
   }
   static load(d) {
-    if (!d || d.v !== 1) return null;
+    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== RULES)) return null;
     const G = g => ({ wall: g.w, extra: g.e || 0, items: g.i });
     const old = d.map !== MAP, at = !old && d.p ? [d.p.x, d.p.y] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
