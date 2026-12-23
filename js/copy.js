@@ -19,13 +19,13 @@ export const PLACES = {
 // Starting organisms whose old text (kept here as it was) no longer matches the world
 export const START_TEXT = {
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
-  phototroph: { title: 'Sun-eater', blurb: 'Builds its own sugar from light, water and CO₂, then respires it. Needs ammonia and stays near the surface.' },
+  phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight, then respires it.' },
   // Starts among white chimneys. The whole region is hot and has hydrogen; there is more of both by a chimney
-  methanogen: { title: 'Vent methanogen', blurb: 'Lives on CO₂, ammonia and the hydrogen seeping from the chimney, making methane. Independent, if it stays in the plume.' },
+  methanogen: { title: 'Vent methanogen', blurb: 'Lives on the CO₂ seeping from alkaline vents, reducing it to methane.' },
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
   // This one has a flagellum and one nitrate microcompartment
-  sulfur: { title: 'Sulfur diver', blurb: 'Stores nitrate from above, then dives to burn vent sulfide with it. High energy, but it must commute and hunt for food.' },
+  sulfur: { title: 'Sulfur diver', blurb: "Stores nitrate, then glides to sulfide-rich mud to oxidize it." },
 };
 
 export const HINTS = {
