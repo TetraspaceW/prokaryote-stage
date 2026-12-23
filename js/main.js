@@ -164,7 +164,7 @@ function hints() {
   if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(!power ? 'Energy is running low, and your cell has no enzymes.' : why && why.mood !== 'good' && why.mood !== 'rest' && why.text ? `Energy is running low. ${power.p.name}: ${why.text.toLowerCase()}.` : 'Energy is running low. Your cell spends ATP faster than it makes it.', 5); }
   once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food. Glucose is pale yellow and amino acids are lilac; drift through to soak them up.', 8)
     || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.')
-    || once('h2', m.time > (m.start.id === 'methanogen' ? 14 : 20) && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the alkaline vents, and some fermenters give it off.', 8)
+    || once('h2', m.time > 20 && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the alkaline vents, and some fermenters give it off.', 8)
     || once('metab', m.time > 34 && procs.length, 'The metabolism panel shows what each reaction is doing and what holds it back. Pick one to see its complexes on your cell.', 9)
     || once('region', m.time > 45, HINTS.region, 9) || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
     || once('sec', ph.sec.length, 'Space secretes. Aim with the pointer; enzymes also digest drifting flakes into food.') || once('att', ph.reach, 'Press E near a rock to hold on, or near another species for four seconds to take its plasmid.', 8) || once('eng', m.won, 'Press Q against a smaller cell to swallow it.');
@@ -209,7 +209,7 @@ function showcase() {
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
 }
-function rename() { const s = STARTS.find(x => x.id === chosen); $('inName').value = speciesName(Rng(Date.now() + hello++), { methane: s.id === 'methanogen', light: s.id === 'phototroph', sulfur: s.id === 'sulfur', long: true }); }
+function rename() { const s = STARTS.find(x => x.id === chosen); $('inName').value = speciesName(Rng(Date.now() + hello++), { light: s.id === 'phototroph', sulfur: s.id === 'sulfur', long: true }); }
 function cards() {
   $('starts').innerHTML = STARTS.map(s => `<button role="radio" data-s="${s.id}" aria-checked="${s.id === chosen}"><canvas></canvas><b>${s.title}</b><em>${s.tag}</em><span>${s.blurb}</span></button>`).join('');
   [...$('starts').children].forEach((b, k) => { const s = STARTS[k]; portrait(b.firstChild, { items: s.put.map(([i, f]) => (s.parts[i].type === 'micro' ? { p: s.parts[i], x: 0.25, y: 0.1 } : { p: s.parts[i], s: f })), wall: s.wall, extra: 0 }, s.hue, 200, 104); });

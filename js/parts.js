@@ -39,7 +39,8 @@ const EARLY = REACTIONS.filter(r => !r.late);
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
 // How far a reaction could go in one biome's water, and which biomes have water like this
-const runs = (r, b) => { let ok = r.E < 0 ? 1 : Math.max(b.light, heatDrive(b.T)); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+// A biome's web holds levels that have changed since, as they were: the complex web is grown from them, so saves would lose theirs
+const runs = (r, b) => { let ok = r.E < 0 ? 1 : Math.max(b.light, heatDrive(b.T)); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.web[CHEM[i].id] || b.c[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -141,10 +142,10 @@ export const STARTS = [
     put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88]],
   },
   {
-    id: 'methanogen', ...START_TEXT.methanogen, tag: 'Like Methanocaldococcus', biome: 'alkaline',
-    hue: 268, mp: 0, wall: { type: 'peptidoglycan', nm: 16 },
-    parts: [E('co2+h2>ch4+h2o', 2.4, 62, 8.8, 2), E('co2+h2>glc+h2o', 2.2, 60, 8.7, 2), E('co2+h2+nh3>aa+h2o', 2.3, 62, 8.7, 2), part('movement', { kind: 'archaellum', force: 0.12, size: 1.8, T: 62, pH: 8.6 }, 'b')],
-    put: [[0, 0.07], [0, 0.35], [1, 0.22], [1, 0.8], [2, 0.65], [2, 0.93], [3, 0.5]],
+    id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open',
+    hue: 215, mp: 0, wall: { type: 'peptidoglycan', nm: 10 },
+    parts: [E('glc+o2>co2+h2o', 2, 25, 7.6, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 25, pH: 7.6 }, 'h')],
+    put: [[0, 0.12], [0, 0.38], [1, 0.5]],
   },
   {
     id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thioploca', biome: 'mat',
@@ -156,4 +157,10 @@ export const STARTS = [
 // Starts that are no longer offered, for the saves that began with them
 export const PAST_STARTS = [
   { id: 'protobiont', biome: 'open', hue: 172, mp: 120, wall: { type: 'peptidoglycan', nm: 6 }, parts: [E('glc>ace', 1.9, 32, 7.2, 1.8)], put: [[0, 0.12], [0, 0.62]] },
+  {
+    id: 'methanogen', biome: 'alkaline',
+    hue: 268, mp: 0, wall: { type: 'peptidoglycan', nm: 16 },
+    parts: [E('co2+h2>ch4+h2o', 2.4, 62, 8.8, 2), E('co2+h2>glc+h2o', 2.2, 60, 8.7, 2), E('co2+h2+nh3>aa+h2o', 2.3, 62, 8.7, 2), part('movement', { kind: 'archaellum', force: 0.12, size: 1.8, T: 62, pH: 8.6 }, 'b')],
+    put: [[0, 0.07], [0, 0.35], [1, 0.22], [1, 0.8], [2, 0.65], [2, 0.93], [3, 0.5]],
+  },
 ];

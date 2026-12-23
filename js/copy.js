@@ -23,8 +23,10 @@ export const START_TEXT = {
   protobiont: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight and water, then performs respiration.' },
-  // Starts among alkaline vents. The whole region is hot and has hydrogen; there is more of both by a chimney
-  methanogen: { title: 'Vent methanogen', blurb: 'Lives on the hydrogen seeping from alkaline vents, using it to reduce CO₂ to methane.' },
+  // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
+  // One enzyme: respires glucose with oxygen. Can't make amino acids, so it has to find those too. One flagellum, thin 10 nm wall.
+  // Alteromonas is a common open-ocean swimmer that eats sugars and other dissolved leftovers, and turns up fast where there is a lot of it
+  heterotroph: { title: 'Open water heterotroph', blurb: 'Glucose + 6 O₂ → 6 CO₂ + 6 H₂O' },
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
   // This one has a flagellum and one nitrate microcompartment
