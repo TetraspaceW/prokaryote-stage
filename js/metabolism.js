@@ -1,15 +1,10 @@
 // The metabolism readout: one row per reaction, how hard it runs and what holds it back, then where the ATP goes.
 import { clamp } from './util.js';
-import { CHEM } from './chem.js';
+import { CHEM, symbol } from './chem.js';
 import { drawBlob } from './draw.js';
 
-// Everyday words for the compounds whose formulas are hard to recognise
-const WORD = { glc: 'glucose', aa: 'amino\u00a0acid', ace: 'acetate', no3: 'nitrate', so4: 'sulfate', h2s: 'sulfide' };
-const word = (i, n) => { const c = CHEM[i], w = WORD[c.id] || c.short; return c.id === 'aa' && n > 1 ? w + 's' : w; };
-const plain = i => (CHEM[i].id === 'co2' ? CHEM[i].short : WORD[CHEM[i].id] ? word(i, 2).replace('\u00a0', ' ') : CHEM[i].name.toLowerCase());
-
 export function equation(rx, source, brief = false) {
-  const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}<b style="color:${CHEM[i].col}">${word(i, n)}</b>`);
+  const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}${symbol(i, true)}`);
   return side(rx.re).concat(source && !brief ? source : []).join(' + ') + ' <span>→ ' + side(rx.pr).join(' + ') + '</span>';
 }
 
@@ -36,8 +31,8 @@ export function listInto(el, procs, tip) {
 function because(k, g, ph, at) {
   if (k === 'push') return g.source === 'heat' ? 'Needs hotter water' : 'Too dark';
   if (k === 'atp') return 'Enough ATP for now';
-  if (k[0] === '+') return `Enough ${plain(+k.slice(1))}`;
-  if (k[0] === '-') return `Short of ${plain(+k.slice(1))}`;
+  if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
+  if (k[0] === '-') return `Short of ${symbol(+k.slice(1))}`;
   let t = 0, a = 0; for (const j of g.enz) { const { p } = ph.enz[j]; t += (at.T - p.T) / p.Tw; a += (at.pH - p.pH) / p.pHw; }
   return Math.abs(t) > Math.abs(a) ? (t > 0 ? 'Too hot' : 'Too cold') : a > 0 ? 'Too alkaline' : 'Too acidic';
 }
