@@ -7,7 +7,7 @@ import { AGENTS, WALLS } from './parts.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
-const Q = 8; // units of compound in one grid square at concentration 1
+const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square at concentration 1
 const NPC_CAP = 150;
 
 export class World {
@@ -93,6 +93,7 @@ export class World {
       set('ch4', 0.03 + 0.5 * alk);
       set('h2s', 0.02 + 0.75 * acid + 0.1 * smooth(0.55, 1, d));
       set('so4', 0.24 * Math.exp(-d * 2.4) + 0.08 + 0.06 * acid);
+      set('h2', 0.01 + 0.85 * alk + 0.1 * acid + 0.03 * smooth(0.7, 1, d)); // rock and hot water make it under the white chimneys
       set('n2', 0.42);
       set('no3', 0.32 * Math.exp(-d * 3.6) + 0.015);
     }
@@ -108,12 +109,12 @@ export class World {
   light(x, y) { return this.sample(this.Lg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   climate(x, y) { return { T: this.T(x, y), pH: this.pH(x, y), light: this.light(x, y), c: Array.from({ length: NF }, (_, i) => this.sample(this.B[i], x, y)) }; }
-  add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / Q, 0, 2.5); }
+  add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
   envAt(x, y) {
     const w = this, k = this.cellIx(x, y); // one set of bilinear weights serves every field at this spot
     const u = clamp(x / GS - 0.5, 0, GX - 1.001), v = clamp(y / GS - 0.5, 0, GY - 1.001), q = (v | 0) * GX + (u | 0), a = u - (u | 0), b = v - (v | 0);
     const w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, at = A => A[q] * w0 + A[q + 1] * w1 + A[q + GX] * w2 + A[q + GX + 1] * w3;
-    return { T: at(w.Tg), pH: at(w.Pg), light: at(w.Lg), conc: i => at(w.F[i]), avail: i => w.F[i][k] * Q, give: (i, a) => { w.F[i][k] = clamp(w.F[i][k] + a / Q, 0, 2.5); } };
+    return { T: at(w.Tg), pH: at(w.Pg), light: at(w.Lg), conc: i => at(w.F[i]), avail: i => w.F[i][k] * HOLDS[i], give: (i, a) => { w.F[i][k] = clamp(w.F[i][k] + a / HOLDS[i], 0, 2.5); } };
   }
   zone(x, y) {
     let near = null, bd = 34;
@@ -140,13 +141,13 @@ export class World {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (w.r * w.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / Q, 0, 1.3);
+    for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / HOLDS[w.i], 0, 1.3);
   }
   spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
 
   // Diffusion and drift back to the baseline, for one compound
   diffuse(i, dt) {
-    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1), k0 = (i === GLC || i === AA ? 0.004 : gas ? 0.035 : 0.02) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
+    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1), k0 = (i === GLC || i === AA ? 0.004 : gas ? 0.035 : 0.02) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
     for (let j = 0; j < GY; j++) {
       const r = j * GX, up = j ? -GX : 0, dn = j < GY - 1 ? GX : 0;
       G[r] = keep * F[r] + D * (F[r + up] + F[r + dn] + F[r] + F[r + 1]) + k0 * B[r];
@@ -158,7 +159,7 @@ export class World {
   // Compounds take turns, so every step does a little instead of every fifth of a second doing it all
   stepFields(dt) {
     for (let i = 0; i < NF; i++) this.due[i] += dt;
-    for (let n = Math.ceil(NF * dt / 0.2); n > 0; n--) { const i = this.turn = (this.turn + 1) % NF; if (this.due[i] > 0) { this.diffuse(i, Math.min(this.due[i], 0.5)); this.due[i] = 0; } }
+    for (let n = Math.ceil(NF * dt / 0.22); n > 0; n--) { const i = this.turn = (this.turn + 1) % NF; if (this.due[i] > 0) { this.diffuse(i, Math.min(this.due[i], 0.5)); this.due[i] = 0; } }
   }
   upwell(dt) {
     for (const w of this.wells) { const p = Math.min(w.left, 22 * dt); this.pour(w, p); w.left -= p; w.x += w.dx * dt; w.y += w.dy * dt; }

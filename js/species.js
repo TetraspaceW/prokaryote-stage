@@ -7,7 +7,7 @@ import { express, fit, AA, GLC } from './cell.js';
 // Rough steady-state fitness of a genome at one spot: energy first, then building blocks.
 export function appraise(g, at) {
   const ph = express(g), SA = ph.SA * ph.wf;
-  const supply = Array.from({ length: NF }, (_, i) => (CHEM[i].gas ? 1.7 * SA * at.c[i] * 0.6 : 0.56 * SA * Math.max(at.c[i], i === GLC || i === AA ? 0.42 : 0)));
+  const supply = Array.from({ length: NF }, (_, i) => (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) * SA * at.c[i] * 0.6 : 0.56 * SA * Math.max(at.c[i], i === GLC || i === AA ? 0.42 : 0)));
   const spare = supply[GLC] * 0.35; // glucose held back for building
   let atp = -ph.keepUp - (ph.F ? 0.25 : 0);
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
@@ -45,8 +45,8 @@ function randomGenome(rng, at, ring) {
   const power = REACTIONS.filter(r => r.E < 0 && r.who && usable(r, at) > 0.05);
   add('enzyme', power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, r.atp / r.norm)) : null, rng.int(1, 3));
   if (at.light > 0.35 && rng() < 0.7) add('enzyme', RX[at.c[IX.h2s] > 0.15 ? 'co2+h2o+h2s>glc+so4' : 'co2+h2o>glc+o2'], 2);
-  else if (rng() < 0.4) add('enzyme', RX['co2+h2>glc+h2o']);
-  if (rng() < 0.55) add('enzyme', RX[rng() < 0.6 ? 'glc+nh3>aa+h2o' : 'co2+h2+nh3>aa+h2o']);
+  else if (rng() < 0.4) add('enzyme', at.c[IX.h2] > 0.12 ? RX['co2+h2>glc+h2o'] : null);
+  if (rng() < 0.55) add('enzyme', RX[rng() < 0.6 || at.c[IX.h2] < 0.12 ? 'glc+nh3>aa+h2o' : 'co2+h2+nh3>aa+h2o']);
   if (rng() < 0.35) add('enzyme');
   if (rng() < 0.72) add('movement', null, rng.int(1, 3));
   if (rng() < 0.32) add('secretion');

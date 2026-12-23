@@ -30,9 +30,11 @@ export const AGENTS = {
 
 const pct = v => Math.round(v * 100) / 100;
 const KNOWN_W = r => (r.who ? 7 : 0.35);
+const EARLY = REACTIONS.filter(r => !r.late);
 
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
-const shares = (a, b) => { let m = a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
+// past: grow the web by the rules from before hydrogen was a resource, as older saves need.
+const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
 export function makePart(type, o, rng) {
   const tier = 1 + (o.ring || 0) * 0.11;
@@ -59,9 +61,9 @@ export function makePart(type, o, rng) {
     let r = o.rx && RX[o.rx];
     if (!r) {
       const near = o.near || [];
-      r = rng.weighted(REACTIONS, q => {
+      r = rng.weighted(o.past ? EARLY : REACTIONS, q => {
         let w = KNOWN_W(q);
-        for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q) * 0.45; }
+        for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
         return w;
       });
@@ -72,7 +74,7 @@ export function makePart(type, o, rng) {
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
     p.name = r.name;
   } else if (type === 'micro') {
-    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(NF).keys()], i => ({ glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6 }[CHEM[i].id] || 0.5));
+    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => ({ h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
   } else if (type === 'plasmid') {
@@ -122,7 +124,7 @@ function rollType(rng, near) {
   });
 }
 
-function tryWeb(seed, start) {
+function tryWeb(seed, start, past) {
   const rng = Rng(seed), tiles = {};
   const put = (q, r, part) => { tiles[kid(q, r)] = { q, r, ring: hexDist(q, r), part }; };
   // The starting organism's own complexes are the heart of the web.
@@ -145,21 +147,21 @@ function tryWeb(seed, start) {
     }
     const type = rollType(rng, near.map(t => t.part.type));
     const same = near.filter(t => t.part.type === type).map(t => t.part);
-    const o = { ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
+    const o = { past, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
     if (type === 'enzyme') o.near = same.map(p => RX[p.rx]);
     put(q, r, { ...makePart(type, o, rng), id: k });
   }
   return { tiles, goal: kid(...goal), seed, unlocked: Object.fromEntries(start.parts.map((_, i) => [kid(...spots[i]), 1])) };
 }
 
-export function makeWeb(seedStr, start) {
+export function makeWeb(seedStr, start, past) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
   let best = null, bestScore = -1;
   for (let i = 0; i < 60; i++) {
-    const w = tryWeb(hashStr(seedStr + '/' + i), start);
+    const w = tryWeb(hashStr(seedStr + '/' + i), start, past);
     const close = Object.values(w.tiles).filter(t => t.ring <= 3 && !w.unlocked[t.part.id]).map(t => t.part);
     const n = t => close.filter(p => p.type === t).length;
-    const power = close.filter(p => p.type === 'enzyme' && rxOf(p).atp / rxOf(p).norm > 2.5).length;
+    const power = close.filter(p => p.type === 'enzyme' && rxOf(p).atp / (past ? rxOf(p).past : rxOf(p)).norm > 2.5).length;
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;
@@ -206,7 +208,7 @@ export const STARTS = [
   },
   {
     id: 'methanogen', title: 'Vent methanogen', tag: 'Like Methanocaldococcus', spot: 'Alkaline chimney',
-    blurb: 'Lives on CO₂, ammonia and the vent’s hydrogen, making methane. Independent, if it keeps to hot, alkaline water.',
+    blurb: 'Lives on CO₂, ammonia and the hydrogen seeping from the chimney, making methane. Independent, if it stays in the plume.',
     hue: 268, mp: 0, wall: { type: 'peptidoglycan', nm: 16 }, at: 'alk',
     parts: [E('co2+h2>ch4+h2o', 2.4, 62, 8.8, 2), E('co2+h2>glc+h2o', 2.2, 60, 8.7, 2), E('co2+h2+nh3>aa+h2o', 2.3, 62, 8.7, 2), part('movement', { kind: 'archaellum', force: 0.12, size: 1.8, T: 62, pH: 8.6 }, 'b')],
     put: [[0, 0.07], [0, 0.35], [1, 0.22], [1, 0.8], [2, 0.65], [2, 0.93], [3, 0.5]],
