@@ -173,7 +173,7 @@ const canvasFor = (sh, ww, res, old) => {
   return cv;
 };
 const centred = (cv, res) => { const c = cv.getContext('2d'); c.setTransform(res, 0, 0, res, cv.width / 2, cv.height / 2); return c; };
-const sprite = (cv, res, ph, d) => { const ends = (type, off) => d.k.rim.filter(a => a.it.p.type === type).map(a => ({ p: a.it.p, q: rim(d.sh, a.s, off + d.ww) })); return { cv, res, ph, sh: d.sh, ww: d.ww, tails: ends('movement', 0.12), used: stamp }; };
+const sprite = (cv, res, ph, d) => { const ends = (type, off) => d.k.rim.filter(a => a.it.p.type === type).map(a => ({ p: a.it.p, q: rim(d.sh, a.s, off + d.ww) })); return { cv, res, ph, sh: d.sh, ww: d.ww, tails: ends('movement', 0.12), spots: d.k.rim.filter(a => a.it.p.type === 'enzyme').map(a => ({ i: a.i, w: widthOf(a.it.p), q: rim(d.sh, a.s) })), used: stamp }; };
 
 // ppu is the zoom to draw for. Few new sprites are made each frame, being the dearest thing there is to draw; past
 // that, a cell borrows its sprite from another zoom, stage or last generation, or (unless it must be seen) waits.
@@ -223,6 +223,10 @@ export function drawIcon(c, p, size) {
     if (p.type === 'movement') { drawRimPart(c, p, 0.02, true); filament(c, p, 1, 0, 0.2, 0.14); } else drawRimPart(c, p, 0.02);
   }
   c.restore();
+}
+// Just the protein, to go beside text
+export function drawBlob(cv, p, size) {
+  cv.width = cv.height = size; const c = cv.getContext('2d'), k = size / (widthOf(p) * 1.12); c.translate(size / 2, size / 2); c.rotate(-Math.PI / 2); c.scale(k, k); c.translate(0.05, 0); c.lineCap = 'round'; drawRimPart(c, p, 0.02);
 }
 function phagoIcon(c, s) {
   const r = s * 0.34; c.lineWidth = s * 0.13; c.strokeStyle = '#0c242d'; c.beginPath(); c.arc(0, 0, r, 0.55, TAU - 0.55); c.stroke(); c.lineWidth = s * 0.075; c.strokeStyle = '#ffffff'; c.stroke();
