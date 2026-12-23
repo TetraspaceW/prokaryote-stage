@@ -16,7 +16,7 @@ export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
 const isRim = p => TYPES[p.type].cat !== 'internal';
 export const iconInto = (cv, p, px = 104) => { cv.width = cv.height = px; drawIcon(cv.getContext('2d'), p, px); };
 const mbp = v => (v * 0.055).toFixed(2) + ' Mbp';
-export const keyFact = p => p.type === 'enzyme' ? formula(rxOf(p)) : p.type === 'secretion' ? AGENTS[p.agent].noun[0].toUpperCase() + AGENTS[p.agent].noun.slice(1) + ', potency ×' + p.power.toFixed(2) : facts(p)[0].join(' ') + (p.type === 'attachment' ? ', ' + facts(p)[1].join(' ').toLowerCase() : '');
+export const keyFact = (p, html = false) => p.type === 'enzyme' ? formula(rxOf(p), html) : p.type === 'secretion' ? AGENTS[p.agent].noun[0].toUpperCase() + AGENTS[p.agent].noun.slice(1) + ', potency ×' + p.power.toFixed(2) : facts(p, html)[0].join(' ') + (p.type === 'attachment' ? ', ' + facts(p)[1].join(' ').toLowerCase() : '');
 
 export function portrait(cv, g, hue, w, h) {
   const d = Math.min(2, devicePixelRatio || 1); cv.width = w * d; cv.height = h * d; const c = cv.getContext('2d'), sh = shape(g), tails = g.items.some(i => i.p.type === 'movement');
@@ -78,7 +78,7 @@ export class Editor {
   }
 
   // ---------- panels
-  partRow(p, on) { return `<button class="part" data-part="${esc(p.id)}" aria-pressed="${!!on}"><canvas data-icon="${esc(p.id)}"></canvas><div><b>${esc(p.name)}</b><span>${esc(keyFact(p))}</span></div><em>${placeCost(p)}</em></button>`; }
+  partRow(p, on) { return `<button class="part" data-part="${esc(p.id)}" aria-pressed="${!!on}"><canvas data-icon="${esc(p.id)}"></canvas><div><b>${esc(p.name)}</b><span>${keyFact(p, true)}</span></div><em>${placeCost(p)}</em></button>`; }
   panel() {
     const m = this.m, P = $('panel'), top = P.scrollTop, doing = `<details id="edDoing" ${this.shut ? '' : 'open'}><summary>Metabolism</summary><div class="procs" id="edRows"></div></details>`, first = innerWidth > 860; let h = '';
     if (this.tab === 'cell') {
@@ -118,7 +118,7 @@ export class Editor {
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
     if (p.type === 'plasmid') h += `<p class="note">A spare ring of DNA. It carries genes the nucleoid would otherwise need, and speeds up evolution. Each further plasmid adds a little less.</p>`;
     const f = this.works(p);
-    return h + `<dl class="facts">${facts(p).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}</dd></dl>`;
+    return h + `<dl class="facts">${facts(p, true).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}</dd></dl>`;
   }
   tilePanel() {
     const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), unknown = `<h2>Unknown complex</h2><p class="note">Too far from anything your lineage can make.</p>`; if (m.web.endless && this.sight(id) > 2) return unknown;

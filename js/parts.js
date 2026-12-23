@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, REACTIONS, RX, formula, heatDrive } from './chem.js';
+import { CHEM, IX, NF, REACTIONS, RX, formula, symbol, heatDrive } from './chem.js';
 import { BIOMES, levels } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
@@ -101,7 +101,7 @@ export const rxOf = p => RX[p.rx];
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
-export function facts(p) {
+export function facts(p, html = false) {
   const f = [];
   if (p.type === 'movement') f.push(['Force', p.force.toFixed(2) + ' pN']);
   if (p.type === 'secretion') f.push(['Agent', AGENTS[p.agent].name], ['Potency', '×' + p.power.toFixed(2)]);
@@ -111,7 +111,7 @@ export function facts(p) {
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
     f.push(r.E > 0 ? ['Needs', r.E.toFixed(2) + ' MJ/mol from ' + p.source] : ['Releases', (-r.E).toFixed(2) + ' MJ/mol (' + r.atp.toFixed(1) + ' ATP)']);
   }
-  if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + CHEM[p.res].short]);
+  if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Genome room', '+' + p.cap.toFixed(1)]);
   f.push(['Size', p.size.toFixed(1)], ['Likes', p.T + ' ± ' + p.Tw + ' °C, pH ' + p.pH.toFixed(1) + ' ± ' + p.pHw.toFixed(1)], ['Complexity', p.cx.toFixed(1)]);
   return f;
