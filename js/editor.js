@@ -2,7 +2,6 @@
 import { TAU, clamp } from './util.js';
 import { CHEM } from './chem.js';
 import { REGION, richIn } from './biomes.js';
-import { MAP_TIP } from './copy.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost, unlockCost, openNeighbours, neighbours, DIRS, kid } from './parts.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, comfort, forecast, fit } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
@@ -72,7 +71,7 @@ export class Editor {
   tip(t) {
     const m = this.m, part = this.sel && this.sel.type;
     $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points to spend. Open the complex web to find something new, or add more of what you have.' : 'Pick a complex to add, or drag one to move it. Scroll over the cell to change wall thickness.'))
-      : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : MAP_TIP;
+      : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : '';
     if (this.tab === 'cell' && m.g.items.length >= 40) $('stagetip').textContent = 'The cell is full: 40 complexes is the most it can carry.';
   }
 

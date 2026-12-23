@@ -41,6 +41,3 @@ export const HINTS = {
 
 // Under "Staying alive" in the guide. As it was; "Sunlight fades with depth" is no longer true
 export const GUIDE_PLACES = 'Each complex has a temperature and pH it likes. The green bands on the gauges show where yours work. Sunlight fades with depth. White chimneys are hot, alkaline and rich in hydrogen. Black smokers are hotter, acidic and rich in sulfide.';
-
-// Along the top of the map. As it was; the map now drags, zooms, and picks a place to judge the cell for
-export const MAP_TIP = 'Homes of the wild species, and where you are.';
