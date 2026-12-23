@@ -8,7 +8,7 @@ export const PLACES = {
   mud: 'Warm mud', // 33 °C, pH 6.9, dark. Most sugar and amino acids; acetate, methane
   mat: 'Sulfur mat', // 35 °C, pH 6.6, nearly dark. Sulfide and nitrate together
   seep: 'Cold seep', // 8 °C, pH 7.8, dark. Methane and sulfate
-  ice: 'Ice edge', // 4 °C, pH 8, bright. Oxygen and nitrate
+  ice: 'Sea ice', // 4 °C, pH 8, bright. Oxygen and nitrate
   alkaline: 'Alkaline vents', // 58 °C, pH 8.8, dark. Hydrogen, methane, acetate, ammonia
   smoker: 'Black smokers', // 78 °C, pH 4.6, dark. Sulfide; hot enough to drive heat enzymes
   spring: 'Hot spring', // 56 °C, pH 7.6, bright
