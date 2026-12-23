@@ -117,7 +117,7 @@ export function express(g) {
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
     if (p.type === 'enzyme') {
-      const rx = rxOf(p); ph.enz.push({ p, rx, rate: p.rate * boost, f: 0, i });
+      const rx = rxOf(p); ph.enz.push({ p, rx, rate: p.rate * boost, i });
       rx.reL.forEach(x => use.add(x[0])); rx.prL.forEach(x => makes.add(x[0]));
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
@@ -174,6 +174,22 @@ export function newCell(sp, x, y, rng = Math.random) {
   };
 }
 
+const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
+
+// For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
+// smoothed enough to read. like: heat and pH. push: the light or heat that drives it. atp: use for more ATP.
+// '-i': enough of reactant i. '+i': room for product i.
+function watch(c, e, j, q, short, thrift, ext, a, dt) {
+  const { st, run } = c, { ph } = run, rx = e.rx;
+  let least = 0;
+  rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
+  if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
+  if (thrift < 1) q['-' + GLC] *= thrift;
+  for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
+  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * rx.atp }, r = run.enz[j];
+  if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
+}
+
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
 export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf * (o.uptake || 1);
@@ -192,20 +208,20 @@ export function live(c, env, dt, o = {}) {
   let cf = 0, cw = 0;
   for (const it of ph.g.items) { const f = fit(it.p, env.T, env.pH); cf += f * it.p.size; cw += it.p.size; }
   c.comfort = cw ? cf / cw : 1;
-  const atpFull = clamp(c.atp / ph.atpCap);
-  for (const e of ph.enz) {
-    const rx = e.rx;
-    let k = e.rate * fit(e.p, env.T, env.pH);
-    if (rx.E > 0) k *= e.p.source === 'heat' ? heatDrive(env.T) : env.light;
+  const atpFull = clamp(c.atp / ph.atpCap), ease = 1 - Math.exp(-dt * 1.2);
+  if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
+  for (let j = 0; j < ph.enz.length; j++) {
+    const e = ph.enz[j], rx = e.rx, like = fit(e.p, env.T, env.pH), push = rx.E > 0 ? (e.p.source === 'heat' ? heatDrive(env.T) : env.light) : 1;
+    const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
-    for (const [i, n] of rx.reL) { sat = Math.min(sat, st[i] / (st[i] + 0.07 * ph.cap)); lim = Math.min(lim, st[i] / n); if (i === GLC || i === AA) food = true; }
+    for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (i === GLC || i === AA) food = true; }
     let block = 1, builds = false;
-    for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) { builds = true; block = Math.min(block, clamp((1 - st[i] / ph.caps[i]) * 4)); }
-    if (!builds) block *= 1 - Math.pow(atpFull, 5) * 0.96;
-    if (food && !builds && atpFull > 0.55) block *= 0.4; // spare building blocks when energy is fine
-    if (builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap) block *= 0.4;
-    const ext = Math.min(k * sat * block / rx.norm * dt, lim * 0.9);
-    e.f = ext / dt * rx.norm / (e.p.rate || 1);
+    for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
+    let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
+    if (food && !builds && atpFull > 0.55) idle *= 0.4; // spare building blocks when energy is fine
+    const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
+    const want = k * sat * (block * idle * thrift) / rx.norm * dt, ext = Math.min(want, lim * 0.9);
+    if (o.trace) watch(c, e, j, { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
     if (ext <= 0) continue;
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
@@ -215,12 +231,13 @@ export function live(c, env, dt, o = {}) {
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
+  let copy = 0, mend = 0;
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP
   if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const g = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc, Math.max(0, st[GLC] - ph.cap * 0.1));
-    st[AA] -= a; st[GLC] -= g; c.gAA += a; c.gGlc += g; c.atp -= 0.55 * (a + g);
+    st[AA] -= a; st[GLC] -= g; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
     if (c.grow > 0.9995) c.grow = 1;
   }
@@ -228,11 +245,21 @@ export function live(c, env, dt, o = {}) {
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
   if (c.comfort < 0.16) { hurt += (0.16 - c.comfort) * 55; c.why = 'denatured by the water'; }
   if (hurt) c.hp -= hurt * dt;
-  else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= 0.25 * dt; }
+  else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {
-    const a = 1 - Math.exp(-dt * 1.2);
-    for (let i = 0; i < NF; i++) c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * a;
-    c.net[NF] += ((c.atp - atp0) / dt - c.net[NF]) * a;
+    for (let i = 0; i < NF; i++) c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * ease;
+    c.net[NF] += ((c.atp - atp0) / dt - c.net[NF]) * ease;
+    const r = c.run; r.keep += (ph.keepUp + mend / dt - r.keep) * ease; r.swim += ((o.work || 0) - r.swim) * ease; r.copy += (copy / dt - r.copy) * ease;
   }
 }
 
+// What a genome would do if it stayed in one place: the same physiology, run for a while in water that never changes.
+// at: T, pH, light and concentrations c. Returns what each enzyme could earn there, the ATP left over, and the time to copy.
+export function forecast(g, at) {
+  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, env = { T: at.T, pH: at.pH, light: at.light, conc: i => (i === GLC || i === AA ? Math.max(at.c[i], 0.42) : at.c[i]), avail: () => 1e9, give() {} }; // a swimmer finds some food
+  const able = newCell(sp, 0, 0, () => 0.5); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; live(able, env, dt, { trace: true }); } // never so full of ATP that it rests
+  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), work = ph.F ? 0.25 : 0; let t = 0, was = 0;
+  while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; live(c, env, dt, { work }); t += dt; }
+  if (c.grow < 1) t += (1 - c.grow) / Math.max(1e-5, (c.grow - was) / 20);
+  return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };
+}
