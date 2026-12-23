@@ -10,6 +10,26 @@ const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid
 const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square at concentration 1
 const NPC_CAP = 150;
 
+// A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
+// top size, so anything asking what touches one has to ask about the whole line, not just its middle.
+const halfOf = c => c.sp.ph.sh.l / 2 * (1 + c.grow * 0.8);
+const reachOf = c => halfOf(c) + c.sp.ph.radius;
+// Distance from a point to a cell's line
+function lineDist(c, x, y) {
+  const h = halfOf(c), cs = Math.cos(c.dir), sn = Math.sin(c.dir), dx = x - c.x, dy = y - c.y, t = clamp(dx * cs + dy * sn, -h, h);
+  return Math.hypot(dx - cs * t, dy - sn * t);
+}
+// Shortest step from a's line to b's, as [dx, dy, length]. Lines that cross part sideways, towards b's middle.
+function between(a, b) {
+  const la = halfOf(a), lb = halfOf(b), ax = Math.cos(a.dir), ay = Math.sin(a.dir), bx = Math.cos(b.dir), by = Math.sin(b.dir);
+  const rx = b.x - a.x, ry = b.y - a.y, dot = ax * bx + ay * by, ra = rx * ax + ry * ay, rb = rx * bx + ry * by, den = 1 - dot * dot;
+  let s = den > 1e-6 ? clamp((ra - rb * dot) / den, -la, la) : clamp(ra, -la, la), t = s * dot - rb;
+  if (t < -lb || t > lb) { t = clamp(t, -lb, lb); s = clamp(ra + t * dot, -la, la); }
+  const dx = rx + bx * t - ax * s, dy = ry + by * t - ay * s, d = Math.hypot(dx, dy);
+  if (d > 1e-6) return [dx, dy, d];
+  const side = rx * -ay + ry * ax < 0 ? -1e-6 : 1e-6; return [-ay * side, ax * side, 1e-6];
+}
+
 export class World {
   constructor(seed) {
     this.seed = seed;
@@ -36,7 +56,7 @@ export class World {
     this.wells = []; this.flakes = []; this.puffs = []; this.cells = []; this.species = []; this.fx = []; this.sounds = [];
     for (let i = 0; i < 24; i++) this.spawnWell(true);
     for (let i = 0; i < 46; i++) this.spawnFlake(r.range(0, W), r.range(4, H - 14), r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34));
-    this.player = null; this.log = []; this.all = []; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
+    this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.menace = 0; // how boldly hunters treat the player; rises over the first generations
     this.conj = {}; this.eaten = 0;
   }
@@ -182,16 +202,16 @@ export class World {
   solidsNear(x, y) { return this.solidGrid.get(Math.floor(x / 10) * 1000 + Math.floor(y / 10)) || NONE; }
 
   hitSolids(c) {
-    const ph = c.sp.ph, R = ph.radius, l = ph.sh.l / 2 * (1 + c.grow * 0.8);
+    const ph = c.sp.ph, R = ph.radius, l = halfOf(c);
     // Grid squares reach 3 um past each rock, so a short cell in an empty square cannot be touching one
     if (l + R > 3 || this.solidsNear(c.x, c.y) !== NONE) this.pushOut(c, R, l);
     c.x = clamp(c.x, R + 0.4, W - R - 0.4); c.y = clamp(c.y, R + 0.6, Math.min(H - 6, this.floorAt(c.x) + 1.5));
   }
   pushOut(c, R, l) {
     const cs = Math.cos(c.dir), sn = Math.sin(c.dir);
-    for (const o of [-1, 0, 1]) {
-      if (o && l < 0.15) continue;
-      const px = c.x + cs * l * o, py = c.y + sn * l * o;
+    const n = l < 0.15 ? 0 : Math.ceil(l / 1.5); // enough points that no rock fits between two
+    for (let o = -n; o <= n; o++) {
+      const at = n ? l * o / n : 0, px = c.x + cs * at, py = c.y + sn * at;
       for (const i of this.solidsNear(px, py)) {
         const s = this.solids[i], dx = px - s.x, dy = py - s.y, d = Math.hypot(dx, dy) || 0.01, m = s.r + R - d;
         if (m > 0) { c.x += dx / d * m; c.y += dy / d * m; c.touch = i; }
@@ -308,7 +328,7 @@ export class World {
   engulf(c) {
     const ph = c.sp.ph; if (c.meal || c.atp < 6) return 'tired';
     let best = null, bd = 1e9;
-    for (const o of this.near(c.x, c.y, 6)) { if (o === c || o.dead || o.sp === c.sp) continue; const d = Math.hypot(o.x - c.x, o.y - c.y) - (ph.L + o.sp.ph.L) / 2; if (d < bd) { bd = d; best = o; } }
+    for (const o of this.near(c.x, c.y, reachOf(c) + this.longest + 1)) { if (o === c || o.dead || o.sp === c.sp) continue; const d = between(c, o)[2] - ph.sh.r - o.sp.ph.sh.r; if (d < bd) { bd = d; best = o; } }
     if (!best || bd > 0.9) return 'none';
     if (best.sp.ph.V > ph.V * 0.85) return 'big';
     if (c.sp.g.wall.nm > 14) return 'wall';
@@ -404,8 +424,8 @@ export class World {
 
   buildHash() {
     const all = this.all; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
-    this.head.fill(-1); if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
-    for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp(c.y >> 3, 0, HY - 1) * HX + clamp(c.x >> 3, 0, HX - 1); c.ix = i; this.link[i] = this.head[k]; this.head[k] = i; }
+    this.head.fill(-1); this.longest = 0; if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
+    for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp(c.y >> 3, 0, HY - 1) * HX + clamp(c.x >> 3, 0, HX - 1); c.ix = i; this.longest = Math.max(this.longest, reachOf(c)); this.link[i] = this.head[k]; this.head[k] = i; }
     return all;
   }
   near(x, y, r) {
@@ -415,15 +435,11 @@ export class World {
   }
 
   collide(all) {
-    for (const a of all) if (!a.rest) for (const b of this.near(a.x, a.y, 5)) {
+    for (const a of all) if (!a.rest) for (const b of this.near(a.x, a.y, reachOf(a) + this.longest)) {
       if (b === a || (!b.rest && a.ix > b.ix)) continue; // each pair once, whoever is awake does it
-      const la = a.sp.ph.sh.l / 2 * (1 + a.grow * 0.8), lb = b.sp.ph.sh.l / 2 * (1 + b.grow * 0.8), ra = a.sp.ph.radius, rb = b.sp.ph.radius;
-      if (Math.hypot(a.x - b.x, a.y - b.y) > la + lb + ra + rb) continue;
-      for (const i of la > 0.2 ? [-1, 0, 1] : [0]) for (const j of lb > 0.2 ? [-1, 0, 1] : [0]) {
-        const ax = a.x + Math.cos(a.dir) * la * i, ay = a.y + Math.sin(a.dir) * la * i, bx = b.x + Math.cos(b.dir) * lb * j, by = b.y + Math.sin(b.dir) * lb * j;
-        const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy) || 0.01, m = ra + rb - d;
-        if (m > 0) { const s = m / d * 0.4; a.x -= dx * s; a.y -= dy * s; b.x += dx * s; b.y += dy * s; }
-      }
+      const reach = a.sp.ph.radius + b.sp.ph.radius; if (Math.hypot(a.x - b.x, a.y - b.y) > halfOf(a) + halfOf(b) + reach) continue;
+      const [dx, dy, d] = between(a, b), m = reach - d;
+      if (m > 0) { const s = m / d * 0.4; a.x -= dx * s; a.y -= dy * s; b.x += dx * s; b.y += dy * s; }
       if (b === this.player) b.bump = a; if (a === this.player) a.bump = b;
     }
   }
@@ -435,9 +451,9 @@ export class World {
       if (p.agent === 'slime') { p.r = Math.min(3, p.r + dt * 0.8); if (p.c && !p.c.dead && p.t < 6) { p.x += (p.c.x - p.x) * Math.min(1, dt * 3); p.y += (p.c.y - p.y) * Math.min(1, dt * 3); } }
       else p.r += dt * (1.5 / (0.6 + p.t * 0.5));
       const dose = p.pow * (1 - p.t / p.life) / (0.7 + 0.32 * p.r * p.r);
-      for (const c of this.near(p.x, p.y, p.r + 2)) {
+      for (const c of this.near(p.x, p.y, p.r + this.longest)) {
         if (c.sp === p.sp || c.dead) continue;
-        const d = Math.hypot(c.x - p.x, c.y - p.y) - c.sp.ph.L * 0.35; if (d > p.r) continue;
+        const d = lineDist(c, p.x, p.y) - c.sp.ph.sh.r * 0.7; if (d > p.r) continue;
         if (p.agent === 'slime') c.slow = Math.max(c.slow, 0.5);
         else this.damage(c, 15 * dose * this.bite(p.agent, c) * dt, p.c, 'lysed by ' + AGENTS[p.agent].name.toLowerCase());
       }
