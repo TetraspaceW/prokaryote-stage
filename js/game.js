@@ -95,7 +95,7 @@ export class Game {
     return true;
   }
   place(p, at) {
-    const c = placeCost(p); if (c > this.mp || this.g.items.length >= 40) return false;
+    const c = placeCost(p); if (c > this.mp) return false;
     this.mark(); this.pay(c); const it = { p, ...at }; this.g.items.push(it); this.placedNow.add(this.g.items.length - 1); return true;
   }
   remove(i) {

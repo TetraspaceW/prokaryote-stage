@@ -62,7 +62,6 @@ export class Editor {
     const m = this.m, part = this.sel && this.sel.type;
     $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points to spend. Open the complex web to find something new, or add more of what you have.' : 'Pick a complex to add, or drag one to move it. Scroll over the cell to change wall thickness.'))
       : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : 'Homes of the wild species, and where you are.';
-    if (this.tab === 'cell' && m.g.items.length >= 40) $('stagetip').textContent = 'The cell is full: 40 complexes is the most it can carry.';
   }
 
   // ---------- panels
@@ -164,7 +163,7 @@ export class Editor {
     if (this.sel) {
       const sh = shape(m.g), out = Math.hypot(x - clamp(x, -sh.l / 2, sh.l / 2), y); if (out > sh.r + 1.3) { this.sel = null; this.ghost = null; this.panel(); this.tip(); return; }
       if (m.place(this.sel, this.spotAt(this.sel, x, y))) { sound.play('place'); this.touch(); if (placeCost(this.sel) > m.mp) { this.sel = null; this.ghost = null; } this.panel(); this.tip(); }
-      else { sound.play('no'); this.tip(m.g.items.length >= 40 ? undefined : `Not enough points: this needs ${placeCost(this.sel)} and you have ${m.mp}.`); } return;
+      else { sound.play('no'); this.tip(`Not enough points: this needs ${placeCost(this.sel)} and you have ${m.mp}.`); } return;
     }
     const h = this.hit(x, y); if (h.i !== this.pick) { this.pick = h.i; this.panel(); if (h.i >= 0) $('panel').scrollTop = 0; } if (h.i >= 0) { this.drag = { i: h.i, x, y, live: false }; this.stageEl.setPointerCapture(e.pointerId); sound.play('tick'); }
   }
