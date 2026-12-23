@@ -4,7 +4,7 @@ import { CHEM } from './chem.js';
 import { REGION, richIn } from './biomes.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, comfort, forecast, fit } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, forecast, fit, drive, driven, works, suited } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -60,7 +60,8 @@ export class Editor {
     return this.base;
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
-  works(p) { const { at } = this.water(); return fit(p, at.T, at.pH); }
+  works(p) { return works(p, this.water().at); }
+  lacks(p) { const { at } = this.water(), d = driven(p) ? drive(p, at.T, at.light) : 1; return d < 0.6 && d < fit(p, at.T, at.pH) ? (p.source === 'heat' ? ', needs hotter water' : ', too dark') : ''; } // when that is what holds it back most
   choose(s) { this.plan = s && s !== this.m.world.land.regionAt(this.m.world.player.x, this.m.world.player.y) ? s : null; this.base = null; this.touch(); this.panel(); this.drawMap(); }
   stats() {
     const m = this.m;
@@ -117,7 +118,7 @@ export class Editor {
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
     if (p.type === 'plasmid') h += `<p class="note">A spare ring of DNA. It carries genes the nucleoid would otherwise need, and speeds up evolution. Each further plasmid adds a little less.</p>`;
     const f = this.works(p);
-    return h + `<dl class="facts">${facts(p).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%</dd></dl>`;
+    return h + `<dl class="facts">${facts(p).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}</dd></dl>`;
   }
   tilePanel() {
     const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), unknown = `<h2>Unknown complex</h2><p class="note">Too far from anything your lineage can make.</p>`; if (m.web.endless && this.sight(id) > 2) return unknown;
@@ -131,7 +132,7 @@ export class Editor {
   }
   // The picked region, or the one the cell is in: what it is like and how the draft would do there
   placeHtml() {
-    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = comfort(this.sp.ph, at.T, at.pH), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (m.sp.ph.speed * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;

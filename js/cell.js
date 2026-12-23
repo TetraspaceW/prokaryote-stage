@@ -5,6 +5,11 @@ import { WALLS, TYPES, rxOf } from './parts.js';
 
 export const AA = IX.aa, GLC = IX.glc;
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
+// Uphill reactions run only as fast as light or heat drives them
+export const drive = (p, T, light) => (p.source === 'heat' ? heatDrive(T) : light);
+export const driven = p => p.type === 'enzyme' && rxOf(p).E > 0;
+// How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
+export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.T, at.light) : 1);
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
 const onRim = p => TYPES[p.type].cat !== 'internal';
@@ -161,11 +166,13 @@ export const viscosity = T => Math.max(0.28, 1.75 * Math.exp(-0.0265 * T) + 0.06
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 export const speedAt = (ph, T, f = 1) => 2.4 + (ph.F * f * 53) / (viscosity(T) * ph.a) * 0.62;
 
-export const comfort = (ph, T, pH) => {
+const mean = (ph, f) => {
   let s = 0, w = 0;
-  for (const it of ph.g.items) { s += fit(it.p, T, pH) * it.p.size; w += it.p.size; }
+  for (const it of ph.g.items) { s += f(it.p) * it.p.size; w += it.p.size; }
   return w ? s / w : 1;
 };
+export const comfort = (ph, T, pH) => mean(ph, p => fit(p, T, pH));
+export const suited = (ph, at) => mean(ph, p => works(p, at));
 
 export function newCell(sp, x, y, rng = Math.random) {
   const ph = sp.ph, st = new Float64Array(NF);
@@ -213,7 +220,7 @@ export function live(c, env, dt, o = {}) {
   const atpFull = clamp(c.atp / ph.atpCap), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, like = fit(e.p, env.T, env.pH), push = rx.E > 0 ? (e.p.source === 'heat' ? heatDrive(env.T) : env.light) : 1;
+    const e = ph.enz[j], rx = e.rx, like = fit(e.p, env.T, env.pH), push = rx.E > 0 ? drive(e.p, env.T, env.light) : 1;
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (i === GLC || i === AA) food = true; }
