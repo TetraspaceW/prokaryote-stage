@@ -1,8 +1,10 @@
-// The evolution editor: place complexes on the cell, open tiles on the web, look over the pool.
+// The evolution editor: place complexes on the cell, open tiles on the web, look over the map and pick where to live.
 import { TAU, clamp } from './util.js';
-
+import { CHEM } from './chem.js';
+import { REGION, richIn } from './biomes.js';
+import { MAP_TIP } from './copy.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost, unlockCost, openNeighbours, neighbours, DIRS, kid } from './parts.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, comfort, forecast } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, comfort, forecast, fit } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -33,16 +35,16 @@ export class Editor {
     st.addEventListener('contextmenu', e => { e.preventDefault(); this.sel = null; this.ghost = null; this.panel(); });
     st.addEventListener('wheel', e => { e.preventDefault(); this.wheel(e); }, { passive: false });
     $('panel').addEventListener('toggle', e => { if (e.target.id === 'edDoing') this.shut = !e.target.open; }, true); this.webEl.addEventListener('keydown', e => this.webKey(e)); $('panel').addEventListener('click', e => this.click(e));
-    new ResizeObserver(() => { if (app.mode === 'editor') { this.app.frameCell(); this.drawWeb(); if (this.tab === 'pool') this.drawPool(); } }).observe(st);
+    new ResizeObserver(() => { if (app.mode === 'editor') { this.app.frameCell(); this.drawWeb(); this.drawMap(); } }).observe(st);
   }
   get m() { return this.app.m; }
-  open() { this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
+  open() { const p = this.m.world.player; this.plan = null; this.map = { x: p.x, y: p.y, span: 0 }; this.mapDue = false; this.home = null; this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
   close() { $('editor').hidden = true; }
   history(d) { if (d < 0 ? this.m.undo() : this.m.redo()) { sound.play('remove'); this.pick = -1; this.touch(); this.show(this.tab); } else sound.play('no'); }
   show(t) {
     this.tab = t; for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t);
-    this.webEl.hidden = t !== 'web'; $('bigmap').hidden = t !== 'pool'; $('stats').hidden = t !== 'cell'; this.ghost = null;
-    if (t === 'web') { this.fitWeb(); this.drawWeb(); } if (t === 'pool') this.drawPool();
+    this.webEl.hidden = t !== 'web'; $('bigmap').hidden = t !== 'map'; $('stats').hidden = t !== 'cell'; this.ghost = null;
+    if (t === 'web') { this.fitWeb(); this.drawWeb(); } this.drawMap();
     this.panel(); $('panel').scrollTop = 0; this.tip();
   }
   // The draft changed: refresh the drawn cell, numbers and buttons
@@ -50,18 +52,27 @@ export class Editor {
     const m = this.m; this.sp = { id: 'draft', g: m.g, hue: m.sp.hue, ph: express(m.g) };
     if ($('mpN').textContent !== String(m.mp)) $('mpN').textContent = m.mp; $('bUndo').disabled = !m.undoStack.length; $('bRedo').disabled = !m.redoStack.length; this.app.frameCell(); this.stats(); this.app.later();
   }
-  stats() {
+  // The water the draft is judged in: where the cell is, or a region picked on the map
+  water() {
     const m = this.m, w = m.world, p = w.player;
-    if (!this.base) { const at = w.climate(p.x, p.y); at.c = at.c.map((v, i) => Math.max(v, w.conc(i, p.x, p.y))); this.base = { at, b: forecast(m.sp.g, at) }; this.fsig = null; } // the pool stands still while the editor is open
-    const { at, b } = this.base, sig = m.g.wall.type + m.g.wall.nm + '/' + (m.g.extra || 0) + '/' + m.g.items.map(i => i.p.id || i.p.seed); if (sig !== this.fsig) { this.fsig = sig; this.cast = forecast(m.g, at); } // moving things about changes none of it
+    if (!this.home) { const at = w.climate(p.x, p.y); at.c = at.c.map((v, i) => Math.max(v, w.conc(i, p.x, p.y))); this.home = { at, b: forecast(m.sp.g, at) }; } // the world stands still while the editor is open
+    if (!this.base) { const s = this.plan; if (s) { const at = w.climate(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
+    return this.base;
+  }
+  get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
+  works(p) { const { at } = this.water(); return fit(p, at.T, at.pH); }
+  choose(s) { this.plan = s && s !== this.m.world.land.regionAt(this.m.world.player.x, this.m.world.player.y) ? s : null; this.base = null; this.touch(); this.panel(); this.drawMap(); }
+  stats() {
+    const m = this.m;
+    const { at, b } = this.water(), sig = m.g.wall.type + m.g.wall.nm + '/' + (m.g.extra || 0) + '/' + m.g.items.map(i => i.p.id || i.p.seed); if (sig !== this.fsig) { this.fsig = sig; this.cast = forecast(m.g, at); } // moving things about changes none of it
     const a = this.cast, A = this.sp.ph, B = b.ph, T = t => (t > 600 ? 'over 10 min' : t > 99 ? (t / 60).toFixed(1) + ' min' : Math.round(t) + ' s');
-    const rows = [['Swim speed', A.speed, B.speed, v => v.toFixed(1) + ' µm/s', 1], ['Energy here', a.atp, b.atp, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' ATP/s', 1], ['Time to copy', a.t, b.t, T, -1], ['Membrane', A.hpMax, B.hpMax, v => Math.round(v), 1], ['Storage each', A.cap, B.cap, v => Math.round(v), 1], ['Genome', A.nuc, B.nuc, v => mbp(v), 0]];
+    const rows = [['Swim speed', A.speed, B.speed, v => v.toFixed(1) + ' µm/s', 1], ['Energy ' + (esc(this.there) || 'here'), a.atp, b.atp, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' ATP/s', 1], ['Time to copy' + (this.plan ? ' there' : ''), a.t, b.t, T, -1], ['Membrane', A.hpMax, B.hpMax, v => Math.round(v), 1], ['Storage each', A.cap, B.cap, v => Math.round(v), 1], ['Genome', A.nuc, B.nuc, v => mbp(v), 0]];
     const html = rows.map(([n, x, y, f, dir]) => { const d = x - y, big = Math.abs(d) > Math.abs(y) * 0.015 + 0.02; return `<div>${n}<b>${f(x)}</b>${big ? `<small class="${dir * d > 0 ? 'good' : dir * d < 0 ? 'poor' : ''}">was ${f(y)}</small>` : ''}</div>`; }).join(''); if (html !== this.shown) $('stats').innerHTML = this.shown = html;
   }
   tip(t) {
     const m = this.m, part = this.sel && this.sel.type;
     $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points to spend. Open the complex web to find something new, or add more of what you have.' : 'Pick a complex to add, or drag one to move it. Scroll over the cell to change wall thickness.'))
-      : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : 'Homes of the wild species, and where you are.';
+      : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : MAP_TIP;
     if (this.tab === 'cell' && m.g.items.length >= 40) $('stagetip').textContent = 'The cell is full: 40 complexes is the most it can carry.';
   }
 
@@ -83,10 +94,10 @@ export class Editor {
       h += `<h3>Cell wall</h3><div class="stepper"><button data-act="thin" aria-label="Thinner wall">−</button><b>${w.nm} nm</b><button data-act="thick" aria-label="Thicker wall">+</button></div><p class="note" style="margin-top:8px">1 point per 2 nm. Thicker survives more, but feeds slower and costs more to copy.</p><div class="walls">${Object.entries(WALLS).map(([k, q]) => `<button data-wall="${k}" aria-pressed="${w.type === k}" ${w.type !== k && !m.wallOpen ? 'disabled' : ''}><b>${q.name}${w.type === k ? '' : ` (${WALL_SWITCH} points)`}</b><span>${q.note}</span></button>`).join('')}</div>${m.wallOpen ? '' : `<p class="note" style="margin-top:8px">Unlock ${left} more ${left === 1 ? 'tile' : 'tiles'} to specialise the wall.</p>`}`;
       const cx = complexity(m.g), pr = plasmidRoom(m.g);
       h += `<h3>Nucleoid</h3><dl class="facts"><dt>Complexity</dt><dd>${mbp(cx)} to encode</dd><dt>On plasmids</dt><dd>${mbp(Math.min(pr, cx))}</dd><dt>Smallest nucleoid</dt><dd>${mbp(nucleoidMin(m.g))}</dd></dl><div class="stepper"><button data-act="dnaless" aria-label="Fewer genome copies">−</button><b>${mbp(nucleoidMin(m.g) + (m.g.extra || 0))}</b><button data-act="dnamore" aria-label="More genome copies">+</button></div><p class="note" style="margin-top:8px">Spare genome copies speed up every enzyme a little and take up room.</p>`;
-    } else if (this.tab === 'web') h = this.tilePanel(); else h = this.poolPanel();
+    } else if (this.tab === 'web') h = this.tilePanel(); else h = this.mapPanel();
     P.innerHTML = h; if (this.tab === 'cell') this.reactions(); P.scrollTop = top; this.paintIcons(P);
   }
-  // What the draft cell would do in the water it divided in
+  // What the draft cell would do in the water it is judged in
   reactions() {
     const { made } = this.cast, el = $('edRows'), l = processes(this.sp.ph); this.procs = l;
     if (!l.length) { el.innerHTML = '<p class="note">No enzymes, so the cell makes no ATP.</p>'; return; }
@@ -105,8 +116,8 @@ export class Editor {
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
     if (p.type === 'plasmid') h += `<p class="note">A spare ring of DNA. It carries genes the nucleoid would otherwise need, and speeds up evolution. Each further plasmid adds a little less.</p>`;
-    const x = this.m.world.player, w = this.m.world, f = comfort({ g: { items: [{ p }] } }, w.T(x.x, x.y), w.pH(x.x, x.y));
-    return h + `<dl class="facts">${facts(p).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>In this water</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%</dd></dl>`;
+    const f = this.works(p);
+    return h + `<dl class="facts">${facts(p).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%</dd></dl>`;
   }
   tilePanel() {
     const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), t = m.web.tiles[id], p = t.part, open = m.web.unlocked[id], n = openNeighbours(m.web, id), c = unlockCost(m.web, id);
@@ -117,17 +128,27 @@ export class Editor {
     else h += `<button class="go wide" data-act="unlock" ${c > m.mp ? 'disabled' : ''}>Unlock for ${c}</button><p class="note" style="margin-top:8px">${c > m.mp ? `You have ${m.mp}. Points carry over between generations. ` : ''}${n > 1 ? `${n} open neighbours raise the price.` : 'One open neighbour, so this is the lowest price it will have.'} Placing it costs ${placeCost(p)} more.</p>`;
     return h;
   }
-  poolPanel() {
+  // The picked region, or the one the cell is in: what it is like and how the draft would do there
+  placeHtml() {
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = comfort(this.sp.ph, at.T, at.pH), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    let far = ''; if (this.plan) { // to where the region begins, going straight
+      const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
+      const g = Math.ceil(d / (m.sp.ph.speed * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
+    }
+    return `<h2>${esc(s.b.name)}</h2>${s.b.note ? `<p class="note">${esc(s.b.note)}</p>` : ''}<dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(at.light * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${rich.map(i => CHEM[i].name.toLowerCase()).join(', ')}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
+  }
+  mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
     const eats = s => { const p = s.g.items.find(i => i.p.type === 'enzyme'); return p ? p.p.name : 'No enzymes'; };
     const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && i.p.agent !== 'slime'); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${WALLS[s.g.wall.type].name} wall, ${s.g.wall.nm} nm.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
-    return `<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li><i>${esc(x.sp)}</i> ${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
+    return `${this.placeHtml()}<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li><i>${esc(x.sp)}</i> ${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
   }
   click(e) {
     const m = this.m, b = e.target.closest('button'); if (!b || b.disabled) return; const a = b.dataset.act;
     if (b.dataset.k) { const g = this.procs[b.dataset.k], k = g.rx.key + g.source; this.proc = this.proc === k ? null : k; sound.play('tick'); this.reactions(); $('edRows').children[b.dataset.k].focus({ preventScroll: true }); return; }
     if (b.dataset.part) { const p = m.web.tiles[b.dataset.part].part; this.sel = this.sel === p ? null : p; this.pick = -1; sound.play('tick'); this.panel(); this.tip(); return; }
     if (b.dataset.wall) { sound.play(m.setWallType(b.dataset.wall) ? 'unlock' : 'no'); this.touch(); this.panel(); return; }
+    if (a === 'back') { const p = m.world.player; this.map.x = p.x; this.map.y = p.y; this.choose(null); }
     if (a === 'remove') this.removePick();
     if (a === 'thin' || a === 'thick') this.wall(a === 'thin' ? -2 : 2);
     if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -2 : 2);
@@ -159,8 +180,8 @@ export class Editor {
     const hx = clamp(x, -sh.l / 2, sh.l / 2), d = Math.hypot(x - hx, y), M = sh.r - radiusOf(p) - 0.1, f = d > M ? M / d : 1; return { x: (hx + (x - hx) * f) / (1 + sh.l / (2 * sh.r)), y: y * f };
   }
   down(e) {
-    if (this.tab === 'web') { this.drag = { web: 1, x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, far: 0 }; this.stageEl.setPointerCapture(e.pointerId); return; }
-    if (this.tab !== 'cell' || e.button) return; const [x, y] = this.local(e), m = this.m;
+    if (this.tab !== 'cell') { const o = this.tab === 'web' ? this.cam : this.map; this.drag = { pan: 1, x: e.clientX, y: e.clientY, cx: o.x, cy: o.y, far: 0 }; this.stageEl.setPointerCapture(e.pointerId); return; }
+    if (e.button) return; const [x, y] = this.local(e), m = this.m;
     if (this.sel) {
       const sh = shape(m.g), out = Math.hypot(x - clamp(x, -sh.l / 2, sh.l / 2), y); if (out > sh.r + 1.3) { this.sel = null; this.ghost = null; this.panel(); this.tip(); return; }
       if (m.place(this.sel, this.spotAt(this.sel, x, y))) { sound.play('place'); this.touch(); if (placeCost(this.sel) > m.mp) { this.sel = null; this.ghost = null; } this.panel(); this.tip(); }
@@ -169,11 +190,13 @@ export class Editor {
     const h = this.hit(x, y); if (h.i !== this.pick) { this.pick = h.i; this.panel(); if (h.i >= 0) $('panel').scrollTop = 0; } if (h.i >= 0) { this.drag = { i: h.i, x, y, live: false }; this.stageEl.setPointerCapture(e.pointerId); sound.play('tick'); }
   }
   move(e) {
-    if (this.tab === 'web') {
-      if (this.drag && this.drag.web) { const d = this.drag, dx = e.clientX - d.x, dy = e.clientY - d.y; d.far = Math.max(d.far, Math.hypot(dx, dy)); if (d.far > 5) { this.cam.x = d.cx - dx; this.cam.y = d.cy - dy; this.drawWeb(); } }
+    if (this.tab !== 'cell') {
+      const web = this.tab === 'web';
+      if (this.drag && this.drag.pan) { const d = this.drag, dx = e.clientX - d.x, dy = e.clientY - d.y, o = web ? this.cam : this.map, k = web ? 1 : o.span / this.stageEl.clientWidth; d.far = Math.max(d.far, Math.hypot(dx, dy)); if (d.far > 5) { o.x = d.cx - dx * k; o.y = d.cy - dy * k; this.drawWeb(); this.drawMap(); } }
+      else if (!web) this.stageEl.style.cursor = 'pointer';
       else { const id = this.tileAt(e); if (id !== this.over) { this.over = id; this.stageEl.style.cursor = id ? 'pointer' : 'grab'; this.drawWeb(); } } return;
     }
-    if (this.tab !== 'cell') return; const [x, y] = this.local(e), m = this.m;
+    const [x, y] = this.local(e), m = this.m;
     if (this.drag) { const d = this.drag; if (!d.live && Math.hypot(x - d.x, y - d.y) < 0.05) return; if (!d.live) { m.mark(); d.live = true; } const it = m.g.items[d.i]; if (it) { this.moved = [it, x, y]; } return; }
     if (this.sel) { this.ghost = this.spotAt(this.sel, x, y); this.stageEl.style.cursor = 'copy'; return; }
     const h = this.hit(x, y); this.hover = h; this.stageEl.style.cursor = h.i >= 0 ? 'grab' : 'default';
@@ -183,12 +206,15 @@ export class Editor {
   tick() {
     if (this.moved) { const [it, x, y] = this.moved; this.moved = null; Object.assign(it, this.spotAt(it.p, x, y)); this.touch(); }
     if (this.webDue) { this.webDue = false; this.paintWeb(); }
+    if (this.mapDue) { this.mapDue = false; this.paintMap(); }
   }
   drawWeb() { this.webDue = true; }
-  up(e) { this.tick(); const d = this.drag; this.drag = null; if (!d) return; if (d.web && d.far <= 5) { const id = this.tileAt(e); if (id) { this.tile = id; sound.play('tick'); this.panel(); this.drawWeb(); } } if (d.live) sound.play('place'); }
+  drawMap() { this.mapDue = true; }
+  up(e) { this.tick(); const d = this.drag; this.drag = null; if (!d) return; if (d.pan && d.far <= 5 && this.tab === 'map') { const r = this.stageEl.getBoundingClientRect(), o = this.map, k = o.span / r.width; sound.play('tick'); this.choose(this.m.world.land.regionAt(o.x + (e.clientX - r.left - r.width / 2) * k, o.y + (e.clientY - r.top - r.height / 2) * k)); } else if (d.pan && d.far <= 5) { const id = this.tileAt(e); if (id) { this.tile = id; sound.play('tick'); this.panel(); this.drawWeb(); } } if (d.live) sound.play('place'); }
   wheel(e) {
     if (this.tab === 'web') { const r = this.webEl.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2 + this.cam.x, my = e.clientY - r.top - r.height / 2 + this.cam.y, s = clamp(this.cam.s * Math.exp(-e.deltaY * 0.0012), 20, 92), k = s / this.cam.s; this.cam.x += mx * (k - 1); this.cam.y += my * (k - 1); this.cam.s = s; this.drawWeb(); return; }
-    if (this.tab !== 'cell') return; this.wacc = (this.wacc || 0) + e.deltaY; if (Math.abs(this.wacc) < 30) return; const d = this.wacc < 0 ? 2 : -2; this.wacc = 0; if (this.hover && this.hover.core) this.dna(d); else this.wall(d);
+    if (this.tab === 'map') { const r = this.stageEl.getBoundingClientRect(), o = this.map, was = o.span; o.span = this.spanFor(was * Math.exp(e.deltaY * 0.0012)); const k = (was - o.span) / r.width; o.x += (e.clientX - r.left - r.width / 2) * k; o.y += (e.clientY - r.top - r.height / 2) * k; this.drawMap(); return; }
+    this.wacc = (this.wacc || 0) + e.deltaY; if (Math.abs(this.wacc) < 30) return; const d = this.wacc < 0 ? 2 : -2; this.wacc = 0; if (this.hover && this.hover.core) this.dna(d); else this.wall(d);
   }
   // Overlays on the cell: ghost and selection
   draw(c, v) {
@@ -229,10 +255,16 @@ export class Editor {
       else { c.fillStyle = '#0d2934'; c.fill(); }
       if (goal && k) { hexa(x, y, S * 0.89); c.strokeStyle = '#ffffff'; c.lineWidth = S * 0.07; c.stroke(); }
       if (k < 2 || goal) { const q = S * (k === 0 ? 1.14 : 0.98); c.globalAlpha = k > 1 ? 0.85 : 1; c.drawImage(this.icon(t.part, q * d), x - q / 2, y - q / 2 - (k === 1 ? S * 0.18 : 0), q, q); c.globalAlpha = 1; }
+      if (k < 2 && !goal) { const f = this.works(t.part); c.beginPath(); c.arc(x + S * 0.52, y - S * 0.42, S * 0.12, 0, TAU); c.fillStyle = f > 0.6 ? '#7fdc9a' : f > 0.3 ? '#ffe26b' : '#ff8f86'; c.fill(); c.strokeStyle = '#081d26'; c.lineWidth = S * 0.05; c.stroke(); } // how well it works in the water in question
       if (k === 1) { const cost = unlockCost(m.web, id), can = cost <= m.mp; c.font = `800 ${Math.max(14, S * 0.34)}px Gabarito, sans-serif`; c.fillStyle = can ? '#ffe26b' : '#8fb0ae'; c.fillText(cost, x, y + S * 0.52); }
       else if (k === 2 && !goal && S > 31) { c.fillStyle = shade(col, -0.3); c.font = `700 ${Math.max(13, S * 0.27)}px Gabarito, sans-serif`; c.fillText({ enzyme: 'Enzyme', movement: 'Move', secretion: 'Secrete', attachment: 'Attach', micro: 'Store', plasmid: 'Plasmid' }[t.part.type], x, y); }
     }
     for (const [id, col] of [[this.over, 'rgba(240,249,238,.55)'], [this.tile, '#f0f9ee']]) if (id && m.web.tiles[id]) { const [x, y] = this.pos(m.web.tiles[id]); hexa(x, y, S * 0.97); c.strokeStyle = col; c.lineWidth = 3.5; c.stroke(); }
+    if (m.web.hot !== null && m.web.hot !== undefined) for (const [t, a] of [['Heat', m.web.hot], ['Cold', m.web.hot + Math.PI], ['Alkaline', m.web.alk], ['Acid', m.web.alk + Math.PI]]) { // which way each climate lies
+      const X = Math.cos(a), Y = Math.sin(a), q = Math.min((r.width / 2 - 52) / Math.max(1e-6, Math.abs(X)), (r.height / 2 - 24) / Math.max(1e-6, Math.abs(Y))), tip = $('stagetip').getBoundingClientRect(), x = this.cam.x + X * q; c.font = '700 15px Gabarito, sans-serif'; const w = c.measureText(t).width + 38; let y = this.cam.y + Y * q, low = tip.bottom - r.top + 22;
+      if (X * q + r.width / 2 - w / 2 < tip.right - r.left + 6 && Y * q + r.height / 2 < low) y = this.cam.y - r.height / 2 + low; // below the tip, not under it
+      c.fillStyle = 'rgba(16,51,63,.94)'; c.beginPath(); c.roundRect(x - w / 2, y - 14, w, 28, 14); c.fill(); c.fillStyle = '#f0f9ee'; c.fillText(t, x - 8, y + 1); c.save(); c.translate(x + w / 2 - 14, y); c.rotate(a); c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, 5); c.lineTo(-4, -5); c.fill(); c.restore();
+    }
     // where the goal lies, when it is off screen
     const [gx, gy] = this.pos(m.web.tiles[m.web.goal]), ox = gx - this.cam.x, oy = gy - this.cam.y, hw = r.width / 2 - 40, hh = r.height / 2 - 40;
     if (Math.abs(ox) > hw + 30 || Math.abs(oy) > hh + 30) { const k = Math.min(hw / Math.abs(ox || 1), hh / Math.abs(oy || 1)), x = this.cam.x + ox * k, y = this.cam.y + oy * k, a = Math.atan2(oy, ox); c.save(); c.translate(x, y); c.font = '700 16px Gabarito, sans-serif'; const w = 150, tx = clamp(0, -hw + w / 2 - ox * k - 20, hw - w / 2 - ox * k + 20); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(tx - w / 2, -17, w, 34, 17); c.fill(); c.fillStyle = '#0b2630'; c.fillText('Phagocytosis', tx - 12, 1); c.translate(tx + w / 2 - 17, 0); c.rotate(a); c.beginPath(); c.moveTo(7, 0); c.lineTo(-5, 6); c.lineTo(-5, -6); c.fill(); c.restore(); }
@@ -242,11 +274,19 @@ export class Editor {
     if (k !== undefined) { e.preventDefault(); e.stopPropagation(); let i = k; if (e.key === 'ArrowUp' && t.r % 2) i = 1; if (e.key === 'ArrowDown' && t.r % 2) i = 4; const n = m.web.tiles[kid(t.q + DIRS[i][0], t.r + DIRS[i][1])]; if (n) { this.tile = n.part.id; const [x, y] = this.pos(n), r = this.stageEl.getBoundingClientRect(); this.cam.x = clamp(this.cam.x, x - r.width / 2 + 60, x + r.width / 2 - 60); this.cam.y = clamp(this.cam.y, y - r.height / 2 + 60, y + r.height / 2 - 60); this.panel(); this.drawWeb(); } }
     if (e.key === 'Enter') { e.preventDefault(); if (!m.web.unlocked[this.tile]) this.unlock(this.tile); }
   }
-  drawPool() {
-    const cv = $('bigmap'), r = this.stageEl.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), w = this.m.world, k = Math.max(r.width / 320, r.height / 210); cv.width = r.width * d; cv.height = r.height * d;
-    const o = document.createElement('canvas'); o.width = Math.min(1600, 320 * k * d); o.height = o.width * 210 / 320; const u = o.width / 320, p = w.player; paintMap(o, w, w.cells.map(c => ({ x: c.x, y: c.y, r: 1.1 * u, c: c.sp.kin ? '#ffffff' : `hsl(${c.sp.hue} 70% 72%)`, o: 'rgba(8,29,38,.7)' })).concat({ x: p.x, y: p.y, r: 2.6 * u, c: '#ff7f5f', o: '#ffffff' }));
-    const c = cv.getContext('2d'), f = Math.min(r.width / 320, r.height / 210) * d; c.fillStyle = 'rgb(168,224,196)'; c.fillRect(0, 0, cv.width, cv.height / 2); c.fillStyle = 'rgb(9,26,34)'; c.fillRect(0, cv.height / 2, cv.width, cv.height / 2); c.drawImage(o, (cv.width - 320 * f) / 2, (cv.height - 210 * f) / 2, 320 * f, 210 * f);
-    c.font = `700 ${15 * d}px Gabarito, sans-serif`; c.textAlign = 'center'; c.lineWidth = 4 * d; c.lineJoin = 'round'; c.strokeStyle = 'rgba(8,29,38,.85)'; const lab = (t, x, y) => { const X = clamp((cv.width - 320 * f) / 2 + x * f, 70 * d, cv.width - 70 * d), Y = (cv.height - 210 * f) / 2 + y * f; c.strokeText(t, X, Y); c.fillStyle = '#f0f9ee'; c.fillText(t, X, Y); };
-    for (const v of [w.vents[0], w.vents[2]]) lab(v.k === 'alk' ? 'Alkaline chimney' : 'Black smoker', v.x, v.y - 12); lab('Sunlit shallows', 160, 13);
+  // ---------- the map
+  spanFor(v) { return clamp(v, REGION * 1.2, Math.max(REGION * 2, this.stageEl.clientWidth / 105 * REGION)); } // wide enough to read every name
+  paintMap() {
+    if (this.tab !== 'map' || !this.m) return; const cv = $('bigmap'), r = this.stageEl.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), m = this.m, w = m.world, p = w.player, o = this.map; if (!r.width) return;
+    if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+    o.span = this.spanFor(o.span || REGION * 5); const c = cv.getContext('2d'), k = r.width / o.span, X = x => (x - o.x) * k + r.width / 2, Y = y => (y - o.y) * k + r.height / 2, me = w.land.regionAt(p.x, p.y);
+    c.setTransform(1, 0, 0, 1, 0, 0); paintMap(cv, w, o, m.kin.map(q => ({ x: q.x, y: q.y, r: 3 * d, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 7 * d, c: '#ff7f5f', o: '#ffffff' }));
+    c.setTransform(d, 0, 0, d, 0, 0); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(8,29,38,.8)';
+    const text = (t, x, y, col, f) => { c.font = f; c.lineWidth = 4; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
+    for (let j = Math.floor((o.y - r.height / k / 2) / REGION) - 1; j <= (o.y + r.height / k / 2) / REGION + 1; j++) for (let i = Math.floor((o.x - o.span / 2) / REGION) - 1; i <= (o.x + o.span / 2) / REGION + 1; i++) {
+      const s = w.land.site(i, j), x = X(s.x), y = Y(s.y) + (s === me && Math.hypot(s.x - p.x, s.y - p.y) * k < 34 ? 32 : 0), on = s === (this.plan || me); // the name makes room for the cell
+      text(s.b.name, x, y - 9, on ? '#ffe26b' : '#f0f9ee', `700 ${on ? 18 : 15}px Gabarito, sans-serif`); text(`${s.b.T} °C, pH ${s.b.pH.toFixed(1)}`, x, y + 10, '#d6ebe4', '14px "Atkinson Hyperlegible", sans-serif');
+    }
+    const mm = [2, 1, 0.5].find(v => v * 1000 * k < r.width * 0.3) || 0.2, L = mm * 1000 * k, x = r.width - 24 - L, y = r.height - 24; for (const [col, lw] of [['rgba(8,29,38,.8)', 7], ['#f0f9ee', 3]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(x, y); c.lineTo(x + L, y); c.stroke(); } c.strokeStyle = 'rgba(8,29,38,.8)'; text(mm + ' mm', x + L / 2, y - 14, '#f0f9ee', '700 14px Gabarito, sans-serif');
   }
 }

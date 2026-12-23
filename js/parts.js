@@ -1,6 +1,8 @@
 // Macromolecular complexes and the hexagonal web they are discovered on.
-import { Rng, clamp, hashStr } from './util.js';
-import { CHEM, IX, NF, REACTIONS, RX, formula } from './chem.js';
+import { Rng, clamp, hashStr, TAU } from './util.js';
+import { CHEM, IX, NF, REACTIONS, RX, formula, heatDrive } from './chem.js';
+import { BIOMES } from './biomes.js';
+import { START_TEXT } from './copy.js';
 
 export const TYPES = {
   movement: { name: 'Movement', cat: 'external', col: '#ff7f5f' },
@@ -36,6 +38,10 @@ const EARLY = REACTIONS.filter(r => !r.late);
 // past: grow the web by the rules from before hydrogen was a resource, as older saves need.
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
+// How far a reaction could go in one biome's water, and which biomes have water like this
+const runs = (r, b) => { let ok = r.E < 0 ? 1 : Math.max(b.light, heatDrive(b.T)); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
+
 export function makePart(type, o, rng) {
   const tier = 1 + (o.ring || 0) * 0.11;
   const size = pct(o.size || clamp(1.9 + rng.norm() * 0.7, 1, 4));
@@ -65,6 +71,7 @@ export function makePart(type, o, rng) {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
+        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b), 0));
         return w;
       });
     }
@@ -124,14 +131,17 @@ function rollType(rng, near) {
   });
 }
 
-function tryWeb(seed, start, past) {
-  const rng = Rng(seed), tiles = {};
+function tryWeb(seed, start, rules) {
+  const rng = Rng(seed), tiles = {}, past = rules < 2;
   const put = (q, r, part) => { tiles[kid(q, r)] = { q, r, ring: hexDist(q, r), part }; };
   // The starting organism's own complexes are the heart of the web.
   const spots = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]];
   start.parts.forEach((p, i) => put(spots[i][0], spots[i][1], { ...p, id: kid(...spots[i]) }));
   const ga = rng.int(0, 5), gs = rng.int(1, 6), D = DIRS[ga], D2 = DIRS[(ga + 2) % 6];
   const goal = [D[0] * 7 + D2[0] * gs, D[1] * 7 + D2[1] * gs];
+  // One way across the web likes heat, the other cold; acid and alkali lie across that. So a lineage can head for a climate.
+  const hot = rules > 2 ? rng() * TAU : null, alk = hot + (hot !== null && rng() < 0.5 ? -1 : 1) * TAU / 4;
+  const along = (q, r, a) => (Math.sqrt(3) * (q + r / 2) * Math.cos(a) + 1.5 * r * Math.sin(a)) / 1.65; // in rings
   const order = [];
   for (let q = -WEB_R; q <= WEB_R; q++) for (let r = -WEB_R; r <= WEB_R; r++) if (hexDist(q, r) <= WEB_R) order.push([q, r, hexDist(q, r) + rng() * 0.9]);
   order.sort((a, b) => a[2] - b[2]);
@@ -148,17 +158,18 @@ function tryWeb(seed, start, past) {
     const type = rollType(rng, near.map(t => t.part.type));
     const same = near.filter(t => t.part.type === type).map(t => t.part);
     const o = { past, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
+    if (hot !== null) { o.T = start.parts[0].T + 7 * along(q, r, hot) + rng.norm() * 4.5; o.pH = start.parts[0].pH + 0.6 * along(q, r, alk) + rng.norm() * 0.35; o.water = waters(o.T, o.pH); }
     if (type === 'enzyme') o.near = same.map(p => RX[p.rx]);
     put(q, r, { ...makePart(type, o, rng), id: k });
   }
-  return { tiles, goal: kid(...goal), seed, unlocked: Object.fromEntries(start.parts.map((_, i) => [kid(...spots[i]), 1])) };
+  return { tiles, goal: kid(...goal), seed, hot, alk, unlocked: Object.fromEntries(start.parts.map((_, i) => [kid(...spots[i]), 1])) };
 }
 
-export function makeWeb(seedStr, start, past) {
+export function makeWeb(seedStr, start, rules) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
   let best = null, bestScore = -1;
   for (let i = 0; i < 60; i++) {
-    const w = tryWeb(hashStr(seedStr + '/' + i), start, past);
+    const w = tryWeb(hashStr(seedStr + '/' + i), start, rules), past = rules < 2;
     const close = Object.values(w.tiles).filter(t => t.ring <= 3 && !w.unlocked[t.part.id]).map(t => t.part);
     const n = t => close.filter(p => p.type === t).length;
     const power = close.filter(p => p.type === 'enzyme' && rxOf(p).atp / (past ? rxOf(p).past : rxOf(p)).norm > 2.5).length;
@@ -187,36 +198,33 @@ const part = (type, o, seed) => makePart(type, { ring: 0, ...o }, Rng('start' + 
 const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, size, source }, rx);
 export const STARTS = [
   {
-    id: 'protobiont', title: 'Your protobiont', tag: 'Carried over from the last stage', spot: 'Mid-water',
+    id: 'protobiont', title: 'Your protobiont', tag: 'Carried over from the last stage', biome: 'open',
     blurb: 'A bare membrane that ferments sugar and barely moves. It brings 120 banked mutation points, so you decide what it becomes.',
-    hue: 172, mp: 120, wall: { type: 'peptidoglycan', nm: 6 }, at: [0.5, 0.42],
+    hue: 172, mp: 120, wall: { type: 'peptidoglycan', nm: 6 },
     parts: [E('glc>ace', 1.9, 32, 7.2, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
   {
-    id: 'fermenter', title: 'Fermenter', tag: 'Like Clostridium', spot: 'Mid-water',
+    id: 'fermenter', title: 'Fermenter', tag: 'Like Clostridium', biome: 'mud',
     blurb: 'Hunts sugar and amino acids with a flagellum. Simple and quick to divide, but fermenting wins little ATP from each glucose.',
-    hue: 18, mp: 0, wall: { type: 'peptidoglycan', nm: 20 }, at: [0.5, 0.45],
+    hue: 18, mp: 0, wall: { type: 'peptidoglycan', nm: 20 },
     parts: [E('glc>ace', 2.2, 34, 7.1, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 32, pH: 7.2 }, 'a')],
     put: [[0, 0.1], [0, 0.32], [0, 0.72], [1, 0.5]],
   },
   {
-    id: 'phototroph', title: 'Sun-eater', tag: 'Like the first cyanobacteria', spot: 'Sunlit shallows',
-    blurb: 'Builds its own sugar from light, water and CO₂, then respires it. Needs ammonia and stays near the surface.',
-    hue: 140, mp: 0, wall: { type: 'peptidoglycan', nm: 24 }, at: [0.45, 0.12],
+    id: 'phototroph', ...START_TEXT.phototroph, tag: 'Like the first cyanobacteria', biome: 'shallows',
+    hue: 140, mp: 0, wall: { type: 'peptidoglycan', nm: 24 },
     parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5)],
     put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88]],
   },
   {
-    id: 'methanogen', title: 'Vent methanogen', tag: 'Like Methanocaldococcus', spot: 'Alkaline chimney',
-    blurb: 'Lives on CO₂, ammonia and the hydrogen seeping from the chimney, making methane. Independent, if it stays in the plume.',
-    hue: 268, mp: 0, wall: { type: 'peptidoglycan', nm: 16 }, at: 'alk',
+    id: 'methanogen', ...START_TEXT.methanogen, tag: 'Like Methanocaldococcus', biome: 'alkaline',
+    hue: 268, mp: 0, wall: { type: 'peptidoglycan', nm: 16 },
     parts: [E('co2+h2>ch4+h2o', 2.4, 62, 8.8, 2), E('co2+h2>glc+h2o', 2.2, 60, 8.7, 2), E('co2+h2+nh3>aa+h2o', 2.3, 62, 8.7, 2), part('movement', { kind: 'archaellum', force: 0.12, size: 1.8, T: 62, pH: 8.6 }, 'b')],
     put: [[0, 0.07], [0, 0.35], [1, 0.22], [1, 0.8], [2, 0.65], [2, 0.93], [3, 0.5]],
   },
   {
-    id: 'sulfur', title: 'Sulfur diver', tag: 'Like Thiomargarita', spot: 'Between light and vents',
-    blurb: 'Stores nitrate from above, then dives to burn vent sulfide with it. High energy, but it must commute and hunt for food.',
-    hue: 48, mp: 0, wall: { type: 'peptidoglycan', nm: 20 }, at: [0.62, 0.4],
+    id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thiomargarita', biome: 'mat',
+    hue: 48, mp: 0, wall: { type: 'peptidoglycan', nm: 20 },
     parts: [E('h2s+no3>h2o+n2+so4', 1.8, 38, 6.4, 2.2), E('glc+nh3>aa+h2o', 1.1, 36, 6.8, 1.5), part('movement', { kind: 'flagellum', force: 0.14, size: 2, T: 36, pH: 6.6 }, 'c'), part('micro', { res: IX.no3, size: 2.2, T: 36, pH: 6.6 }, 'd')],
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],
   },

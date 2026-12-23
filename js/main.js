@@ -6,6 +6,8 @@ import { World } from './world.js';
 import { AA, GLC, fit } from './cell.js';
 import { Game } from './game.js';
 import { mutate } from './species.js';
+import { REGION } from './biomes.js';
+import { HINTS, GUIDE_PLACES } from './copy.js';
 import { Water } from './water.js';
 import { Scene, paintMap } from './scene.js';
 import { newFrame, unfinished, forgetSprites } from './draw.js';
@@ -19,7 +21,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // canvas can lose the part mirrored under an opaque panel.
 const waterCv = document.createElement('canvas');
 const app = {
-  m: null, mode: 'title', view: { x: 160, y: 60, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 1,
+  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 1,
   water: new Water(waterCv), scene: new Scene($('scene')), t: 0,
 };
 const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
@@ -150,22 +152,22 @@ function hud() {
   put($('vGrow'), p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${[la > 0.5 && Math.ceil(la) + ' amino acids', lg > 0.5 && Math.ceil(lg) + ' glucose'].filter(Boolean).join(' and ') || 'a moment'}`);
   $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
   if (ph.sec.length) { app.agent %= ph.sec.length; const n = AGENTS[ph.sec[app.agent].p.agent].name; if ($('aSecrete').dataset.n !== n) { $('aSecrete').dataset.n = n; $('aSecrete').innerHTML = `${n === 'Exopolysaccharide' ? 'Slime' : n}<kbd>Space</kbd>`; } }
-  put($('zone'), w.zone(p.x, p.y)); if (app.t - (app.mt || 0) > 0.4) { app.mt = app.t; paintMap($('map'), w, m.kin.map(c => ({ x: c.x, y: c.y, r: 2.4, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 5.5, c: '#ff7f5f', o: '#ffffff' })); }
+  put($('zone'), w.zone(p.x, p.y)); if (app.t - (app.mt || 0) > 0.4) { app.mt = app.t; paintMap($('map'), w, { x: p.x, y: p.y, span: REGION * 1.6 }, m.kin.map(c => ({ x: c.x, y: c.y, r: 2.4, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 5.5, c: '#ff7f5f', o: '#ffffff' })); }
 }
 let hintEnd = 0;
 function hint(t, s = 6) { $('hint').textContent = t; $('hint').classList.add('on'); hintEnd = app.t + s; }
 function hints() {
-  const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
+  const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || !t || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
   if (app.t > hintEnd) $('hint').classList.remove('on'); if (app.t < hintEnd - 0.4) return;
   const power = ph.enz.slice().sort((a, b) => b.rx.atp / b.rx.norm - a.rx.atp / a.rx.norm)[0], row = power && procs.find(g => g.rx === power.rx), why = row && p.run ? reading(p, row, { T: w.T(p.x, p.y), pH: w.pH(p.x, p.y) }) : null;
-  if (p.comfort < 0.3 && app.t - (app.w1 || -99) > 14) { app.w1 = app.t; const T = w.T(p.x, p.y), avgT = ph.g.items.reduce((s, i) => s + i.p.T, 0) / ph.g.items.length; return hint(Math.abs(T - avgT) > 14 ? (T > avgT ? 'Too hot here: your complexes are unfolding. Swim somewhere cooler.' : 'Too cold here for your complexes. Find warmer water.') : 'The pH here is wrong for your complexes. Watch the green band.', 5); }
+  if (p.comfort < 0.3 && app.t - (app.w1 || -99) > 14) { app.w1 = app.t; const T = w.T(p.x, p.y), avgT = ph.g.items.reduce((s, i) => s + i.p.T, 0) / ph.g.items.length; return hint(Math.abs(T - avgT) > 14 ? (T > avgT ? HINTS.hot : HINTS.cold) : 'The pH here is wrong for your complexes. Watch the green band.', 5); }
   if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(!power ? 'Energy is running low, and your cell has no enzymes.' : why && why.mood !== 'good' && why.mood !== 'rest' && why.text ? `Energy is running low. ${power.p.name}: ${why.text.toLowerCase()}.` : 'Energy is running low. Your cell spends ATP faster than it makes it.', 5); }
   once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food. Glucose is pale yellow and amino acids are lilac; drift through to soak them up.', 8)
-    || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.') || once('photo', m.time > 26 && ph.enz.some(e => e.p.source === 'light'), 'You eat light. Stay near the surface, and look for ammonia (blue).')
-    || once('vent', m.time > 26 && m.start.id === 'methanogen', 'The green bands show the heat and pH you can stand. Keep to the part of the plume that suits you.')
-    || once('h2', m.time > (m.start.id === 'methanogen' ? 14 : 20) && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the white chimneys, and some fermenters give it off.', 8) || once('dive', m.time > 26 && m.start.id === 'sulfur', 'Nitrate is near the surface, sulfide near the black smokers. Fill up on one, then swim to the other.', 9)
+    || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.') || once('photo', m.time > 26 && ph.enz.some(e => e.p.source === 'light'), HINTS.photo)
+    || once('vent', m.time > 26 && m.start.id === 'methanogen', HINTS.vent)
+    || once('h2', m.time > (m.start.id === 'methanogen' ? 14 : 20) && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the white chimneys, and some fermenters give it off.', 8) || once('dive', m.time > 26 && m.start.id === 'sulfur', HINTS.dive, 9)
     || once('metab', m.time > 34 && procs.length, 'The metabolism panel shows what each reaction is doing and what holds it back. Pick one to see its complexes on your cell.', 9)
-    || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
+    || once('region', m.time > 45, HINTS.region, 9) || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
     || once('sec', ph.sec.length, 'Space secretes. Aim with the pointer; enzymes also digest drifting flakes into food.') || once('att', ph.reach, 'Press E near a rock to hold on, or near another species for four seconds to take its plasmid.', 8) || once('eng', m.won, 'Press Q against a smaller cell to swallow it.');
 }
 
@@ -179,7 +181,7 @@ function guide() {
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>
 <h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must get it from light or heat; if negative, the cell banks it as ATP. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the white chimneys, and some fermenters give it off as waste.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${c.name}${c.id === 'aa' ? ' (as alanine)' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
-<h3>Staying alive</h3><p>Each complex has a temperature and pH it likes. The green bands on the gauges show where yours work. Sunlight fades with depth. White chimneys are hot, alkaline and rich in hydrogen. Black smokers are hotter, acidic and rich in sulfide.</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
+<h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
 <div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
 }
 app.victory = () => {
@@ -198,13 +200,13 @@ let chosen = 'fermenter', hello = 0;
 function useGame(m) { app.m = m; forgetSprites(); app.water.bind(m.world); }
 function toTitle() {
   app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
-  // Just a pool: there is no lineage yet
-  useGame({ world: new World('mat') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
+  // Just water: there is no lineage yet
+  useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
-  const w = app.m.world, r = Rng(41); w.species = w.species.filter(s => s.kin); w.cells = []; for (let i = 0; i < 9; i++) { const s = w.addSpecies(5); for (let k = 0; k < 14; k++) mutate(s, r, w.climate(s.home.x, s.home.y), 5); }
-  w.balancePop(true); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length), X = 160, Y = 42;
+  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) mutate(s, r, w.climate(s.home.x, s.home.y), 5);
+  w.balancePop(true); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
 }

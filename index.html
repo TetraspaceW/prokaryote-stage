@@ -12,6 +12,8 @@
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/util.js">
 <link rel="modulepreload" href="js/chem.js">
+<link rel="modulepreload" href="js/copy.js">
+<link rel="modulepreload" href="js/biomes.js">
 <link rel="modulepreload" href="js/parts.js">
 <link rel="modulepreload" href="js/cell.js">
 <link rel="modulepreload" href="js/metabolism.js">
@@ -61,11 +63,11 @@
 
 <section id="editor" hidden aria-label="Evolution editor">
   <header>
-    <div class="tabs" role="tablist"><button role="tab" id="tCell" data-tab="cell">Cell</button><button role="tab" id="tWeb" data-tab="web">Complex web</button><button role="tab" id="tPool" data-tab="pool">Pool</button></div>
+    <div class="tabs" role="tablist"><button role="tab" id="tCell" data-tab="cell">Cell</button><button role="tab" id="tWeb" data-tab="web">Complex web</button><button role="tab" id="tMap" data-tab="map">Map</button></div>
     <div id="mp" title="Mutation points"><b id="mpN"></b> <span><i>mutation </i>points</span></div>
     <div class="row"><button id="bUndo" title="Undo (Ctrl+Z)">Undo</button><button id="bRedo" title="Redo (Ctrl+Shift+Z)">Redo</button><button id="bRelease" class="go">Release cell</button></div>
   </header>
-  <div id="stage"><canvas id="web" tabindex="0" aria-label="Macromolecular complex web. Arrow keys move, Enter unlocks."></canvas><canvas id="bigmap" aria-label="Map of the pool"></canvas><div id="stats"></div><div id="stagetip"></div></div>
+  <div id="stage"><canvas id="web" tabindex="0" aria-label="Macromolecular complex web. Arrow keys move, Enter unlocks."></canvas><canvas id="bigmap" aria-label="Map"></canvas><div id="stats"></div><div id="stagetip"></div></div>
   <aside id="panel"></aside>
 </section>
 
