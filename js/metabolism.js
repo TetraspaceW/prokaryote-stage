@@ -9,7 +9,7 @@ const word = (i, n) => { const c = CHEM[i], w = WORD[c.id] || c.short; return c.
 const plain = i => (CHEM[i].id === 'co2' ? CHEM[i].short : WORD[CHEM[i].id] ? word(i, 2).replace('\u00a0', ' ') : CHEM[i].name.toLowerCase());
 
 export function equation(rx, source, brief = false) {
-  const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}<b style="color:${CHEM[i].col}">${word(i, n)}</b>`);
+  const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}<b ${WORD[CHEM[i].id] ? '' : `title="${CHEM[i].name}" `}style="color:${CHEM[i].col}">${word(i, n)}</b>`);
   return side(rx.re).concat(source && !brief ? source : []).join(' + ') + ' <span>→ ' + side(rx.pr).join(' + ') + '</span>';
 }
 
