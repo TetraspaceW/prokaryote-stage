@@ -42,7 +42,7 @@ function camera(dt) {
   const v = app.view, cv = $('scene'), k = calm ? 1 : 1 - Math.exp(-dt * 5.5), p = app.m.world.player, d = app.dpr;
   if (app.mode === 'editor') { v.res = app.want.ppu; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(app.want.ppu), k)); v.cx = lerp(v.cx, app.want.cx, k); v.cy = lerp(v.cy, app.want.cy, k); v.x = lerp(v.x, p.x, k); v.y = lerp(v.y, p.y, k); p.dir += angDiff(p.dir, 0) * k; return; }
   const small = Math.min(innerWidth, innerHeight * 1.5) / 900, z = app.zoom * clamp(small, 0.62, 1.35) * d; if (z !== app.zTo) { app.zTo = z; app.zAt = app.t; } if (!v.res || app.t - app.zAt > 0.12) v.res = z; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(z), k)); v.cx = lerp(v.cx, cv.width / 2, k); v.cy = lerp(v.cy, cv.height / 2, k);
-  if (app.star && app.star.dead) app.star = app.m.world.cells[0]; app.m.world.eye = app.star; const f = app.mode === 'title' ? app.star : p, q = calm ? 1 : 1 - Math.exp(-dt * 7); if (f) { const ty = f.y + (app.mode === 'title' ? cv.height * 0.24 / v.ppu : 0); v.x = lerp(v.x, f.x, q); v.y = lerp(v.y, ty, q); }
+  if (app.star && app.star.dead) app.star = app.m.world.cells[0]; app.m.world.eye = app.star; const f = app.mode === 'title' ? app.star : p, q = calm && f && Math.hypot(f.x - v.x, f.y - v.y) > 6 ? 1 : 1 - Math.exp(-dt * 7); if (f) { const ty = f.y + (app.mode === 'title' ? cv.height * 0.24 / v.ppu : 0); v.x = lerp(v.x, f.x, q); v.y = lerp(v.y, ty, q); }
 }
 
 // ---------- the loop

@@ -157,6 +157,8 @@ export function express(g) {
 
 // v = F / (6 pi eta a), with water thinning as it warms. pN and um in, um/s out.
 export const viscosity = T => Math.max(0.28, 1.75 * Math.exp(-0.0265 * T) + 0.06);
+// How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
+export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 export const speedAt = (ph, T, f = 1) => 2.4 + (ph.F * f * 53) / (viscosity(T) * ph.a) * 0.62;
 
 export const comfort = (ph, T, pH) => {
@@ -169,7 +171,7 @@ export function newCell(sp, x, y, rng = Math.random) {
   const ph = sp.ph, st = new Float64Array(NF);
   st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
-    sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
+    sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
     want: rng() * TAU, thrust: 0, phase: rng() * 9, age: 0, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), eff: 1,
   };
 }

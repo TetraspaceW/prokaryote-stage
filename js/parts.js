@@ -124,7 +124,7 @@ const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, s
 export const STARTS = [
   {
     id: 'acetogen', ...START_TEXT.protobiont, tag: 'Carried over from the last stage', biome: 'alkaline',
-    hue: 172, mp: 120, wall: { type: 'peptidoglycan', nm: 6 },
+    hue: 172, mp: 0, wall: { type: 'peptidoglycan', nm: 6 },
     parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
   {
