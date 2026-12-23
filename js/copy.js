@@ -26,7 +26,7 @@ export const START_TEXT = {
   // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
   // One enzyme: respires glucose with oxygen. Can't make amino acids, so it has to find those too. One flagellum, thin 10 nm wall.
   // Alteromonas is a common open-ocean swimmer that eats sugars and other dissolved leftovers, and turns up fast where there is a lot of it
-  heterotroph: { title: 'Open water heterotroph', blurb: 'Glucose + 6 O₂ → 6 CO₂ + 6 H₂O' },
+  heterotroph: { title: 'Heterotroph', blurb: 'Swims in open seawater, using respiration to get energy from dissolved glucose.' },
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
   // This one has a flagellum and one nitrate microcompartment
