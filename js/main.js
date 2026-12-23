@@ -6,7 +6,7 @@ import { World } from './world.js';
 import { AA, GLC, fit } from './cell.js';
 import { Game } from './game.js';
 import { mutate } from './species.js';
-import { REGION } from './biomes.js';
+import { REGION, sunlit } from './biomes.js';
 import { HINTS, GUIDE_PLACES } from './copy.js';
 import { Water } from './water.js';
 import { Scene, paintMap } from './scene.js';
@@ -143,7 +143,7 @@ function metab(p, T, pH) {
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
 function hud() {
-  const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = w.light(p.x, p.y), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
+  const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
   at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');
   for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); put(r.d, n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''); const c = n > 0 ? 'up' : 'dn'; if (r.d.className !== c) r.d.className = c; }
   $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; put($('vAtp'), Math.round(p.atp) + ' / ' + Math.round(ph.atpCap)); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; put($('vHp'), Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax));

@@ -2,11 +2,12 @@
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, heatDrive } from './chem.js';
 import { WALLS, TYPES, rxOf } from './parts.js';
+import { sunlit } from './biomes.js';
 
 export const AA = IX.aa, GLC = IX.glc;
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions run only as fast as light or heat drives them
-export const drive = (p, T, light) => (p.source === 'heat' ? heatDrive(T) : light);
+export const drive = (p, T, light) => (p.source === 'heat' ? heatDrive(T) : sunlit(light));
 export const driven = p => p.type === 'enzyme' && rxOf(p).E > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
 export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.T, at.light) : 1);

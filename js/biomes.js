@@ -16,7 +16,7 @@ const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, ligh
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26 },
     { rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
-  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12 },
+  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.16, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12 },
     { web: { o2: 0.05 }, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
   B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02 },
     { silt: 1, food: 1.15, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
@@ -37,6 +37,9 @@ export const BIOMES = [
   B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08 },
     { rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
 ];
+// Light as a share of the brightest there is, the open shallows
+const SUN = Math.max(...BIOMES.map(b => b.light));
+export const sunlit = light => clamp(light / SUN);
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
