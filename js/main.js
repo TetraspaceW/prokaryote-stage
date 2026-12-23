@@ -29,9 +29,12 @@ const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
 const MAX_PIXELS = 9.5e6; // about a 4K screen; beyond that the extra sharpness is not worth the frames
 function resize() {
   const w = innerWidth, h = innerHeight, d = app.dpr = Math.min(2, devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (w * h))); app.stale = true; $('scene').width = Math.round(w * d); $('scene').height = Math.round(h * d);
-  const k = Math.min(d, 1.5) * app.wscale; waterCv.width = Math.round(w * k); waterCv.height = Math.round(h * k);
+  sharpen(app.wscale);
   if (app.mode === 'editor') app.frameCell(); else if (!$('hud').hidden) fold();
 }
+
+// Only the water: giving the scene a size, even the one it has, blanks it until the next frame
+function sharpen(q) { const k = Math.min(app.dpr, 1.5) * (app.wscale = q); waterCv.width = Math.round(innerWidth * k); waterCv.height = Math.round(innerHeight * k); app.stale = true; }
 
 // ---------- camera
 app.frameCell = () => { // in the editor the camera closes in on the draft cell
@@ -52,7 +55,7 @@ let prev = 0, slow = 0, late = 0, frames = 0, tried = 0;
 function pace(raw) {
   slow += raw; if (raw > 0.026) late++; if (++frames < 90) return;
   const avg = slow / frames, bad = late > 60; slow = late = frames = 0; if (tried < 0) return;
-  if (tried && avg > tried * 0.88) { app.wscale /= 0.75; tried = -1; resize(); } else if (bad && app.wscale > 0.5) { tried = avg; app.wscale *= 0.75; resize(); } else tried = 0;
+  if (tried && avg > tried * 0.88) { tried = -1; sharpen(app.wscale / 0.75); } else if (bad && app.wscale > 0.5) { tried = avg; sharpen(app.wscale * 0.75); } else tried = 0;
 }
 // True when this frame would look the same as the last
 function still(v) {
