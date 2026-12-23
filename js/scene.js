@@ -25,13 +25,14 @@ function rockLook(w, s) {
   return s.look = { body: poly(1, 0, 0), lit: poly(0.8, -s.r * 0.08, -s.r * 0.12), top: poly(0.5, -s.r * 0.2, -s.r * 0.26), a: css(mix(c, deep, 0.4)), b: css(c), t: css(mix(c, [255, 250, 230], 0.24)), k: css(mix(c, [6, 20, 28], 0.8)), specks: Array.from({ length: 5 + s.r * 2 | 0 }, () => { const a = r() * TAU, d = Math.sqrt(r()) * s.r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r.range(0.06, 0.2)]; }) };
 }
 
-// A map of the regions around at.x, at.y, at.span um wide. Its colours are the water's own.
-export function paintMap(cv, w, at, marks) {
-  const c = cv.getContext('2d'), k = cv.width / at.span, st = at.span / 96, x0 = at.x - at.span / 2, y0 = at.y - cv.height / k / 2, i0 = Math.floor(x0 / st) - 1, j0 = Math.floor(y0 / st) - 1, nx = 99, ny = Math.ceil(cv.height / k / st) + 3;
-  const key = [w.seed, i0, j0, st, ny].join(); let b = cv.base;
+// A map of the regions around at.x, at.y, at.span um wide. Its colours are the water's own. known: the only regions to show, if not all
+const DARK = [11, 33, 43];
+export function paintMap(cv, w, at, marks, known) {
+  const c = cv.getContext('2d'), k = cv.width / at.span, dots = known ? Math.ceil(96 * Math.max(1, cv.width / cv.height)) : 96, st = at.span / dots, x0 = at.x - at.span / 2, y0 = at.y - cv.height / k / 2, i0 = Math.floor(x0 / st) - 1, j0 = Math.floor(y0 / st) - 1, nx = dots + 3, ny = Math.ceil(cv.height / k / st) + 3;
+  const key = [w.seed, i0, j0, st, ny, known && known.map(s => s.key)].join(); let b = cv.base;
   if (!b || b.key !== key) { // kept until the view has moved by one dot of it
     b = cv.base = document.createElement('canvas'); b.key = key; b.width = nx; b.height = ny; const q = b.getContext('2d'), im = q.createImageData(nx, ny);
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const o = w.land.water((i0 + i + 0.5) * st, (j0 + j + 0.5) * st), col = waterColor(o.light, o.T, o.pH, o.silt); im.data.set([col[0], col[1], col[2], 255], (j * nx + i) * 4); }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const o = w.land.water((i0 + i + 0.5) * st, (j0 + j + 0.5) * st), l = w.land, dim = known ? l.hood.reduce((t, s, k) => t - (known.includes(s) ? l.W[k] : 0), 1) : 0, col = mix(waterColor(o.light, o.T, o.pH, o.silt), DARK, clamp(dim)); im.data.set([col[0], col[1], col[2], 255], (j * nx + i) * 4); }
     q.putImageData(im, 0, 0);
   }
   c.imageSmoothingEnabled = true; c.drawImage(b, (i0 * st - x0) * k, (j0 * st - y0) * k, nx * st * k, ny * st * k);

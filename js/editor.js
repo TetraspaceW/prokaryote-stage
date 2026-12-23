@@ -38,7 +38,7 @@ export class Editor {
     new ResizeObserver(() => { if (app.mode === 'editor') { this.app.frameCell(); this.drawWeb(); this.drawMap(); } }).observe(st);
   }
   get m() { return this.app.m; }
-  open() { const p = this.m.world.player; this.plan = null; this.map = { x: p.x, y: p.y, span: 0 }; this.mapDue = false; this.home = null; this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
+  open() { const p = this.m.world.player; this.plan = null; const land = this.m.world.land, s = land.regionAt(p.x, p.y); this.map = { x: (s.i + 0.5) * REGION, y: (s.j + 0.5) * REGION, span: 0, known: [s, ...land.around(s)] }; this.mapDue = false; this.home = null; this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
   close() { $('editor').hidden = true; }
   history(d) { if (d < 0 ? this.m.undo() : this.m.redo()) { sound.play('remove'); this.pick = -1; this.touch(); this.show(this.tab); } else sound.play('no'); }
   show(t) {
@@ -149,7 +149,7 @@ export class Editor {
     if (b.dataset.k) { const g = this.procs[b.dataset.k], k = g.rx.key + g.source; this.proc = this.proc === k ? null : k; sound.play('tick'); this.reactions(); $('edRows').children[b.dataset.k].focus({ preventScroll: true }); return; }
     if (b.dataset.part) { const p = m.web.tile(b.dataset.part).part; this.sel = this.sel === p ? null : p; this.pick = -1; sound.play('tick'); this.panel(); this.tip(); return; }
     if (b.dataset.wall) { sound.play(m.setWallType(b.dataset.wall) ? 'unlock' : 'no'); this.touch(); this.panel(); return; }
-    if (a === 'back') { const p = m.world.player; this.map.x = p.x; this.map.y = p.y; this.choose(null); }
+    if (a === 'back') this.choose(null);
     if (a === 'remove') this.removePick();
     if (a === 'thin' || a === 'thick') this.wall(a === 'thin' ? -2 : 2);
     if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -2 : 2);
@@ -181,7 +181,7 @@ export class Editor {
     const hx = clamp(x, -sh.l / 2, sh.l / 2), d = Math.hypot(x - hx, y), M = sh.r - radiusOf(p) - 0.1, f = d > M ? M / d : 1; return { x: (hx + (x - hx) * f) / (1 + sh.l / (2 * sh.r)), y: y * f };
   }
   down(e) {
-    if (this.tab !== 'cell') { const o = this.tab === 'web' ? this.cam : this.map; this.drag = { pan: 1, x: e.clientX, y: e.clientY, cx: o.x, cy: o.y, far: 0 }; this.stageEl.setPointerCapture(e.pointerId); return; }
+    if (this.tab !== 'cell') { this.drag = { pan: 1, x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, far: 0 }; this.stageEl.setPointerCapture(e.pointerId); return; }
     if (e.button) return; const [x, y] = this.local(e), m = this.m;
     if (this.sel) {
       const sh = shape(m.g), out = Math.hypot(x - clamp(x, -sh.l / 2, sh.l / 2), y); if (out > sh.r + 1.3) { this.sel = null; this.ghost = null; this.panel(); this.tip(); return; }
@@ -193,8 +193,8 @@ export class Editor {
   move(e) {
     if (this.tab !== 'cell') {
       const web = this.tab === 'web';
-      if (this.drag && this.drag.pan) { const d = this.drag, dx = e.clientX - d.x, dy = e.clientY - d.y, o = web ? this.cam : this.map, k = web ? 1 : o.span / this.stageEl.clientWidth; d.far = Math.max(d.far, Math.hypot(dx, dy)); if (d.far > 5) { o.x = d.cx - dx * k; o.y = d.cy - dy * k; this.drawWeb(); this.drawMap(); } }
-      else if (!web) this.stageEl.style.cursor = 'pointer';
+      if (this.drag && this.drag.pan) { const d = this.drag, dx = e.clientX - d.x, dy = e.clientY - d.y; d.far = Math.max(d.far, Math.hypot(dx, dy)); if (web && d.far > 5) { this.cam.x = d.cx - dx; this.cam.y = d.cy - dy; this.drawWeb(); } }
+      else if (!web) this.stageEl.style.cursor = this.regionUnder(e) ? 'pointer' : 'default';
       else { const id = this.tileAt(e); if (id !== this.over) { this.over = id; this.stageEl.style.cursor = id ? 'pointer' : 'grab'; this.drawWeb(); } } return;
     }
     const [x, y] = this.local(e), m = this.m;
@@ -211,10 +211,9 @@ export class Editor {
   }
   drawWeb() { this.webDue = true; }
   drawMap() { this.mapDue = true; }
-  up(e) { this.tick(); const d = this.drag; this.drag = null; if (!d) return; if (d.pan && d.far <= 5 && this.tab === 'map') { const r = this.stageEl.getBoundingClientRect(), o = this.map, k = o.span / r.width; sound.play('tick'); this.choose(this.m.world.land.regionAt(o.x + (e.clientX - r.left - r.width / 2) * k, o.y + (e.clientY - r.top - r.height / 2) * k)); } else if (d.pan && d.far <= 5) { const id = this.tileAt(e); if (id) { this.tile = id; sound.play('tick'); this.panel(); this.drawWeb(); } } if (d.live) sound.play('place'); }
+  up(e) { this.tick(); const d = this.drag; this.drag = null; if (!d) return; if (d.pan && d.far <= 5 && this.tab === 'map') { const s = this.regionUnder(e); if (s) { sound.play('tick'); this.choose(s); } } else if (d.pan && d.far <= 5) { const id = this.tileAt(e); if (id) { this.tile = id; sound.play('tick'); this.panel(); this.drawWeb(); } } if (d.live) sound.play('place'); }
   wheel(e) {
     if (this.tab === 'web') { const r = this.webEl.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2 + this.cam.x, my = e.clientY - r.top - r.height / 2 + this.cam.y, s = clamp(this.cam.s * Math.exp(-e.deltaY * 0.0012), 20, 92), k = s / this.cam.s; this.cam.x += mx * (k - 1); this.cam.y += my * (k - 1); this.cam.s = s; this.drawWeb(); return; }
-    if (this.tab === 'map') { const r = this.stageEl.getBoundingClientRect(), o = this.map, was = o.span; o.span = this.spanFor(was * Math.exp(e.deltaY * 0.0012)); const k = (was - o.span) / r.width; o.x += (e.clientX - r.left - r.width / 2) * k; o.y += (e.clientY - r.top - r.height / 2) * k; this.drawMap(); return; }
   }
   // Overlays on the cell: ghost and selection
   draw(c, v) {
@@ -282,17 +281,19 @@ export class Editor {
     if (k !== undefined) { e.preventDefault(); e.stopPropagation(); let i = k; if (e.key === 'ArrowUp' && t.r % 2) i = 1; if (e.key === 'ArrowDown' && t.r % 2) i = 4; const n = m.web.tile(kid(t.q + DIRS[i][0], t.r + DIRS[i][1])); if (n) { this.tile = n.part.id; const [x, y] = this.pos(n), r = this.stageEl.getBoundingClientRect(); this.cam.x = clamp(this.cam.x, x - r.width / 2 + 60, x + r.width / 2 - 60); this.cam.y = clamp(this.cam.y, y - r.height / 2 + 60, y + r.height / 2 - 60); this.panel(); this.drawWeb(); } }
     if (e.key === 'Enter') { e.preventDefault(); if (!m.web.unlocked[this.tile]) this.unlock(this.tile); }
   }
-  // ---------- the map
-  spanFor(v) { return clamp(v, REGION * 1.2, Math.max(REGION * 2, this.stageEl.clientWidth / 105 * REGION)); } // wide enough to read every name
+  // ---------- the map: the region your cell is in and the ones that touch it. The rest stays dark until you go there
+  regionUnder(e) { const r = this.stageEl.getBoundingClientRect(), o = this.map, k = o.span / r.width, s = this.m.world.land.regionAt(o.x + (e.clientX - r.left - r.width / 2) * k, o.y + (e.clientY - r.top - r.height / 2) * k); return o.known.includes(s) ? s : null; }
   paintMap() {
     if (this.tab !== 'map' || !this.m) return; const cv = $('bigmap'), r = this.stageEl.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), m = this.m, w = m.world, p = w.player, o = this.map; if (!r.width) return;
     if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
-    o.span = this.spanFor(o.span || REGION * 5); const c = cv.getContext('2d'), k = r.width / o.span, X = x => (x - o.x) * k + r.width / 2, Y = y => (y - o.y) * k + r.height / 2, me = w.land.regionAt(p.x, p.y);
-    c.setTransform(1, 0, 0, 1, 0, 0); paintMap(cv, w, o, m.kin.map(q => ({ x: q.x, y: q.y, r: 3 * d, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 7 * d, c: '#ff7f5f', o: '#ffffff' }));
+    o.span = REGION * 3.7 * Math.max(1, r.width / r.height); const c = cv.getContext('2d'), k = r.width / o.span, X = x => (x - o.x) * k + r.width / 2, Y = y => (y - o.y) * k + r.height / 2, me = w.land.regionAt(p.x, p.y);
+    c.setTransform(1, 0, 0, 1, 0, 0); paintMap(cv, w, o, m.kin.map(q => ({ x: q.x, y: q.y, r: 3 * d, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: (REGION * k < 90 ? 4 : 7) * d, c: '#ff7f5f', o: '#ffffff' }), o.known);
     c.setTransform(d, 0, 0, d, 0, 0); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(8,29,38,.8)';
     const text = (t, x, y, col, f) => { c.font = f; c.lineWidth = 4; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
-    for (let j = Math.floor((o.y - r.height / k / 2) / REGION) - 1; j <= (o.y + r.height / k / 2) / REGION + 1; j++) for (let i = Math.floor((o.x - o.span / 2) / REGION) - 1; i <= (o.x + o.span / 2) / REGION + 1; i++) {
-      const s = w.land.site(i, j), x = X(s.x), y = Y(s.y) + (s === me && Math.hypot(s.x - p.x, s.y - p.y) * k < 34 ? 32 : 0), on = s === (this.plan || me); // the name makes room for the cell
+    const tiny = REGION * k < 90, room = tiny ? 18 : 32; // on a phone held sideways, only names fit
+    for (const s of o.known) {
+      const x = X(s.x), y = Y(s.y) + (s === me && Math.hypot(s.x - p.x, s.y - p.y) * k < room + 2 ? room : 0), on = s === (this.plan || me); // the name makes room for the cell
+      if (tiny) { s.b.name.split(' ').forEach((t, n, l) => text(t, x, y + (n - (l.length - 1) / 2) * 11, on ? '#ffe26b' : '#f0f9ee', '700 11px Gabarito, sans-serif')); continue; }
       text(s.b.name, x, y - 9, on ? '#ffe26b' : '#f0f9ee', `700 ${on ? 18 : 15}px Gabarito, sans-serif`); text(`${s.b.T} °C, pH ${s.b.pH.toFixed(1)}`, x, y + 10, '#d6ebe4', '14px "Atkinson Hyperlegible", sans-serif');
     }
     const mm = [2, 1, 0.5].find(v => v * 1000 * k < r.width * 0.3) || 0.2, L = mm * 1000 * k, x = r.width - 24 - L, y = r.height - 24; for (const [col, lw] of [['rgba(8,29,38,.8)', 7], ['#f0f9ee', 3]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(x, y); c.lineTo(x + L, y); c.stroke(); } c.strokeStyle = 'rgba(8,29,38,.8)'; text(mm + ' mm', x + L / 2, y - 14, '#f0f9ee', '700 14px Gabarito, sans-serif');

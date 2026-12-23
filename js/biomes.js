@@ -84,6 +84,17 @@ export class Land {
     s = { key, i, j, b, u, v, x: x * REGION, y: y * REGION };
     this.sites.set(key, s); return s;
   }
+  // The regions that share a real stretch of border with this one: the line midway between the two, less what lies nearer to a third
+  around(s) {
+    const near = R => { const l = []; for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) if (i || j) l.push(this.site(s.i + i, s.j + j)); return l; }, all = near(2);
+    return near(1).filter(o => {
+      const x = (s.u + o.u) / 2, y = (s.v + o.v) / 2, L = Math.hypot(o.u - s.u, o.v - s.v), dx = (s.v - o.v) / L, dy = (o.u - s.u) / L; let lo = -9, hi = 9;
+      for (const q of all) if (q !== o) { // nearer to s than to q where a * t < c
+        const a = 2 * (dx * (q.u - s.u) + dy * (q.v - s.v)), c = (q.u - x) ** 2 + (q.v - y) ** 2 - (s.u - x) ** 2 - (s.v - y) ** 2; if (Math.abs(a) < 1e-9) { if (c < 0) hi = lo; } else if (a > 0) hi = Math.min(hi, c / a); else lo = Math.max(lo, c / a);
+      }
+      return hi - lo > 0.05;
+    });
+  }
   // Which regions reach this spot, and how strongly: fills this.hood and this.W, returns the index of the strongest
   blend(x, y) {
     const X = x / REGION, Y = y / REGION, u = X + warpX(X, Y), v = Y + warpY(X, Y), i = Math.floor(u), j = Math.floor(v), D = this.D, W = this.W, S = this.hood;
