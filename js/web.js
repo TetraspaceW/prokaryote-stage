@@ -1,5 +1,5 @@
 // The web of hexagonal tiles that complexes are discovered on. It has no edge: a tile is worked out from the seed when it is first looked at.
-import { Rng, TAU, hashStr, angDiff, smooth } from './util.js';
+import { Rng, TAU, clamp, hashStr, angDiff, smooth } from './util.js';
 import { RX } from './chem.js';
 import { BIOMES } from './biomes.js';
 import { fit } from './cell.js';
@@ -9,25 +9,19 @@ export const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 export const hexDist = (q, r) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
 export const kid = (q, r) => q + ',' + r;
 const SPOTS = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]]; // where the starting organism's own complexes go
-const HOME = 0.32, PATCH = 4.4; // the share of all directions that keeps the home climate, and how far apart patches of one kind are
+const PATCH = 4.4; // how far apart patches of one kind are
 const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08 }, KINDS = Object.keys(SHARE);
+const HEAT = 15, ACID = 1.6; // how far apart two waters must be in °C and pH to count as one step different
+const LIMIT = f => [Math.min(...BIOMES.map(f)), Math.max(...BIOMES.map(f))], [T0, T1] = LIMIT(b => b.T), [P0, P1] = LIMIT(b => b.pH);
 const phagoOdds = ring => Math.min(0.1, 0.002 * Math.max(0, ring - 3) ** 2);
 
 class Web {
-  constructor(seed, start) {
+  constructor(seed, start, rules) {
     this.endless = true; this.seed = seed; this.start = start; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
-    const { T, pH } = start.parts[0], rng = Rng(seed); this.T = T; this.pH = pH; this.wob = [rng() * TAU, rng() * TAU];
-    // Each direction leads to the water of one biome, similar ones side by side. The emptiest direction, and biomes that are much like home, stay as home is.
-    const l = BIOMES.filter(b => Math.exp(-0.5 * (((b.T - T) / 15) ** 2 + ((b.pH - pH) / 1.6) ** 2)) < 0.7).map(b => ({ b, a: Math.atan2((b.pH - pH) / 1.6, (b.T - T) / 15) })).sort((p, q) => p.a - q.a);
-    let first = 0, gap = -1; l.forEach((w, i) => { const g = (w.a - l[(i + l.length - 1) % l.length].a + TAU) % TAU; if (g > gap) { gap = g; first = i; } });
-    const turn = rng() * TAU, side = rng() < 0.5 ? -1 : 1, each = TAU * (1 - HOME) / l.length;
-    this.ways = [{ b: BIOMES.find(b => b.id === start.biome), a: turn, half: TAU * HOME / 2, home: true }]
-      .concat(l.map((_, i) => ({ b: l[(first + i) % l.length].b, a: turn + side * (TAU * HOME / 2 + each * (i + 0.5)), half: each / 2 })));
+    this.T = start.parts[0].T; this.pH = start.parts[0].pH; const rng = Rng(seed);
+    if (rules < 5) this.wedges(rng);
+    else { const field = () => Array.from({ length: 14 }, () => { const a = rng() * TAU, k = TAU / rng.range(9, 26); return [Math.cos(a) * k, Math.sin(a) * k, rng() * TAU]; }); this.heat = field(); this.acid = field(); }
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
-  }
-  way(q, r) { // which way a tile lies, with borders that wander
-    const ring = hexDist(q, r), a = Math.atan2(1.5 * r, Math.sqrt(3) * (q + r / 2)) + 0.1 * Math.sin(ring * 0.9 + this.wob[0]) + 0.07 * Math.sin(ring * 0.37 + this.wob[1]);
-    return this.ways.find(w => Math.abs(angDiff(w.a, a)) <= w.half) || this.ways[0];
   }
   // Neighbouring tiles fall into patches of one kind, whose first member the others take after
   patch(q, r) {
@@ -40,8 +34,15 @@ class Web {
     if (!best.lead) { const r = Math.round(best.y * PATCH / 1.5), q = Math.round(best.x * PATCH / Math.sqrt(3) - r / 2); best.lead = makePart(best.type, this.climate(q, r, best.g), best.g); }
     return best;
   }
-  climate(q, r, g) { // home for most of the first rings, then the water its direction leads to
-    const ring = hexDist(q, r), w = this.way(q, r), at = !w.home && g() < smooth(1, 5, ring) ? w.b : this, T = at.T + g.norm() * 4.5, pH = at.pH + g.norm() * 0.35;
+  // Temperature and pH drift from tile to tile, further from home the further out, but never far from water that some biome really has
+  climate(q, r, g) {
+    const ring = hexDist(q, r); let T, pH;
+    if (this.ways) { const w = this.way(q, r), at = !w.home && g() < smooth(1, 5, ring) ? w.b : this; T = at.T + g.norm() * 4.5; pH = at.pH + g.norm() * 0.35; } else {
+      const x = Math.sqrt(3) * (q + r / 2), y = 1.5 * r, far = Math.sqrt(Math.min(ring, 14)), drift = f => f.reduce((s, [a, b, c]) => s + Math.cos(a * x + b * y + c), 0) * Math.sqrt(2 / f.length) * far;
+      T = this.T + drift(this.heat) * 7; pH = this.pH + drift(this.acid) * 0.7;
+      const gap = b => Math.hypot((T - b.T) / HEAT, (pH - b.pH) / ACID), b = BIOMES.reduce((m, b) => (gap(b) < gap(m) ? b : m)), k = Math.min(1, 0.6 / (gap(b) || 1));
+      T = clamp(b.T + (T - b.T) * k + g.norm() * 3, T0, T1); pH = clamp(b.pH + (pH - b.pH) * k + g.norm() * 0.25, P0, P1);
+    }
     return { ring, T, pH, water: waters(T, pH) };
   }
   tile(id) {
@@ -55,6 +56,21 @@ class Web {
     }
     return t.goal && (!this.done || this.unlocked[id]) ? { ...t, part: t.goal } : t;
   }
+  // Rules 4: each direction led to one biome
+  wedges(rng) {
+    const { T, pH, start } = this; this.wob = [rng() * TAU, rng() * TAU];
+    const HOME = 0.32; // the share of all directions that keeps the home climate
+    // Each direction leads to the water of one biome, similar ones side by side. The emptiest direction, and biomes that are much like home, stay as home is.
+    const l = BIOMES.filter(b => Math.exp(-0.5 * (((b.T - T) / 15) ** 2 + ((b.pH - pH) / 1.6) ** 2)) < 0.7).map(b => ({ b, a: Math.atan2((b.pH - pH) / 1.6, (b.T - T) / 15) })).sort((p, q) => p.a - q.a);
+    let first = 0, gap = -1; l.forEach((w, i) => { const g = (w.a - l[(i + l.length - 1) % l.length].a + TAU) % TAU; if (g > gap) { gap = g; first = i; } });
+    const turn = rng() * TAU, side = rng() < 0.5 ? -1 : 1, each = TAU * (1 - HOME) / l.length;
+    this.ways = [{ b: BIOMES.find(b => b.id === start.biome), a: turn, half: TAU * HOME / 2, home: true }]
+      .concat(l.map((_, i) => ({ b: l[(first + i) % l.length].b, a: turn + side * (TAU * HOME / 2 + each * (i + 0.5)), half: each / 2 })));
+  }
+  way(q, r) { // which way a tile lies, with borders that wander
+    const ring = hexDist(q, r), a = Math.atan2(1.5 * r, Math.sqrt(3) * (q + r / 2)) + 0.1 * Math.sin(ring * 0.9 + this.wob[0]) + 0.07 * Math.sin(ring * 0.37 + this.wob[1]);
+    return this.ways.find(w => Math.abs(angDiff(w.a, a)) <= w.half) || this.ways[0];
+  }
 }
 
 export function makeWeb(seedStr, start, rules) {
@@ -62,7 +78,7 @@ export function makeWeb(seedStr, start, rules) {
   const T = start.parts[0].T, pH = start.parts[0].pH, past = rules < 2, near = []; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
   for (let i = 0; i < 60; i++) {
-    const seed = hashStr(seedStr + '/' + i), w = rules > 3 ? new Web(seed, start) : tryWeb(seed, start, rules);
+    const seed = hashStr(seedStr + '/' + i), w = rules > 3 ? new Web(seed, start, rules) : tryWeb(seed, start, rules);
     const close = near.filter(id => !w.unlocked[id]).map(id => w.tile(id).part).filter(p => rules < 4 || fit(p, T, pH) > 0.5); // things a cell that stays at home could use
     const n = t => close.filter(p => p.type === t).length;
     const power = close.filter(p => p.type === 'enzyme' && rxOf(p).atp / (past ? rxOf(p).past : rxOf(p)).norm > 2.5).length;
