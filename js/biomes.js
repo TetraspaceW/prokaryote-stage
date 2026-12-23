@@ -1,7 +1,7 @@
 // The lie of the land: an endless map of big regions, worked out from the seed alone, so any spot can be asked about
 // at any time. The live part of the world (world.js) is a small window that slides over it.
 import { Rng, clamp, lerp, hashStr } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX, NF, heatDrive } from './chem.js';
 import { PLACES } from './copy.js';
 
 // Micrometres between the middles of neighbouring regions: about as far as a cell with one flagellum gets in a generation
@@ -40,6 +40,8 @@ export const BIOMES = [
 // Light as a share of the brightest there is, the open shallows
 const SUN = Math.max(...BIOMES.map(b => b.light));
 export const sunlit = light => clamp(light / SUN);
+const HOTTEST = Math.max(...BIOMES.map(b => b.T));
+export const heated = T => Math.min(1, heatDrive(T) / heatDrive(HOTTEST)); // likewise for heat, against black smokers
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
