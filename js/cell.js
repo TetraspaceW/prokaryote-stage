@@ -183,7 +183,7 @@ export function live(c, env, dt, o = {}) {
     let d;
     if (CHEM[i].gas || !ph.keep[i]) {
       const loose = Math.max(0, st[i] - ph.M[i]);
-      d = 1.7 * SA * (ce - loose / ph.cap) * dt;
+      d = 1.7 * (CHEM[i].quick || 1) * SA * (ce - loose / ph.cap) * dt;
       if (ph.M[i] && st[i] < ph.M[i] && d < 0) d = 0;
     } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
     if (d > 0) d = Math.min(d, env.avail(i) * 0.5); else d = Math.max(d, -st[i]);

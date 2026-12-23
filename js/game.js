@@ -6,13 +6,14 @@ import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
+const RULES = 2; // which rules a web was grown by: 1 is from before hydrogen was a resource
 const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
 
 export class Game {
   constructor(o) {
     const s = STARTS.find(x => x.id === o.start) || STARTS[0];
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
-    this.web = makeWeb(o.seed + s.id, s); this.startTiles = Object.keys(this.web.unlocked).length;
+    this.rules = o.rules || RULES; this.web = makeWeb(o.seed + s.id, s, this.rules < 2); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {};
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tiles[ids[i]].part, x: 0.25, y: 0.1 } : { p: this.web.tiles[ids[i]].part, s: f })), wall: { ...s.wall }, extra: 0 };
@@ -114,7 +115,7 @@ export class Game {
   save() {
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
-      v: 1, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      v: 1, rules: this.rules, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
       wild: this.world.species.filter(s => !s.kin).map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })),
@@ -123,7 +124,7 @@ export class Game {
   static load(d) {
     if (!d || d.v !== 1) return null;
     const G = g => ({ wall: g.w, extra: g.e || 0, items: g.i });
-    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true }), w = m.world;
+    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1 }), w = m.world;
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1]));
     const own = g => { for (const it of g.items) if (it.p.id && m.web.tiles[it.p.id]) it.p = m.web.tiles[it.p.id].part; return g; };

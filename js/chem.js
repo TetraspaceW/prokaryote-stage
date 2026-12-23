@@ -19,11 +19,13 @@ export const CHEM = [
   { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, gas: 0, col: '#d9a441' },
   { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, gas: 1, col: '#8a90e6' },
   { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, gas: 0, col: '#f587bd' },
-  // Unlimited: the cell sits in one and the spec makes the other implicit.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, free: 1, col: '#9adcf0' },
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, free: 1, col: '#ffffff' },
+  // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
+  // loaded with it (up to 16 mM), so each unit of concentration holds more.
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, gas: 1, quick: 2.5, rich: 4, col: '#ffffff' },
+  // Unlimited: the cell sits in it.
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, col: '#9adcf0' },
 ];
-export const NF = 11; // number of limited compounds: these have a field in the world and a store in the cell
+export const NF = 12; // number of limited compounds: these have a field in the world and a store in the cell
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 
@@ -60,7 +62,10 @@ const KNOWN = {
   'h2o>h2+o2': ['Photosystem II core', 'Cyanobacteria'],
   'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
   'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
+  'glc+h2o>ace+co2+h2': ['Hydrogen-evolving fermentase', 'Clostridium'],
 };
+// Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change]
+const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
@@ -105,7 +110,7 @@ function makeReaction(set, q, dir) {
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
   const known = KNOWN[key];
-  const lim = l => l.filter(x => x[0] < NF);
+  const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // hydrogen is not what makes a pathway plausible
   if (!lim(pr).length && key !== 'h2+o2>h2o') return null;
   if (!lim(re).length && key !== 'h2o>h2+o2') return null;
   if (!known) {
@@ -121,8 +126,8 @@ function makeReaction(set, q, dir) {
   const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
   const E = sum(re) - sum(pr);
   if (Math.abs(E) < 0.004) return null;
-  const norm = Math.max(...lim(re).concat(lim(pr)).map(x => x[1]));
-  if (Math.abs(E) / norm > 1.2) return null;
+  const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
+  if (Math.abs(E) / most(lim) > 1.2) return null;
   const mainP = pr[0][0];
   let name = known && known[0];
   if (!name) {
@@ -136,20 +141,22 @@ function makeReaction(set, q, dir) {
     else name = P + ' synthase';
     name = name[0].toUpperCase() + name.slice(1);
   }
-  const mask = lim(re).concat(lim(pr)).reduce((m, x) => m | (1 << x[0]), 0);
-  return { key, name, mask, who: known ? known[1] : null, re, pr, reL: lim(re), prL: lim(pr), E, norm, mainP, atp: Math.max(0, -E) * ATP_PER_MJ };
+  // norm: the busiest compound's share, so a rate counts molecules handled. mask: which compounds take part.
+  // past: the same two from when hydrogen was unlimited, which webs grown then still go by.
+  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ };
 }
 
 export const REACTIONS = (() => {
-  const out = [], n = CHEM.length;
+  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2).concat(IX.h2), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length >= 2) {
       const q = balance(set);
       if (q) for (const d of [1, -1]) { const r = makeReaction(set, q, d); if (r) out.push(r); }
     }
-    if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(i));
+    if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
+  for (const l of BY_HAND) out.push({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1), late: 1 });
   return out;
 })();
 export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
