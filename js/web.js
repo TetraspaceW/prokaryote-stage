@@ -1,7 +1,7 @@
 // The web of hexagonal tiles that complexes are discovered on. It has no edge: a tile is worked out from the seed when it is first looked at.
 import { Rng, TAU, clamp, hashStr, angDiff, smooth } from './util.js';
 import { RX } from './chem.js';
-import { BIOMES, richIn, levels } from './biomes.js';
+import { BIOMES, richIn, findable, levels } from './biomes.js';
 import { fit, works } from './cell.js';
 import { makePart, waters, rxOf } from './parts.js';
 
@@ -93,21 +93,23 @@ class Web {
   }
 }
 
-// What a cell that stays at home could use. An enzyme needs something to work on: what the first complexes make, or what the home water is rich in
+// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes
 function usable(start, rules) {
   const { T, pH } = start.parts[0]; if (rules < 7) return p => rules < 4 || fit(p, T, pH) > 0.5;
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(richIn(home, levels(home, rules))); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
-  return p => works(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.some(([i]) => have.has(i)));
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(rules < 9 ? richIn(home, levels(home, rules)) : findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  const fed = r => (rules < 9 ? r.reL.some(([i]) => have.has(i)) : r.reL.every(([i]) => have.has(i))); // before 9, one of them was enough
+  return p => works(p, home) > 0.5 && (p.type !== 'enzyme' || fed(rxOf(p)));
 }
 export function makeWeb(seedStr, start, rules) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
-  const past = rules < 2, near = [], fits = usable(start, rules); let best = null, bestScore = -1;
+  const past = rules < 2, near = [], fits = usable(start, rules), pays = r => r.atp / (past ? r.past : r).norm; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
+  const well = rules < 9 ? 2.5 : Math.min(2.5, Math.max(...start.parts.filter(p => p.type === 'enzyme').map(p => pays(rxOf(p)))) - 1e-9); // ATP that counts as a living: where there is little to be had, as much as the cell starts with
   for (let i = 0; i < 60; i++) {
     const seed = hashStr(seedStr + '/' + i), w = rules > 3 ? new Web(seed, start, rules) : tryWeb(seed, start, rules);
     const close = near.filter(id => !w.unlocked[id]).map(id => w.tile(id).part).filter(fits);
     const n = t => close.filter(p => p.type === t).length;
-    const power = close.filter(p => p.type === 'enzyme' && rxOf(p).atp / (past ? rxOf(p).past : rxOf(p)).norm > 2.5).length;
+    const power = close.filter(p => p.type === 'enzyme' && pays(rxOf(p)) > well).length;
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;

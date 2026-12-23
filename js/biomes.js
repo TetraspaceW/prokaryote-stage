@@ -45,6 +45,9 @@ export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
 const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
 export const richIn = (b, c = b.c) => [...c.keys()].filter(i => c[i] > 0.12 && c[i] > USUAL[i] * 1.25).sort((x, y) => c[y] / USUAL[y] - c[x] / USUAL[x]);
+// What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
+const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
+export const findable = b => [...b.c.keys()].filter(i => b.c[i] * WEIGHT[i] > 2);
 // The complex web is grown from these levels, so webs from before some rules need them as they were then: past is [[rules, what differed before]]
 export const levels = (b, rules) => { const p = b.past.find(([r]) => rules < r); return !p ? b.c : p.c || (p.c = b.c.map((v, i) => p[1][CHEM[i].id] || v)); };
 
