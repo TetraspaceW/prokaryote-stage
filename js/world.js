@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, heatDrive } from './chem.js';
-import { live, newCell, speedAt, comfort, fit, AA, GLC, rim } from './cell.js';
+import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
@@ -14,6 +14,7 @@ const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spa
 const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square at concentration 1
 const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a region, and what a window of water holds
 const KEEP = 9; // regions whose species are remembered
+const LAG = 0.15; // seconds a Brownian push lasts
 
 export class World {
   constructor(seed, home, x, y) {
@@ -310,8 +311,18 @@ export class World {
     }
   }
 
+  // Brownian motion as short random pushes and twists, smooth over LAG so that it jiggles instead of flickering
+  jiggle(c, dt) {
+    const ph = c.sp.ph, n = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+    if (!(c.shakeT > this.t) || c.shakePh !== ph) {
+      const T = this.T(c.x, c.y), R = Math.max(ph.a, ph.L * 0.4) + (ph.F ? 0.55 : 0); // long bodies and trailing flagella are hard to twist
+      c.push = Math.sqrt(brownian(T, ph.a) / LAG); c.twist = Math.sqrt(0.75 * brownian(T, R) / (R * R) / LAG); c.shakeT = this.t + 0.3; c.shakePh = ph;
+    }
+    const keep = Math.exp(-dt / LAG), kick = Math.sqrt(1 - keep * keep) * (c.hold ? 0.25 : 1);
+    c.bx = c.bx * keep + n() * kick * c.push; c.by = c.by * keep + n() * kick * c.push; c.br = c.br * keep + n() * kick * c.twist;
+  }
   moveCell(c, dt) {
-    const ph = c.sp.ph, r = Math.random;
+    const ph = c.sp.ph; this.jiggle(c, dt);
     let sp = 0;
     if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
@@ -324,12 +335,12 @@ export class World {
     }
     const turn = (ph.F ? 4.2 : 2.4) / (0.7 + ph.L * 0.35), d = angDiff(c.dir, c.want);
     if (c.thrust > 0 || c.turning) c.dir += clamp(d, -turn * dt, turn * dt);
-    c.dir += (r() - 0.5) * 0.9 * Math.sqrt(dt) / ph.L; // Brownian tumbling
-    const go = sp * (c.thrust > 0 ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 0);
-    const [u, v] = this.flow(c.x, c.y), jig = 0.55 / ph.a * Math.sqrt(dt);
-    c.vx = Math.cos(c.dir) * go + u + (c.px || 0); c.vy = Math.sin(c.dir) * go + v + (c.py || 0); c.px = c.py = 0;
+    c.dir += c.br * dt;
+    const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors creeps the way it wants, however it is turned
+    const [u, v] = this.flow(c.x, c.y);
+    c.vx = Math.cos(way) * go + c.bx + u + (c.px || 0); c.vy = Math.sin(way) * go + c.by + v + (c.py || 0); c.px = c.py = 0;
     c.speed = go;
-    c.x += c.vx * dt + (r() - 0.5) * jig; c.y += c.vy * dt + (r() - 0.5) * jig;
+    c.x += c.vx * dt; c.y += c.vy * dt;
     c.phase += dt * (c.thrust > 0 && c.atp > 0.5 ? 13 : 1.2);
     c.slow = Math.max(0, c.slow - dt); c.cd = Math.max(0, c.cd - dt); c.shield = Math.max(0, c.shield - dt * 0.6); c.flash = Math.max(0, c.flash - dt * 2.5);
     if (c.hold) this.holdOn(c, dt);
