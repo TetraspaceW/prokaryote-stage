@@ -1,10 +1,11 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
-import { World, region } from './world.js';
+import { World, biota } from './world.js';
 import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
 import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
+import { BIOME } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 const RULES = 14; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids. 3 to 8 were only tried out on the way to 9
@@ -133,7 +134,10 @@ export class Game {
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
-    if (!old) for (const l of d.life) w.life.set(l.k, region({ ring: l.ring, sel: l.sel, list: l.list.map(s => dress({ pop: 12, ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+    if (!old) for (const l of d.life) { // kept by region in older saves: then the last one visited speaks for its biome
+      const k = l.k in BIOME ? l.k : w.land.site(...l.k.split(',').map(Number)).b.id;
+      w.life.set(k, biota({ ring: l.ring, sel: l.sel, list: l.list.map(s => dress({ pop: 12, ...s, home: { ...s.home, k }, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+    }
     setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));
     w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
     const c = m.spawn(at || m.startSpot(), true);

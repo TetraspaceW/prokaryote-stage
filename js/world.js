@@ -6,7 +6,7 @@ import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comf
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, WALLS } from './parts.js';
-import { Land, CHUNK, REGION } from './biomes.js';
+import { Land, CHUNK, REGION, BIOME } from './biomes.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -15,13 +15,12 @@ const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spa
 // What patches of food well up with, and how often. They keep glucose and amino acids standing in the water, together,
 // at STOCK times a region's food
 const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3], WELL_ODDS = [8.5, 5, 1.3, 0.8, 0.7], STOCK = 0.27;
-const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a region, and what a window of water holds
-const KEEP = 9; // regions whose species are remembered
+const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a biome, and what a window of water holds
 const SPLIT_MIN = 12, SPLIT_ODDS = 80; // a species of at least 12 cells may split between generations; 80 would be sure to
 const LAG = 0.15; // seconds a Brownian push lasts
-// What lives in a region, what it has learned pays there, and what its cells have done since the last generation
-export const region = (o = {}) => ({ ring: 0, list: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
-const LOST = region(); // takes the records of cells in no region that is remembered
+// What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
+export const biota = (o = {}) => ({ ring: 0, list: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
+const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 
 // A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
 // top size, so anything asking what touches one has to ask about the whole line, not just its middle.
@@ -57,7 +56,7 @@ export class World {
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.cells = []; this.away = []; this.species = []; this.fx = [];
-    this.life = new Map(); // species by region
+    this.life = new Map(); // what lives in each biome the window has been to
     this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
     const s = this.land.site(0, 0); this.ox = this.oy = NaN; this.focus(x === undefined ? s.x : x, y === undefined ? s.y : y);
@@ -243,28 +242,26 @@ export class World {
     }
   }
 
-  // ---------- who lives here. Each region has its own species, which evolve apart from everyone else's, and its own record
-  // of what pays there. list: its species. pop, on each: how many cells a window full of that region holds.
+  // ---------- who lives here. Each biome has its own species, the same ones wherever on the map it turns up. They evolve apart
+  // from everyone else's, with a record of what pays there. pop, on each species: how many cells a window full of its biome holds.
   populate(ring) { this.ring = ring; this.peopled = true; this.people(); this.settle(); }
   wild() { return this.species.filter(s => !s.kin); }
-  // How much of a species' home region this window is, 0 to 1
+  // How much of a species' biome this window is, 0 to 1
   presence(s) { return this.share[s.home.k] || 0; }
   people() {
-    if (!this.peopled) return; const was = this.share, share = this.share = {}, L = this.land;
-    for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].key; share[q] = (share[q] || 0) + L.W[k] / 9; } }
+    if (!this.peopled) return; const was = this.share, share = this.share = {}, sites = this.sites = {}, L = this.land;
+    for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].b.id; sites[q] = L.hood[k]; share[q] = (share[q] || 0) + L.W[k] / 9; } }
     for (const k in share) if (share[k] < 0.08) delete share[k];
     const key = Object.keys(share).sort().join(' '); if (key === this.here) return; this.here = key;
     for (const k in was) if (!(k in share) && this.life.has(k)) this.learn(this.life.get(k)); // while its species are still what they were
-    for (const k in share) { let l = this.life.get(k); if (l) this.life.delete(k); else l = this.settlers(k); this.life.set(k, this.catchUp(l)); } // most recent last
-    for (const k of this.life.keys()) { if (this.life.size <= KEEP) break; if (!(k in share)) this.life.delete(k); }
+    for (const k in share) this.life.set(k, this.catchUp(this.life.get(k) || this.settlers(k, sites[k])));
     this.gather();
   }
   gather() { this.species = this.species.filter(s => s.kin).concat(...Object.keys(this.share).map(k => this.life.get(k).list)); }
-  site(k) { const [i, j] = k.split(',').map(Number); return this.land.site(i, j); }
   // Life starts out simple everywhere, however late the window gets there
-  settlers(k) { const r = Rng(hashStr(this.seed + '/life/' + k)), l = region(); for (let n = 0; n < KINDS; n++) l.list.push(this.newKind(r, k, l)); return l; }
-  newKind(r, k, l) {
-    const site = this.site(k), a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
+  settlers(k, site) { const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota(); for (let n = 0; n < KINDS; n++) l.list.push(this.newKind(r, k, l, site)); return l; }
+  newKind(r, k, l, site) {
+    const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null, r)); s.pop = r.int(11, 16); return s;
   }
   catchUp(l) { // they went on evolving while nobody looked
@@ -291,20 +288,20 @@ export class World {
   settle() { for (const s of this.wild()) for (let i = Math.round(s.pop * this.presence(s)); i > 0 && this.cells.length < NPC_CAP; i--) this.addCell(s); }
   census() { const n = {}; for (const c of this.cells) n[c.sp.id] = (n[c.sp.id] || 0) + 1; return n; }
 
-  // What the window shows counts for as much of the region as it covers; the rest is as it was
+  // What the window shows counts for as much of the biome as it covers; the rest is as it was
   density(s, n) { const p = Math.min(1, this.presence(s)); return s.pop * (1 - p) + (n[s.id] || 0); }
 
-  // ---------- what pays, region by region
-  // How hard the toxins of a region's other species would bite this wall, on average
+  // ---------- what pays, biome by biome
+  // How hard the toxins of a biome's other species would bite this wall, on average
   threat(l, g, sp) {
     let s = 0, n = 0; for (const o of l.list) { n += o.pop; if (o !== sp) for (const q of o.ph.sec) s += o.pop * q.power * this.bite(q.p.agent, g); }
     return s / (n || 1);
   }
   worth(l, at, sp, rng = this.rng) { const judge = l.sel.judge(rng); return g => judge(traits(g, at, this.threat(l, g, sp))); }
-  // The region a cell's life counts for: a wild one's home, or wherever a relative of the player is
-  regionOf(c) { return this.life.get(c.sp.kin ? this.land.regionAt(c.x, c.y).key : c.sp.home.k) || LOST; }
+  // The biome a cell's life counts for: a wild one's home, or wherever a relative of the player is
+  lifeOf(c) { return this.life.get(c.sp.kin ? this.land.regionAt(c.x, c.y).b.id : c.sp.home.k) || LOST; }
   record(l, sp) { let d = l.did.get(sp); if (!d) l.did.set(sp, d = { t: 0, tg: 0, up: 0, dead: 0 }); return d; }
-  // Every species' record since last time, the ones that died out included, or the region would only hear from survivors
+  // Every species' record since last time, the ones that died out included, or the biome would only hear from survivors
   learn(l) {
     const seen = [];
     for (const [sp, did] of l.did) { const own = this.cells.filter(c => c.sp === sp), at = own.length ? this.felt(own) : this.expect(sp.home.x, sp.home.y); seen.push({ x: traits(sp.g, at, this.threat(l, sp.g, sp)), did }); }
@@ -312,17 +309,17 @@ export class World {
   }
 
   // Half of a species goes its own way: the cells around the one farthest from the rest, adapting to where they are now.
-  // Where that is across a border, the daughter species belongs to the region it has moved into.
+  // Where that is across a border, the daughter species belongs to the biome it has moved into.
   speciate(sp) {
     const own = this.cells.filter(c => c.sp === sp), from = (x, y) => (a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y), mean = f => own.reduce((s, c) => s + f(c), 0) / own.length;
     const far = own.sort(from(mean(c => c.x), mean(c => c.y)))[own.length - 1], half = own.sort(from(far.x, far.y)).slice(0, own.length >> 1), { x, y } = half[half.length >> 1], at = this.felt(half);
-    const there = this.land.regionAt(x, y).key, k = this.life.has(there) && there in this.share ? there : sp.home.k, l = this.life.get(k);
+    const there = this.land.regionAt(x, y).b.id, k = this.life.has(there) && there in this.share ? there : sp.home.k, l = this.life.get(k);
     const d = branch(sp, this.rng, at, this.ring, { k, x, y }, this.species.map(s => s.name), this.worth(l, at, sp));
     for (const c of half) c.sp = d;
     const part = half.length / own.length; d.pop = sp.pop * part; sp.pop -= d.pop; l.list.push(d); return d;
   }
 
-  // Between generations everyone else evolves too, each region by itself.
+  // Between generations everyone else evolves too, each biome by itself.
   evolve(ring) {
     const r = this.rng, news = [], first = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
     for (const s of this.wild()) s.pop = this.density(s, n);
@@ -330,9 +327,9 @@ export class World {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
       const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = mutate(s, r, at, ring, this.worth(l, at, s)); if (how) news.push(item(s, how)); }
-      if (!l.list.length) { const s = this.newKind(r, k, l); l.list.push(s); news.push(item(s, 'drifted into the empty ' + this.site(k).b.name.toLowerCase())); }
+      if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
-    for (const s of this.wild()) if (n[s.id] >= SPLIT_MIN && r() < n[s.id] / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + this.site(d.home.k).b.name.toLowerCase() : ''))); }
+    for (const s of this.wild()) if (n[s.id] >= SPLIT_MIN && r() < n[s.id] / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + BIOME[d.home.k].name.toLowerCase() : ''))); }
     this.gather(); LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
     for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); c.gAA = Math.min(c.gAA, c.sp.ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, c.sp.ph.cost.glc * 0.9); c.grow = 0; }
@@ -363,7 +360,7 @@ export class World {
   }
 
   lyse(c) {
-    if (c !== this.player) this.record(this.regionOf(c), c.sp).dead++;
+    if (c !== this.player) this.record(this.lifeOf(c), c.sp).dead++;
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
@@ -400,7 +397,7 @@ export class World {
     if (o.dead) { c.meal = null; return; }
     o.x += (c.x - o.x) * k; o.y += (c.y - o.y) * k; o.sunk = clamp(m.t);
     if (m.t >= 1) {
-      const co = o.sp.ph.cost; this.record(this.regionOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
+      const co = o.sp.ph.cost; this.record(this.lifeOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
       for (let i = 0; i < NF; i++) { // everything it was made of and carried; what does not fit spills out
         const got = o.st[i] + (i === AA ? co.aa + o.gAA : i === GLC ? co.glc + o.gGlc : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
         c.st[i] += take; if (got > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, got - take);
@@ -561,7 +558,7 @@ export class World {
       if (c.dead || c.rest) continue;
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt;
       if (c.tick > 0.2) {
-        const l = this.regionOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = c.gAA + c.gGlc, full = c.grow >= 1;
+        const l = this.lifeOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = c.gAA + c.gGlc, full = c.grow >= 1;
         live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
         did.t += min; if (full) l.waited += min; else { did.tg += min; did.up += (c.gAA + c.gGlc - had) / (c.sp.ph.cost.aa + c.sp.ph.cost.glc); }
         this.think(c, c.tick); c.tick = 0;
