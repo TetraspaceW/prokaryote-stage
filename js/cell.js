@@ -34,6 +34,9 @@ export const drive = (p, light, ph, like) => {
 export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
 export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light, ph, q => fit(q, at.T, at.pH)) : 1);
+// How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
+// dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
+export const pigmented = (p, at) => fit(p, at.T, at.pH) * sunlit(at.light);
 // The same, as webs judge it while they grow, by each reaction's energy at 25 °C, so that they grow as they always have.
 // hot: as when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) go by.
 export const grown = (p, at, hot) => {
