@@ -1,6 +1,6 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World, biota } from './world.js';
-import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost } from './parts.js';
+import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, startFor } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
 import { dress, setNextId } from './species.js';
@@ -9,7 +9,7 @@ import { BIOME, REGION } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
-const RULES = 16; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before webs were chosen to suit the Archean water a game starts with and then heeded only heat, pH and light. 3 to 8 were only tried out on the way to 9
+export const RULES = 17; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before webs were chosen to suit the Archean water a game starts with and then heeded only heat, pH and light. 16 from before complexes paid with light were bare reaction centres, needing pigment antennae, and before iron. 3 to 8 were only tried out on the way to 9
 const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
 const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 had regions closer together
 const SPACED = { 2: 1000 }; // um between regions, on maps since gone
@@ -18,13 +18,14 @@ const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall },
 
 export class Game {
   constructor(o) {
-    const s = STARTS.concat(PAST_STARTS).find(x => x.id === o.start) || STARTS[0];
+    this.rules = o.rules || RULES;
+    const s = startFor(STARTS.concat(PAST_STARTS).find(x => x.id === o.start) || STARTS[0], this.rules);
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
-    this.rules = o.rules || RULES; this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
+    this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
-    this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
+    this.world = new World(o.seed + s.id, s.biome, ...(o.at || [])); this.world.rules = this.rules;
     if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rewater(); } // a lineage from after the planet changed
     this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: 0, y: 0, T: s.parts[0].T, pH: s.parts[0].pH, k: -1 }, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
@@ -140,7 +141,7 @@ export class Game {
     };
   }
   static load(d) {
-    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== RULES)) return null;
+    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== 16 && d.rules !== RULES)) return null;
     const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
     const was = d.map === MAP ? REGION : SPACED[d.map], old = !was, k = old ? 1 : REGION / was, at = !old && d.p ? [d.p.x * k, d.p.y * k] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const home = h => ({ ...h, x: h.x * k, y: h.y * k }); // on a map whose regions have moved apart, the same spot in the same region

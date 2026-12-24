@@ -1,13 +1,20 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
-import { wallOf, TYPES, rxOf, energyOf } from './parts.js';
-import { sunlit, heated, lit } from './biomes.js';
+import { wallOf, TYPES, rxOf, energyOf, ironOf } from './parts.js';
+import { sunlit, heated, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
 // What a cell builds from: amino acids, glucose, and fatty acids for its membrane
 export const BLOCKS = new Set([AA, GLC, FA]);
+// Iron, from rules 17, for the complexes that need it (ironOf, parts.js), which a cell takes in as ferrous iron, or more slowly from
+// rust. So iron is plentiful while the sea is full of it, and scarce in water that oxygen has rusted, as it is in the open ocean today.
+export const FE2 = IX.fe2, FE3 = IX.fe3;
+// Rust is solid: a cell takes in only what its surface can dissolve, this share of what it would of a dissolved compound, unless a
+// complex of its own works on rust, which reaches the grains with cytochromes on the cell's surface, as Geobacter's nanowires do
+export const SOLID = 0.1;
+const solid = (ph, i) => ph.take[i];
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
@@ -16,11 +23,33 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
 export const byLight = p => p.source === 'light';
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
-// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf)
-export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light, energyOf(p)) : 1);
+// Reaction centres (complexes paid with light from rules 17, p.rc) share what the cell's pigment catches: their own small cores and its
+// antennae. Each gets the same share of what it could use, so none runs faster than its own rate. In water at (its T and pH; without
+// it, as each complex likes best), cold slows reaction centres and so cuts what they can use (fit), but catching light is not chemistry:
+// only heat and pH, unfolding the pigment's proteins, cut what it catches (intact). Complexes paid with light from before carry
+// antennae of their own, and draw on the water alone (lit). extra: a reaction centre not in the cell, shared out as though one were added.
+export const share = (ph, light, at, extra) => {
+  const like = p => (at ? fit(p, at.T, at.pH) : 1), whole = p => (at ? intact(p, at.T, at.pH) : 1);
+  let need = 0, ant = 0;
+  const add = (p, rate, E, norm) => { need += rate * like(p) * E / norm; ant += CORE * rate * whole(p); };
+  for (const e of ph.enz) if (e.p.rc && e.E > 0 && byLight(e.p)) add(e.p, e.rate, e.E, e.rx.norm);
+  if (extra && extra.rc && !ph.enz.some(e => e.p === extra)) add(extra, extra.rate * ph.boost, energyOf(extra), rxOf(extra).norm);
+  for (const a of ph.ants) ant += a.ant * whole(a.p);
+  return need > 0 ? clamp(caught(light, ant) / need) : 1;
+};
+// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf).
+// ph: the cell, whose pigment a reaction centre shares, in water at as for share; without it, a reaction centre has only its own core.
+export const drive = (p, light, ph, at) => {
+  if (!byLight(p)) return 1;
+  if (!p.rc) return lit(rxOf(p), light, energyOf(p));
+  return ph ? share(ph, light, at, p) : lit(rxOf(p), light, energyOf(p)) * CORE;
+};
 export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
-export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light) : 1);
+export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light, ph, at) : 1);
+// How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
+// dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
+export const pigmented = (p, at) => Math.min(fit(p, at.T, at.pH), sunlit(at.light) * intact(p, at.T, at.pH));
 // The same, as webs judge it while they grow, by each reaction's energy at 25 °C, so that they grow as they always have.
 // hot: as when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) go by.
 export const grown = (p, at, hot) => {
@@ -149,13 +178,13 @@ export function express(g) {
   const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
-  ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
+  ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0; ph.ants = [];
   const use = new Set(BLOCKS), makes = new Set();
-  let size = 0, aa = 0;
-  const boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
+  let size = 0, aa = 0, fe = 0;
+  const boost = ph.boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
   g.items.forEach((it, i) => {
-    const p = it.p; size += p.size; aa += 2.2 * p.size;
+    const p = it.p; size += p.size; aa += 2.2 * p.size; fe += ironOf(p);
     if (p.type === 'enzyme') {
       const rx = rxOf(p), E = energyOf(p); ph.enz.push({ p, rx, rate: p.rate * boost, i, E, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ });
       rx.reL.forEach(x => use.add(x[0])); rx.prL.forEach(x => makes.add(x[0]));
@@ -169,9 +198,12 @@ export function express(g) {
     else if (p.type === 'attachment') ph.att.push({ p, s: sOf.get(i) });
     else if (p.type === 'micro') { ph.M[p.res] += p.cap; ph.caps[p.res] += p.cap; }
     else if (p.type === 'plasmid') ph.mpBonus += p.mp * Math.pow(0.8, ph.nPlasmid = (ph.nPlasmid || 0) + 1) / 0.8;
+    else if (p.type === 'antenna') ph.ants.push({ p, ant: p.ant * boost }); // pigment for the cell's reaction centres (share)
   });
   ph.mpBonus = Math.round(ph.mpBonus);
+  if (fe) { use.add(FE2); use.add(FE3); }
   ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
+  ph.take = Float64Array.from({ length: NF }, (_, i) => (CHEM[i].solid && !ph.enz.some(e => e.rx.reL.some(x => x[0] === i)) ? SOLID : 1)); // how readily it takes each in
   // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
   for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
@@ -181,11 +213,14 @@ export function express(g) {
     aa: aa + 0.13 * ph.dna + wallQ * w.aa + 2,
     glc: 0.22 * ph.dna + 0.5 * SA + wallQ * w.glc + size * 0.35,
     lipid: 0.5 * SA, // the membrane: counted in glucose, but fatty acid pays for it when the cell has some
+    fe, // iron, laid down along with the rest
   };
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
   // Free fatty acids are detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
   // only when it can burn them. A complex that works on them, or a lipid body to keep them in, lets it hold more.
   if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === FA))) ph.caps[FA] = ph.M[FA] + ph.cost.lipid / GLC_PER_FA;
+  // Free iron makes radicals, so a cell keeps only what its next copy needs, unless a complex works on it or a store holds it
+  if (fe) for (const i of [FE2, FE3]) if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === i))) ph.caps[i] = ph.M[i] + fe;
   ph.costATP = COPY_ATP * (ph.cost.aa + ph.cost.glc);
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
@@ -228,7 +263,7 @@ export const waterRate = (ph, i, v = 0, food = 1) => { const c = CHEM[i]; return
 // How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
 // around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
 export function drawRate(ph, i, v = 0, food = 1) {
-  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v, food);
+  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56 * solid(ph, i)) * ph.SA * ph.wf, W = waterRate(ph, i, v, food);
   return T * W / (T + W);
 }
 // What a cell's motors push with in some water (T, pH), pN. They run worse in water that does not suit them
@@ -254,11 +289,11 @@ const mean = (ph, f) => {
   return w ? s / w : 1;
 };
 export const comfort = (ph, T, pH) => mean(ph, p => fit(p, T, pH));
-export const suited = (ph, at) => mean(ph, p => works(p, at));
+export const suited = (ph, at) => mean(ph, p => works(p, at, ph));
 
 export function newCell(sp, x, y, rng = Math.random) {
   const ph = sp.ph, st = new Float64Array(NF);
-  st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
+  st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35; st[FE2] = ph.cost.fe * 0.5; // half of what its mother held for the next copy
   return {
     sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
     want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), came: new Float64Array(NF), went: new Float64Array(NF),
@@ -301,8 +336,8 @@ export function live(c, env, dt, o = {}) {
     let d;
     if (CHEM[i].gas || !ph.keep[i]) {
       const loose = Math.max(0, st[i] - ph.M[i]);
-      d = 1.7 * (CHEM[i].quick || 1) * SA * (ce - loose / ph.cap) * dt;
-    } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
+      d = 1.7 * (CHEM[i].quick || 1) * solid(ph, i) * SA * (ce - loose / ph.cap) * dt;
+    } else d = 0.56 * solid(ph, i) * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
     if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
     if (o.trace) { if (d > 0) CAME[i] += d; else WENT[i] -= d; }
@@ -314,8 +349,9 @@ export function live(c, env, dt, o = {}) {
   c.comfort = cw ? cf / cw : 1; c.intact = cw ? ci / cw : 1;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
+  const pool = share(ph, env.light, env);
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : lit(rx, env.light, e.E);
+    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : e.p.rc ? pool : lit(rx, env.light, e.E);
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
@@ -348,9 +384,15 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
-    const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
+    let a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), most = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
-    const sugar = Math.min(want - most, Math.max(0, st[GLC] - ph.cap * 0.1)), fat = sugar > 0 ? most * sugar / (want - most) : 0, g = fat + sugar;
+    let sugar = Math.min(want - most, Math.max(0, st[GLC] - ph.cap * 0.1)), fat = sugar > 0 ? most * sugar / (want - most) : 0, g = fat + sugar;
+    if (ph.cost.fe) { // iron goes in with the rest, ferrous iron first; without it, the rest waits
+      const need = ph.cost.fe * (a + g) / (ph.cost.aa + ph.cost.glc), have = st[FE2] + st[FE3], f = need > have ? have / need : 1;
+      a *= f; sugar *= f; fat *= f; g *= f;
+      const two = Math.min(st[FE2], need * f), three = need * f - two; st[FE2] -= two; st[FE3] -= three;
+      if (o.trace) { WENT[FE2] += two; WENT[FE3] += three; }
+    }
     st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = COPY_ATP * (a + g);
     if (o.trace) { WENT[AA] += a; WENT[GLC] += sugar; WENT[FA] += fat / GLC_PER_FA; }
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);

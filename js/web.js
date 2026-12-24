@@ -11,6 +11,7 @@ export const kid = (q, r) => q + ',' + r;
 const SPOTS = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]]; // where the starting organism's own complexes go
 const PATCH = 4.4; // how far apart patches of one kind are
 const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08 }, KINDS = Object.keys(SHARE);
+const LIT = { ...SHARE, antenna: 0.07 }, LIT_KINDS = Object.keys(LIT); // from rules 17, when complexes paid with light need pigment antennae
 const HEAT = 15, ACID = 1.6; // °C and pH that matter about equally to a complex: one unit of difference between waters
 const KEEP = 0.85, STEP = 0.17; // how much of its neighbours' direction the drift keeps, and the size of its random steps, in those units
 const LIMIT = f => [Math.min(...BIOMES.map(f)), Math.max(...BIOMES.map(f))], [T0, T1] = LIMIT(b => b.T), [P0, P1] = LIMIT(b => b.pH);
@@ -28,6 +29,7 @@ class Web {
     this.endless = true; this.seed = seed; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
     this.hot = rules < 10; // grown when heat drove complexes (rules 9), and so grown the same way still
     this.rules = rules; // its complexes are drawn from the reactions these rules allowed
+    [this.share, this.kinds] = rules >= 17 ? [LIT, LIT_KINDS] : [SHARE, KINDS];
     this.steps = new Map([['0,0', { x: start.parts[0].T / HEAT, y: start.parts[0].pH / ACID, vx: 0, vy: 0 }]]);
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
   }
@@ -41,7 +43,7 @@ class Web {
     const x = Math.sqrt(3) * (q + r / 2) / PATCH, y = 1.5 * r / PATCH; let best = null, bd = 1e9;
     for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) {
       const k = kid(i, j); let p = this.patches.get(k);
-      if (!p) { const g = Rng(hashStr(this.seed + '/patch/' + k)); p = { x: i + 0.1 + g() * 0.8, y: j + 0.1 + g() * 0.8, g, type: g.weighted(KINDS, t => SHARE[t]) }; this.patches.set(k, p); }
+      if (!p) { const g = Rng(hashStr(this.seed + '/patch/' + k)); p = { x: i + 0.1 + g() * 0.8, y: j + 0.1 + g() * 0.8, g, type: g.weighted(this.kinds, t => this.share[t]) }; this.patches.set(k, p); }
       const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; }
     }
     if (!best.lead) { const r = Math.round(best.y * PATCH / 1.5), q = Math.round(best.x * PATCH / Math.sqrt(3) - r / 2); best.lead = makePart(best.type, this.climate(q, r), best.g); }
@@ -58,7 +60,7 @@ class Web {
   tile(id) {
     let t = this.memo.get(id);
     if (!t) {
-      const [q, r] = id.split(',').map(Number), ring = hexDist(q, r), g = Rng(hashStr(this.seed + '/' + id)), o = this.climate(q, r), p = this.patch(q, r), type = g() < 0.2 ? g.weighted(KINDS, t => SHARE[t]) : p.type;
+      const [q, r] = id.split(',').map(Number), ring = hexDist(q, r), g = Rng(hashStr(this.seed + '/' + id)), o = this.climate(q, r), p = this.patch(q, r), type = g() < 0.2 ? g.weighted(this.kinds, t => this.share[t]) : p.type;
       if (type === p.type) { o.kin = p.lead; if (type === 'enzyme') o.near = [RX[p.lead.rx]]; }
       t = { q, r, ring, part: { ...makePart(type, o, g), id } };
       if (g() < phagoOdds(ring)) t.goal = { id, type: 'phago', name: 'Phagocytosis', size: 4, seed: 1, T: Math.round(o.T), Tw: 20, pH: 7, pHw: 2, cx: 8 };

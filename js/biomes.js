@@ -21,44 +21,51 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // c is today's water. A game starts earlier, in the Archean, before oxygenic photosynthesis had put oxygen into anything: start is that
 // water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (rules 16 on, web.js). Without oxygen there was
 // next to no sulfate, which comes from rock that oxygen weathers, and next to no nitrate, which cells make from ammonia with oxygen.
-// archean: a biome's own share of today's levels then, where it differs.
+// archean: a biome's own share of today's levels then, where it differs. then: its levels then outright, for iron. The Archean sea was
+// full of dissolved ferrous iron, which oxygen has since rusted out of all but acid, buried and vent water; the rust settled, and
+// grains of it hang in water wherever iron meets oxygen, as at iron springs and in mats.
 const ARCHEAN = { o2: 0.03, so4: 0.02, no3: 0.02 }; // what is left of each compound then, of c
 const B = (id, T, pH, light, like, c, o) => {
   const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) };
-  b.start = b.c.map((v, i) => v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1)); return b;
+  b.start = b.c.map((v, i) => (o && o.then && o.then[CHEM[i].id]) ?? v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1)); return b;
 };
 export const BIOMES = [
-  B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004 },
-    { air: 1, food: 0.3, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
-  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004 },
-    { air: 0.7, food: 0.45, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
-  B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04 },
-    { air: 0.04, silt: 1, food: 0.38, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
-  B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03 },
-    { air: 0.15, food: 0.4, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
-  B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015 },
-    { air: 0.02, food: 0.45, silt: 0.3, rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
-  B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003 },
-    { air: 0.3, food: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
-  B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006 },
-    { air: 0.03, food: 0.5, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
-  B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004 },
-    { air: 0.02, food: 0.6, vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
-  B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008 },
-    { air: 0.9, food: 0.25, rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
-  B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004 },
-    { air: 0.9, food: 0.28, archean: { so4: 1 }, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }), // volcanic gas makes sulfuric acid in hot water, oxygen or not
-  B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008 },
-    { air: 1, food: 0.25, rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
+  B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, fe2: 0.004, fe3: 0.06 },
+    { then: { fe2: 0.3, fe3: 0.03 }, air: 1, food: 0.3, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
+  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004, fe2: 0.003, fe3: 0.03 },
+    { then: { fe2: 0.35, fe3: 0.02 }, air: 0.7, food: 0.45, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
+  B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04, fe2: 0.5, fe3: 0.6 },
+    { then: { fe2: 0.6, fe3: 0.25 }, air: 0.04, silt: 1, food: 0.38, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
+  B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03, fe2: 0.15, fe3: 0.3 },
+    { then: { fe2: 0.4, fe3: 0.1 }, air: 0.15, food: 0.4, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
+  B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015, fe2: 0.2, fe3: 0.15 },
+    { then: { fe2: 0.4, fe3: 0.05 }, air: 0.02, food: 0.45, silt: 0.3, rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
+  B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003, fe2: 0.003, fe3: 0.05 },
+    { then: { fe2: 0.25, fe3: 0.02 }, air: 0.3, food: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
+  B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006, fe2: 0.03, fe3: 0.05 },
+    { then: { fe2: 0.08, fe3: 0.01 }, air: 0.03, food: 0.5, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
+  B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004, fe2: 0.8, fe3: 0.25 },
+    { then: { fe2: 0.9, fe3: 0.03 }, air: 0.02, food: 0.6, vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
+  B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008, fe2: 0.02, fe3: 0.3 },
+    { then: { fe2: 0.4, fe3: 0.05 }, air: 0.9, food: 0.25, rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
+  B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004, fe2: 0.7, fe3: 0.15 },
+    { then: { fe2: 0.8, fe3: 0.04 }, air: 0.9, food: 0.28, archean: { so4: 1 }, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }), // volcanic gas makes sulfuric acid in hot water, oxygen or not
+  B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008, fe2: 0.002, fe3: 0.04 },
+    { then: { fe2: 0.04, fe3: 0.01 }, air: 1, food: 0.25, rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
 ];
 // Light as a share of the brightest there is, the open shallows
-const SUN = Math.max(...BIOMES.map(b => b.light));
+export const SUN = Math.max(...BIOMES.map(b => b.light));
 export const sunlit = light => clamp(light / SUN);
 // Light is a budget. A run of an uphill reaction needs E, and a rate counts its busiest compound, so each unit of rate needs
 // E / norm. Full sun gives each unit of rate as much as the oxygenic photosystem needs, so that runs flat out in the shallows
 // as it always has; anything needing less gets by on dimmer light, and nothing goes faster than its own rate, however bright.
 const OXY = RX['co2+h2o>glc+o2'], FULL_SUN = OXY.E / OXY.norm;
 export const lit = (rx, light, E = rx.E) => clamp(sunlit(light) * FULL_SUN * rx.norm / E); // E: what the complex's reaction needs, if not its energy at 25 °C
+// The light pigment catches, as energy per second, for so much antenna: in full sun, a unit catches what a unit of rate of oxygenic
+// photosynthesis needs before its shield against oxygen
+export const caught = (light, ant) => sunlit(light) * FULL_SUN * ant;
+// A bare reaction centre's own core of pigment catches this share of the light it could use; antennae must catch the rest
+export const CORE = 0.15;
 const HOTTEST = Math.max(...BIOMES.map(b => b.T));
 export const heated = T => Math.min(1, heatDrive(T) / heatDrive(HOTTEST)); // likewise for heat, against black smokers: only for webs grown when heat drove enzymes
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
@@ -69,7 +76,7 @@ export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] >
 // What life there has used up, or let build up, against how the water started out (Land.from)
 export const shifted = (o, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - o[i]) > 0.04).sort((x, y) => Math.abs(c[y] - o[y]) - Math.abs(c[x] - o[x])); return { less: l.filter(i => c[i] < o[i] * 0.7), more: l.filter(i => c[i] > o[i] * 1.4) }; };
 // What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
-const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
+const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32, Fe: 56 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
 export const findable = (b, c = b.c) => [...c.keys()].filter(i => c[i] * WEIGHT[i] > 2); // c: the water to look in, if not today's
 
 const ease = t => t * t * (3 - 2 * t);
@@ -154,7 +161,7 @@ export class Land {
     if (vents) for (const v of vents) {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
       o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
-      if (v.k === 'alk') { c[IX.h2] += 0.5 * far; c[IX.ch4] += 0.18 * far; c[IX.nh3] += 0.08 * far; } else { c[IX.h2s] += 0.3 * far; c[IX.co2] += 0.12 * far; c[IX.h2] += 0.08 * far; }
+      if (v.k === 'alk') { c[IX.h2] += 0.5 * far; c[IX.ch4] += 0.18 * far; c[IX.nh3] += 0.08 * far; } else { c[IX.h2s] += 0.3 * far; c[IX.co2] += 0.12 * far; c[IX.h2] += 0.08 * far; c[IX.fe2] += 0.25 * far; } // black smokers' smoke is iron sulfide, from iron-laden water
     }
     o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
     return o;

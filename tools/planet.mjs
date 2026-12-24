@@ -1,6 +1,7 @@
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
-//   node tools/planet.mjs [out.json] [--gens 40] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--quiet] [--iron 0.2] [--volc 2e-5] [--air-o2 3600]
+//   node tools/planet.mjs [out.json] [--gens 40] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--rules 17] [--quiet] [--iron 0.2] [--volc 2e-5] [--air-o2 3600]
+// rules: the game's, which decide what wild species' complexes are like (from 17 they need iron, and iron's reactions join the rest)
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
 import { World } from '../js/world.js';
@@ -11,7 +12,7 @@ import { Rng } from '../js/util.js';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const out = args[0] && !args[0].startsWith('--') ? args[0] : null;
-const GENS = +opt('gens', 40), GEN_S = +opt('gen-s', 90), SEEDS = opt('seeds', 'pool').split(','), HOME = opt('home', 'shallows'), QUIET = args.includes('--quiet');
+const RULES = +opt('rules', 17), GENS = +opt('gens', 40), GEN_S = +opt('gen-s', 90), SEEDS = opt('seeds', 'pool').split(','), HOME = opt('home', 'shallows'), QUIET = args.includes('--quiet');
 IRON.start = +opt('iron', IRON.start); IRON.volc = +opt('volc', IRON.volc); AIR_BUF.o2 = +opt('air-o2', AIR_BUF.o2); // to try other amounts of iron, and air that holds oxygen longer
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // as game.js
 const r3 = v => +v.toPrecision(3);
@@ -19,7 +20,7 @@ const r3 = v => +v.toPrecision(3);
 const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
-  const w = new World(seed, HOME), P = w.planet, t0 = performance.now(), rows = [];
+  const w = new World(seed, HOME), P = w.planet; w.rules = RULES; const t0 = performance.now(), rows = [];
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(f).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
   const snap = gen => ({
     t: Math.round(P.t), gen, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air[i])])), red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0),

@@ -5,7 +5,7 @@ import { REGION, richIn, shifted, sunlit } from './biomes.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName } from './parts.js';
 import { infects } from './virus.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited, pigmented } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -61,8 +61,13 @@ export class Editor {
     return this.base;
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
-  works(p) { return works(p, this.water().at); }
-  lacks(p) { const { at } = this.water(), d = driven(p) ? drive(p, at.light) : 1; return d < 0.6 && d < fit(p, at.T, at.pH) ? ', too dark' : ''; } // when that is what holds it back most
+  works(p) { return works(p, this.water().at, this.sp.ph); } // a reaction centre shares the draft cell's pigment
+  // A reaction centre could do better with more pigment: how well, with pigment enough for full sun (pigmented). null for other complexes
+  better(p) { return p.rc && driven(p) ? Math.max(this.works(p), pigmented(p, this.water().at)) : null; }
+  lacks(p) { // when the light is what holds it back most: for want of pigment, or of sun
+    const { at } = this.water(), d = driven(p) ? drive(p, at.light, this.sp.ph, at) : 1, b = this.better(p);
+    return d < 0.6 && d < fit(p, at.T, at.pH) ? (b !== null && b > this.works(p) + 0.05 ? ', short of pigment' : ', too dark') : '';
+  }
   choose(s) { this.plan = s && s !== this.m.world.land.regionAt(this.m.world.player.x, this.m.world.player.y) ? s : null; this.base = null; this.touch(); this.panel(); this.drawMap(); }
   stats() {
     const m = this.m;
@@ -116,9 +121,10 @@ export class Editor {
     if (p.type === 'secretion') h += `<p class="note">${AGENTS[p.agent].does}</p>`;
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
+    if (p.type === 'antenna') h += `<p class="note">Pigment held in proteins, catching light for the cell's reaction centres. What every antenna catches is pooled and shared among them, and none runs faster than it can. One can light about two reaction centres its size.</p>`;
     if (p.type === 'plasmid') h += `<p class="note">A small ring of DNA, copied along with the nucleoid. The genes it carries still have to be in every copy, so it saves no DNA, but it speeds up evolution. Each further plasmid adds a little less.</p>`;
-    const f = this.works(p);
-    return h + `<dl class="facts">${facts(p, true).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}</dd></dl>`;
+    const f = this.works(p), b = this.better(p);
+    return h + `<dl class="facts">${facts(p, true).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}${b !== null && Math.round(b * 100) > Math.round(f * 100) ? ` (${Math.round(b * 100)}% with enough pigment)` : ''}</dd></dl>`;
   }
   tilePanel() {
     const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), unknown = `<h2>Unknown complex</h2><p class="note">Too far from anything your lineage can make.</p>`; if (m.web.endless && this.sight(id) > 2) return unknown;
@@ -268,9 +274,14 @@ export class Editor {
       else { c.fillStyle = '#0d2934'; c.fill(); }
       if (goal && k) { hexa(x, y, S * 0.89); c.strokeStyle = '#ffffff'; c.lineWidth = S * 0.07; c.stroke(); }
       if (k < 2 || goal) { const q = S * (k === 0 ? 1.14 : 0.98); c.globalAlpha = k > 1 ? 0.85 : 1; c.drawImage(this.icon(t.part, q * d), x - q / 2, y - q / 2 - (k === 1 ? S * 0.18 : 0), q, q); c.globalAlpha = 1; }
-      if (k < 2 && !goal) { const f = this.works(t.part); c.beginPath(); c.arc(x + S * 0.52, y - S * 0.42, S * 0.12, 0, TAU); c.fillStyle = f > 0.6 ? '#7fdc9a' : f > 0.3 ? '#ffe26b' : '#ff8f86'; c.fill(); c.strokeStyle = '#081d26'; c.lineWidth = S * 0.05; c.stroke(); } // how well it works in the water in question
+      if (k < 2 && !goal) { // how well it works in the water in question. A reaction centre's is split: as the cell's pigment is now on the left, with enough on the right
+        const f = this.works(t.part), b = this.better(t.part), dx = x + S * 0.52, dy = y - S * 0.42, R = S * (b === null ? 0.12 : 0.14), hue = v => (v > 0.6 ? '#7fdc9a' : v > 0.3 ? '#ffe26b' : '#ff8f86');
+        for (const [a, v] of b === null ? [[0, f]] : [[Math.PI / 2, f], [-Math.PI / 2, b]]) { c.beginPath(); if (b !== null) c.moveTo(dx, dy); c.arc(dx, dy, R, a, a + (b === null ? TAU : Math.PI)); c.closePath(); c.fillStyle = hue(v); c.fill(); }
+        c.strokeStyle = '#081d26'; if (b !== null) { c.lineWidth = S * 0.03; c.beginPath(); c.moveTo(dx, dy - R); c.lineTo(dx, dy + R); c.stroke(); }
+        c.lineWidth = S * 0.05; c.beginPath(); c.arc(dx, dy, R, 0, TAU); c.stroke();
+      }
       if (k === 1) { const cost = unlockCost(m.web, id), can = cost <= m.mp; c.font = `800 ${Math.max(14, S * 0.34)}px Gabarito, sans-serif`; c.fillStyle = can ? '#ffe26b' : '#8fb0ae'; c.fillText(cost, x, y + S * 0.52); }
-      else if (k === 2 && !goal && S > 31) { c.fillStyle = shade(col, -0.3); c.font = `700 ${Math.max(13, S * 0.27)}px Gabarito, sans-serif`; c.fillText({ enzyme: 'Enzyme', movement: 'Move', secretion: 'Secrete', attachment: 'Attach', micro: 'Store', plasmid: 'Plasmid' }[t.part.type], x, y); }
+      else if (k === 2 && !goal && S > 31) { c.fillStyle = shade(col, -0.3); c.font = `700 ${Math.max(13, S * 0.27)}px Gabarito, sans-serif`; c.fillText({ enzyme: 'Enzyme', movement: 'Move', secretion: 'Secrete', attachment: 'Attach', micro: 'Store', plasmid: 'Plasmid', antenna: 'Pigment' }[t.part.type], x, y); }
     }
     for (const [id, col] of [[this.over, 'rgba(240,249,238,.55)'], [this.tile, '#f0f9ee']]) if (id) { const [q0, r0] = id.split(',').map(Number), [x, y] = this.pos({ q: q0, r: r0 }); hexa(x, y, S * 0.97); c.strokeStyle = col; c.lineWidth = 3.5; c.stroke(); }
     if (!m.web.goal) return; // older webs: where the goal lies, when it is off screen

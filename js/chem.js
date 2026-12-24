@@ -3,7 +3,7 @@
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
 import { clamp } from './util.js';
 
-export const EL = ['C', 'H', 'N', 'O', 'S'];
+export const EL = ['C', 'H', 'N', 'O', 'S', 'Fe'];
 
 // The first six are the design table (ammonia corrected to NH3: 1.16 MJ is three N-H bonds).
 // The rest use the same bond-energy bookkeeping and exist so early-Earth metabolisms are possible.
@@ -30,10 +30,19 @@ export const CHEM = [
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
   { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: '#808000', col: '#cb8b2a' },
+  // Iron as it sits in water. Ferrous iron dissolves wherever there is no oxygen, as the Archean sea was full of it; ferric iron is rust,
+  // grains of ferrihydrite a few nanometres across, which settle (solid: a cell takes in only what its surface can dissolve). The sea's
+  // store tops up ferrous iron quickly while it has some (planet.js), and rust settles out of the water in half an hour. Both are
+  // written as hydroxides, as sulfate and nitrate are written as acids, so that they balance with water alone. Fe(OH)₂'s bonds are its
+  // heat of formation from the atoms. Rust's are set by how readily it takes an electron: from hydrogen, at 0.34 V, as ferrihydrite
+  // does at pH 7 beside millimolar Fe²⁺. So rusting iron with oxygen earns about one ATP an iron, and fixing carbon with ferrous iron's
+  // electrons is 0.3 V uphill, which light must pay. Iron is also in nearly every complex that moves electrons (ironOf, cell.js).
+  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, since: 17, renew: 600, look: '#8fd17a', col: '#8bcb2a' },
+  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, since: 17, solid: 1, renew: 1800, look: '#b7410e', col: '#fa6a0a' },
   // Unlimited: the cell sits in it.
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#12f3ba' },
 ];
-export const NF = 13; // number of limited compounds: these have a field in the world and a store in the cell
+export const NF = 15; // number of limited compounds: these have a field in the world and a store in the cell
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
@@ -44,7 +53,7 @@ export const QUANTUM = 0.25 / ATP_PER_MJ;
 // formula gives: S/R = (3/2) ln M + ln(1 / (n Λ³)) + 5/2, with n molecules to the cubic metre (here 1 mol/L) and Λ = h / √(2π u k T) the
 // quantum wavelength of a molecule of one atomic mass unit. Water is free: the cell sits in it, so it counts for nothing. Water hems in
 // small gases more than this allows, so reactions that give off hydrogen or carbon dioxide gain about twice what they would.
-const MASS = { C: 12.011, H: 1.008, N: 14.007, O: 15.999, S: 32.06 };
+const MASS = { C: 12.011, H: 1.008, N: 14.007, O: 15.999, S: 32.06, Fe: 55.845 };
 const PLANCK = 6.62607015e-34, BOLTZMANN = 1.380649e-23, UNIT = 1.66053907e-27, PER_M3 = 6.02214076e26; // the last: molecules in a cubic metre at 1 mol/L
 const GAS = 8.314462618e-6; // R, in MJ/(mol K)
 export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
@@ -91,6 +100,14 @@ const KNOWN = {
   'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
   'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
   'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
+  'fe2+h2o+o2>fe3': ['Iron oxidase', 'Gallionella'],
+  'co2+fe2+h2o>fe3+glc': ['Photoferrotroph photosystem', 'Rhodobacter ferrooxidans'],
+  'fe3+h2>fe2+h2o': ['Iron-reducing hydrogenase', 'Pyrobaculum islandicum'],
+  'ace+fe3>co2+fe2+h2o': ['Iron respiratory chain', 'Geobacter'],
+  'fe3+glc>co2+fe2+h2o': ['Glucose–rust respiratory chain', 'Rhodoferax ferrireducens'],
+  'fe2+h2o+no3>fe3+n2': ['Nitrate-dependent iron oxidase', 'Acidovorax'],
+  'fe3+nh3>fe2+h2o+n2': ['Feammox complex', 'Acidimicrobium A6'],
+  'ch4+fe3>co2+fe2+h2o': ['Iron-dependent methane oxidase', 'Methanoperedens'],
 };
 // Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change]
 const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
@@ -130,8 +147,8 @@ function balance(set, maybe = -1) {
   return null;
 }
 
-const VALUE = { glc: 9, fa: 8.5, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
+const VALUE = { glc: 9, fa: 8.5, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, fe3: 2.2, ch4: 2, h2s: 1.8, fe2: 1.5, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
+const ROOT = { fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen', fe2: 'iron', fe3: 'rust' };
 
 // Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3 and sulfur -2, as in amines
 // and thiols, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
@@ -146,6 +163,9 @@ const OX = CHEM.map(c => {
 // How many elements change oxidation state between the two sides
 const charge = (l, e) => l.reduce((t, [i, n]) => t + n * (CHEM[i].a[e] || 0) * (OX[i][e] || 0), 0);
 const redox = (re, pr) => EL.filter(e => Math.abs(charge(pr, e) - charge(re, e)) > 1e-9).length;
+// Whether a reaction moves electrons from one compound to another, as every respiration and photosynthesis does and a fermentation
+// that only rearranges sugar into acetate does not
+export const movesElectrons = r => redox(r.re, r.pr) > 0;
 
 // Where an element sits when it is not the one that changes: hydrogen and oxygen in water, nitrogen and sulfur in ammonia and sulfide,
 // at the states the rule above gives them beside carbon. Moving an element at its carrier's state moves no electrons.
@@ -237,10 +257,10 @@ function makeReaction(set, q, dir, rules) {
   const mainP = pr[0][0];
   let name = known && known[0];
   if (!name) {
-    const donor = lim(re).find(x => !['no3', 'so4', 'o2'].includes(CHEM[x[0]].id)) || re[0];
+    const donor = lim(re).find(x => !['no3', 'so4', 'o2', 'fe3'].includes(CHEM[x[0]].id)) || re[0];
     const R = ROOT[CHEM[donor[0]].id], P = ROOT[CHEM[mainP].id];
     if (has(re, 'o2')) name = R + ' oxidase';
-    else if (['no3', 'so4'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : 'sulfate') + ' oxidoreductase';
+    else if (['no3', 'so4', 'fe3'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : has(re, 'so4') ? 'sulfate' : 'rust') + ' oxidoreductase';
     else if (has(re, 'h2')) name = R + '–' + P + ' reductase';
     else if (has(pr, 'h2')) name = R + ' dehydrogenase';
     else if (lim(re).length === 1 && lim(pr).length > 1) name = R + ' lyase';
@@ -281,10 +301,10 @@ const oneJob = rules => {
   rec(0, []);
   return out.concat(byHand(rules));
 };
-export const REACTIONS = oneJob(14);
-// The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), and from
-// before fatty acids (rules 13), which webs grown then still draw from
-const BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13) };
+export const REACTIONS = oneJob(17);
+// The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
+// before fatty acids (rules 13), and from before iron (rules 14 to 16), which webs grown then still draw from
+const NO_IRON = oneJob(16), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: NO_IRON, 15: NO_IRON, 16: NO_IRON };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2 && !CHEM[i].since).concat(IX.h2), n = order.length; // this order decides which web a seed grows
@@ -298,7 +318,7 @@ export const PAST_REACTIONS = (() => {
   rec(0, []);
   return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], NO_IRON, REACTIONS).map(r => [r.key, r]));
 // Glucose that makes one fatty acid, as every cell can for its membrane: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 // The reactions a web grown by these rules draws from; the current ones if none are given

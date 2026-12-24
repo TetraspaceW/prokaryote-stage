@@ -90,6 +90,13 @@ export function drawInner(c, p) {
     c.fillStyle = shade(col, 0.1); c.beginPath(); for (let k = 0; k < 26 * r * 5; k++) { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.74; dot(c, Math.cos(a) * d, Math.sin(a) * d, 0.021); } c.fill();
     c.strokeStyle = shade(col, 0.45); c.globalAlpha = 0.5; c.lineWidth = 0.012; for (let k = 0; k < 6; k += 2) line(c, 0, 0, ...pt(k, r * 0.94)); c.globalAlpha = 1;
   } else if (p.type === 'plasmid') ring(c, 0, 0, r * 0.82, 5, r * 0.2, col, 0.05);
+  else if (p.type === 'antenna') { // rods of pigment discs fanning out from a core on a patch of membrane, like a phycobilisome
+    const y0 = r * 0.42, d = r * 0.14, n = 3 + Math.round(p.size), tilt = (g() - 0.5) * 0.3; // drawn within its radius, which keeps bodies apart
+    c.lineCap = 'round'; for (const [cl, w] of [[shade(col, -0.75), 0.075], [shade(col, -0.3), 0.04]]) { c.strokeStyle = cl; c.lineWidth = w; line(c, -r * 0.75, y0 + d, r * 0.75, y0 + d); }
+    const disc = (x, y, k) => { c.fillStyle = shade(col, -0.75); c.beginPath(); dot(c, x, y, d * 1.12); c.fill(); c.fillStyle = shade(col, k); c.beginPath(); dot(c, x, y, d * 0.8); c.fill(); };
+    for (let j = 0; j < 3; j++) disc((j - 1) * d * 1.7, y0 - d * 0.2, -0.25);
+    for (let k = 0; k < n; k++) { const a = Math.PI * (1.1 + 0.8 * k / (n - 1)) + tilt, ca = Math.cos(a), sa = Math.sin(a); for (let j = 1; j <= 3; j++) disc(ca * (d * 1.2 + j * d * 1.6), y0 - d * 0.2 + sa * (d * 1.2 + j * d * 1.6), -0.15 + j * 0.15); }
+  }
   else if (p.type === 'virus') { c.save(); c.translate(r * 0.45, 0); drawVirion(c, p, r * 0.42); c.restore(); }
 }
 // A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x. Drawn, legs to
