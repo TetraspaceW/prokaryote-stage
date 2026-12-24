@@ -29,7 +29,7 @@ export const BIOMES = [
   B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003 },
     { food: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
   B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006 },
-    { food: 0.7, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
+    { food: 0.6, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
   B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004 },
     { food: 0.6, vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
   B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008 },
