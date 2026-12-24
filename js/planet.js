@@ -21,7 +21,7 @@ export const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is
 export const AIR_BUF = { co2: 150, o2: 3600, nh3: 120, ch4: 450, h2s: 600, n2: 1800, h2: 300 }; // seconds for what life put into the air to fade
 const KX = 1 / 60, AIR = 1; // gases to and from the air, in open water; air for each biome's water
 const BURNT = 0.02; // how fast oxygen burns what is reduced, by both concentrations
-export const IRON = { start: 0.2, volc: 2e-5 }; // iron in the Archean sea and reduced gas in its air, as oxygen it could burn: at the start, and the most there is again; and what volcanoes add each second
+export const IRON = { start: 0.04, volc: 3e-6 }; // iron in the Archean sea and reduced gas in its air, as oxygen it could burn: at the start, and the most there is again; and what volcanoes add each second
 const RUST = 0.2; // how fast it burns oxygen in water, while there is plenty, each second
 const BURNS = [[IX.h2s, 2, IX.so4], [IX.ch4, 2, IX.co2], [IX.h2, 0.5, -1]]; // what is reduced, the oxygen it takes, what it becomes
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
