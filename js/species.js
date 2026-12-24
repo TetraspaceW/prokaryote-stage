@@ -79,9 +79,10 @@ export function newSpecies(rng, at, ring, home, worth) {
 }
 
 // A generation of selection on one species. Returns a sentence when something visible changed.
-export function mutate(sp, rng, at, ring, worth) {
+// tries: mutations to choose from. Few cells come up with few.
+export function mutate(sp, rng, at, ring, worth, tries = 14) {
   let best = null, bs = worth(sp.g), how = '';
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < tries; i++) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is as likely as losing one

@@ -60,7 +60,7 @@ export class Game {
 
   // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
   rebirth() {
-    const w = this.world, p = w.player, k = this.kin.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    const w = this.world, p = w.player, k = this.kin.sort((a, b) => !!a.load - !!b.load || Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     this.deaths++;
     if (k) { for (const l of ['cells', 'away']) w[l] = w[l].filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
     this.spawn(this.lastBirth || this.startSpot()); return 'spore';
@@ -81,7 +81,7 @@ export class Game {
   closeEditor() {
     this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
-    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); p.gAA = p.gGlc = p.grow = 0; // only the cell that was edited comes out refreshed
+    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); p.gAA = p.gGlc = p.grow = 0; p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
     for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); c.gAA = Math.min(c.gAA, ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, ph.cost.glc * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
     for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
   }
@@ -123,9 +123,9 @@ export class Game {
     return {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
-      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
+      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
-      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
+      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
     };
   }
   static load(d) {
@@ -139,13 +139,13 @@ export class Game {
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
     if (!old) for (const l of d.life) { // kept by region in older saves: then the last one visited speaks for its biome
       const k = l.k in BIOME ? l.k : w.land.site(...l.k.split(',').map(Number)).b.id;
-      w.life.set(k, biota({ ring: l.ring, sel: l.sel, list: l.list.map(s => dress({ pop: 12, ...s, home: { ...s.home, k }, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+      w.life.set(k, biota({ ring: l.ring, sel: l.sel, strains: l.strains || [], list: l.list.map(s => dress({ pop: 12, ...s, home: { ...s.home, k }, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     }
     setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));
     if (d.chem) w.restore(d.chem);
     w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
     const c = m.spawn(at || m.startSpot(), true);
-    if (d.p) { if (at) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; }
+    if (d.p) { if (at) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; c.load = d.p.load || null; }
     m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;
     return m;
   }

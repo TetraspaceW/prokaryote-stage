@@ -1,0 +1,110 @@
+// Viruses. To this game a virus is a macromolecular complex like any other, with a size, a cost and water it likes, that
+// happens to be outside a cell. It fits one kind of complex on a cell's surface, and a cell without that is safe from it.
+// Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
+import { TAU, clamp } from './util.js';
+import { fit, brownian, AA, GLC } from './cell.js';
+import { makePart, socket } from './parts.js';
+
+const HALFLIFE = 40; // seconds a loose virus lasts in water it likes, before it falls apart
+const DOCKING = 1.5; // seconds from touching a cell to being inside
+const STRAINS = 3, SOWN = 25, DRIFTERS = 0.5; // kinds in a biome to begin with, how many of each a window holds, and the chance that a new kind drifts in each generation
+const DRIFT = 0.04; // the chance that a burst is of a changed kind
+const costOf = p => ({ aa: 2.2 * p.size, glc: 0.35 * p.size }); // as for complexes in a cell: see express
+
+const sockets = g => [...new Set(g.items.map(i => socket(i.p)).filter(Boolean))];
+export const infects = (p, g) => g.items.some(i => socket(i.p) === p.on);
+const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a thick wall is hard to get through
+
+// A kind of virus made for a species, or one changed a little
+const kindFor = (r, g, at, ring) => makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: r.pick(sockets(g)) }, r);
+const changed = (r, p, g) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), on: r() < 0.5 ? r.pick(sockets(g)) : p.on }, r);
+
+const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU });
+const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
+// A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
+function arrive(w, r, l, k) {
+  const hosts = l.list.map(s => [s.g, s.pop + 0.1, s.home]), kin = w ? w.cells.filter(c => c.sp.kin && w.land.regionAt(c.x, c.y).b.id === k) : [];
+  if (kin.length) { const c = r.pick(kin); hosts.push([c.sp.g, kin.length / Math.max(0.08, w.share[k] || 0), { T: w.T(c.x, c.y), pH: w.pH(c.x, c.y) }]); }
+  const [g, , at] = r.weighted(hosts, h => h[1]); l.strains.push({ p: kindFor(r, g, at, l.ring), k, pop: SOWN });
+}
+
+export const settleViruses = (r, l, k) => { for (let i = 0; i < STRAINS; i++) arrive(null, r, l, k); };
+// Those of a stretch of water that has just come into sight
+export function furnishViruses(w, box, part) { for (const k in w.share) for (const s of w.life.get(k).strains) sow(w, s, s.pop * w.share[k] * part, box); }
+
+// How exposed a genome is to a biome's viruses
+export const exposure = (l, g) => Math.min(3, l.strains.reduce((s, q) => s + q.pop * grip(q.p, g), 0) / 40);
+
+// Between generations: how common each kind has become, and which have died out
+export function countViruses(w) {
+  const n = new Map(), count = s => n.set(s, (n.get(s) || 0) + 1);
+  for (const v of w.virions) count(v.s); for (const c of w.player ? w.cells.concat(w.player) : w.cells) if (c.load) count(c.load.s);
+  for (const k in w.share) {
+    const l = w.life.get(k); if (!l) continue;
+    for (const s of l.strains) s.pop = s.pop * (1 - Math.min(1, w.share[k])) + (n.get(s) || 0);
+    l.strains = l.strains.filter(s => s.pop >= 1 || n.has(s));
+    if (l.list.length && w.rng() < DRIFTERS) { arrive(w, w.rng, l, k); sow(w, l.strains[l.strains.length - 1], SOWN * w.share[k], w.window()); }
+  }
+}
+
+// What a cell still has of its own body, and what its viruses hold
+export const bodyLeft = c => { const { aa, glc } = c.sp.ph.cost, q = c.load; return q ? { aa: aa - q.aa, glc: glc - q.glc } : { aa, glc }; };
+
+// The takeover. An infected cell copies the virus instead of itself, as fast as it would have copied itself, paying the same
+// ATP: first out of what it was saving, then out of its own body, of which it can lose half.
+export function replicate(c, env, dt) {
+  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.glc; q.t += dt;
+  const work = Math.min((ph.cost.aa + ph.cost.glc) / 45 * fit(p, env.T, env.pH) * dt, c.atp / 0.55), f = work / whole; let ok = 1;
+  const pools = i => { const need = f * (i === AA ? one.aa : one.glc), k = i === AA ? 'aa' : 'glc', g = i === AA ? 'gAA' : 'gGlc', body = Math.max(0, ph.cost[k] * 0.5 - q[k]); return { need, k, g, body, have: c.st[i] + c[g] + body }; };
+  const A = pools(AA), G = pools(GLC); for (const o of [A, G]) if (o.need > 0) ok = Math.min(ok, o.have / o.need);
+  for (const [i, o] of [[AA, A], [GLC, G]]) { let n = o.need * ok; const a = Math.min(n, c.st[i]); c.st[i] -= a; n -= a; const b = Math.min(n, c[o.g]); c[o.g] -= b; q[o.k] += n - b; }
+  q.n += f * ok; c.atp -= work * ok * 0.55; c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
+  if (q.t > p.hold || (ok < 1 && q.n >= 1)) { c.hp = -99; c.why = 'burst by a virus'; } // past mending
+}
+
+// A cell comes apart: finished viruses go free, half-built ones go back to being food. Returns what the rest of the body holds.
+export function release(w, c) {
+  const left = bodyLeft(c), q = c.load; if (!q) return left;
+  const n = Math.floor(q.n), one = costOf(q.s.p); let s = q.s;
+  if (n && c.why === 'burst by a virus' && w.rng() < DRIFT) { s = { p: changed(w.rng, s.p, c.sp.g), k: s.k, pop: 0 }; const l = w.life.get(s.k); if (l) l.strains.push(s); else s = q.s; if (s !== q.s) { const d = costOf(s.p); left.aa += n * (one.aa - d.aa); left.glc += n * (one.glc - d.glc); } }
+  for (let i = 0; i < n; i++) { const a = w.rng() * TAU, d = w.rng() * 0.6 + 0.2; add(w, s, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d); }
+  left.aa += (q.n - n) * one.aa; left.glc += (q.n - n) * one.glc; c.load = null;
+  return left;
+}
+
+// How far a point is from the surface of a cell, and which way out
+function surface(c, x, y) {
+  const { sh, radius } = c.sp.ph, l = sh.l / 2 * (1 + c.grow * 0.8), cs = Math.cos(c.dir), sn = Math.sin(c.dir), t = clamp((x - c.x) * cs + (y - c.y) * sn, -l, l), dx = x - c.x - cs * t, dy = y - c.y - sn * t, d = Math.hypot(dx, dy) || 1e-3;
+  return { gap: d - radius - 0.1, nx: dx / d, ny: dy / d };
+}
+
+export function stepViruses(w, dt) {
+  const [X, Y, W, H] = w.window(), keep = [], norm = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+  const crumble = v => { const one = costOf(v.s.p); w.add(AA, v.x, v.y, one.aa); w.add(GLC, v.x, v.y, one.glc); };
+  for (const v of w.virions) {
+    const p = v.s.p;
+    if (v.c) { // on its way in
+      const c = v.c, q = v.at; if (c.dead) v.c = null;
+      else {
+        const cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.x = c.x + q[0] * cs - q[1] * sn; v.y = c.y + q[0] * sn + q[1] * cs; v.a = q[2] + c.dir; v.t += dt;
+        if (v.t < DOCKING) { keep.push(v); continue; }
+        if (!c.load) { c.load = { s: v.s, n: 1, t: 0, aa: 0, glc: 0 }; if (c === w.player) w.say('caught', c.x, c.y); continue; }
+        v.c = null;
+      }
+    }
+    const T = w.T(v.x, v.y), good = fit(p, T, w.pH(v.x, v.y)); // water it dislikes breaks it up, as it would any complex
+    if (Math.random() < 1 - Math.pow(0.5, dt / HALFLIFE * (1 + 6 * (1 - good)))) { crumble(v); continue; }
+    const [u, q] = w.flow(v.x, v.y), k = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size) * dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
+    // the water goes on past the window: as many drift in as drift out
+    if (!w.inside(v.x, v.y)) { v.x = X + ((v.x - X) % W + W) % W; v.y = Y + ((v.y - Y) % H + H) % H; if (w.land.regionAt(v.x, v.y).b.id !== v.s.k) continue; }
+    for (const s of w.solidsNear(v.x, v.y)) { const dx = v.x - s.x, dy = v.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { v.x = s.x + dx / d * s.r; v.y = s.y + dy / d * s.r; } }
+    for (const c of w.near(v.x, v.y, 3)) {
+      if (c.dead) continue; const o = surface(c, v.x, v.y); if (o.gap > 0) continue;
+      v.x -= o.nx * o.gap; v.y -= o.ny * o.gap;
+      if (c.load || Math.random() > grip(p, c.sp.g) * good * (c.shield > 0 ? 0.1 : 1)) continue; // slime hides the surface
+      const dx = v.x - c.x, dy = v.y - c.y, cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.c = c; v.t = 0; v.at = [dx * cs + dy * sn, dy * cs - dx * sn, Math.atan2(o.ny, o.nx) - c.dir]; break;
+    }
+    keep.push(v);
+  }
+  w.virions = keep;
+}

@@ -3,6 +3,7 @@ import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
 import { WALLS, TYPES, rxOf, energyOf } from './parts.js';
 import { sunlit, heated, lit } from './biomes.js';
+import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
 // What a cell builds from: amino acids, glucose, and fatty acids for its membrane
@@ -269,8 +270,6 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
-const WEAR = 0.1 / 60, FRAY = 0.3; // share of its body a cell replaces each second, and the damage each second when it cannot
-
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
 export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
@@ -311,15 +310,13 @@ export function live(c, env, dt, o = {}) {
   }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
-  // protein and wall wear out and are replaced; the old goes back into the water
-  let bare = 0;
-  for (const i of [AA, GLC]) { const need = (i === AA ? ph.cost.aa : ph.cost.glc) * WEAR * dt, put = Math.min(st[i], need); st[i] -= put; env.give(i, put); bare = Math.max(bare, 1 - put / need); }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
-  if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
+  if (c.load) replicate(c, env, dt); // a virus has taken over
+  else if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
     const rate = dt / 45;
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
@@ -331,7 +328,6 @@ export function live(c, env, dt, o = {}) {
   let hurt = 0;
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
   if (c.comfort < 0.16) { hurt += (0.16 - c.comfort) * 55; c.why = 'denatured by the water'; }
-  if (bare > 0.01) { hurt += FRAY * bare; if (c.atp > 0) c.why = 'worn out'; }
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {

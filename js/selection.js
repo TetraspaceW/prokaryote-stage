@@ -5,13 +5,13 @@ import { clamp } from './util.js';
 import { appraise } from './species.js';
 import { swimSpeed } from './cell.js';
 
-export const TRAITS = ['base', 'formula', 'energy', 'fit', 'speed', 'toxin', 'slime', 'grip', 'stores', 'wall', 'threat', 'size'];
+export const TRAITS = ['base', 'formula', 'energy', 'fit', 'speed', 'toxin', 'slime', 'grip', 'stores', 'wall', 'threat', 'size', 'virus'];
 const N = TRAITS.length, FADE = 0.85; // old generations count for less, since the pool they lived in is gone
 
-// threat: how hard the toxins around would bite this wall
-export function traits(g, at, threat) {
+// threat: how hard the toxins around would bite this wall. exposed: how many viruses around fit it
+export function traits(g, at, threat, exposed) {
   const a = appraise(g, at), ph = a.ph, tox = ph.sec.filter(s => s.p.agent !== 'slime').reduce((s, q) => s + q.power, 0), slime = ph.sec.filter(s => s.p.agent === 'slime').reduce((s, q) => s + q.power, 0);
-  return [1, 60 / Math.max(45, a.t), clamp(a.atp / ph.keepUp, -1, 3) / 2, a.fit, swimSpeed(ph, at) / 15, Math.min(tox, 4) / 1.5, Math.min(slime, 4) / 1.5, Math.min(ph.grip, 4) / 1.5, Math.min(3, ph.M.reduce((s, v) => s + v, 0) / 50), g.wall.nm / 25, threat, ph.V / 2];
+  return [1, 60 / Math.max(45, a.t), clamp(a.atp / ph.keepUp, -1, 3) / 2, a.fit, swimSpeed(ph, at) / 15, Math.min(tox, 4) / 1.5, Math.min(slime, 4) / 1.5, Math.min(ph.grip, 4) / 1.5, Math.min(3, ph.M.reduce((s, v) => s + v, 0) / 50), g.wall.nm / 25, threat, ph.V / 2, exposed];
 }
 
 // Bayesian ridge regression. Without evidence every gradient stays near its prior, and how unsure it is stays known.
@@ -35,7 +35,7 @@ export class Selection {
   constructor(d) {
     this.grow = new Gradient(TRAITS.map(t => +(t === 'formula')), 0.25); this.die = new Gradient(TRAITS.map(t => (t === 'base' ? 0.07 : 0)), 0.08);
     this.waited = this.births = 0;
-    if (d) { [this.waited, this.births] = d.w; [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m; }
+    if (d && d.m[1].length === N) { [this.waited, this.births] = d.w; [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m; }
   }
   // seen: [{ x: traits, did: { t, tg, up, dead } }], in minutes lived, minutes spent growing, copies made and deaths
   learn(seen, waited, births) {
