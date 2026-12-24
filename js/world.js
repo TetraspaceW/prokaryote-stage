@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, BUILD_ATP, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, WALLS } from './parts.js';
@@ -509,7 +509,7 @@ export class World {
     const better = v - c.mem;
     // Motors run on spare energy, as real ones slow when the cell's charge runs down: not at all at the store that
     // building needs, at full cruise with twice that. Their work goes as thrust squared, so half speed costs a quarter
-    c.thrust = ph.F ? 0.75 * clamp((c.atp / ph.atpCap - BUILD_ATP) / BUILD_ATP, 0, 1) : 0.5;
+    c.thrust = ph.F ? 0.75 * clamp((c.atp / ph.atpCap - GROWS) / GROWS, 0, 1) : 0.5;
     if (rnd() < dt * (better > 0.004 ? 0.18 : better < -0.004 ? 1.5 : 0.6)) c.want = c.dir + (rnd() - 0.5) * 3.8;
     if (c.touch !== undefined && rnd() < 0.3) { c.want += Math.PI * (0.6 + rnd() * 0.8); }
     c.touch = undefined;

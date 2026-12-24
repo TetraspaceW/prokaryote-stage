@@ -6,31 +6,38 @@ import { makePart, WALLS } from './parts.js';
 import { express, fit, comfort, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
-// transporters and the water allow. Like wild cells, it swims on spare energy: if that is short, it stays put.
+// transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
 // t: seconds to copy itself.
 export function appraise(g, at) {
-  const ph = express(g), go = run(ph, at, cruise(ph, at), cruiseCost(ph, at));
-  if (!ph.F) return go;
-  const stay = run(ph, at, 0, 0); return stay.t < go.t || (stay.t === go.t && stay.atp >= go.atp) ? stay : go;
-}
-function run(ph, at, v, work) {
-  const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
-  const spare = supply[GLC] * 0.35; // glucose held back for building
-  let atp = -ph.keepUp - work;
+  const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
-  for (const e of order) {
-    const rx = e.rx, buy = e.E > 0 && !byLight(e.p); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-    if (e.E > 0) k *= buy ? (e.wanted ? 1 : 0) : lit(rx, at.light, e.E);
-    for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
-    for (const [i, n] of rx.reL) supply[i] -= k * n;
-    for (const [i, n] of rx.prL) supply[i] += k * n;
-    atp += k * (buy ? -e.price : e.atp);
-  }
-  // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
-  const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
-  const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
-  const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
-  return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
+  const buys = e => e.E > 0 && !byLight(e.p);
+  // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
+  const run = (drew, f, work) => {
+    const supply = drew.slice(), spare = supply[GLC] * 0.35; // glucose held back for building
+    let atp = -ph.keepUp - work;
+    for (const e of order) {
+      const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
+      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : lit(rx, at.light, e.E);
+      for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
+      for (const [i, n] of rx.reL) supply[i] -= k * n;
+      for (const [i, n] of rx.prL) supply[i] += k * n;
+      atp += k * (buy ? -e.price : e.atp);
+    }
+    // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
+    const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
+    const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
+    const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
+    return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
+  };
+  // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
+  // pays, and its paid complexes settle where what they make and the ATP it builds with run out together. Judged flat out
+  // regardless, either once sank any cell that could not afford it. Of every such way to live, the one that copies it soonest.
+  const ways = ph.F ? [[cruise(ph, at), cruiseCost(ph, at)], [0, 0]] : [[cruise(ph, at), 0]];
+  const paces = ph.enz.some(e => buys(e) && e.wanted) ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => k / 8) : [0];
+  let best = null;
+  for (const [v, work] of ways) { const drew = drawn(v); for (const f of paces) { const r = run(drew, f, work); if (!best || r.t < best.t || (r.t === best.t && r.atp > best.atp)) best = r; } }
+  return best;
 }
 
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
