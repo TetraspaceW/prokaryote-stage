@@ -146,7 +146,8 @@ export class Editor {
     const at = W.player ? W.land.regionAt(W.player.x, W.player.y).b.id : null, life = at && W.life.get(at), seen = new Map();
     for (const v of W.virions) seen.set(v.s, (seen.get(v.s) || 0) + 1); for (const c of W.cells) if (c.load) seen.set(c.load.s, (seen.get(c.load.s) || 0) + 1);
     const vir = life ? life.strains.filter(s => seen.get(s)).sort((a, b) => seen.get(b) - seen.get(a)).slice(0, 6) : [];
-    const viruses = vir.length ? `<h3>Viruses here</h3><ul class="news">${vir.map(s => `<li>${seen.get(s)} that fit ${esc(socketName(s.p.on).toLowerCase())}${infects(s.p, m.g) ? ' <span class="poor">Your cell has one.</span>' : ''}</li>`).join('')}</ul>` : '';
+    const whose = s => { if (infects(s.p, m.g)) return 'your'; const o = life.list.find(q => infects(s.p, q.g)); return o ? `${esc(o.name)}'s` : 'a lost'; }; // each fits one lineage's version
+    const viruses = vir.length ? `<h3>Viruses here</h3><ul class="news">${vir.map(s => `<li>${seen.get(s)} that fit ${whose(s)} ${esc(socketName(s.p.on).toLowerCase())}${infects(s.p, m.g) ? ' <span class="poor">They can get into your cell.</span>' : ''}</li>`).join('')}</ul>` : '';
     return `${this.placeHtml()}${viruses}<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li><i>${esc(x.sp)}</i> ${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
   }
   click(e) {

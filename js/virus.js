@@ -11,6 +11,9 @@ import { makePart, socket } from './parts.js';
 // Sunlight breaks them up some 25 times as fast, but its ultraviolet is gone within the top few metres, so this goes as light cubed
 const HALFLIFE = 200, SUN = 24;
 const DOCKING = 1.5; // seconds from touching a cell to being inside
+// A cell here is built of far fewer, bigger pieces than a real one, so a burst gives 5 to 10 viruses where a real one gives 25 to 50
+// or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
+const STANDS = 5;
 const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, how many of a new kind a window holds when it turns up, and new kinds each generation.
 // A new kind starts as a few: it spreads only where enough cells it fits live close together
 const DRIFT = 0.04; // the chance that a burst is of a changed kind
@@ -27,7 +30,7 @@ const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makeP
 const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g)).p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
 const changed = (r, p, g, list) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...retarget(r, p, g, list) }, r);
 
-const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU });
+const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS });
 const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
 // A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
 function arrive(w, r, l, k) {
@@ -89,7 +92,7 @@ function surface(c, x, y) {
 
 export function stepViruses(w, dt) {
   const [X, Y, W, H] = w.window(), keep = [], norm = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
-  const crumble = v => { const one = costOf(v.s.p); w.add(AA, v.x, v.y, one.aa); w.add(GLC, v.x, v.y, one.glc); };
+  const crumble = (v, k) => { const one = costOf(v.s.p); w.add(AA, v.x, v.y, one.aa * k / STANDS); w.add(GLC, v.x, v.y, one.glc * k / STANDS); }; // k of the real ones it stands for
   for (const v of w.virions) {
     const p = v.s.p;
     if (v.c) { // on its way in
@@ -97,12 +100,13 @@ export function stepViruses(w, dt) {
       else {
         const cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.x = c.x + q[0] * cs - q[1] * sn; v.y = c.y + q[0] * sn + q[1] * cs; v.a = q[2] + c.dir; v.t += dt;
         if (v.t < DOCKING) { keep.push(v); continue; }
-        if (!c.load) { c.load = { s: v.s, n: 1, t: 0, aa: 0, glc: 0 }; if (c === w.player) w.say('caught', c.x, c.y); continue; }
+        if (!c.load) { c.load = { s: v.s, n: v.n / STANDS, t: 0, aa: 0, glc: 0 }; if (c === w.player) w.say('caught', c.x, c.y); continue; }
         v.c = null;
       }
     }
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
-    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); if (Math.random() < 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3))) { crumble(v); continue; } v.lag = 0; }
+    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); const odds = 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3)); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
+      v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.D * Math.sqrt(dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
     // the water goes on past the window: as many drift in as drift out
     if (!w.inside(v.x, v.y)) { v.x = X + ((v.x - X) % W + W) % W; v.y = Y + ((v.y - Y) % H + H) % H; if (w.land.regionAt(v.x, v.y).b.id !== v.s.k) continue; }
