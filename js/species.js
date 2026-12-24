@@ -2,8 +2,8 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost, swimSpeed } from './cell.js';
+import { makePart, WALLS, TYPES } from './parts.js';
+import { express, fit, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost, swimSpeed, share } from './cell.js';
 
 // Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow, swimming whenever it can, as wild cells do.
@@ -11,14 +11,14 @@ export function appraise(g, at) {
   const ph = express(g), v = cruise(ph, at), swim = cruiseCost(ph, at), bonus = 1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0);
   const drawn = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
-  const buys = e => e.E > 0 && !byLight(e.p);
+  const buys = e => e.E > 0 && !byLight(e.p), pool = share(ph, at.light, p => fit(p, at.T, at.pH));
   // The steady state with the complexes paid with ATP at pace f of their best
   const run = f => {
     const supply = drawn.slice(), spare = supply[GLC] * 0.35; // glucose held back for building
     let atp = -ph.keepUp - swim;
     for (const e of order) {
       const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : lit(rx, at.light, e.E);
+      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : e.p.rc ? pool : lit(rx, at.light, e.E);
       for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
       for (const [i, n] of rx.reL) supply[i] -= k * n;
       for (const [i, n] of rx.prL) supply[i] += k * n;
@@ -38,7 +38,7 @@ export function appraise(g, at) {
   return best;
 }
 
-const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
+const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
 
 // How far a reaction could go in this water, judged at its temperature, which a complex made here would be near
 const usable = (r, at) => {
@@ -47,8 +47,10 @@ const usable = (r, at) => {
   return ok;
 };
 
+// at.rules: the rules of the game the species lives in. From 17 they make its complexes paid with light reaction centres (makePart);
+// before, wild complexes were made without them, and still are, so older games go on as they did
 function randomPart(rng, at, ring, type, rx) {
-  const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
+  const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4, rules: at.rules >= 17 ? at.rules : undefined };
   if (type === 'enzyme') {
     const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline
@@ -69,6 +71,7 @@ function randomGenome(rng, at, ring) {
   if (rng() < 0.4) add('attachment', null, rng.int(1, 4));
   if (rng() < 0.3) add('micro');
   if (rng() < 0.25) add('plasmid');
+  if (items.some(it => it.p.rc)) add('antenna', null, rng.int(1, 3)); // reaction centres need pigment
   return { items, wall: { type: rng.pick(ring > 2 ? Object.keys(WALLS) : ['peptidoglycan', 'peptidoglycan', 'peptidoglycan', 'glycoprotein']), nm: Math.round(rng.range(6, 46)) }, extra: 0 };
 }
 
@@ -102,7 +105,7 @@ export function mutate(sp, rng, at, ring) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is as likely as losing one
-      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5 }[x]));
+      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'].concat(at.rules >= 17 ? ['antenna'] : []), x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());

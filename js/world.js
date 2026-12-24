@@ -127,7 +127,8 @@ export class World {
   light(x, y) { return this.sample(this.Lg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  // rules: the game's, which decide what wild species' complexes are like
+  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c), rules: this.rules }; }
   // The water a species evolves in: its home's resting water, with the food that welling patches keep standing in it
   homeWater(x, y) { return stocked(this.climate(x, y), this.land.regionAt(x, y).b.food); }
   // The water the window drifts back to follows what life does to the regions it shows, a row at a time, whenever the planet has moved

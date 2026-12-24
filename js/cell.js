@@ -2,7 +2,7 @@
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
 import { WALLS, TYPES, rxOf, energyOf } from './parts.js';
-import { sunlit, heated, lit } from './biomes.js';
+import { sunlit, heated, lit, caught, CORE } from './biomes.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
 // What a cell builds from: amino acids, glucose, and fatty acids for its membrane
@@ -12,11 +12,28 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
 export const byLight = p => p.source === 'light';
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
-// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf)
-export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light, energyOf(p)) : 1);
+// Reaction centres (complexes paid with light from rules 17, p.rc) share what the cell's pigment catches: their own small cores and its
+// antennae. Each gets the same share of what it could use, so none runs faster than its own rate. like(p) says how well a complex
+// works here, pigment included. Complexes paid with light from before carry antennae of their own, and draw on the water alone (lit).
+// extra: a reaction centre not in the cell, shared out as though one were added
+export const share = (ph, light, like = () => 1, extra) => {
+  let need = 0, ant = 0;
+  const add = (p, rate, E, norm) => { const k = rate * like(p); need += k * E / norm; ant += CORE * k; };
+  for (const e of ph.enz) if (e.p.rc && e.E > 0 && byLight(e.p)) add(e.p, e.rate, e.E, e.rx.norm);
+  if (extra && extra.rc && !ph.enz.some(e => e.p === extra)) add(extra, extra.rate * ph.boost, energyOf(extra), rxOf(extra).norm);
+  for (const a of ph.ants) ant += a.ant * like(a.p);
+  return need > 0 ? clamp(caught(light, ant) / need) : 1;
+};
+// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf).
+// ph: the cell, whose pigment a reaction centre shares, with like as for share; without it, a reaction centre has only its own core.
+export const drive = (p, light, ph, like) => {
+  if (!byLight(p)) return 1;
+  if (!p.rc) return lit(rxOf(p), light, energyOf(p));
+  return ph ? share(ph, light, like, p) : lit(rxOf(p), light, energyOf(p)) * CORE;
+};
 export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
-export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light) : 1);
+export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light, ph, q => fit(q, at.T, at.pH)) : 1);
 // The same, as webs judge it while they grow, by each reaction's energy at 25 °C, so that they grow as they always have.
 // hot: as when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) go by.
 export const grown = (p, at, hot) => {
@@ -145,10 +162,10 @@ export function express(g) {
   const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
-  ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
+  ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0; ph.ants = [];
   const use = new Set(BLOCKS), makes = new Set();
   let size = 0, aa = 0;
-  const boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
+  const boost = ph.boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
@@ -165,6 +182,7 @@ export function express(g) {
     else if (p.type === 'attachment') ph.att.push({ p, s: sOf.get(i) });
     else if (p.type === 'micro') { ph.M[p.res] += p.cap; ph.caps[p.res] += p.cap; }
     else if (p.type === 'plasmid') ph.mpBonus += p.mp * Math.pow(0.8, ph.nPlasmid = (ph.nPlasmid || 0) + 1) / 0.8;
+    else if (p.type === 'antenna') ph.ants.push({ p, ant: p.ant * boost }); // pigment for the cell's reaction centres (share)
   });
   ph.mpBonus = Math.round(ph.mpBonus);
   ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
@@ -239,7 +257,7 @@ const mean = (ph, f) => {
   return w ? s / w : 1;
 };
 export const comfort = (ph, T, pH) => mean(ph, p => fit(p, T, pH));
-export const suited = (ph, at) => mean(ph, p => works(p, at));
+export const suited = (ph, at) => mean(ph, p => works(p, at, ph));
 
 export function newCell(sp, x, y, rng = Math.random) {
   const ph = sp.ph, st = new Float64Array(NF);
@@ -293,8 +311,9 @@ export function live(c, env, dt, o = {}) {
   c.comfort = cw ? cf / cw : 1;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
+  const pool = share(ph, env.light, p => fit(p, env.T, env.pH));
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : lit(rx, env.light, e.E);
+    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : e.p.rc ? pool : lit(rx, env.light, e.E);
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }

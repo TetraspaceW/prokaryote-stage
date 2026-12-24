@@ -60,8 +60,8 @@ export class Editor {
     return this.base;
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
-  works(p) { return works(p, this.water().at); }
-  lacks(p) { const { at } = this.water(), d = driven(p) ? drive(p, at.light) : 1; return d < 0.6 && d < fit(p, at.T, at.pH) ? ', too dark' : ''; } // when that is what holds it back most
+  works(p) { return works(p, this.water().at, this.sp.ph); } // a reaction centre shares the draft cell's pigment
+  lacks(p) { const { at } = this.water(), d = driven(p) ? drive(p, at.light, this.sp.ph, q => fit(q, at.T, at.pH)) : 1; return d < 0.6 && d < fit(p, at.T, at.pH) ? ', too dark' : ''; } // when that is what holds it back most
   choose(s) { this.plan = s && s !== this.m.world.land.regionAt(this.m.world.player.x, this.m.world.player.y) ? s : null; this.base = null; this.touch(); this.panel(); this.drawMap(); }
   stats() {
     const m = this.m;
@@ -115,6 +115,7 @@ export class Editor {
     if (p.type === 'secretion') h += `<p class="note">${AGENTS[p.agent].does}</p>`;
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
+    if (p.type === 'antenna') h += `<p class="note">Pigment held in proteins, catching light for the cell's reaction centres. What every antenna catches is pooled and shared among them, and none runs faster than it can. One can light about two reaction centres its size.</p>`;
     if (p.type === 'plasmid') h += `<p class="note">A small ring of DNA, copied along with the nucleoid. The genes it carries still have to be in every copy, so it saves no DNA, but it speeds up evolution. Each further plasmid adds a little less.</p>`;
     const f = this.works(p);
     return h + `<dl class="facts">${facts(p, true).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}</dd></dl>`;
@@ -258,7 +259,7 @@ export class Editor {
       if (k < 2 || goal) { const q = S * (k === 0 ? 1.14 : 0.98); c.globalAlpha = k > 1 ? 0.85 : 1; c.drawImage(this.icon(t.part, q * d), x - q / 2, y - q / 2 - (k === 1 ? S * 0.18 : 0), q, q); c.globalAlpha = 1; }
       if (k < 2 && !goal) { const f = this.works(t.part); c.beginPath(); c.arc(x + S * 0.52, y - S * 0.42, S * 0.12, 0, TAU); c.fillStyle = f > 0.6 ? '#7fdc9a' : f > 0.3 ? '#ffe26b' : '#ff8f86'; c.fill(); c.strokeStyle = '#081d26'; c.lineWidth = S * 0.05; c.stroke(); } // how well it works in the water in question
       if (k === 1) { const cost = unlockCost(m.web, id), can = cost <= m.mp; c.font = `800 ${Math.max(14, S * 0.34)}px Gabarito, sans-serif`; c.fillStyle = can ? '#ffe26b' : '#8fb0ae'; c.fillText(cost, x, y + S * 0.52); }
-      else if (k === 2 && !goal && S > 31) { c.fillStyle = shade(col, -0.3); c.font = `700 ${Math.max(13, S * 0.27)}px Gabarito, sans-serif`; c.fillText({ enzyme: 'Enzyme', movement: 'Move', secretion: 'Secrete', attachment: 'Attach', micro: 'Store', plasmid: 'Plasmid' }[t.part.type], x, y); }
+      else if (k === 2 && !goal && S > 31) { c.fillStyle = shade(col, -0.3); c.font = `700 ${Math.max(13, S * 0.27)}px Gabarito, sans-serif`; c.fillText({ enzyme: 'Enzyme', movement: 'Move', secretion: 'Secrete', attachment: 'Attach', micro: 'Store', plasmid: 'Plasmid', antenna: 'Pigment' }[t.part.type], x, y); }
     }
     for (const [id, col] of [[this.over, 'rgba(240,249,238,.55)'], [this.tile, '#f0f9ee']]) if (id) { const [q0, r0] = id.split(',').map(Number), [x, y] = this.pos({ q: q0, r: r0 }); hexa(x, y, S * 0.97); c.strokeStyle = col; c.lineWidth = 3.5; c.stroke(); }
     if (!m.web.goal) return; // older webs: where the goal lies, when it is off screen
