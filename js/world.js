@@ -379,17 +379,26 @@ export class World {
 
   say(kind, x, y, o = {}) { this.fx.push({ kind, x, y, t: 0, ...o }); if (this.fx.length > 80) this.fx.shift(); }
 
+  // Every secretor is one, doing as much as it would alone. Toxins and enzymes: a shot costs one secretor's, shared among them all, and they
+  // fire that much more often. Slime does not build up by coming more often, so every secretor makes and pays for its share of one capsule
+  price(sec) { const k = AGENTS[sec.p.agent].cost; return sec.p.agent === 'slime' ? Object.fromEntries(Object.entries(k).map(([q, v]) => [q, v * sec.n])) : k; }
   secrete(c, k) {
     const sec = c.sp.ph.sec[k]; if (!sec || c.cd > 0) return false;
-    const A = { cost: Object.fromEntries(Object.entries(AGENTS[sec.p.agent].cost).map(([q, v]) => [q, v * (0.7 + 0.3 * sec.n)])) };
-    if (c.atp < A.cost.atp || c.st[AA] < (A.cost.aa || 0) || c.st[GLC] < (A.cost.glc || 0)) return false;
-    c.atp -= A.cost.atp; c.st[AA] -= A.cost.aa || 0; c.st[GLC] -= A.cost.glc || 0;
-    const p = sec.p, f = fit(p, this.T(c.x, c.y), this.pH(c.x, c.y));
-    c.cd = 0.9 / (0.6 + 0.4 * f);
-    if (p.agent === 'slime') { c.shield = Math.max(c.shield, 7 * sec.power * (0.4 + 0.6 * f)); this.puffs.push({ x: c.x, y: c.y, vx: 0, vy: 0, r: 1.4, t: 0, life: 9, agent: 'slime', pow: sec.power, sp: c.sp, c }); }
-    else {
-      const q = rim(c.sp.ph.sh, sec.s, 0.3), cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim !== undefined ? c.aim : c.dir;
-      this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: p.agent, pow: sec.power * (0.35 + 0.65 * f), sp: c.sp, c });
+    const cost = this.price(sec);
+    if (c.atp < cost.atp || c.st[AA] < (cost.aa || 0) || c.st[GLC] < (cost.glc || 0)) return false;
+    c.atp -= cost.atp; c.st[AA] -= cost.aa || 0; c.st[GLC] -= cost.glc || 0;
+    const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y), f = sec.at.map(a => fit(a.p, T, pH)); // each works as well as the water suits it
+    if (sec.p.agent === 'slime') {
+      c.cd = 0.9 / (0.6 + 0.4 * fit(sec.p, T, pH));
+      c.shield = Math.max(c.shield, 7 * sec.at.reduce((s, a, i) => s + a.p.power * (0.4 + 0.6 * f[i]), 0));
+      this.puffs.push({ x: c.x, y: c.y, vx: 0, vy: 0, r: 1.4, t: 0, life: 9, agent: 'slime', pow: sec.power, sp: c.sp, c });
+    } else { // a puff from every secretor, as often as they would all fire one after another, each a matching share of one of its own shots
+      const go = f.map(x => 0.6 + 0.4 * x), all = go.reduce((s, x) => s + x, 0), cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim !== undefined ? c.aim : c.dir;
+      c.cd = 0.9 / all;
+      sec.at.forEach((a, i) => {
+        const q = rim(c.sp.ph.sh, a.s, 0.3);
+        this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: sec.p.agent, pow: a.p.power * (0.35 + 0.65 * f[i]) * go[i] / all, sp: c.sp, c });
+      });
     }
     return true;
   }
@@ -520,7 +529,8 @@ export class World {
       for (const o of w.near(c.x, c.y, 13)) if (o.sp !== sp && !o.dead) { const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < bd && w.harm(ph.sec, o) > 0.6) { bd = d; prey = o; } }
       if (prey) {
         c.want = Math.atan2(prey.y - c.y, prey.x - c.x); c.thrust = 1;
-        if (bd < 5.5 && rnd() < dt * 1.1) { c.aim = c.want; w.secrete(c, ph.sec.findIndex(s => s.p.agent !== 'slime')); }
+        const k = ph.sec.findIndex(s => s.p.agent !== 'slime'); // tries more often with more secretors, which can fire more often
+        if (bd < 5.5 && k >= 0 && rnd() < dt * 1.1 * ph.sec[k].n) { c.aim = c.want; w.secrete(c, k); }
       }
     } else if (ph.sec.length && c.flash > 0.3 && rnd() < 0.3) { const k = ph.sec.findIndex(s => s.p.agent === 'slime'); if (k >= 0) w.secrete(c, k); }
     if (c.flash > 0.4 && !sp.hunter) { c.thrust = 1; if (rnd() < dt * 2) c.want += (rnd() - 0.5) * 2; }
