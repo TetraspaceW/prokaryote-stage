@@ -8,6 +8,9 @@
 // Within that, compounds are pushed apart the more often they share a cell. A player needs to tell apart what is in their own cell's
 // store list and reactions, and hardly ever compares two compounds that no cell has together. How often two share a cell is measured
 // on plausible cells: wild species made in every biome, and each start with a few complexes from near it on its web.
+// Telling apart is judged at the size compounds are drawn, small: store dots, bars and text. On small marks blue–yellow differences fade
+// first and lightness differences last (Stone, Szafir and Setlur, An engineering model for color difference as a function of size, 2014),
+// so pale yellow beside white is no difference at all. Straying from a look is judged in CIEDE2000.
 import { readFileSync, writeFileSync } from 'fs';
 import { CHEM, RX } from '../js/chem.js';
 import { BIOMES } from '../js/biomes.js';
@@ -47,7 +50,8 @@ for (const st of STARTS) for (let k = 0; k < 8; k++) {
 }
 const share = Array.from({ length: n }, () => new Array(n).fill(0));
 for (const l of cells) for (const i of l) for (const j of l) share[i][j] += 1 / cells.length;
-const weight = (i, j) => 1 / Math.sqrt(Math.max(share[i][j], 0.02)); // a pair that shares half the cells must be √2 times as far apart as one that shares them all
+// Pairs in at least a quarter of the cells count in full; rarer pairs need less, down to a third as much for pairs that hardly meet
+const weight = (i, j) => 1 / Math.sqrt(Math.max(Math.min(1, share[i][j] / 0.25), 0.1));
 
 // ---- Colour ----
 const toLab = hex => {
@@ -70,20 +74,23 @@ function dE(h1, h2) {
   const RT = -2 * Math.sqrt(Cp ** 7 / (Cp ** 7 + 25 ** 7)) * Math.sin(60 * Math.exp(-(((hb - 275) / 25) ** 2)) * RAD);
   return Math.sqrt((dL / SL) ** 2 + (dC / SC) ** 2 + (dH / SH) ** 2 + RT * (dC / SC) * (dH / SH));
 }
+// How many 50%-noticeable steps apart two colours are on a mark SIZE degrees across: about 0.4° for a store dot seen from 60 cm
+const SIZE = 0.4, ND = [5.079 + 0.751 / SIZE, 5.339 + 1.541 / SIZE, 5.349 + 2.871 / SIZE];
+const apart = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot((p[0] - q[0]) / ND[0], (p[1] - q[1]) / ND[1], (p[2] - q[2]) / ND[2]); };
 const hex = (h, s, l) => { // from hue, saturation and lightness, each 0 to 1
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q, t = x => { x = (x + 1) % 1; return x < 1 / 6 ? p + (q - p) * 6 * x : x < 0.5 ? q : x < 2 / 3 ? p + (q - p) * (2 / 3 - x) * 6 : p; };
   return '#' + [t(h + 1 / 3), t(h), t(h - 1 / 3)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
 };
-// Colours bright enough to read on the dark water and panels
-const GRID = [];
-for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= 62) GRID.push(c); }
+// Colours bright enough to read on the dark water and panels, and no more vivid than the most vivid look, so the palette keeps its style
 const looks = CHEM.map(c => c.look[0]), give = CHEM.map(c => c.look[1]);
+const chroma = c => Math.hypot(L(c)[1], L(c)[2]), VIVID = Math.max(...looks.map(chroma)), GRID = [];
+for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= 62 && chroma(c) <= VIVID) GRID.push(c); }
 const cand = looks.map((a, i) => [a, ...GRID.filter(c => dE(c, a) <= give[i])]);
 
 // ---- Solve ----
 // Most of all, the pair that looks most alike for how often it shares a cell should look as unalike as it can. Then each compound
 // keeps the rest of its pairs apart, and stays as near its look as that allows. Each compound in turn takes its best colour, until none moves.
-const gap = (col, i, j) => dE(col[i], col[j]) * weight(i, j);
+const gap = (col, i, j) => apart(col[i], col[j]) * weight(i, j);
 const col = looks.slice();
 for (let sweep = 0, moved = true; moved && sweep < 20; sweep++) {
   moved = false;
@@ -92,9 +99,9 @@ for (let sweep = 0, moved = true; moved && sweep < 20; sweep++) {
     for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (a !== i && b !== i) rest = Math.min(rest, gap(col, a, b));
     let best = col[i], key = null;
     for (const c of cand[i]) {
-      const mine = []; for (let j = 0; j < n; j++) if (j !== i) mine.push(dE(c, col[j]) * weight(i, j));
+      const mine = []; for (let j = 0; j < n; j++) if (j !== i) mine.push(apart(c, col[j]) * weight(i, j));
       mine.sort((x, y) => x - y);
-      const k = [Math.round(Math.min(rest, mine[0]) * 10), Math.round(mine[0] + mine[1] + mine[2]), -dE(c, looks[i])];
+      const k = [Math.round(Math.min(rest, mine[0]) * 20), Math.round((mine[0] + mine[1] + mine[2]) * 2), -dE(c, looks[i])];
       if (!key || k[0] > key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] > key[2])))) { key = k; best = c; }
     }
     if (best !== col[i]) { col[i] = best; moved = true; }
@@ -105,7 +112,7 @@ for (let sweep = 0, moved = true; moved && sweep < 20; sweep++) {
 const now = CHEM.map(c => c.col);
 const closest = (cols, k) => {
   const out = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) out.push([gap(cols, a, b), a, b]);
-  return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ΔE ${dE(cols[a], cols[b]).toFixed(0)} (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
+  return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ${apart(cols[a], cols[b]).toFixed(1)} steps (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
 };
 console.log(`${cells.length} plausible cells. Share of cells each compound is in: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
