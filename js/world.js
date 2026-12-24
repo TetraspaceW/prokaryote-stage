@@ -5,7 +5,7 @@ import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
 import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
-import { AGENTS, WALLS } from './parts.js';
+import { AGENTS, wallOf } from './parts.js';
 import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
 
@@ -542,7 +542,7 @@ export class World {
   bite(agent, g) {
     if (agent === 'bacteriocin') return 1.25 * 32 / (32 + g.wall.nm);
     if (agent === 'slime') return 0;
-    return WALLS[g.wall.type].by === agent ? 1.35 : 0.1;
+    return wallOf(g.wall).by === agent ? 1.35 : 0.1; // a bare membrane has nothing for them to cut
   }
 
   buildHash() {

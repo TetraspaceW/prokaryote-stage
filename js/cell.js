@@ -1,7 +1,7 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
-import { WALLS, TYPES, rxOf, energyOf } from './parts.js';
+import { wallOf, TYPES, rxOf, energyOf } from './parts.js';
 import { sunlit, heated, lit } from './biomes.js';
 import { replicate } from './virus.js';
 
@@ -176,7 +176,7 @@ export function express(g) {
   for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
-  const w = WALLS[g.wall.type], nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
+  const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   ph.cost = {
     aa: aa + 0.13 * ph.dna + wallQ * w.aa + 2,
     glc: 0.22 * ph.dna + 0.5 * SA + wallQ * w.glc + size * 0.35,
