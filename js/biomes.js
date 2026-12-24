@@ -19,11 +19,13 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // air: how fast the water trades gases with the air every biome shares (planet.js), 1 for open, shallow, sunlit water; deep and buried
 // water barely does.
 // c is today's water. A game starts earlier, in the Archean, before oxygenic photosynthesis had put oxygen into anything: start is that
-// water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (rules 16 on, web.js).
-const ARCHEAN = { o2: 0.03 }; // what is left of each compound then, of c
+// water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (rules 16 on, web.js). Without oxygen there was
+// next to no sulfate, which comes from rock that oxygen weathers, and next to no nitrate, which cells make from ammonia with oxygen.
+// archean: a biome's own share of today's levels then, where it differs.
+const ARCHEAN = { o2: 0.03, so4: 0.02, no3: 0.02 }; // what is left of each compound then, of c
 const B = (id, T, pH, light, like, c, o) => {
   const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) };
-  b.start = b.c.map((v, i) => v * (ARCHEAN[CHEM[i].id] ?? 1)); return b;
+  b.start = b.c.map((v, i) => v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1)); return b;
 };
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004 },
@@ -45,7 +47,7 @@ export const BIOMES = [
   B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008 },
     { air: 0.9, food: 0.25, rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
   B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004 },
-    { air: 0.9, food: 0.28, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }),
+    { air: 0.9, food: 0.28, archean: { so4: 1 }, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }), // volcanic gas makes sulfuric acid in hot water, oxygen or not
   B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008 },
     { air: 1, food: 0.25, rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
 ];
