@@ -55,7 +55,7 @@ const SEA = 0.4, BURY = 1 / 600, SURFACE = 4, SEA_RUST = 2, BANDED = 1 / 1800;
 // methane, burns up the other; and the air fills with oxygen only once life makes more of it than that. Here life makes nearly as much
 // methane as oxygen, from food that wells up from the deep with no oxygen made for it, so at the real rate the air would never fill. The
 // air here burns methane slowly enough that in an air with little oxygen, most of it breaks up in sunlight before it burns.
-export const BURN = { water: 0.02, air: 30 };
+export const BURN = { water: 0.02, air: 10 };
 
 export const MEMORY = [...Array(NF).keys()].filter(i => !BLOCKS.has(i));
 const GAS = MEMORY.filter(i => CHEM[i].gas);

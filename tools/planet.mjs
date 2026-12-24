@@ -1,6 +1,6 @@
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
-//   node tools/planet.mjs [out.json] [--gens 40] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--rules 17] [--quiet] [--iron 0.1] [--volc 2e-5] [--air-o2 3600] [--ch4 1.6] [--kox 100]
+//   node tools/planet.mjs [out.json] [--gens 40] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--rules 17] [--quiet] [--iron 0.1] [--volc 2e-5] [--air-o2 3600] [--ch4 1.6] [--kox 10]
 // rules: the game's, which decide what wild species' complexes are like (from 17 they need iron, and iron's reactions join the rest)
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
