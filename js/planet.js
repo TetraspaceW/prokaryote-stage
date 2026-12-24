@@ -18,17 +18,17 @@ import { exchange, BLOCKS } from './cell.js';
 import { branch } from './species.js';
 
 export const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds it takes to be made new
-const AIR_BUF = { co2: 150, o2: 3600, nh3: 120, ch4: 450, h2s: 600, n2: 1800, h2: 300 }; // seconds for what life put into the air to fade
+export const AIR_BUF = { co2: 150, o2: 3600, nh3: 120, ch4: 450, h2s: 600, n2: 1800, h2: 300 }; // seconds for what life put into the air to fade
 const KX = 1 / 60, AIR = 1; // gases to and from the air, in open water; air for each biome's water
 const BURNT = 0.02; // how fast oxygen burns what is reduced, by both concentrations
-const RED0 = 0.2, VOLC = 2e-5; // iron in the Archean sea and reduced gas in its air, as oxygen it could burn, at the start and the most there is again; what volcanoes add each second
+export const IRON = { start: 0.2, volc: 2e-5 }; // iron in the Archean sea and reduced gas in its air, as oxygen it could burn: at the start, and the most there is again; and what volcanoes add each second
 const RUST = 0.2; // how fast it burns oxygen in water, while there is plenty, each second
 const BURNS = [[IX.h2s, 2, IX.so4], [IX.ch4, 2, IX.co2], [IX.h2, 0.5, -1]]; // what is reduced, the oxygen it takes, what it becomes
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
 const GONE = 0.005, OXIC = 0.02; // iron as good as gone, as the news tells it; oxygen in the air that counts as the Great Oxygenation
 
 export const MEMORY = [...Array(NF).keys()].filter(i => !BLOCKS.has(i));
-const GAS = MEMORY.filter(i => CHEM[i].gas), KA = Float64Array.from({ length: NF }, (_, i) => (AIR_BUF[CHEM[i].id] ? 1 / AIR_BUF[CHEM[i].id] : 0));
+const GAS = MEMORY.filter(i => CHEM[i].gas);
 const KR = Float64Array.from({ length: NF }, (_, i) => 1 / (CHEM[i].renew || RENEWAL)), O2 = IX.o2;
 
 // How much of the map each biome covers, and the stretch of each nearest the middle
@@ -45,9 +45,10 @@ function survey(land) {
 export class Planet {
   constructor(world) {
     this.world = world; this.land = world.land; this.t = 0; this.due = 0; this.turn = 0; this.next = SETTLE;
-    this.air = new Float64Array(NF); this.red = RED0; this.told = {}; this.oxicStart = false; // told: the planet's news already told
+    this.air = new Float64Array(NF); this.red = IRON.start; this.told = {}; this.oxicStart = false; // told: the planet's news already told
     const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
     this.f = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); this.rust = {};
+    this.ka = Float64Array.from({ length: NF }, (_, i) => (AIR_BUF[CHEM[i].id] ? 1 / AIR_BUF[CHEM[i].id] : 0));
   }
   // How much of a biome is out of sight, 0 to 1
   out(k) { const w = this.world; return 1 - Math.min(1, (w.share && w.share[k]) || 0); }
@@ -87,7 +88,7 @@ export class Planet {
     }
     this.rust[k] = 0; const e = c[O2] - o[O2]; if (e <= 0) return; // oxygen life added burns what is reduced, in units, not concentration
     let u = e * HOLDS[O2];
-    if (this.red > 0) { const r = u * (1 - Math.exp(-RUST * Math.min(1, this.red / (0.1 * RED0)) * h)); u -= r; this.rust[k] = r / HOLDS[O2]; } // iron first, while the sea has some
+    if (this.red > 0) { const r = u * (1 - Math.exp(-RUST * Math.min(1, this.red / (0.1 * IRON.start)) * h)); u -= r; this.rust[k] = r / HOLDS[O2]; } // iron first, while the sea has some
     for (const [r, n, p] of BURNS) {
       const burnt = Math.min(c[r] * HOLDS[r], u / n, BURNT * e * c[r] * HOLDS[r] * h); if (!(burnt > 0)) continue;
       c[r] -= burnt / HOLDS[r]; u -= burnt * n; if (p >= 0) c[p] = Math.min(1.2, c[p] + burnt / HOLDS[p]);
@@ -101,10 +102,10 @@ export class Planet {
       const k = b.id, a = this.cover[k] || 0; this.move(b, h); rust += a * this.rust[k];
       if (a) { const c = this.land.chem[k], o = this.land.from[k]; for (const i of GAS) into[i] += a * KX * b.air * (c[i] - o[i] - air[i]); }
     }
-    for (const i of GAS) air[i] = Math.max(-0.5, air[i] + (into[i] / AIR - KA[i] * air[i]) * h);
+    for (const i of GAS) air[i] = Math.max(-0.5, air[i] + (into[i] / AIR - this.ka[i] * air[i]) * h);
     this.into = into;
     // What oxygen reaches the air burns there too. Volcanoes add more to burn it with, which gathers while there is none.
-    const burnt = clamp(air[O2], 0, this.red); air[O2] -= burnt; this.red = this.oxicStart ? 0 : clamp(this.red - burnt - rust + VOLC * h, 0, RED0); this.rusted = rust / h; // today's air burns it as it comes
+    const burnt = clamp(air[O2], 0, this.red); air[O2] -= burnt; this.red = this.oxicStart ? 0 : clamp(this.red - burnt - rust + IRON.volc * h, 0, IRON.start); this.rusted = rust / h; // today's air burns it as it comes
   }
   // Between generations the species of biomes out of sight change in number and evolve, as those in sight do (World.evolve).
   // Each grows by how often one of its cells copies itself in its water (exchange), against the others there, which share the
@@ -145,7 +146,7 @@ export class Planet {
   // World.restore then puts back each biome's water as it was
   load(d) {
     if (d.oxic) this.oxic();
-    this.t = d.t || 0; this.next = this.t + SETTLE; this.told = d.told || {}; this.red = d.red ?? RED0; this.air.fill(0);
+    this.t = d.t || 0; this.next = this.t + SETTLE; this.told = d.told || {}; this.red = d.red ?? IRON.start; this.air.fill(0);
     for (const k in d.air || {}) if (IX[k] !== undefined) this.air[IX[k]] = d.air[k];
   }
 }
