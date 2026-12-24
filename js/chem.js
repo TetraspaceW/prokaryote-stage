@@ -28,6 +28,8 @@ export const CHEM = [
 export const NF = 12; // number of limited compounds: these have a field in the world and a store in the cell
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
+// The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
+export const QUANTUM = 0.25 / ATP_PER_MJ;
 
 // Known metabolisms, keyed reactants>products.
 const KNOWN = {
@@ -69,8 +71,8 @@ const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
-// Smallest whole-number balance of a set of species, or null if there is not exactly one.
-function balance(set) {
+// Smallest whole-number balance of a set of species, or null if there is not exactly one. Every species must take part, but the one at maybe may not.
+function balance(set, maybe = -1) {
   const m = EL.map(e => set.map(i => CHEM[i].a[e] || 0));
   const k = set.length, piv = [];
   let row = 0;
@@ -89,7 +91,7 @@ function balance(set) {
   const v = Array(k).fill(0);
   v[free] = 1;
   piv.forEach((c, r) => { v[c] = -m[r][free]; });
-  if (v.some(x => Math.abs(x) < 1e-9)) return null;
+  if (v.some((x, j) => j !== maybe && Math.abs(x) < 1e-9)) return null;
   for (let s = 1; s <= 120; s++) {
     const w = v.map(x => x * s);
     if (w.every(x => Math.abs(x - Math.round(x)) < 1e-6)) {
@@ -103,17 +105,34 @@ function balance(set) {
 const VALUE = { glc: 9, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
 const ROOT = { co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
 
-function makeReaction(set, q, dir) {
+// Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2, the amino group's nitrogen -3, and whatever balances the rest
+const OX = CHEM.map(c => {
+  const s = {}, els = Object.keys(c.a);
+  if (els.length === 1) return { [els[0]]: 0 };
+  if (c.a.H) s.H = 1; if (c.a.O) s.O = -2; if (c.a.N && c.a.C) s.N = -3;
+  const rest = els.filter(e => !(e in s)), fixed = Object.keys(s).reduce((t, e) => t + s[e] * c.a[e], 0);
+  if (rest.length === 1) s[rest[0]] = -fixed / c.a[rest[0]];
+  return s;
+});
+// How many elements change oxidation state between the two sides
+const charge = (l, e) => l.reduce((t, [i, n]) => t + n * (CHEM[i].a[e] || 0) * (OX[i][e] || 0), 0);
+const redox = (re, pr) => EL.filter(e => Math.abs(charge(pr, e) - charge(re, e)) > 1e-9).length;
+
+// onejob: judge the reaction by the one-job rules (see REACTIONS) rather than the hand rules from before
+function makeReaction(set, q, dir, onejob) {
   const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
   const re = side(-1), pr = side(1);
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
   const known = KNOWN[key];
-  const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // hydrogen is not what makes a pathway plausible
-  if (!lim(pr).length && key !== 'h2+o2>h2o') return null;
-  if (!lim(re).length && key !== 'h2o>h2+o2') return null;
-  if (!known) {
+  const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the hand rules and the names do
+  // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
+  // One element may be both ends, as when glucose splits into methane and carbon dioxide.
+  if (onejob && !known && redox(re, pr) > 2) return null;
+  if (!onejob && !lim(pr).length && key !== 'h2+o2>h2o') return null;
+  if (!onejob && !lim(re).length && key !== 'h2o>h2+o2') return null;
+  if (!onejob && !known) {
     // Chemically balanced, but nothing alive would do it: free hydrogen beside oxygen, and similar.
     if (has(re, 'o2') && (has(pr, 'h2') || has(re, 'h2'))) return null;
     if (has(pr, 'o2') && (!has(re, 'h2o') || has(re, 'h2') || has(pr, 'h2'))) return null;
@@ -125,9 +144,9 @@ function makeReaction(set, q, dir) {
   }
   const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
   const E = sum(re) - sum(pr);
-  if (Math.abs(E) < 0.004) return null;
+  if (Math.abs(E) < (onejob ? QUANTUM : 0.004)) return null;
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
-  if (Math.abs(E) / most(lim) > 1.2) return null;
+  if (!onejob && Math.abs(E) / most(lim) > 1.2) return null;
   const mainP = pr[0][0];
   let name = known && known[0];
   if (!name) {
@@ -147,20 +166,44 @@ function makeReaction(set, q, dir) {
   return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
 }
 
+// The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
+const made = new Map(), once = r => (!r ? null : made.get(r.key) || (made.set(r.key, r), r));
+const byHand = onejob => BY_HAND.map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, onejob), late: 1 }));
+
+// Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
+//   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
+//      opens a second way, the reaction is two smaller ones side by side, each lacking one of its compounds, with nothing passing between
+//      them, and two such jobs gain nothing from sharing a complex. So a reaction has at most as many compounds as it has elements, and
+//      hydrogen meets oxygen only in the Knallgas hydrogenase and Photosystem II core, since alone they balance with water.
+//   2. Nothing else is free: hydrogen counts like any other compound.
+//   3. One wire, in makeReaction.
+//   And it must release or need at least the biological energy quantum.
 export const REACTIONS = (() => {
+  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
+  const rec = (start, set) => {
+    if (set.length) {
+      const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
+      if (q) for (const d of [1, -1]) { const r = once(makeReaction(s, q, d, true)); if (r) out.push(r); }
+    }
+    if (set.length < EL.length) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
+  };
+  rec(0, []);
+  return out.concat(byHand(true));
+})();
+// The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
+export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2).concat(IX.h2), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length >= 2) {
       const q = balance(set);
-      if (q) for (const d of [1, -1]) { const r = makeReaction(set, q, d); if (r) out.push(r); }
+      if (q) for (const d of [1, -1]) { const r = once(makeReaction(set, q, d, false)); if (r) out.push(r); }
     }
     if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
-  for (const l of BY_HAND) out.push({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1), late: 1 });
-  return out;
+  return out.concat(byHand(false));
 })();
-export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(REACTIONS).map(r => [r.key, r]));
 
 // A compound's formula. As HTML it says which chemical it is when you point at it.
 export const symbol = (i, html = false) => (html ? `<abbr title="${CHEM[i].name}" style="--c:${CHEM[i].col}">${CHEM[i].short}</abbr>` : CHEM[i].short);

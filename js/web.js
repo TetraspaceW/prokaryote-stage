@@ -27,6 +27,7 @@ class Web {
   constructor(seed, start, rules) {
     this.endless = true; this.seed = seed; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
     this.hot = rules < 10; // grown when heat drove complexes (rules 9), and so grown the same way still
+    this.hand = rules < 11; // grown from the reactions the hand rules allowed (rules up to 10)
     this.steps = new Map([['0,0', { x: start.parts[0].T / HEAT, y: start.parts[0].pH / ACID, vx: 0, vy: 0 }]]);
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
   }
@@ -53,7 +54,7 @@ class Web {
     const x = mean('x'), y = mean('y'), [X, Y] = livable(x + mean('vx') * KEEP + g.norm() * STEP, y + mean('vy') * KEEP + g.norm() * STEP); s = { x: X, y: Y, vx: X - x, vy: Y - y };
     this.steps.set(id, s); return s;
   }
-  climate(q, r) { const s = this.step(q, r), T = s.x * HEAT, pH = s.y * ACID; return { ring: hexDist(q, r), T, pH, water: waters(T, pH), hot: this.hot }; }
+  climate(q, r) { const s = this.step(q, r), T = s.x * HEAT, pH = s.y * ACID; return { ring: hexDist(q, r), T, pH, water: waters(T, pH), hot: this.hot, hand: this.hand }; }
   tile(id) {
     let t = this.memo.get(id);
     if (!t) {
@@ -139,7 +140,7 @@ function tryWeb(seed, start, past) {
     }
     const type = rollType(rng, near.map(t => t.part.type));
     const same = near.filter(t => t.part.type === type).map(t => t.part);
-    const o = { past, hot: true, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
+    const o = { past, hot: true, hand: true, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
     if (type === 'enzyme') o.near = same.map(p => RX[p.rx]);
     put(q, r, { ...makePart(type, o, rng), id: k });
   }

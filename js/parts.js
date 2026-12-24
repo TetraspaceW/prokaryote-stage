@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, REACTIONS, RX, formula, symbol, heatDrive, BOUGHT } from './chem.js';
+import { CHEM, IX, NF, REACTIONS, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT } from './chem.js';
 import { BIOMES, lit } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
@@ -32,10 +32,10 @@ export const AGENTS = {
 
 const pct = v => Math.round(v * 100) / 100;
 const KNOWN_W = r => (r.who ? 7 : 0.35);
-const EARLY = REACTIONS.filter(r => !r.late);
+const EARLY = PAST_REACTIONS.filter(r => !r.late);
 
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
-// past: grow the web by the rules from before hydrogen was a resource, as older saves need.
+// past: grow the web by the rules from before hydrogen was a resource, as older saves need. hand: draw from the reactions the hand rules allowed, as webs grown before the one-job rules do.
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
 // How far a reaction could go in one biome's water, and which biomes have water like this. hot: as webs grown when heat drove complexes judged it
@@ -70,7 +70,7 @@ export function makePart(type, o, rng) {
     let r = o.rx && RX[o.rx];
     if (!r) {
       const near = o.near || [];
-      r = rng.weighted(o.past ? EARLY : REACTIONS, q => {
+      r = rng.weighted(o.past ? EARLY : o.hand ? PAST_REACTIONS : REACTIONS, q => {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
