@@ -11,7 +11,7 @@ import { makePart, socket } from './parts.js';
 // Sunlight breaks them up some 25 times as fast, but its ultraviolet is gone within the top few metres, so this goes as light cubed
 const HALFLIFE = 200, SUN = 24;
 // Viruses stick to grains of clay and silt and are lost with them, so muddy water clears them faster, by this much at the muddiest
-const SILT = +(globalThis.process?.env.SILT ?? 8);
+const SILT = 8;
 const DOCKING = 1.5; // seconds from touching a cell to being inside
 // A cell here is built of far fewer, bigger pieces than a real one, so a burst gives 5 to 10 viruses where a real one gives 25 to 50
 // or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
@@ -64,12 +64,12 @@ export function countViruses(w) {
 export const bodyLeft = c => { const { aa, glc } = c.sp.ph.cost, q = c.load; return q ? { aa: aa - q.aa, glc: glc - q.glc } : { aa, glc }; };
 
 // The takeover. An infected cell copies the virus instead of itself, as fast as it would have copied itself, paying the same
-// ATP, out of what it has stored, what it was saving to divide, and its own genome, which the virus breaks down. The rest has
+// ATP, out of what it has stored, what it was saving to divide, and every copy of its own genome, which the virus breaks down. The rest has
 // to come in as food: a starving cell makes few copies, slowly, and the virus waits inside until it has at least one.
 export function replicate(c, env, dt) {
   const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.glc; q.t += dt;
   const work = Math.min((ph.cost.aa + ph.cost.glc) / 45 * fit(p, env.T, env.pH) * dt, c.atp / 0.55), f = work / whole; let ok = 1;
-  const pools = i => { const need = f * (i === AA ? one.aa : one.glc), k = i === AA ? 'aa' : 'glc', g = i === AA ? 'gAA' : 'gGlc', body = Math.max(0, (i === AA ? 0.13 : 0.22) * ph.nuc - q[k]); return { need, k, g, body, have: c.st[i] + c[g] + body }; };
+  const pools = i => { const need = f * (i === AA ? one.aa : one.glc), k = i === AA ? 'aa' : 'glc', g = i === AA ? 'gAA' : 'gGlc', body = Math.max(0, (i === AA ? 0.13 : 0.22) * ph.dna - q[k]); return { need, k, g, body, have: c.st[i] + c[g] + body }; };
   const A = pools(AA), G = pools(GLC); for (const o of [A, G]) if (o.need > 0) ok = Math.min(ok, o.have / o.need);
   for (const [i, o] of [[AA, A], [GLC, G]]) { let n = o.need * ok; const a = Math.min(n, c.st[i]); c.st[i] -= a; n -= a; const b = Math.min(n, c[o.g]); c[o.g] -= b; q[o.k] += n - b; }
   q.n += f * ok; c.atp -= work * ok * 0.55; c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
