@@ -503,7 +503,7 @@ export class World {
     const sp = c.sp, ph = sp.ph, w = this, rnd = Math.random;
     const T = w.T(c.x, c.y), pH = w.pH(c.x, c.y);
     let v = 2.6 * comfort(ph, T, pH);
-    for (const i of ph.use) { const q = w.conc(i, c.x, c.y), hungry = 1 - c.st[i] / ph.caps[i]; v += (i === GLC || i === AA ? 1.5 : 0.8) * hungry * q / (q + 0.18); }
+    for (const i of ph.use) { const q = w.conc(i, c.x, c.y), hungry = 1 - c.st[i] / ph.caps[i]; v += 1.5 * hungry * q / (q + 0.18); } // whatever it takes in, by how short of it it is
     if (ph.enz.some(e => e.p.source === 'light')) v += 1.6 * w.light(c.x, c.y);
     c.mem = c.mem === undefined ? v : c.mem + (v - c.mem) * (1 - Math.exp(-dt / 1.4));
     const better = v - c.mem;
