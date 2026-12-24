@@ -205,13 +205,16 @@ export function drawRate(ph, i, v = 0) {
   const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v);
   return T * W / (T + W);
 }
-// How fast a cell swims flat out in some water (T, pH), um/s. Motors run worse in water that does not suit them
-export function swimSpeed(ph, at) {
-  let F = 0, tot = 0; for (const m of ph.mov) { F += m.F * (0.25 + 0.75 * fit(m.p, at.T, at.pH)); tot += m.F; }
-  return speedAt(ph, at.T, tot ? F / tot : 1);
-}
-// How fast a wild cell swims on average, um/s: three quarters of its best whenever it has the energy
+// What a cell's motors push with in some water (T, pH), pN. They run worse in water that does not suit them
+export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 0.75 * fit(m.p, at.T, at.pH)), 0);
+// How fast a cell swims flat out in that water, um/s
+export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
+// Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
+export const SWIM_ATP = 0.135;
+// How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best whenever it has the
+// energy, as wild cells do
 export const cruise = (ph, at) => swimSpeed(ph, at) * (ph.F ? 0.75 : 0.5);
+export const cruiseCost = (ph, at) => SWIM_ATP * motorForce(ph, at) * 0.75 * cruise(ph, at);
 // Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
 export const speedAt = (ph, T, f = 1) => ((ph.F0 + ph.F * f) * 1000) / (6 * Math.PI * viscosity(T) * ph.a);
 
@@ -260,7 +263,7 @@ export function live(c, env, dt, o = {}) {
       d = 1.7 * (CHEM[i].quick || 1) * SA * (ce - loose / ph.cap) * dt;
       if (ph.M[i] && st[i] < ph.M[i] && d < 0) d = 0;
     } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
-    if (d > 0) d = Math.min(d, env.avail(i) * 0.5); else d = Math.max(d, -st[i]);
+    if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
   }
   let cf = 0, cw = 0;
@@ -323,7 +326,7 @@ export function forecast(g, at) {
   };
   const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
   const able = newCell(sp, 0, 0, () => 0.5), near = water(); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; run(able, near, { trace: true }); } // never so full of ATP that it rests
-  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = ph.F ? 0.25 : 0; let t = 0, was = 0;
+  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = cruiseCost(ph, at); let t = 0, was = 0;
   while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; run(c, env, { work }); t += dt; }
   if (c.grow < 1) t += (1 - c.grow) / Math.max(1e-5, (c.grow - was) / 20);
   return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };

@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS, heatDrive } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
@@ -21,6 +21,8 @@ const LAG = 0.15; // seconds a Brownian push lasts
 // A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
 // top size, so anything asking what touches one has to ask about the whole line, not just its middle.
 const halfOf = c => c.sp.ph.sh.l / 2 * (1 + c.grow * 0.8);
+// ATP/s for the work a cell's motors have done since it last paid, over dt seconds
+const swimWork = (c, dt) => { const w = SWIM_ATP * (c.used || 0) / dt; c.used = 0; return w; };
 const reachOf = c => halfOf(c) + c.sp.ph.radius;
 // Distance from a point to a cell's line
 function lineDist(c, x, y) {
@@ -310,7 +312,6 @@ export class World {
   }
 
   damage(c, amt, by, why) {
-    if (c === this.player) amt *= 0.35 + 0.65 * this.menace;
     if (c.shield > 0) { c.shield -= amt * 0.16; amt *= 0.22; }
     c.hp -= amt; c.flash = Math.min(1, c.flash + amt * 0.12); c.why = why;
     if (c.hp <= 0 && by && by.sp !== c.sp) c.killer = by;
@@ -373,11 +374,12 @@ export class World {
     let sp = 0;
     if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
-        const T = this.T(c.x, c.y); c.top = swimSpeed(ph, { T, pH: this.pH(c.x, c.y) }); c.idle = speedAt(ph, T, 0); c.topT = this.t + 0.15; c.topPh = ph;
+        const at = { T: this.T(c.x, c.y), pH: this.pH(c.x, c.y) }; c.top = swimSpeed(ph, at); c.idle = speedAt(ph, at.T, 0); c.motorF = motorForce(ph, at); c.topT = this.t + 0.15; c.topPh = ph;
       }
-      sp = (c.atp > 0.5 ? c.top : c.idle) * c.thrust; // motors stop without ATP; gliding goes on
+      const on = c.atp > 0.5; sp = (on ? c.top : c.idle) * c.thrust; // motors stop without ATP; gliding goes on
       if (c.slow > 0) sp *= 0.4;
       if (c.hold && c.hold.cell) sp *= 0.6;
+      if (on && ph.F) c.used = (c.used || 0) + c.motorF * c.thrust * sp * dt; // the motors' work, pN um, paid for at the next breath
     }
     const turn = (ph.F ? 4.2 : 2.4) / (0.7 + ph.L * 0.35), d = angDiff(c.dir, c.want);
     if (c.thrust > 0 || c.turning) c.dir += clamp(d, -turn * dt, turn * dt);
@@ -511,14 +513,13 @@ export class World {
       if (c.dead || c.rest) continue;
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt; c.age += dt;
       if (c.tick > 0.2) {
-        live(c, this.envAt(c.x, c.y, c), c.tick, { work: c.thrust && c.sp.ph.F ? c.sp.ph.F * 1.4 : 0, uptake: 0.75, growth: 0.45 });
+        live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
         this.think(c, c.tick); c.tick = 0;
         if (c.grow >= 1) {
           if (this.cells.length + kids.length < NPC_CAP && !(c.sp.kin && kinN > 16)) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; if (c.sp.kin) kinN++; }
           else c.grow = 0.995, c.gAA *= 0.98;
         }
       }
-      if (c.age > 320 && Math.random() < dt / 90) { c.hp = 0; c.why = 'old age'; }
       this.moveCell(c, dt);
       if (c.hp <= 0 && !c.dead) this.lyse(c);
     }
@@ -537,7 +538,7 @@ export class World {
     if (p && !p.dead) {
       p.age += dt;
       const env = this.envAt(p.x, p.y, p);
-      live(p, env, dt, { work: p.thrust && p.sp.ph.F ? p.sp.ph.F * 1.1 : 0, trace: true });
+      live(p, env, dt, { work: swimWork(p, dt), trace: true });
       this.moveCell(p, dt);
       this.digest(p, dt);
       if (p.hp <= 0) this.lyse(p);
