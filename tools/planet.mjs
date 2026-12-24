@@ -24,6 +24,7 @@ for (const seed of SEEDS) {
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(f).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
   const snap = gen => ({
     t: Math.round(P.t), gen, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air[i])])), red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0),
+    climate: { ago: Math.round(P.climate.ago(P.t)), T: +(P.climate.Tm - 273.15).toFixed(2), co2: +P.climate.p.toPrecision(4), ch4: +P.climate.m.toPrecision(3), ice: +P.climate.ice.toFixed(3), edge: Math.round(P.climate.edge), dT: Object.fromEntries(Object.entries(P.climate.at).map(([k, v]) => [k, +v.dT.toFixed(2)])) },
     b: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, r3(w.land.chem[b.id][i])]))])),
     oxy: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => s.g.items.some(it => it.p.rx === 'co2+h2o>glc+o2'))])),
     aer: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => s.g.items.some(it => it.p.rx && /\+o2>/.test(it.p.rx)))])),

@@ -13,6 +13,8 @@
 //   Rusting by life counts too: iron oxidizers and photoferrotrophs drain the sea as well, and iron reducers give some back. Once
 //   life has rusted the last of the sea's iron, faster than volcanoes add more, oxygen builds up everywhere the air reaches: the Great
 //   Oxygenation, after which the iron left in each biome is what its own water keeps dissolved (today's, in biomes.js).
+//   Oxygen in the air also burns the methane life breathes into it, and with it the warmth that methane gave (climate.js), and the
+//   sea's dissolved carbon follows the CO2 the climate's carbon cycle leaves in the air.
 // Sugar, amino acids and fatty acids are left to World.weather: welling patches and bursting cells keep them up.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
@@ -20,6 +22,7 @@ import { BIOMES } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
 import { exchange, BLOCKS } from './cell.js';
 import { branch } from './species.js';
+import { Climate, BACKGROUND } from './climate.js';
 
 export const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds it takes to be made new
 export const AIR_BUF = { co2: 150, o2: 3600, nh3: 120, ch4: 450, h2s: 600, n2: 1800, h2: 300 }; // seconds for what life put into the air to fade
@@ -40,7 +43,13 @@ const WEATHERED = [IX.so4], TODAY = 0.15; // what oxygen in the air weathers out
 
 export const MEMORY = [...Array(NF).keys()].filter(i => !BLOCKS.has(i));
 const GAS = MEMORY.filter(i => CHEM[i].gas);
-const KR = Float64Array.from({ length: NF }, (_, i) => 1 / (CHEM[i].renew || RENEWAL)), O2 = IX.o2;
+const KR = Float64Array.from({ length: NF }, (_, i) => 1 / (CHEM[i].renew || RENEWAL)), O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2;
+// Oxygen in the air burns methane there, by both: in sunlit air with any oxygen, methane lasts years, not the thousands it does without
+// (Zahnle et al. 2006), which on the geological clock is no time at all: whichever of the two there is more of burns up the other. With
+// 0.001 of oxygen, methane lasts 10 s instead of AIR_BUF's 450. PCH4: methane in the air, as a mixing ratio, for each
+// unit life has put there: the median Archean world gets to about 1000 ppm, within the 100 to 35 000 ppm Kharecha et al. (2005)
+// find life could keep up, on top of what rock and impacts give (BACKGROUND).
+const KOX = 100, PCH4 = 5e-3, O2MIX = 0.21 / 0.15; // and oxygen, as a share of the air, for each unit: today's 0.15 is 21%
 
 // How much of the map each biome covers, and the stretch of each nearest the middle
 function survey(land) {
@@ -60,7 +69,12 @@ export class Planet {
     const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
     this.f = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); this.rust = {}; this.drew = {};
     this.ka = Float64Array.from({ length: NF }, (_, i) => (AIR_BUF[CHEM[i].id] ? 1 / AIR_BUF[CHEM[i].id] : 0));
+    this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
   }
+  // Methane in the air, as a mixing ratio: what life put there, and what rock and impacts keep up, which oxygen burns as fast
+  methane() { const ka = this.ka[CH4], bg = BACKGROUND[this.climate.era] * ka / (ka + KOX * Math.max(0, this.air[O2])); return bg + PCH4 * Math.max(0, this.air[CH4]); }
+  // Oxygen in the air, of today's
+  oxygen() { return Math.max(0, (this.oxicStart ? TODAY : 0) + this.air[O2]) / TODAY; }
   // How much of a biome is out of sight, 0 to 1
   out(k) { const w = this.world; return 1 - Math.min(1, (w.share && w.share[k]) || 0); }
   // Every species whose exchange counts: those of biomes not wholly in sight
@@ -91,21 +105,21 @@ export class Planet {
   }
   // One biome's water over h seconds: life out of sight, what makes it new, the air, and oxygen burning what is reduced
   move(b, h) {
-    const k = b.id, c = this.land.chem[k], o = this.land.from[k], ka = KX * b.air, f = this.flux(k, this.f[k]);
-    const wf = clamp(this.air[O2] / TODAY), sea = clamp(this.red / IRON.start); // how far weathering has come towards today's; how much iron the sea has left
+    const k = b.id, c = this.land.chem[k], o = this.land.from[k], ka = KX * b.air * this.climate.at[k].air, f = this.flux(k, this.f[k]);
+    const wf = clamp(this.air[O2] / TODAY), ck = this.climate.co2k, sea = clamp(this.red / IRON.start); // how far weathering has come towards today's; the sea's carbon, of the start's; how much iron the sea has left
     this.drew[k] = 0;
     for (const i of MEMORY) {
       // what the water is made new towards: iron, from today's levels up to the Archean's as the sea has it
-      const to = WEATHERED.includes(i) ? o[i] + (b.c[i] - o[i]) * wf : IRONS.includes(i) ? b.c[i] + (b.start[i] - b.c[i]) * sea : o[i];
+      const base = i === CO2 ? o[i] * ck : o[i], to = WEATHERED.includes(i) ? base + (b.c[i] - base) * wf : IRONS.includes(i) ? b.c[i] + (b.start[i] - b.c[i]) * sea : base;
       let d = f[i] + KR[i] * (to - c[i]);
       if (i === FE2) this.drew[k] = KR[i] * (to - c[i]) * h * HOLDS[i] / (4 * HOLDS[O2]); // the sea's iron it drew, or got back, as oxygen it could burn
-      if (CHEM[i].gas) d += ka * (o[i] + this.air[i] - c[i]);
+      if (CHEM[i].gas) d += ka * (base + this.air[i] - c[i]);
       c[i] = clamp(c[i] + d * h, 0, 1.2);
     }
     this.rust[k] = 0; const e = c[O2] - o[O2]; if (e <= 0) return; // oxygen life added burns what is reduced, in units, not concentration
     let u = e * HOLDS[O2];
     { // ferrous iron first, four to each oxygen, as fast as there is enough of it and the water lets it
-      const r = Math.min(u * (1 - Math.exp(-RUST * rustsAt(b.pH) * Math.min(1, c[FE2] / PLENTY) * h)), c[FE2] * HOLDS[FE2] / 4);
+      const r = Math.min(u * (1 - Math.exp(-RUST * rustsAt(b.pH + this.climate.at[k].dpH) * Math.min(1, c[FE2] / PLENTY) * h)), c[FE2] * HOLDS[FE2] / 4);
       if (r > 0) { u -= r; this.rust[k] = r / HOLDS[O2]; c[FE2] -= 4 * r / HOLDS[FE2]; c[FE3] = Math.min(1.2, c[FE3] + 4 * r / HOLDS[FE3]); }
     }
     for (const [r, n, p] of BURNS) {
@@ -119,13 +133,18 @@ export class Planet {
     const h = this.due, air = this.air, into = new Float64Array(NF); let rust = 0, drew = 0; this.due = 0; this.t += h;
     for (const b of BIOMES) {
       const k = b.id, a = this.cover[k] || 0; this.move(b, h); rust += a * this.rust[k]; drew += a * this.drew[k];
-      if (a) { const c = this.land.chem[k], o = this.land.from[k]; for (const i of GAS) into[i] += a * KX * b.air * (c[i] - o[i] - air[i]); }
+      if (a) { const c = this.land.chem[k], o = this.land.from[k], ka = a * KX * b.air * this.climate.at[k].air; for (const i of GAS) into[i] += ka * (c[i] - (i === CO2 ? o[i] * this.climate.co2k : o[i]) - air[i]); }
     }
     for (const i of GAS) air[i] = Math.max(-0.5, air[i] + (into[i] / AIR - this.ka[i] * air[i]) * h);
     this.into = into;
     // What oxygen reaches the air burns there too. Volcanoes add more to burn it with, which gathers while there is none. The sea
     // loses what iron the biomes draw from it as theirs rusts, and gets back what they have more of than it.
     const burnt = clamp(air[O2], 0, this.red); air[O2] -= burnt; this.red = this.oxicStart ? 0 : clamp(this.red - burnt - drew + IRON.volc * h, 0, IRON.start); this.rusted = rust / h; // today's air burns it as it comes
+    // What oxygen is left burns methane, two of oxygen to each, counted as shares of the air: 1000 ppm of methane takes 0.2% of oxygen
+    const ox = Math.min(Math.max(0, air[CH4]) * PCH4, Math.max(0, air[O2]) * O2MIX / 2, KOX * Math.max(0, air[O2]) * Math.max(0, air[CH4]) * PCH4 * h);
+    if (ox > 0) { air[CH4] -= ox / PCH4; air[O2] -= 2 * ox / O2MIX; }
+    const c = this.climate, k = this.chill || (this.chill = { edge: 90, ice: 0 }); c.step(this.t, h, this.methane());
+    k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
   }
   // Between generations the species of biomes out of sight change in number and evolve, as those in sight do (World.evolve).
   // Each grows by how often one of its cells copies itself in its water (exchange), against the others there, which share the
@@ -138,6 +157,10 @@ export class Planet {
     const tell = k => { if (!this.told[k]) { this.told[k] = 1; news.push({ text: PLANET_NEWS[k] }); } };
     if (this.red < GONE) tell('rusted');
     if (this.air[O2] > OXIC) tell('oxic');
+    const c = this.climate, k = this.chill || { edge: c.edge, ice: c.ice }; this.chill = null; // ice can come and go, and so be told of again
+    if (k.ice > 0.97) tell('snowball'); else if (k.edge < 60) tell('ice');
+    if (this.told.snowball && c.ice < 0.3) { tell('thaw'); delete this.told.snowball; }
+    if (this.told.ice && c.edge > 72) delete this.told.ice;
     for (const [k, l] of w.life) {
       if (w.share && k in w.share) continue;
       const rate = s => (s.ex ? s.ex.rate : null), seen = l.list.filter(s => rate(s) !== null); // as work last found it
@@ -157,16 +180,18 @@ export class Planet {
   oxic() {
     for (const b of BIOMES) { this.land.from[b.id] = b.c; this.land.chem[b.id].set(b.c); }
     this.air[O2] = 0; this.red = 0; this.told = { rusted: 1, oxic: 1 }; this.oxicStart = true; // the air as against that water: as it is today
+    this.climate.reset('oxic', this.t);
   }
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { t: Math.round(this.t), told: this.told, red: +this.red.toPrecision(4), fe: 1, air: o(this.air), oxic: this.oxicStart || undefined };
+    return { t: Math.round(this.t), told: this.told, red: +this.red.toPrecision(4), fe: 1, air: o(this.air), oxic: this.oxicStart || undefined, climate: this.climate.save() };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
     if (d.oxic) this.oxic();
     this.t = d.t || 0; this.next = this.t + SETTLE; this.told = d.told || {}; this.red = d.red === undefined ? IRON.start : d.fe ? d.red : d.red / 2; this.air.fill(0); // fe: saved since the sea's iron was real, when it came to half as much
     for (const k in d.air || {}) if (IX[k] !== undefined) this.air[IX[k]] = d.air[k];
+    if (d.climate) this.climate.load(d.climate); else this.climate.reset(this.oxicStart ? 'oxic' : 'archean', this.t); // saves from before the climate start it now
   }
 }

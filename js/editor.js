@@ -143,7 +143,13 @@ export class Editor {
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
     }
-    return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${names(rich)}</dd>` : ''}${less.length ? `<dt>Used up</dt><dd>${names(less)}</dd>` : ''}${more.length ? `<dt>Building up</dt><dd>${names(more)}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
+    return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${names(rich)}</dd>` : ''}${less.length ? `<dt>Used up</dt><dd>${names(less)}</dd>` : ''}${more.length ? `<dt>Building up</dt><dd>${names(more)}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.planetHtml()}${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
+  }
+  // The whole planet: its age, warmth and air, and how far the ice reaches
+  planetHtml() {
+    const P = this.m.world.planet, c = P.climate, share = v => (v >= 0.01 ? `${(v * 100).toFixed(v >= 0.1 ? 0 : 1)}%` : v >= 1e-6 ? `${Math.round(v * 1e6)} ppm` : 'next to none');
+    const ice = c.ice > 0.97 ? 'everywhere' : c.edge >= 89 ? 'none' : `poles to ${Math.round(c.edge)}°`;
+    return `<h3>The planet</h3><dl class="facts"><dt>When</dt><dd>${(c.ago(P.t) / 1000).toFixed(2)} billion years ago</dd><dt>Warmth</dt><dd>${Math.round(c.Tm - 273.15)} °C on average</dd><dt>CO₂</dt><dd>${share(c.p)} of the air</dd><dt>Methane</dt><dd>${share(c.m)}</dd><dt>Oxygen</dt><dd>${share(P.oxygen() * 0.21)}</dd><dt>Ice</dt><dd>${ice}</dd></dl>`;
   }
   mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
@@ -303,7 +309,7 @@ export class Editor {
       const x = X(s.x), y = Y(s.y) + (s === me && Math.hypot(s.x - p.x, s.y - p.y) * k < room + 2 ? room : 0), on = s === (this.plan || me); // the name makes room for the cell
       if (bare && !on) continue;
       if (tiny) { s.b.name.split(' ').forEach((t, n, l) => text(t, x, y + (n - (l.length - 1) / 2) * 11, on ? '#ffe26b' : '#f0f9ee', '700 11px Gabarito, sans-serif')); continue; }
-      text(s.b.name, x, y - 9, on ? '#ffe26b' : '#f0f9ee', `700 ${on ? 18 : 15}px Gabarito, sans-serif`); text(`${s.b.T} °C, pH ${s.b.pH.toFixed(1)}`, x, y + 10, '#d6ebe4', '14px "Atkinson Hyperlegible", sans-serif');
+      text(s.b.name, x, y - 9, on ? '#ffe26b' : '#f0f9ee', `700 ${on ? 18 : 15}px Gabarito, sans-serif`); text(`${Math.round(this.m.world.land.now(s.b).T)} °C, pH ${this.m.world.land.now(s.b).pH.toFixed(1)}`, x, y + 10, '#d6ebe4', '14px "Atkinson Hyperlegible", sans-serif');
     }
     const mm = [2, 1, 0.5].find(v => v * 1000 * k < r.width * 0.3) || 0.2, L = mm * 1000 * k, x = r.width - 24 - L, y = r.height - 24; for (const [col, lw] of [['rgba(8,29,38,.8)', 7], ['#f0f9ee', 3]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); c.moveTo(x, y); c.lineTo(x + L, y); c.stroke(); } c.strokeStyle = 'rgba(8,29,38,.8)'; text(mm + ' mm', x + L / 2, y - 14, '#f0f9ee', '700 14px Gabarito, sans-serif');
   }

@@ -89,6 +89,7 @@ export class Land {
     this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.start.slice()])); // the water of each biome as life has made it
     this.from = Object.fromEntries(BIOMES.map(b => [b.id, b.start])); // and as it was when the game began: the Archean's, or today's for a lineage from after the planet changed
     this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, food: 1, c: new Float64Array(NF) };
+    this.clim = null; // what the climate has done to each biome since the game began (climate.js): warmth, pH, light
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);
   }
@@ -142,14 +143,17 @@ export class Land {
     for (let k = 0; k < 9; k++) W[k] /= sum;
     return top;
   }
-  // A biome with its water as it is now
-  now(b) { return { ...b, c: this.chem[b.id] }; }
+  // A biome with its water, warmth, pH and light as they are now. Water under ice stays liquid, at -1.8 °C.
+  now(b) { const k = this.clim && this.clim[b.id]; return k ? { ...b, c: this.chem[b.id], T: Math.max(-1.8, b.T + k.dT), pH: b.pH + k.dpH, light: b.light * k.light } : { ...b, c: this.chem[b.id] }; }
   regionAt(x, y) { const k = this.blend(x, y); return this.hood[k]; }
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water, as life has left it. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
     this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = o.food = 0; c.fill(0);
-    for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; o.food += w * b.food; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i]; }
+    for (let k = 0; k < 9; k++) {
+      const w = this.W[k], b = this.hood[k].b, q = this.clim && this.clim[b.id]; if (!w) continue;
+      o.T += w * (q ? Math.max(-1.8, b.T + q.dT) : b.T); o.pH += w * (q ? b.pH + q.dpH : b.pH); o.light += w * b.light * (q ? q.light : 1); o.silt += w * b.silt; o.food += w * b.food; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i];
+    }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const n = 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2), m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
     o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120); o.light *= 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4);
