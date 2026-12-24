@@ -1,7 +1,7 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, heatDrive } from './chem.js';
+import { CHEM, IX, NF } from './chem.js';
 import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
@@ -502,4 +502,4 @@ export class World {
     }
   }
 }
-export { heatDrive, dress };
+export { dress };

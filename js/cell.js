@@ -2,15 +2,20 @@
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
 import { WALLS, TYPES, rxOf } from './parts.js';
-import { sunlit, heated } from './biomes.js';
+import { sunlit, heated, lit } from './biomes.js';
 
 export const AA = IX.aa, GLC = IX.glc;
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
-// Uphill reactions run only as fast as light or heat drives them
-export const drive = (p, T, light) => (p.source === 'heat' ? heated(T) : sunlit(light));
+// Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
+// so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
+export const byLight = p => p.source === 'light';
+export const payment = p => (byLight(p) ? 'light' : 'ATP');
+export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light) : 1);
 export const driven = p => p.type === 'enzyme' && rxOf(p).E > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
-export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.T, at.light) : 1);
+export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light) : 1);
+// The same, as it was judged when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) still go by
+export const worked = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? (p.source === 'heat' ? heated(at.T) : sunlit(at.light)) : 1);
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
 const onRim = p => TYPES[p.type].cat !== 'internal';
@@ -138,6 +143,8 @@ export function express(g) {
   });
   ph.mpBonus = Math.round(ph.mpBonus);
   ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
+  // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
+  for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => i === GLC || i === AA || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * sh.nuc + 2 * V;
   const w = WALLS[g.wall.type], nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
@@ -185,10 +192,13 @@ export function newCell(sp, x, y, rng = Math.random) {
 }
 
 const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
+// The share of the ATP store that complexes paid with ATP leave alone: they slow from twice this full and stop here
+const RESERVE = 0.25;
+const buys = e => e.rx.E > 0 && !byLight(e.p);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
-// smoothed enough to read. like: heat and pH. push: the light or heat that drives it. atp: use for more ATP.
-// '-i': enough of reactant i. '+i': room for product i.
+// smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
+// want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
 function watch(c, e, j, q, short, thrift, ext, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
@@ -196,7 +206,7 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
-  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * rx.atp }, r = run.enz[j];
+  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * (buys(e) ? -rx.price : rx.atp) }, r = run.enz[j];
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
@@ -218,10 +228,10 @@ export function live(c, env, dt, o = {}) {
   let cf = 0, cw = 0;
   for (const it of ph.g.items) { const f = fit(it.p, env.T, env.pH); cf += f * it.p.size; cw += it.p.size; }
   c.comfort = cw ? cf / cw : 1;
-  const atpFull = clamp(c.atp / ph.atpCap), ease = 1 - Math.exp(-dt * 1.2);
+  const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / RESERVE), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, like = fit(e.p, env.T, env.pH), push = rx.E > 0 ? drive(e.p, env.T, env.light) : 1;
+    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = rx.E <= 0 ? 1 : buy ? spare : lit(rx, env.light);
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (i === GLC || i === AA) food = true; }
@@ -229,13 +239,16 @@ export function live(c, env, dt, o = {}) {
     for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
     let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
     if (food && !builds && atpFull > 0.55) idle *= 0.4; // spare building blocks when energy is fine
+    if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
     const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
-    const want = k * sat * (block * idle * thrift) / rx.norm * dt, ext = Math.min(want, lim * 0.9);
-    if (o.trace) watch(c, e, j, { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
+    const want = k * sat * (block * idle * thrift) / rx.norm * dt;
+    let ext = Math.min(want, lim * 0.9);
+    if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / rx.price);
+    if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
     if (ext <= 0) continue;
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
-    c.atp += ext * rx.atp;
+    c.atp += ext * (buy ? -rx.price : rx.atp);
   }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }

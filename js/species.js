@@ -1,8 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, heatDrive } from './chem.js';
+import { CHEM, IX, NF, RX, REACTIONS, BOUGHT } from './chem.js';
+import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, drive } from './cell.js';
+import { express, fit, AA, GLC, byLight } from './cell.js';
 
 // Rough steady-state fitness of a genome at one spot: energy first, then building blocks.
 export function appraise(g, at) {
@@ -12,12 +13,12 @@ export function appraise(g, at) {
   let atp = -ph.keepUp - (ph.F ? 0.25 : 0);
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
   for (const e of order) {
-    const rx = e.rx; let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-    if (rx.E > 0) k *= drive(e.p, at.T, at.light);
+    const rx = e.rx, buy = rx.E > 0 && !byLight(e.p); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
+    if (rx.E > 0) k *= buy ? (e.wanted ? 1 : 0) : lit(rx, at.light);
     for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
     for (const [i, n] of rx.reL) supply[i] -= k * n;
     for (const [i, n] of rx.prL) supply[i] += k * n;
-    atp += k * rx.atp;
+    atp += k * (buy ? -rx.price : rx.atp);
   }
   const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), ph.cost.glc / Math.max(0.01, supply[GLC]), ph.costATP / Math.max(0.004, atp));
   return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(ph.speed, 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
@@ -26,7 +27,7 @@ export function appraise(g, at) {
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
 
 const usable = (r, at) => {
-  let ok = r.E < 0 ? 1 : Math.max(at.light, heatDrive(at.T));
+  let ok = r.E < 0 ? 1 : Math.max(lit(r, at.light), BOUGHT);
   for (const [i] of r.reL) ok = Math.min(ok, i === GLC || i === AA ? 0.35 : at.c[i]);
   return ok;
 };
@@ -35,7 +36,7 @@ function randomPart(rng, at, ring, type, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
     const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (q.E < 0 ? 1 : 0.8));
-    o.rx = r.key; if (r.E > 0) o.source = at.light > heatDrive(at.T) ? 'light' : 'heat';
+    o.rx = r.key; if (r.E > 0) o.source = lit(r, at.light) > BOUGHT ? 'light' : 'atp'; // light if it would pay better than ATP's baseline
   }
   return makePart(type, o, rng);
 }

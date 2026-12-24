@@ -38,7 +38,7 @@ export function drawRimPart(c, p, wall = 0.1, live = false) {
     for (let i = 0; i < 1 + s * 0.6; i++) L.push([-0.15 - r() * 0.05 * s, r.range(-w, w) * 0.6, w * r.range(0.28, 0.44)]);
     clump(c, L, col);
     if (p.source === 'light') { const g = '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); }
-    if (p.source === 'heat') clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#f2603c', 0.012);
+    else if (p.source) clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#ffc24d', 0.012); // paid with ATP
     c.fillStyle = shade(col, -0.6); c.beginPath(); c.ellipse(-0.02, 0, 0.055, 0.018 + 0.006 * s, 0, 0, TAU); c.fill(); // the channel
   } else if (p.type === 'movement') {
     const b = '#8fb8c4', k = 0.75 + s * 0.13;

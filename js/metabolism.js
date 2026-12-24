@@ -2,6 +2,7 @@
 import { clamp } from './util.js';
 import { CHEM, symbol } from './chem.js';
 import { drawBlob } from './draw.js';
+import { payment } from './cell.js';
 
 export function equation(rx, source, brief = false) {
   const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}${symbol(i, true)}`);
@@ -12,8 +13,8 @@ export function equation(rx, source, brief = false) {
 export function processes(ph) {
   const by = new Map();
   ph.enz.forEach((e, j) => {
-    const k = e.rx.key + (e.p.source || ''); let g = by.get(k);
-    if (!g) by.set(k, g = { rx: e.rx, p: e.p, source: e.rx.E > 0 ? e.p.source : '', enz: [], items: new Set(), rate: 0 });
+    const source = e.rx.E > 0 ? payment(e.p) : '', k = e.rx.key + source; let g = by.get(k);
+    if (!g) by.set(k, g = { rx: e.rx, p: e.p, source, enz: [], items: new Set(), rate: 0 });
     g.enz.push(j); g.items.add(e.i); g.rate += e.rate;
   });
   return [...by.values()].sort((a, b) => b.rx.atp * b.rate / b.rx.norm - a.rx.atp * a.rate / a.rx.norm);
@@ -29,8 +30,9 @@ export function listInto(el, procs, tip) {
 }
 
 function because(k, g, ph, at) {
-  if (k === 'push') return g.source === 'heat' ? 'Needs hotter water' : 'Too dark';
+  if (k === 'push') return g.source === 'light' ? 'Too dark' : 'Saving ATP';
   if (k === 'atp') return 'Enough ATP for now';
+  if (k === 'want') return 'Nothing uses what it makes';
   if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
   if (k[0] === '-') return `Short of ${symbol(+k.slice(1))}`;
   let t = 0, a = 0; for (const j of g.enz) { const { p } = ph.enz[j]; t += (at.T - p.T) / p.Tw; a += (at.pH - p.pH) / p.pHw; }
@@ -46,7 +48,7 @@ export function reading(c, g, at) {
   if (g.good) { g.why = null; return { f, made, text: 'Running well', mood: 'good' }; }
   const low = Object.keys(s).reduce((a, b) => (s[b] < s[a] ? b : a));
   if (!(g.why in s) || s[g.why] > s[low] + 0.07) g.why = low;
-  const rest = g.why === 'atp' || g.why[0] === '+';
+  const rest = g.why === 'atp' || g.why === 'want' || g.why[0] === '+';
   return { f, made, text: because(g.why, g, ph, at), mood: rest ? 'rest' : f < 0.12 ? 'poor' : 'slow' };
 }
 

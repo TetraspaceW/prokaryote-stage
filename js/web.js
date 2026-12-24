@@ -2,7 +2,7 @@
 import { Rng, clamp, hashStr } from './util.js';
 import { RX } from './chem.js';
 import { BIOMES, findable } from './biomes.js';
-import { works } from './cell.js';
+import { works, worked } from './cell.js';
 import { makePart, waters, rxOf } from './parts.js';
 
 export const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -24,8 +24,9 @@ function livable(x, y) {
 const phagoOdds = ring => Math.min(0.1, 0.002 * Math.max(0, ring - 3) ** 2);
 
 class Web {
-  constructor(seed, start) {
+  constructor(seed, start, rules) {
     this.endless = true; this.seed = seed; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
+    this.hot = rules < 10; // grown when heat drove complexes (rules 9), and so grown the same way still
     this.steps = new Map([['0,0', { x: start.parts[0].T / HEAT, y: start.parts[0].pH / ACID, vx: 0, vy: 0 }]]);
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
   }
@@ -52,7 +53,7 @@ class Web {
     const x = mean('x'), y = mean('y'), [X, Y] = livable(x + mean('vx') * KEEP + g.norm() * STEP, y + mean('vy') * KEEP + g.norm() * STEP); s = { x: X, y: Y, vx: X - x, vy: Y - y };
     this.steps.set(id, s); return s;
   }
-  climate(q, r) { const s = this.step(q, r), T = s.x * HEAT, pH = s.y * ACID; return { ring: hexDist(q, r), T, pH, water: waters(T, pH) }; }
+  climate(q, r) { const s = this.step(q, r), T = s.x * HEAT, pH = s.y * ACID; return { ring: hexDist(q, r), T, pH, water: waters(T, pH), hot: this.hot }; }
   tile(id) {
     let t = this.memo.get(id);
     if (!t) {
@@ -67,17 +68,17 @@ class Web {
 }
 
 // What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes
-function usable(start) {
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
-  return p => works(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
+function usable(start, hot) {
+  const judge = hot ? worked : works, home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  return p => judge(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
 export function makeWeb(seedStr, start, rules) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
-  const past = rules < 2, old = rules < 3, near = [], fits = old ? () => true : usable(start), pays = r => r.atp / (past ? r.past : r).norm; let best = null, bestScore = -1;
+  const past = rules < 2, old = rules < 3, near = [], fits = old ? () => true : usable(start, rules < 10), pays = r => r.atp / (past ? r.past : r).norm; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
   const well = old ? 2.5 : Math.min(2.5, Math.max(...start.parts.filter(p => p.type === 'enzyme').map(p => pays(rxOf(p)))) - 1e-9); // ATP that counts as a living: where there is little to be had, as much as the cell starts with
   for (let i = 0; i < 60; i++) {
-    const seed = hashStr(seedStr + '/' + i), w = old ? tryWeb(seed, start, past) : new Web(seed, start);
+    const seed = hashStr(seedStr + '/' + i), w = old ? tryWeb(seed, start, past) : new Web(seed, start, rules);
     const close = near.filter(id => !w.unlocked[id]).map(id => w.tile(id).part).filter(fits);
     const n = t => close.filter(p => p.type === t).length;
     const power = close.filter(p => p.type === 'enzyme' && pays(rxOf(p)) > well).length;
@@ -138,7 +139,7 @@ function tryWeb(seed, start, past) {
     }
     const type = rollType(rng, near.map(t => t.part.type));
     const same = near.filter(t => t.part.type === type).map(t => t.part);
-    const o = { past, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
+    const o = { past, hot: true, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
     if (type === 'enzyme') o.near = same.map(p => RX[p.rx]);
     put(q, r, { ...makePart(type, o, rng), id: k });
   }

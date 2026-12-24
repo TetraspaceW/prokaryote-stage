@@ -143,7 +143,8 @@ function makeReaction(set, q, dir) {
   }
   // norm: the busiest compound's share, so a rate counts molecules handled. mask: which compounds take part.
   // past: the same two from when hydrogen was unlimited, which webs grown then still go by.
-  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ };
+  // atp: what a downhill run banks. price: what an uphill run costs when ATP pays for it, the same rate of exchange, so no loop of the two gains anything.
+  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
 }
 
 export const REACTIONS = (() => {
@@ -168,5 +169,8 @@ export function formula(r, html = false) {
   return side(r.re) + ' → ' + side(r.pr);
 }
 
-// Local drive for reactions that need energy. Heat-driven complexes work from ~45 °C up.
+// Heat no longer pays for uphill reactions. Webs grown when it did (rules up to 9) still pick their complexes by how hard it
+// would have driven them, from ~45 °C up, so that those saves keep the webs they had.
 export const heatDrive = T => clamp((T - 42) / 45);
+// How usable an uphill reaction counts as anywhere, light or not, since ATP can always pay for it
+export const BOUGHT = 0.3;
