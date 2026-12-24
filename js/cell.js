@@ -196,15 +196,18 @@ export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f /
 export const GLIDE = 0.02;
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
+// How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
+// on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
+// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide.
+export const waterRate = (ph, i, v = 0) => { const c = CHEM[i]; return HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
 // How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
-// around them, which it runs down. Measured on the world's grid, with the world's own spreading: drifting for a minute,
-// a cell draws as if from a patch that grows with its length; swimming at v um/s, it also meets fresh water across a
-// strip about 5 um wide. Small cells are held back by their transporters, big ones by the water.
+// around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
 export function drawRate(ph, i, v = 0) {
-  const c = CHEM[i], T = (c.gas ? 1.7 * (c.quick || 1) : 0.56) * ph.SA * ph.wf;
-  const W = HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v);
+  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v);
   return T * W / (T + W);
 }
+// How fast a wild cell swims on average, um/s: three quarters of its best whenever it has the energy
+export const cruise = (ph, T) => speedAt(ph, T) * (ph.F ? 0.75 : 0.5);
 // Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
 export const speedAt = (ph, T, f = 1) => ((ph.F0 + ph.F * f) * 1000) / (6 * Math.PI * viscosity(T) * ph.a);
 
@@ -304,13 +307,20 @@ export function live(c, env, dt, o = {}) {
   }
 }
 
-// What a genome would do if it stayed in one place: the same physiology, run for a while in water that never changes.
-// at: T, pH, light and concentrations c. Returns what each enzyme could earn there, the ATP left over, and the time to copy.
+// What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
+// down the water around it as it feeds. at: T, pH, light and concentrations c, the home water (World.homeWater).
+// Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 export function forecast(g, at) {
-  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, env = { T: at.T, pH: at.pH, light: at.light, conc: i => (i === GLC || i === AA ? Math.max(at.c[i], 0.42) : at.c[i]), avail: () => 1e9, give() {} }; // a swimmer finds some food
-  const able = newCell(sp, 0, 0, () => 0.5); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; live(able, env, dt, { trace: true }); } // never so full of ATP that it rests
-  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), work = ph.F ? 0.25 : 0; let t = 0, was = 0;
-  while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; live(c, env, dt, { work }); t += dt; }
+  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at.T);
+  const Q = HOLDS.map(h => h * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
+  const water = () => {
+    const s = Float64Array.from(at.c); // what is left around it
+    return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
+  };
+  const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
+  const able = newCell(sp, 0, 0, () => 0.5), near = water(); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; run(able, near, { trace: true }); } // never so full of ATP that it rests
+  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = ph.F ? 0.25 : 0; let t = 0, was = 0;
+  while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; run(c, env, { work }); t += dt; }
   if (c.grow < 1) t += (1 - c.grow) / Math.max(1e-5, (c.grow - was) / 20);
   return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };
 }

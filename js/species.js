@@ -2,12 +2,12 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, heatDrive } from './chem.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, drive, drawRate, speedAt } from './cell.js';
+import { express, fit, AA, GLC, drive, drawRate, cruise } from './cell.js';
 
 // Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow, swimming whenever it can, as wild cells do.
 export function appraise(g, at) {
-  const ph = express(g), v = speedAt(ph, at.T) * (ph.F ? 0.75 : 0.5);
+  const ph = express(g), v = cruise(ph, at.T);
   const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
   const spare = supply[GLC] * 0.35; // glucose held back for building
   let atp = -ph.keepUp - (ph.F ? 0.25 : 0);
