@@ -4,7 +4,7 @@ import { CHEM } from './chem.js';
 import { REGION, richIn, sunlit } from './biomes.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, fit, drive, driven, works, suited } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -67,7 +67,7 @@ export class Editor {
     const m = this.m;
     const { at, b } = this.water(), sig = m.g.wall.type + m.g.wall.nm + '/' + (m.g.extra || 0) + '/' + m.g.items.map(i => i.p.id || i.p.seed); if (sig !== this.fsig) { this.fsig = sig; this.cast = forecast(m.g, at); } // moving things about changes none of it
     const a = this.cast, A = this.sp.ph, B = b.ph, T = t => (t > 600 ? 'over 10 min' : t > 99 ? (t / 60).toFixed(1) + ' min' : Math.round(t) + ' s');
-    const rows = [['Swim speed', A.speed, B.speed, v => v.toFixed(1) + ' µm/s', 1], ['Energy ' + (esc(this.there) || 'here'), a.atp, b.atp, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' ATP/s', 1], ['Time to copy' + (this.plan ? ' there' : ''), a.t, b.t, T, -1], ['Membrane', A.hpMax, B.hpMax, v => Math.round(v), 1], ['Storage each', A.cap, B.cap, v => Math.round(v), 1], ['Genome', A.genome, B.genome, v => mbp(v), 0]];
+    const rows = [['Swim speed', swimSpeed(A, at), swimSpeed(B, at), v => v.toFixed(1) + ' µm/s', 1], ['Energy ' + (esc(this.there) || 'here'), a.atp, b.atp, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' ATP/s', 1], ['Time to copy' + (this.plan ? ' there' : ''), a.t, b.t, T, -1], ['Membrane', A.hpMax, B.hpMax, v => Math.round(v), 1], ['Storage each', A.cap, B.cap, v => Math.round(v), 1], ['Genome', A.genome, B.genome, v => mbp(v), 0]];
     const html = rows.map(([n, x, y, f, dir]) => { const d = x - y, big = Math.abs(d) > Math.abs(y) * 0.015 + 0.02; return `<div>${n}<b>${f(x)}</b>${big ? `<small class="${dir * d > 0 ? 'good' : dir * d < 0 ? 'poor' : ''}">was ${f(y)}</small>` : ''}</div>`; }).join(''); if (html !== this.shown) $('stats').innerHTML = this.shown = html;
   }
   tip(t) {
@@ -134,7 +134,7 @@ export class Editor {
     const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
-      const g = Math.ceil(d / (m.sp.ph.speed * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
+      const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
     }
     return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${rich.map(i => CHEM[i].name.toLowerCase()).join(', ')}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
   }

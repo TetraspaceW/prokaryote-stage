@@ -178,7 +178,6 @@ export function express(g) {
   let drag = TAU * ph.L / (Math.log(p) - 0.207 + 0.98 / p - 0.133 / (p * p));
   for (const m of ph.mov) drag += filamentDrag(m.p);
   ph.a = drag / (6 * Math.PI); // the ball that drags as much; Brownian motion feels the same drag
-  ph.speed = speedAt(ph, 25);
   ph.reach = ph.att.reduce((m, a) => Math.max(m, a.p.reach), 0);
   ph.grip = ph.att.reduce((s, a) => s + a.p.grip, 0);
   ph.radius = r + nm * 0.0035;
@@ -206,8 +205,13 @@ export function drawRate(ph, i, v = 0) {
   const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v);
   return T * W / (T + W);
 }
+// How fast a cell swims flat out in some water (T, pH), um/s. Motors run worse in water that does not suit them
+export function swimSpeed(ph, at) {
+  let F = 0, tot = 0; for (const m of ph.mov) { F += m.F * (0.25 + 0.75 * fit(m.p, at.T, at.pH)); tot += m.F; }
+  return speedAt(ph, at.T, tot ? F / tot : 1);
+}
 // How fast a wild cell swims on average, um/s: three quarters of its best whenever it has the energy
-export const cruise = (ph, T) => speedAt(ph, T) * (ph.F ? 0.75 : 0.5);
+export const cruise = (ph, at) => swimSpeed(ph, at) * (ph.F ? 0.75 : 0.5);
 // Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
 export const speedAt = (ph, T, f = 1) => ((ph.F0 + ph.F * f) * 1000) / (6 * Math.PI * viscosity(T) * ph.a);
 
@@ -311,7 +315,7 @@ export function live(c, env, dt, o = {}) {
 // down the water around it as it feeds. at: T, pH, light and concentrations c, the home water (World.homeWater).
 // Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 export function forecast(g, at) {
-  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at.T);
+  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at);
   const Q = HOLDS.map(h => h * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const water = () => {
     const s = Float64Array.from(at.c); // what is left around it

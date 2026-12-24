@@ -2,12 +2,12 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, heatDrive } from './chem.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, drive, drawRate, cruise } from './cell.js';
+import { express, fit, AA, GLC, drive, drawRate, cruise, swimSpeed } from './cell.js';
 
 // Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow, swimming whenever it can, as wild cells do.
 export function appraise(g, at) {
-  const ph = express(g), v = cruise(ph, at.T);
+  const ph = express(g), v = cruise(ph, at);
   const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
   const spare = supply[GLC] * 0.35; // glucose held back for building
   let atp = -ph.keepUp - (ph.F ? 0.25 : 0);
@@ -21,7 +21,7 @@ export function appraise(g, at) {
     atp += k * rx.atp;
   }
   const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), ph.cost.glc / Math.max(0.01, supply[GLC]), ph.costATP / Math.max(0.004, atp));
-  return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(ph.speed, 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
+  return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
 }
 
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
