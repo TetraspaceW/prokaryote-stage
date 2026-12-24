@@ -7,23 +7,26 @@ export const EL = ['C', 'H', 'N', 'O', 'S'];
 
 // The first six are the design table (ammonia corrected to NH3: 1.16 MJ is three N-H bonds).
 // The rest use the same bond-energy bookkeeping and exist so early-Earth metabolisms are possible.
+// w: width in Å, the narrowest hole the molecule passes through. For small molecules this is the measured kinetic diameter, from how
+// they pass molecular sieves; for the big ones it is the width of a ball of their volume, summed from their atoms, which no channel
+// sorts finely anyway. rad: a radical, with unpaired electrons, as oxygen has two (see rule 4).
 export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, gas: 1, col: '#a9c3c9' },
-  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, gas: 1, col: '#ff8a76' },
-  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, gas: 1, col: '#6d9bff' },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, gas: 0, col: '#fbeeb0' },
-  { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, gas: 0, col: '#d3a4ff' },
-  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, gas: 0, col: '#ffb066' },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, gas: 1, col: '#7ce6c3' },
-  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, gas: 1, col: '#d3d948' },
-  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, gas: 0, col: '#d9a441' },
-  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, gas: 1, col: '#8a90e6' },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, gas: 0, col: '#f587bd' },
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, col: '#a9c3c9' },
+  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, col: '#ff8a76' },
+  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, col: '#6d9bff' },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, col: '#fbeeb0' },
+  { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, col: '#d3a4ff' },
+  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, col: '#ffb066' },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, col: '#7ce6c3' },
+  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, gas: 1, col: '#d3d948' },
+  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, col: '#d9a441' },
+  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, gas: 1, col: '#8a90e6' },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, col: '#f587bd' },
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, gas: 1, quick: 2.5, rich: 4, col: '#ffffff' },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, col: '#ffffff' },
   // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, col: '#9adcf0' },
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, col: '#9adcf0' },
 ];
 export const NF = 12; // number of limited compounds: these have a field in the world and a store in the cell
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
@@ -85,8 +88,10 @@ const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
-// Smallest whole-number balance of a set of species, or null if there is not exactly one. Every species must take part, but the one at maybe may not.
+// Smallest whole-number balance of a set of species, or null if there is not exactly one. Every species must take part, but the one at maybe
+// (or those, given several) may not.
 function balance(set, maybe = -1) {
+  const may = [].concat(maybe);
   const m = EL.map(e => set.map(i => CHEM[i].a[e] || 0));
   const k = set.length, piv = [];
   let row = 0;
@@ -105,7 +110,7 @@ function balance(set, maybe = -1) {
   const v = Array(k).fill(0);
   v[free] = 1;
   piv.forEach((c, r) => { v[c] = -m[r][free]; });
-  if (v.some((x, j) => j !== maybe && Math.abs(x) < 1e-9)) return null;
+  if (v.some((x, j) => !may.includes(j) && Math.abs(x) < 1e-9)) return null;
   for (let s = 1; s <= 120; s++) {
     const w = v.map(x => x * s);
     if (w.every(x => Math.abs(x - Math.round(x)) < 1e-6)) {
@@ -119,11 +124,12 @@ function balance(set, maybe = -1) {
 const VALUE = { glc: 9, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
 const ROOT = { co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
 
-// Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2, the amino group's nitrogen -3, and whatever balances the rest
+// Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3 and sulfur -2, as in amines
+// and thiols, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
 const OX = CHEM.map(c => {
   const s = {}, els = Object.keys(c.a);
   if (els.length === 1) return { [els[0]]: 0 };
-  if (c.a.H) s.H = 1; if (c.a.O) s.O = -2; if (c.a.N && c.a.C) s.N = -3;
+  if (c.a.H) s.H = 1; if (c.a.O) s.O = -2; if (c.a.C) { if (c.a.N) s.N = -3; if (c.a.S) s.S = -2; }
   const rest = els.filter(e => !(e in s)), fixed = Object.keys(s).reduce((t, e) => t + s[e] * c.a[e], 0);
   if (rest.length === 1) s[rest[0]] = -fixed / c.a[rest[0]];
   return s;
@@ -132,8 +138,52 @@ const OX = CHEM.map(c => {
 const charge = (l, e) => l.reduce((t, [i, n]) => t + n * (CHEM[i].a[e] || 0) * (OX[i][e] || 0), 0);
 const redox = (re, pr) => EL.filter(e => Math.abs(charge(pr, e) - charge(re, e)) > 1e-9).length;
 
-// onejob: judge the reaction by the one-job rules (see REACTIONS) rather than the hand rules from before
-function makeReaction(set, q, dir, onejob) {
+// Where an element sits when it is not the one that changes: hydrogen and oxygen in water, nitrogen and sulfur in ammonia and sulfide,
+// at the states the rule above gives them beside carbon. Moving an element at its carrier's state moves no electrons.
+const CARRIER = { H: IX.h2o, O: IX.h2o, N: IX.nh3, S: IX.h2s };
+const carried = (i, e) => (CARRIER[e] !== undefined && OX[i][e] === OX[CARRIER[e]][e] ? CARRIER[e] : i);
+// The reductions in a reaction, each [from, to, element]: the element goes from a reactant to a product that holds it lower, where the
+// reactant holds it above every product or the product holds it below every reactant, so that glucose splitting into methane and carbon
+// dioxide counts its carbon going down to methane. Each end is its element's carrier where that holds the element just as well.
+function reductions(re, pr) {
+  const out = [];
+  for (const e of EL) {
+    const R = re.filter(([i]) => e in OX[i]), P = pr.filter(([i]) => e in OX[i]);
+    if (!R.length || !P.length) continue;
+    const top = Math.max(...P.map(([j]) => OX[j][e])), floor = Math.min(...R.map(([i]) => OX[i][e]));
+    for (const [i] of R) for (const [j] of P) if (OX[j][e] < OX[i][e] && (OX[i][e] > top || OX[j][e] < floor)) out.push([carried(i, e), carried(j, e), e]);
+  }
+  return out;
+}
+const FARADAY = 0.0964853; // MJ per mole of electrons per volt
+// How readily x is reduced to y: the energy per electron that hydrogen releases doing it, in volts above hydrogen's own couple, which is 0
+// by definition. Water is free, and any element besides e comes and goes in its carrier.
+function potential(x, y, e) {
+  if (y === IX.h2) return 0;
+  const set = [...new Set([x, y, IX.h2, IX.h2o])];
+  for (const f of EL) if (f !== e && CARRIER[f] !== undefined && (CHEM[x].a[f] || CHEM[y].a[f]) && !set.includes(CARRIER[f])) set.push(CARRIER[f]);
+  const q = balance(set, set.map((_, k) => k).slice(2)), h = set.indexOf(IX.h2);
+  if (!q) return Infinity;
+  const s = q.map(v => v * Math.sign(q[0])), E = s.reduce((t, v, k) => t + v * CHEM[set[k]].E, 0);
+  return s[h] > 0 && s[1] < 0 ? -E / (2 * s[h] * FARADAY) : Infinity;
+}
+// Rule 4, radicals. A radical, such as oxygen with its two unpaired electrons, takes electrons one at a time from any site that holds them
+// low enough to reduce a compound below LOW volts, and wrecks it. A site keeps a radical out only if all it handles, both ends of the
+// reduction, is narrower than the radical by SLACK, about how far a protein's channels flex. Hydrogen and water are narrow enough;
+// dinitrogen, carbon dioxide and anything bigger are not. Which reactions this rules out is the same for any LOW from 0.35 to 0.78 V,
+// between methanogenesis from glucose and nitrate's reduction to ammonia. SLACK rules out nothing yet, since rule 1 lets hydrogen meet
+// oxygen only in known reactions, but it is why a hydrogenase can work in air, as some real ones do, and a nitrogenase cannot.
+const LOW = 0.5, SLACK = 0.4;
+function exposed(re, pr) {
+  const rad = re.concat(pr).filter(([i]) => CHEM[i].rad).map(([i]) => CHEM[i].w);
+  if (!rad.length) return false;
+  const gap = Math.min(...rad) - SLACK;
+  return reductions(re, pr).some(([x, y, e]) => potential(x, y, e) < LOW && Math.max(CHEM[x].w, CHEM[y].w) > gap);
+}
+
+// rules: which rules judge the reaction: up to 10 the hand rules from before, 11 the one-job rules (see REACTIONS), 12 those and radicals
+function makeReaction(set, q, dir, rules) {
+  const onejob = rules >= 11;
   const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
   const re = side(-1), pr = side(1);
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
@@ -144,6 +194,7 @@ function makeReaction(set, q, dir, onejob) {
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
   if (onejob && !known && redox(re, pr) > 2) return null;
+  if (rules >= 12 && !known && exposed(re, pr)) return null;
   if (!onejob && !lim(pr).length && key !== 'h2+o2>h2o') return null;
   if (!onejob && !lim(re).length && key !== 'h2o>h2+o2') return null;
   if (!onejob && !known) {
@@ -184,7 +235,7 @@ function makeReaction(set, q, dir, onejob) {
 
 // The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
 const made = new Map(), once = r => (!r ? null : made.get(r.key) || (made.set(r.key, r), r));
-const byHand = onejob => BY_HAND.map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, onejob), late: 1 }));
+const byHand = rules => BY_HAND.map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, rules), late: 1 }));
 
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
 //   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
@@ -193,33 +244,39 @@ const byHand = onejob => BY_HAND.map(l => once({ ...makeReaction(l.map(x => IX[x
 //      hydrogen meets oxygen only in the Knallgas hydrogenase and Photosystem II core, since alone they balance with water.
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
+//   4. Radicals, in makeReaction.
 //   And it must release or need at least the biological energy quantum.
-export const REACTIONS = (() => {
+const oneJob = rules => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length) {
       const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
-      if (q) for (const d of [1, -1]) { const r = once(makeReaction(s, q, d, true)); if (r) out.push(r); }
+      if (q) for (const d of [1, -1]) { const r = once(makeReaction(s, q, d, rules)); if (r) out.push(r); }
     }
     if (set.length < EL.length) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
-  return out.concat(byHand(true));
-})();
+  return out.concat(byHand(rules));
+};
+export const REACTIONS = oneJob(12);
+// The list from before radicals counted, which webs grown then (rules 11) still draw from
+const WIRED = oneJob(11);
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2).concat(IX.h2), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length >= 2) {
       const q = balance(set);
-      if (q) for (const d of [1, -1]) { const r = once(makeReaction(set, q, d, false)); if (r) out.push(r); }
+      if (q) for (const d of [1, -1]) { const r = once(makeReaction(set, q, d, 10)); if (r) out.push(r); }
     }
     if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
-  return out.concat(byHand(false));
+  return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(WIRED, REACTIONS).map(r => [r.key, r]));
+// The reactions a web grown by these rules draws from; the current ones if none are given
+export const reactionsFor = rules => (rules <= 10 ? PAST_REACTIONS : rules === 11 ? WIRED : REACTIONS);
 
 // A compound's formula. As HTML it says which chemical it is when you point at it.
 export const symbol = (i, html = false) => (html ? `<abbr title="${CHEM[i].name}" style="--c:${CHEM[i].col}">${CHEM[i].short}</abbr>` : CHEM[i].short);
