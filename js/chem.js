@@ -46,7 +46,7 @@ const wander = (M, T) => 1.5 * Math.log(M) - Math.log(PER_M3 * (PLANCK / Math.sq
 export const ENTROPY = CHEM.map(c => (c.id === 'h2o' ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
 // The energy a reaction needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S. Each
 // molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
-export const energyAt = (r, T) => { const K = T + 273.15; return r.E - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+export const energyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
 
 // Known metabolisms, keyed reactants>products.
 const KNOWN = {
@@ -142,16 +142,18 @@ const redox = (re, pr) => EL.filter(e => Math.abs(charge(pr, e) - charge(re, e))
 // at the states the rule above gives them beside carbon. Moving an element at its carrier's state moves no electrons.
 const CARRIER = { H: IX.h2o, O: IX.h2o, N: IX.nh3, S: IX.h2s };
 const carried = (i, e) => (CARRIER[e] !== undefined && OX[i][e] === OX[CARRIER[e]][e] ? CARRIER[e] : i);
-// The reductions in a reaction, each [from, to, element]: the element goes from a reactant to a product that holds it lower, where the
-// reactant holds it above every product or the product holds it below every reactant, so that glucose splitting into methane and carbon
-// dioxide counts its carbon going down to methane. Each end is its element's carrier where that holds the element just as well.
+// The reductions in a reaction: element e goes from reactant i to product j, which holds it lower, where the reactant holds it above every
+// product or the product holds it below every reactant, so that glucose splitting into methane and carbon dioxide counts its carbon going
+// down to methane. x and y: the two ends, each its element's carrier where that holds the element just as well. n: the electrons it takes,
+// as many atoms as can pass from one to the other.
 function reductions(re, pr) {
   const out = [];
   for (const e of EL) {
     const R = re.filter(([i]) => e in OX[i]), P = pr.filter(([i]) => e in OX[i]);
     if (!R.length || !P.length) continue;
     const top = Math.max(...P.map(([j]) => OX[j][e])), floor = Math.min(...R.map(([i]) => OX[i][e]));
-    for (const [i] of R) for (const [j] of P) if (OX[j][e] < OX[i][e] && (OX[i][e] > top || OX[j][e] < floor)) out.push([carried(i, e), carried(j, e), e]);
+    for (const [i, a] of R) for (const [j, b] of P) if (OX[j][e] < OX[i][e] && (OX[i][e] > top || OX[j][e] < floor))
+      out.push({ i, e, x: carried(i, e), y: carried(j, e), n: Math.min(a * CHEM[i].a[e], b * CHEM[j].a[e]) * (OX[i][e] - OX[j][e]) });
   }
   return out;
 }
@@ -168,20 +170,30 @@ function potential(x, y, e) {
   return s[h] > 0 && s[1] < 0 ? -E / (2 * s[h] * FARADAY) : Infinity;
 }
 // Rule 4, radicals. A radical, such as oxygen with its two unpaired electrons, takes electrons one at a time from any site that holds them
-// low enough to reduce a compound below LOW volts, and wrecks it. A site keeps a radical out only if all it handles, both ends of the
-// reduction, is narrower than the radical by SLACK, about how far a protein's channels flex. Hydrogen and water are narrow enough;
-// dinitrogen, carbon dioxide and anything bigger are not. Which reactions this rules out is the same for any LOW from 0.35 to 0.78 V,
-// between methanogenesis from glucose and nitrate's reduction to ammonia. SLACK rules out nothing yet, since rule 1 lets hydrogen meet
-// oxygen only in known reactions, but it is why a hydrogenase can work in air, as some real ones do, and a nitrogenase cannot.
+// low enough to reduce a compound below LOW volts, and wrecks it. There are two ways out.
+//   A site keeps the radical out if both ends of the reduction are narrower than it by SLACK, about how far a protein's channels flex.
+//   Hydrogen and water are narrow enough, which is why a hydrogenase can work in air, as some real ones do; nothing else is yet.
+//   Or the cell first attaches ATP to the compound, which lifts its reduction to LOW, out of the radical's reach, as the Calvin cycle does
+//   to fix carbon in air. ATP attaches to a lone pair or to the positive end of a polar bond, so to any compound of more than one
+//   element. It costs the energy of the lift, the reaction's toll: electrons x FARADAY x (LOW - potential). A compound of a single
+//   element, like dinitrogen, offers ATP nothing to hold, so nothing reduces it beside a radical, as no nitrogenase works in air.
+// LOW sits between the reductions that oxygen-sensitive enzymes do (0.34 V and below) and nitrate's to ammonia (0.79 V), which aerobes do
+// freely. It makes carbon fixed from carbon dioxide beside oxygen cost 2.0 ATP more per carbon; the Calvin cycle spends about 1.7 more
+// than the cheapest way to fix carbon without oxygen.
 const LOW = 0.5, SLACK = 0.4;
-function exposed(re, pr) {
+const holds = i => Object.keys(CHEM[i].a).length > 1; // ATP can attach to it
+// The low reductions that a radical in the reaction can reach
+function reached(re, pr) {
   const rad = re.concat(pr).filter(([i]) => CHEM[i].rad).map(([i]) => CHEM[i].w);
-  if (!rad.length) return false;
+  if (!rad.length) return [];
   const gap = Math.min(...rad) - SLACK;
-  return reductions(re, pr).some(([x, y, e]) => potential(x, y, e) < LOW && Math.max(CHEM[x].w, CHEM[y].w) > gap);
+  return reductions(re, pr).map(d => ({ ...d, V: potential(d.x, d.y, d.e) })).filter(d => d.V < LOW && Math.max(CHEM[d.x].w, CHEM[d.y].w) > gap);
 }
+// Whether rule 4 rules a reaction out. Rules 12 allowed no reduction a radical could reach at all.
+const exposed = (reach, rules) => reach.some(d => rules === 12 || !holds(d.i));
+const tollOf = reach => reach.filter(d => holds(d.i)).reduce((t, d) => t + d.n * FARADAY * (LOW - d.V), 0);
 
-// rules: which rules judge the reaction: up to 10 the hand rules from before, 11 the one-job rules (see REACTIONS), 12 those and radicals
+// rules: which rules judge the reaction: up to 10 the hand rules from before, 11 the one-job rules (see REACTIONS), 12 and on those and radicals
 function makeReaction(set, q, dir, rules) {
   const onejob = rules >= 11;
   const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
@@ -194,7 +206,8 @@ function makeReaction(set, q, dir, rules) {
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
   if (onejob && !known && redox(re, pr) > 2) return null;
-  if (rules >= 12 && !known && exposed(re, pr)) return null;
+  const reach = reached(re, pr);
+  if (rules >= 12 && !known && exposed(reach, rules)) return null;
   if (!onejob && !lim(pr).length && key !== 'h2+o2>h2o') return null;
   if (!onejob && !lim(re).length && key !== 'h2o>h2+o2') return null;
   if (!onejob && !known) {
@@ -229,8 +242,9 @@ function makeReaction(set, q, dir, rules) {
   // past: the same two from when hydrogen was unlimited, which webs grown then still go by.
   // atp: what a downhill run banks. price: what an uphill run costs when ATP pays for it, the same rate of exchange, so no loop of the two gains anything.
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
+  // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
-  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1) };
+  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
 }
 
 // The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
@@ -258,9 +272,10 @@ const oneJob = rules => {
   rec(0, []);
   return out.concat(byHand(rules));
 };
-export const REACTIONS = oneJob(12);
-// The list from before radicals counted, which webs grown then (rules 11) still draw from
-const WIRED = oneJob(11);
+export const REACTIONS = oneJob(13);
+// The lists from before radicals counted (rules 11), and from when they ruled out every low reduction they could reach (rules 12),
+// which webs grown then still draw from
+const BEFORE = { 11: oneJob(11), 12: oneJob(12) };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2).concat(IX.h2), n = order.length; // this order decides which web a seed grows
@@ -274,9 +289,9 @@ export const PAST_REACTIONS = (() => {
   rec(0, []);
   return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(WIRED, REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], REACTIONS).map(r => [r.key, r]));
 // The reactions a web grown by these rules draws from; the current ones if none are given
-export const reactionsFor = rules => (rules <= 10 ? PAST_REACTIONS : rules === 11 ? WIRED : REACTIONS);
+export const reactionsFor = rules => (rules <= 10 ? PAST_REACTIONS : BEFORE[rules] || REACTIONS);
 
 // A compound's formula. As HTML it says which chemical it is when you point at it.
 export const symbol = (i, html = false) => (html ? `<abbr title="${CHEM[i].name}" style="--c:${CHEM[i].col}">${CHEM[i].short}</abbr>` : CHEM[i].short);

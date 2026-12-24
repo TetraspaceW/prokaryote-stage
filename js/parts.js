@@ -114,6 +114,8 @@ export function facts(p, html = false) {
     const E = energyOf(p), at = ' at ' + p.T + ' °C';
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
     f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
+    const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
+    if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Genome room', '+' + p.cap.toFixed(1)]);
