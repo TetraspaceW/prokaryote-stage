@@ -249,7 +249,7 @@ export function newCell(sp, x, y, rng = Math.random) {
   st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
     sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
-    want: rng() * TAU, thrust: 0, phase: rng() * 9, age: 0, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), eff: 1,
+    want: rng() * TAU, thrust: 0, phase: rng() * 9, age: 0, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), came: new Float64Array(NF), went: new Float64Array(NF), eff: 1,
   };
 }
 
@@ -261,6 +261,9 @@ const GROWS = 0.3;
 // could not grow, making building blocks it had no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !byLight(e.p);
+// What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
+// takes in is used as fast as it arrives, and its level then shows nothing of either
+const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
@@ -280,6 +283,7 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
 export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf * (o.uptake || 1);
   const before = o.trace ? Float64Array.from(st) : null, atp0 = c.atp;
+  if (o.trace) { CAME.fill(0); WENT.fill(0); }
   for (let i = 0; i < NF; i++) {
     const ce = env.conc(i), cap = ph.caps[i];
     let d;
@@ -290,6 +294,7 @@ export function live(c, env, dt, o = {}) {
     } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
     if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
+    if (o.trace) { if (d > 0) CAME[i] += d; else WENT[i] -= d; }
   }
   // comfort: how well its complexes work here. intact: how much of them keeps its shape, which only heat and pH take away. A cell
   // can sit in cold water as long as what still works there keeps it fed.
@@ -316,10 +321,11 @@ export function live(c, env, dt, o = {}) {
     if (ext <= 0) continue;
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
+    if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
     c.atp += ext * (buy ? -e.price : e.atp);
   }
   // what does not fit leaves again
-  for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
+  for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
@@ -331,6 +337,7 @@ export function live(c, env, dt, o = {}) {
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
     const sugar = Math.min(want - fat, Math.max(0, st[GLC] - ph.cap * 0.1)), g = fat + sugar;
     st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
+    if (o.trace) { WENT[AA] += a; WENT[GLC] += sugar; WENT[FA] += fat / GLC_PER_FA; }
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
     if (c.grow > 0.9995) c.grow = 1;
   }
@@ -340,7 +347,7 @@ export function live(c, env, dt, o = {}) {
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {
-    for (let i = 0; i < NF; i++) c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * ease;
+    for (let i = 0; i < NF; i++) { c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * ease; c.came[i] += (CAME[i] / dt - c.came[i]) * ease; c.went[i] += (WENT[i] / dt - c.went[i]) * ease; }
     c.net[NF] += ((c.atp - atp0) / dt - c.net[NF]) * ease;
     const r = c.run; r.keep += (ph.keepUp + mend / dt - r.keep) * ease; r.swim += ((o.work || 0) - r.swim) * ease; r.copy += (copy / dt - r.copy) * ease;
   }
