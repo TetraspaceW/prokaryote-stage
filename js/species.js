@@ -1,9 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
+import { CHEM, IX, NF, RX, reactionsFor, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS, TYPES } from './parts.js';
-import { express, fit, comfort, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
+import { express, fit, comfort, AA, GLC, FA, FE2, FE3, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -27,7 +27,7 @@ export function appraise(g, at) {
     // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
     const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
     const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
-    const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
+    const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp), ph.cost.fe / Math.max(0.001, supply[FE2] + supply[FE3]));
     return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
@@ -49,12 +49,14 @@ const usable = (r, at) => {
   return ok;
 };
 
-// at.rules: the rules of the game the species lives in. From 17 they make its complexes paid with light reaction centres (makePart);
-// before, wild complexes were made without them, and still are, so older games go on as they did
+// at.rules: the rules of the game the species lives in. From 17 they make its complexes paid with light reaction centres, and those that
+// move electrons need iron (makePart), and iron's reactions join the rest; before, wild complexes were made without them, and still are,
+// so older games go on as they did
+const wildReactions = at => reactionsFor(at.rules >= 17 ? at.rules : 16);
 function randomPart(rng, at, ring, type, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4, rules: at.rules >= 17 ? at.rules : undefined };
   if (type === 'enzyme') {
-    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
+    const r = rx || rng.weighted(wildReactions(at), q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline
   }
   return makePart(type, o, rng);
@@ -63,7 +65,7 @@ function randomPart(rng, at, ring, type, rx) {
 // A bare cell like the protobiont: two enzymes in a thin wall. Anything more has to evolve.
 function simpleGenome(rng, at, ring) {
   const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
+  const power = wildReactions(at).filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
   add(power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, pair ? 2 : 1);
   if (!pair) add(null, 1);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };

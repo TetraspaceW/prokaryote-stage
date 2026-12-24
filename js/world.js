@@ -425,6 +425,7 @@ export class World {
     const { aa, glc } = release(this, c), lipid = Math.min(c.sp.ph.cost.lipid, glc); // the membrane comes out as fatty acids
     this.pour({ i: AA, x: c.x, y: c.y, r: 3.5 }, c.gAA + aa * 0.5); this.pour({ i: GLC, x: c.x, y: c.y, r: 3.5 }, c.gGlc + (glc - lipid) * 0.5);
     this.pour({ i: FA, x: c.x, y: c.y, r: 3.5 }, lipid * 0.5 / GLC_PER_FA);
+    if (c.sp.ph.cost.fe) this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, c.sp.ph.cost.fe * (0.5 + c.grow)); // its iron, as dead cells release it
     this.spawnFlake(c.x, c.y, 'protein', aa * 0.5); this.spawnFlake(c.x + 1, c.y + 0.6, 'sugar', glc * 0.5);
     this.say('lyse', c.x, c.y, { hue: c.sp.hue, r: c.sp.ph.L });
   }
@@ -457,7 +458,7 @@ export class World {
     if (m.t >= 1) {
       const co = release(this, o); this.record(this.lifeOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
       for (let i = 0; i < NF; i++) { // everything it was made of and carried; what does not fit spills out
-        const got = o.st[i] + (i === AA ? co.aa + o.gAA : i === GLC ? co.glc + o.gGlc : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
+        const got = o.st[i] + (i === AA ? co.aa + o.gAA : i === GLC ? co.glc + o.gGlc : i === IX.fe2 ? o.sp.ph.cost.fe * (0.5 + o.grow) : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
         c.st[i] += take; if (got > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, got - take);
       }
       this.say('gulp', c.x, c.y);

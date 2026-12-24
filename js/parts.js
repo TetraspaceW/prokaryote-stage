@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, reactionsFor, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt } from './chem.js';
+import { CHEM, IX, NF, reactionsFor, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt, movesElectrons } from './chem.js';
 import { BIOMES, lit, CORE, caught, SUN } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
@@ -93,9 +93,10 @@ export function makePart(type, o, rng) {
     // From rules 17 a complex paid with light is a bare reaction centre: its own core of pigment catches a little light, and pigment
     // antennae catch the rest. Before, each one came with an antenna of its own, as complexes in older webs and saves still do.
     if (p.source === 'light' && o.rules >= 17) p.rc = 1;
+    if (o.rules >= 17 && movesElectrons(r)) p.fe = 1; // needs iron to build (ironOf)
     p.name = r.name;
   } else if (type === 'micro') {
-    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => (CHEM[i].since > o.rules ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
+    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => ((CHEM[i].since || 0) > (o.rules ?? 16) ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
   } else if (type === 'antenna') { // pigment-holding proteins, like a cyanobacterium's phycobilisomes or a green sulfur bacterium's chlorosome
@@ -123,6 +124,12 @@ export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name +
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
+// Iron, from rules 17: the iron–sulfur clusters and haems of nearly every complex that moves electrons from one compound to another
+// (p.fe). Units of iron a copy of one needs, by its size. One that moves no electrons, as one that only ferments sugar to acetate, needs
+// none, as lactic acid bacteria need none. Complexes from before keep without.
+export const FE_PER = 0.6;
+export const ironOf = p => (p.fe ? FE_PER * p.size : 0);
+
 export function facts(p, html = false) {
   const f = [];
   if (p.type === 'movement') f.push(['Force', p.force.toFixed(2) + ' pN']);
@@ -134,6 +141,7 @@ export function facts(p, html = false) {
     f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
     const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     if (p.rc) f.push(['Pigment', 'its own catches ' + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
+    if (p.fe) f.push(['Iron', ironOf(p).toFixed(2) + ' each copy, in its iron–sulfur clusters and haems']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);
@@ -180,14 +188,15 @@ export const STARTS = [
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],
   },
 ];
-// A start as games under these rules begin it. From rules 17, its complexes paid with light are bare reaction centres, given pigment
-// antennae to run as they did; webs and saves from before keep the start as it was.
+// A start as games under these rules begin it. From rules 17, its complexes that move electrons need iron, and those paid with light
+// are bare reaction centres, given pigment antennae to run as they did; webs and saves from before keep the start as it was.
 const LATER = { phototroph: [part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q'), 2] }, later = new Map();
 export function startFor(s, rules) {
-  if (!(rules >= 17) || !LATER[s.id]) return s;
+  if (!(rules >= 17)) return s;
   if (!later.has(s.id)) {
-    const [antenna, n] = LATER[s.id], k = s.parts.length;
-    later.set(s.id, { ...s, parts: s.parts.map(p => (p.source === 'light' ? { ...p, rc: 1 } : p)).concat(antenna), put: s.put.concat(Array(n).fill([k, 0])) });
+    const [antenna, n] = LATER[s.id] || [null, 0], k = s.parts.length;
+    const parts = s.parts.map(p => (p.type !== 'enzyme' ? p : { ...p, ...(p.source === 'light' && { rc: 1 }), ...(movesElectrons(RX[p.rx]) && { fe: 1 }) }));
+    later.set(s.id, { ...s, parts: antenna ? parts.concat(antenna) : parts, put: s.put.concat(Array(n).fill([k, 0])) });
   }
   return later.get(s.id);
 }
