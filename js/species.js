@@ -9,7 +9,7 @@ import { express, fit, comfort, AA, GLC, FA, byLight, drive, drawRate, cruise, c
 // transporters and the water allow, swimming whenever it can, as wild cells do. t: seconds to copy itself.
 export function appraise(g, at) {
   const ph = express(g), v = cruise(ph, at);
-  const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
+  const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
   const spare = supply[GLC] * 0.35; // glucose held back for building
   let atp = -ph.keepUp - cruiseCost(ph, at);
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));

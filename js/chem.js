@@ -34,7 +34,7 @@ export const CHEM = [
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#00ffff' },
 ];
 export const NF = 13; // number of limited compounds: these have a field in the world and a store in the cell
-export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1
+export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP

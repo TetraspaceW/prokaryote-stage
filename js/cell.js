@@ -213,12 +213,13 @@ export const GLIDE = 0.02;
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 // How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
 // on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
-// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide.
-export const waterRate = (ph, i, v = 0) => { const c = CHEM[i]; return HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
+// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide. food: how much the
+// biome's water carries (World.Hg)
+export const waterRate = (ph, i, v = 0, food = 1) => { const c = CHEM[i]; return HOLDS[i] * food * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
 // How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
 // around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
-export function drawRate(ph, i, v = 0) {
-  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v);
+export function drawRate(ph, i, v = 0, food = 1) {
+  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v, food);
   return T * W / (T + W);
 }
 // What a cell's motors push with in some water (T, pH), pN. They run worse in water that does not suit them
@@ -338,11 +339,12 @@ export function live(c, env, dt, o = {}) {
 }
 
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
-// down the water around it as it feeds. at: T, pH, light and concentrations c, the home water (World.homeWater).
+// down the water around it as it feeds. at: T, pH, light, concentrations c and food, how much the water carries
+// (World.expect or World.around).
 // Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 export function forecast(g, at) {
   const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at);
-  const Q = HOLDS.map(h => h * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
+  const food = at.food || 1, Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const water = () => {
     const s = Float64Array.from(at.c); // what is left around it
     return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };

@@ -54,7 +54,7 @@ export class World {
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
     this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
-    this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid();
+    this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid(); this.Hg = grid().fill(1);
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.away = []; this.species = []; this.fx = [];
@@ -106,11 +106,11 @@ export class World {
   slide(di, dj) {
     const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
     for (const l of [this.F, this.B]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
-    for (const k of ['Tg', 'Pg', 'Lg', 'Sg']) this[k] = move(this[k]);
+    for (const k of ['Tg', 'Pg', 'Lg', 'Sg', 'Hg']) this[k] = move(this[k]);
     for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
       if (i + di >= 0 && i + di < GX && j + dj >= 0 && j + dj < GY) { i = Math.min(GX, GX - di) - 1; continue; } // this whole run came along
       const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
-      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
+      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; this.Hg[k] = o.food; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
     }
   }
   layRocks() {
@@ -141,7 +141,7 @@ export class World {
   light(x, y) { return this.sample(this.Lg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c) }; }
   // What to expect of a place that may be out of sight: its resting water, with as much food as water here holds after all that drifts and wells up
   expect(x, y) {
     const at = this.climate(x, y), eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 }, k = this.land.regionAt(x, y).b.food / this.land.regionAt(eye.x, eye.y).b.food;
@@ -151,7 +151,7 @@ export class World {
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))) };
+    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {
@@ -160,7 +160,7 @@ export class World {
     const f = this.felt(near); at.c[GLC] = f.c[GLC]; at.c[AA] = f.c[AA];
     return at;
   }
-  add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
+  add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i] / this.Hg[k], 0, 2.5); }
   // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
   // square it lies across, each by how much of the body is there and how rich the water is.
   envAt(x, y, c) {
@@ -175,15 +175,15 @@ export class World {
       const t = n > 1 ? h * (2 * (j + 0.5) / n - 1) : 0, px = x + cs * t, py = y + sn * t, k = this.cellIx(px, py);
       pts.push(n > 1 ? spot(px, py) : mid); share.set(k, (share.get(k) || 0) + 1 / n);
     }
-    let most = 0; for (const s of share.values()) most = Math.max(most, s);
+    let thin = Infinity; for (const [k, f] of share) thin = Math.min(thin, w.Hg[k] / f); // a square holds HOLDS times its biome's food at concentration 1
     const fed = i => { let s = 0; for (const [k, f] of share) s += f * w.F[i][k]; return s; };
     return {
       T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
       conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
-      avail: i => fed(i) * HOLDS[i] / most, // half of this, taken by richness, leaves every square at least half what it held
+      avail: i => fed(i) * HOLDS[i] * thin, // half of this, taken by richness, leaves every square at least half what it held
       give: (i, a) => {
         const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
-        for (const [k, f] of share) F[k] = clamp(F[k] + a / HOLDS[i] * f * (a < 0 ? F[k] / s : 1), 0, 2.5);
+        for (const [k, f] of share) F[k] = clamp(F[k] + a / (HOLDS[i] * w.Hg[k]) * f * (a < 0 ? F[k] / s : 1), 0, 2.5);
       },
     };
   }
@@ -204,7 +204,7 @@ export class World {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (w.r * w.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    if (sum) for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / HOLDS[w.i], 0, 1.3);
+    if (sum) for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / HOLDS[w.i] / this.Hg[k], 0, 1.3);
   }
   spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
 
@@ -248,8 +248,8 @@ export class World {
     this.wells = this.wells.filter(w => w.left > 0);
     // Food drifts in at a steady rate, whether it gets eaten or not
     const r = this.rng, eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 };
-    for (let n = Math.floor(SPRINGS * this.land.regionAt(eye.x, eye.y).b.food * dt + r()); n > 0; n--) this.spawnWell();
-    if (r() < DEBRIS * dt) { const x = this.ox + r.range(4, W - 4), y = this.oy + r.range(4, H - 40); if (Math.abs(x - eye.x) > 70 || y < eye.y - 45) this.spawnFlake(x, y, r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34)); }
+    const food = this.land.regionAt(eye.x, eye.y).b.food; for (let n = Math.floor(SPRINGS * food * dt + r()); n > 0; n--) this.spawnWell();
+    if (r() < DEBRIS * food * dt) { const x = this.ox + r.range(4, W - 4), y = this.oy + r.range(4, H - 40); if (Math.abs(x - eye.x) > 70 || y < eye.y - 45) this.spawnFlake(x, y, r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34)); }
   }
 
   flow(x, y) {
