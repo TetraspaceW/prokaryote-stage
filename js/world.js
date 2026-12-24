@@ -1,7 +1,7 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, heatDrive } from './chem.js';
+import { CHEM, IX, NF, HOLDS, heatDrive } from './chem.js';
 import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
@@ -11,7 +11,9 @@ export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
-const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square at concentration 1
+// What patches of food well up with, and how often. They keep glucose and amino acids standing in the water, together,
+// at STOCK times a region's food
+const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3], WELL_ODDS = [8.5, 5, 1.3, 0.8, 0.7], STOCK = 0.27;
 const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a region, and what a window of water holds
 const KEEP = 9; // regions whose species are remembered
 const LAG = 0.15; // seconds a Brownian push lasts
@@ -117,6 +119,11 @@ export class World {
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
   climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  // The water a species evolves in: its home's resting water, with the food that welling patches keep standing in it
+  homeWater(x, y) {
+    const at = this.climate(x, y), f = STOCK * this.land.regionAt(x, y).b.food / (WELL_ODDS[0] + WELL_ODDS[1]);
+    at.c[GLC] = Math.max(at.c[GLC], f * WELL_ODDS[0]); at.c[AA] = Math.max(at.c[AA], f * WELL_ODDS[1]); return at;
+  }
   add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
   // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
   // square it lies across, each by how much of the body is there and how rich the water is.
@@ -148,7 +155,7 @@ export class World {
 
   // Patches of dissolved food well up slowly, so nothing pops into view.
   spawnWell(old, x, y) {
-    const r = this.rng, kind = r.weighted([GLC, AA, IX.nh3, IX.ace, IX.no3], (_, k) => [8.5, 5, 1.3, 0.8, 0.7][k]);
+    const r = this.rng, kind = r.weighted(WELL_OF, (_, k) => WELL_ODDS[k]);
     if (!old) { x = this.ox + r.range(8, W - 8); y = this.oy + r.range(8, H - 8); }
     const w = { i: kind, x, y, r: r.range(6, 11), left: r.range(120, 260), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
     this.wells.push(w);
@@ -189,7 +196,7 @@ export class World {
     for (let k = 0; k < g.length; k += 3) stock += g[k] + h[k];
     this.stock = stock * 3 / g.length;
     const r = this.rng, eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 };
-    if (this.stock < 0.27 * this.land.regionAt(eye.x, eye.y).b.food && this.wells.length < 16) this.spawnWell();
+    if (this.stock < STOCK * this.land.regionAt(eye.x, eye.y).b.food && this.wells.length < 16) this.spawnWell();
     if (this.flakes.length < 40 && r() < 0.5) { const x = this.ox + r.range(4, W - 4), y = this.oy + r.range(4, H - 40); if (Math.abs(x - eye.x) > 70 || y < eye.y - 45) this.spawnFlake(x, y, r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34)); }
   }
 
@@ -232,9 +239,9 @@ export class World {
     this.species = this.species.filter(s => s.kin).concat(...Object.keys(share).map(k => this.life.get(k).list));
   }
   settlers(k) { const [i, j] = k.split(',').map(Number), site = this.land.site(i, j), r = Rng(hashStr(this.seed + '/life/' + k)); return { ring: this.ring, list: Array.from({ length: KINDS }, () => this.newKind(r, site)) }; }
-  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.climate(x, y), this.ring, { k: site.key, x, y }); }
+  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.homeWater(x, y), this.ring, { k: site.key, x, y }); }
   catchUp(l) { // they went on evolving while nobody looked
-    for (let n = Math.min(4, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) mutate(s, this.rng, this.climate(s.home.x, s.home.y), this.ring);
+    for (let n = Math.min(4, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) mutate(s, this.rng, this.homeWater(s.home.x, s.home.y), this.ring);
     l.ring = this.ring; return l;
   }
   // Each species keeps to its own scattered patches
@@ -269,7 +276,7 @@ export class World {
     for (const k in this.share) this.life.get(k).ring = ring;
     for (const s of wild) {
       s.last = s.pop || 0; s.pop = n[s.id] || 0;
-      const at = this.climate(s.home.x, s.home.y), how = mutate(s, r, at, ring);
+      const at = this.homeWater(s.home.x, s.home.y), how = mutate(s, r, at, ring);
       if (how) news.push({ sp: s.name, id: s.id, text: how });
     }
     const weak = wild.filter(s => s.age > 2).sort((a, b) => (a.pop + a.fit * 3) - (b.pop + b.fit * 3))[0];

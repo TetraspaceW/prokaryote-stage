@@ -26,6 +26,7 @@ export const CHEM = [
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, col: '#9adcf0' },
 ];
 export const NF = 12; // number of limited compounds: these have a field in the world and a store in the cell
+export const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 

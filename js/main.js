@@ -214,7 +214,7 @@ function toTitle() {
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
-  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) mutate(s, r, w.climate(s.home.x, s.home.y), 5);
+  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) mutate(s, r, w.homeWater(s.home.x, s.home.y), 5);
   w.balancePop(true); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });

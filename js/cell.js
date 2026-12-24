@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { WALLS, TYPES, rxOf } from './parts.js';
 import { sunlit, heated } from './biomes.js';
 
@@ -196,6 +196,15 @@ export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f /
 export const GLIDE = 0.02;
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
+// How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
+// around them, which it runs down. Measured on the world's grid, with the world's own spreading: drifting for a minute,
+// a cell draws as if from a patch that grows with its length; swimming at v um/s, it also meets fresh water across a
+// strip about 5 um wide. Small cells are held back by their transporters, big ones by the water.
+export function drawRate(ph, i, v = 0) {
+  const c = CHEM[i], T = (c.gas ? 1.7 * (c.quick || 1) : 0.56) * ph.SA * ph.wf;
+  const W = HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v);
+  return T * W / (T + W);
+}
 // Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
 export const speedAt = (ph, T, f = 1) => ((ph.F0 + ph.F * f) * 1000) / (6 * Math.PI * viscosity(T) * ph.a);
 

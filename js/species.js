@@ -2,12 +2,13 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, heatDrive } from './chem.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, drive } from './cell.js';
+import { express, fit, AA, GLC, drive, drawRate, speedAt } from './cell.js';
 
-// Rough steady-state fitness of a genome at one spot: energy first, then building blocks.
+// Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
+// transporters and the water allow, swimming whenever it can, as wild cells do.
 export function appraise(g, at) {
-  const ph = express(g), SA = ph.SA * ph.wf;
-  const supply = Array.from({ length: NF }, (_, i) => (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) * SA * at.c[i] * 0.6 : 0.56 * SA * Math.max(at.c[i], i === GLC || i === AA ? 0.42 : 0)));
+  const ph = express(g), v = speedAt(ph, at.T) * (ph.F ? 0.75 : 0.5);
+  const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
   const spare = supply[GLC] * 0.35; // glucose held back for building
   let atp = -ph.keepUp - (ph.F ? 0.25 : 0);
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
@@ -27,7 +28,7 @@ const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: r
 
 const usable = (r, at) => {
   let ok = r.E < 0 ? 1 : Math.max(at.light, heatDrive(at.T));
-  for (const [i] of r.reL) ok = Math.min(ok, i === GLC || i === AA ? 0.35 : at.c[i]);
+  for (const [i] of r.reL) ok = Math.min(ok, at.c[i]);
   return ok;
 };
 
@@ -81,15 +82,12 @@ export function newSpecies(rng, at, ring, home) {
 // A generation of selection on one species. Returns a sentence when something visible changed.
 export function mutate(sp, rng, at, ring) {
   const cur = appraise(sp.g, at), now = cur.score;
-  // Soft cap by metabolism: a cell can run about 8·√(gross ATP/s) complexes; past that, new ones rarely take.
-  const most = 8 * Math.sqrt(Math.max(0.05, cur.atp + cur.ph.keepUp)), room = 1 / (1 + (sp.g.items.length / most) ** 2);
   let best = null, bs = now * 1.02, how = '';
   for (let i = 0; i < 14; i++) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
-    if (roll < 0.5 || g.items.length < 3) {
+    if (roll < 0.34 || g.items.length < 3) { // gaining a complex is as likely as losing one
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5 }[x]));
-      if (rng() >= room) continue;
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
