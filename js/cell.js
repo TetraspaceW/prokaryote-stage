@@ -8,6 +8,9 @@ export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
 // What a cell builds from: amino acids, glucose, and fatty acids for its membrane
 export const BLOCKS = new Set([AA, GLC, FA]);
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
+// How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
+// only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
+export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
 export const byLight = p => p.source === 'light';
@@ -288,9 +291,11 @@ export function live(c, env, dt, o = {}) {
     if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
   }
-  let cf = 0, cw = 0;
-  for (const it of ph.g.items) { const f = fit(it.p, env.T, env.pH); cf += f * it.p.size; cw += it.p.size; }
-  c.comfort = cw ? cf / cw : 1;
+  // comfort: how well its complexes work here. intact: how much of them keeps its shape, which only heat and pH take away. A cell
+  // can sit in cold water as long as what still works there keeps it fed.
+  let cf = 0, ci = 0, cw = 0;
+  for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
+  c.comfort = cw ? cf / cw : 1; c.intact = cw ? ci / cw : 1;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   for (let j = 0; j < ph.enz.length; j++) {
@@ -320,7 +325,7 @@ export function live(c, env, dt, o = {}) {
   let copy = 0, mend = 0;
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
-  if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.comfort > 0.12) {
+  if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
@@ -331,7 +336,7 @@ export function live(c, env, dt, o = {}) {
   }
   let hurt = 0;
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
-  if (c.comfort < 0.16) { hurt += (0.16 - c.comfort) * 55; c.why = 'denatured by the water'; }
+  if (c.intact < 0.16) { hurt += (0.16 - c.intact) * 55; c.why = 'denatured by the water'; }
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {
