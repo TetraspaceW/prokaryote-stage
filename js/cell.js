@@ -23,9 +23,12 @@ export function complexity(g) {
   let c = 4 + 1.6 * kinds.size; for (const cx of kinds.values()) c += cx;
   return c * (1 + 0.07 * (c / 84) ** 0.9);
 }
-export const plasmidRoom = g => g.items.reduce((s, it) => s + (it.p.type === 'plasmid' ? it.p.cap : 0), 0);
+// Genes plasmids carry instead of the nucleoid. Two of the same plasmid carry the same genes.
+export const plasmidRoom = g => { const k = new Map(); for (const it of g.items) if (it.p.type === 'plasmid') k.set(it.p.id || it.p.seed, it.p.cap); let s = 0; for (const c of k.values()) s += c; return s; };
 // What one copy of the nucleoid holds: the genome, less whatever plasmids carry
 export const nucleoidMin = g => Math.max(6, complexity(g) - plasmidRoom(g));
+// All the DNA in one copy of the genome. Plasmids are copied along with the nucleoid, so genes on them save nothing
+export const genomeSize = g => { const cx = complexity(g); return Math.max(6, cx - plasmidRoom(g)) + Math.min(plasmidRoom(g), cx); };
 // A copy of the genome can only keep so much cytoplasm supplied with fresh mRNA, so a big cell carries many, spread
 // through it, and makes all of them again each time it divides. Cells keep this ratio up by themselves.
 export const SUPPLY = 4; // um3 per copy. E. coli manages about 1, but DNA here costs more beside protein than it does there
@@ -127,8 +130,8 @@ export function express(g) {
   const V = Math.PI * r * r * l + 4 / 3 * Math.PI * r ** 3, SA = TAU * r * l + 4 * Math.PI * r * r;
   const cap = 12 + 9 * V;
   const spare = (g.extra || 0) / 4;
-  const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), need: sh.need, copies: sh.copies };
-  ph.dna = sh.nuc * sh.copies;
+  const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
+  ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
   const use = new Set([AA, GLC]), makes = new Set();
