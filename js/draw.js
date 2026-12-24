@@ -2,7 +2,7 @@
 // Everything here works in micrometres; callers set the scale.
 import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
-import { WALLS, AGENTS, TYPES, rxOf } from './parts.js';
+import { wallOf, isBare, AGENTS, TYPES, rxOf } from './parts.js';
 import { shape, pack, rim, widthOf, radiusOf, driven, filamentOf } from './cell.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
@@ -99,8 +99,9 @@ export function drawInner(c, p) {
   }
   else if (p.type === 'virus') { c.save(); c.translate(r * 0.45, 0); drawVirion(c, p, r * 0.42); c.restore(); }
 }
-// A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x
-export const virionR = p => 0.05 + 0.03 * p.size;
+// A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x. Drawn, legs to
+// shell, as big as a complex in the membrane, some 4 R or 0.35 to 0.45 um, as complexes are drawn far bigger than they are
+export const virionR = p => 0.07 + 0.04 * p.size;
 export function drawVirion(c, p, R = virionR(p)) {
   const col = partColor(p), k = shade(col, -0.72), hexa = q => { c.beginPath(); for (let i = 0; i < 6; i++) c.lineTo(Math.cos(i * TAU / 6) * q, Math.sin(i * TAU / 6) * q); c.closePath(); };
   c.lineCap = 'round'; c.strokeStyle = k; c.lineWidth = R * 0.5; line(c, 0, 0, -R * 2.2, 0); for (const s of [-1, 1]) line(c, -R * 2.2, 0, -R * 2.8, s * R * 0.9);
@@ -121,9 +122,9 @@ export const wallW = nm => 0.02 + nm * 0.0036;
 export function drawBody(c, g, hue, grow = 0, o = {}) {
   const sh = shape(g, grow), extra = [];
   if (grow > 0) { const n = Math.floor(grow * g.items.length + 1e-6); for (let i = 0; i < n; i++) { const it = g.items[i]; extra.push(it.s !== undefined ? { p: it.p, s: (it.s + 0.5) % 1, copy: 1 } : { p: it.p, x: -(it.x || 0) - 0.3, y: -(it.y || 0), copy: 1 }); } }
-  const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = WALLS[g.wall.type], seed = 77 + Math.round(hue), done = { sh, k, ww };
+  const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = wallOf(g.wall), seed = 77 + Math.round(hue), done = { sh, k, ww };
   const px = o.px || 0.03, key = '#23454d'; // um per pixel decides how much detail is worth drawing
-  if (!o.only || o.only === 'wall') drawWall(c, g, sh, ww, W, Rng(seed + 500), px < 0.02);
+  if ((!o.only || o.only === 'wall') && !isBare(g.wall)) drawWall(c, g, sh, ww, W, Rng(seed + 500), px < 0.02);
   if (!o.only || o.only === 'inside') drawInside(c, hue, sh, k, Rng(seed), px < 0.02, key);
   if (o.only && o.only !== 'rim') return done;
   for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }

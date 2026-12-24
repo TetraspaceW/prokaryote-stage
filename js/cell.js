@@ -1,7 +1,7 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
-import { WALLS, TYPES, rxOf, energyOf, ironOf } from './parts.js';
+import { wallOf, TYPES, rxOf, energyOf, ironOf } from './parts.js';
 import { sunlit, heated, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
@@ -208,7 +208,7 @@ export function express(g) {
   for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
-  const w = WALLS[g.wall.type], nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
+  const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   ph.cost = {
     aa: aa + 0.13 * ph.dna + wallQ * w.aa + 2,
     glc: 0.22 * ph.dna + 0.5 * SA + wallQ * w.glc + size * 0.35,
@@ -252,6 +252,9 @@ export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f /
 export const GLIDE = 0.02;
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
+// Seconds a Brownian push lasts. Everything that jiggles is pushed smoothly over this long, so it drifts instead of flickering,
+// and still spreads as far over a second or more as brownian says
+export const LAG = 0.15;
 // How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
 // on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
 // with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide. food: how much the

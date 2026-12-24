@@ -3,7 +3,7 @@
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp } from './util.js';
-import { fit, brownian, AA, GLC, COPY_ATP } from './cell.js';
+import { fit, brownian, LAG, AA, GLC, COPY_ATP } from './cell.js';
 import { makePart, socket } from './parts.js';
 
 // How long a loose virus lasts. Out of sunlight, in water it likes, about one generation of the cells it fits, the short end of
@@ -13,6 +13,9 @@ const HALFLIFE = 200, SUN = 24;
 // Viruses stick to grains of clay and silt and are lost with them, so muddy water clears them faster, by this much at the muddiest
 const SILT = 8;
 const DOCKING = 1.5; // seconds from touching a cell to being inside
+// How fast a loose virus spreads and turns by Brownian motion: its own size, um, which is drawn far bigger to be seen beside
+// the complexes (draw.js virionR), and how fast it turns, rad2/s
+const BODY = p => 0.05 + 0.03 * p.size, SPIN = 0.18;
 // A cell here is built of far fewer, bigger pieces than a real one, so a burst gives 5 to 10 viruses where a real one gives 25 to 50
 // or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
 const STANDS = 5;
@@ -32,7 +35,7 @@ const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makeP
 const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g)).p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
 const changed = (r, p, g, list) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...retarget(r, p, g, list) }, r);
 
-const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS });
+const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS, bx: 0, by: 0, ba: 0 });
 const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
 // A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
 function arrive(w, r, l, k) {
@@ -94,6 +97,8 @@ function surface(c, x, y) {
 
 export function stepViruses(w, dt) {
   const [X, Y, W, H] = w.window(), keep = [], norm = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+  const hold = Math.exp(-dt / LAG), kick = Math.sqrt(1 - hold * hold), spin = Math.sqrt(SPIN / LAG) * kick; // pushed smoothly, as cells are (World.jiggle)
+  const stop = (v, nx, ny) => { const d = v.bx * nx + v.by * ny; if (d < 0) { v.bx -= d * nx; v.by -= d * ny; } }; // no longer pushed into what it hit
   const crumble = (v, k) => { const one = costOf(v.s.p); w.add(AA, v.x, v.y, one.aa * k / STANDS); w.add(GLC, v.x, v.y, one.glc * k / STANDS); }; // k of the real ones it stands for
   for (const v of w.virions) {
     const p = v.s.p;
@@ -107,17 +112,19 @@ export function stepViruses(w, dt) {
       }
     }
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
-    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); const odds = 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3) * (1 + SILT * w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
+    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3) * (1 + SILT * w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
       v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
-    const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.D * Math.sqrt(dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
+    const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.push * kick;
+    v.bx = (v.bx || 0) * hold + norm() * k; v.by = (v.by || 0) * hold + norm() * k; v.ba = (v.ba || 0) * hold + norm() * spin;
+    v.x += (u + v.bx) * dt; v.y += (q + v.by) * dt; v.a += v.ba * dt;
     // the water goes on past the window: as many drift in as drift out
     if (!w.inside(v.x, v.y)) { v.x = X + ((v.x - X) % W + W) % W; v.y = Y + ((v.y - Y) % H + H) % H; if (w.land.regionAt(v.x, v.y).b.id !== v.s.k) continue; }
-    for (const s of w.solidsNear(v.x, v.y)) { const dx = v.x - s.x, dy = v.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { v.x = s.x + dx / d * s.r; v.y = s.y + dy / d * s.r; } }
+    for (const s of w.solidsNear(v.x, v.y)) { const dx = v.x - s.x, dy = v.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { v.x = s.x + dx / d * s.r; v.y = s.y + dy / d * s.r; stop(v, dx / d, dy / d); } }
     for (const c of w.near(v.x, v.y, 3)) {
       if (c.dead) continue; const o = surface(c, v.x, v.y); if (o.gap > 0) continue;
-      v.x -= o.nx * o.gap; v.y -= o.ny * o.gap;
+      v.x -= o.nx * o.gap; v.y -= o.ny * o.gap; stop(v, o.nx, o.ny);
       if (c.load || Math.random() > grip(p, c.sp.g) * good * (c.shield > 0 ? 0.1 : 1)) continue; // slime hides the surface
-      const dx = v.x - c.x, dy = v.y - c.y, cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.c = c; v.t = 0; v.at = [dx * cs + dy * sn, dy * cs - dx * sn, Math.atan2(o.ny, o.nx) - c.dir]; break;
+      const dx = v.x - c.x, dy = v.y - c.y, cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.c = c; v.t = 0; v.bx = v.by = v.ba = 0; v.at = [dx * cs + dy * sn, dy * cs - dx * sn, Math.atan2(o.ny, o.nx) - c.dir]; break;
     }
     keep.push(v);
   }

@@ -62,7 +62,7 @@ function randomPart(rng, at, ring, type, rx) {
   return makePart(type, o, rng);
 }
 
-// A bare cell like the protobiont: two enzymes in a thin wall. Anything more has to evolve.
+// A simple cell like the protocell, though walled: two enzymes in a thin wall. Anything more has to evolve.
 function simpleGenome(rng, at, ring) {
   const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
   const power = wildReactions(at).filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
