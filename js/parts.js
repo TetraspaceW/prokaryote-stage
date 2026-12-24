@@ -80,9 +80,11 @@ export function makePart(type, o, rng) {
     }
     p.rx = r.key;
     p.rate = pct(o.rate || rng.range(0.75, 1.25) * (0.55 + size * 0.42) * tier);
-    // Paid with light, or else with ATP: where heat paid, in webs grown when it could, and in the dark of the vents.
+    // Paid with light, or else with ATP one time in five, wherever the complex likes to be. Webs grown before rules 15 also paid with
+    // ATP for everything liking it above 62 °C, left over from when heat paid there (as it still does in webs grown then, rules up to
+    // 9), and keep doing so, so that saves keep the webs they had.
     if (o.source) p.source = o.source;
-    else if (r.E > 0) p.source = p.T > 62 || rng() < 0.2 ? (o.hot ? 'heat' : 'atp') : 'light';
+    else if (r.E > 0) p.source = (o.rules < 15 && p.T > 62) || rng() < 0.2 ? (o.hot ? 'heat' : 'atp') : 'light';
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
     p.name = r.name;
   } else if (type === 'micro') {
