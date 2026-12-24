@@ -2,9 +2,9 @@
 //   node tools/palette.mjs           shows what it would choose
 //   node tools/palette.mjs --write   puts its choice into js/chem.js
 //
-// Every compound has a look in js/chem.js: [the colour to start from, how far it may stray (distance in CIELAB), why]. The look is the
-// colour people know the compound by, as sugar is pale, or else its atoms' colours in chemical diagrams: hydrogen white, carbon grey,
-// nitrogen blue, oxygen red, sulfur yellow. A firm look strays little; a compound with no colour of its own may stray far.
+// Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
+// pale, or else its atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow.
+// Each compound may stray up to STRAY (distance in CIELAB) from its look.
 // Compounds are drawn on dark water, so a look too dark to read there is first lifted to the darkest readable lightness, keeping its hue
 // and as much of its saturation as a screen can show, as molecule viewers draw carbon grey on a dark background. It strays from there.
 // Lifting keeps hue in OKLab, where a lighter blue stays blue; in CIELAB it turns violet.
@@ -26,6 +26,7 @@ import { Rng } from '../js/util.js';
 
 const NOW = Infinity; // webs grown by the latest rules
 const n = CHEM.length, ids = CHEM.map(c => c.id);
+const STRAY = 32; // 8 is slight, 16 noticeable, 32 loose but still in the family: 32 from white is a pastel
 const missing = CHEM.filter(c => !c.look);
 if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
@@ -95,10 +96,10 @@ const hex = (h, s, l) => { // from hue, saturation and lightness, each 0 to 1
   return '#' + [t(h + 1 / 3), t(h), t(h - 1 / 3)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
 };
 // Colours bright enough to read on the dark water and panels, and no more vivid than the most vivid look, so the palette keeps its style
-const looks = CHEM.map(c => lift(c.look[0])), give = CHEM.map(c => c.look[1]);
+const looks = CHEM.map(c => lift(c.look));
 const chroma = c => Math.hypot(L(c)[1], L(c)[2]), VIVID = Math.max(...looks.map(chroma)), GRID = [];
 for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ && chroma(c) <= VIVID) GRID.push(c); }
-const cand = looks.map((a, i) => [a, ...GRID.filter(c => stray(c, a) <= give[i])]);
+const cand = looks.map(a => [a, ...GRID.filter(c => stray(c, a) <= STRAY)]);
 
 // ---- Solve ----
 // Most of all, the pair that looks most alike for how often it shares a cell should look as unalike as it can. Then each compound
@@ -130,7 +131,7 @@ const closest = (cols, k) => {
 console.log(`${cells.length} plausible cells. Share of cells each compound is in: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
 console.log('Closest pairs for how often they share a cell, solved: ' + closest(col, 5) + '\n');
-CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look[0].toLowerCase() ? '' : ` (lifted from ${c.look[0]})`}, may stray ${give[i]}: ${c.look[2]}`));
+CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}`));
 
 if (process.argv.includes('--write')) {
   const file = new URL('../js/chem.js', import.meta.url);
