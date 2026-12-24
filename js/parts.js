@@ -11,6 +11,7 @@ export const TYPES = {
   enzyme: { name: 'Membrane enzyme', cat: 'membrane', col: '#45c6a4' },
   micro: { name: 'Microcompartment', cat: 'internal', col: '#79a8ff' },
   plasmid: { name: 'Plasmid', cat: 'internal', col: '#ffe26b' },
+  virus: { name: 'Virus', cat: 'internal', col: '#f0475b' }, // at home inside a cell, but found outside
   phago: { name: 'Phagocytosis', cat: 'goal', col: '#ffffff' },
 };
 export const CATS = { external: 'External', membrane: 'Membrane', internal: 'Internal' };
@@ -95,8 +96,11 @@ export function makePart(type, o, rng) {
     p.cap = pct(rng.range(2.6, 3.8) * size * tier);
     p.mp = Math.round(rng.range(6, 9) * (0.6 + size * 0.35) * tier);
     p.name = 'Plasmid';
+  } else if (type === 'virus') {
+    p.on = o.on; p.fit = o.fit; p.hold = Math.round(o.hold || rng.range(25, 55)); // the kind of complex it fits, whose version of it, and the seconds it stays inside
+    p.name = 'Virus';
   }
-  const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, phago: 6 }[type];
+  const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, virus: 0.4, phago: 6 }[type];
   p.cx = pct(base + size * 0.5 + far * 0.12);
   return p;
 }
@@ -104,6 +108,9 @@ export function makePart(type, o, rng) {
 export const rxOf = p => RX[p.rx];
 // What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
 export const energyOf = p => energyAt(rxOf(p), p.T);
+// Which surface complex this is to a virus. A virus fits one kind, and of that only one lineage's version, by its seed. And what to call that
+export const socket = p => p.type === 'enzyme' ? p.rx : p.type === 'movement' || p.type === 'attachment' ? p.kind : p.type === 'secretion' ? p.agent : null;
+export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name + ' secretor' : k[0].toUpperCase() + k.slice(1);
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
@@ -119,6 +126,7 @@ export function facts(p, html = false) {
     const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
+  if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Carries', (p.cap * 0.055).toFixed(2) + ' Mbp of genes']);
   f.push(['Size', p.size.toFixed(1)], ['Likes', p.T + ' ± ' + p.Tw + ' °C, pH ' + p.pH.toFixed(1) + ' ± ' + p.pHw.toFixed(1)], ['Complexity', p.cx.toFixed(1)]);

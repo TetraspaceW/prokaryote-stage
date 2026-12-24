@@ -3,11 +3,15 @@ import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
 import { WALLS, TYPES, rxOf, energyOf } from './parts.js';
 import { sunlit, heated, lit } from './biomes.js';
+import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
 // What a cell builds from: amino acids, glucose, and fatty acids for its membrane
 export const BLOCKS = new Set([AA, GLC, FA]);
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
+// How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
+// only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
+export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
 export const byLight = p => p.source === 'light';
@@ -158,9 +162,9 @@ export function express(g) {
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
       ph.mov.push({ p, F: p.force * (0.45 + 0.55 * clamp(-n.nx)), s: sOf.get(i) });
-    } else if (p.type === 'secretion') { // secretors of one agent fire together, each extra one adding a little less
-      const q = ph.sec.find(x => x.p.agent === p.agent);
-      if (q) { q.n++; q.power += p.power * 0.6; if (p.power > q.p.power) { q.p = p; q.s = sOf.get(i); } } else ph.sec.push({ p, s: sOf.get(i), n: 1, power: p.power });
+    } else if (p.type === 'secretion') { // secretors of one agent fire together, each from its own place on the rim, and each counts in full
+      const q = ph.sec.find(x => x.p.agent === p.agent), at = { p, s: sOf.get(i) };
+      if (q) { q.n++; q.power += p.power; q.at.push(at); if (p.power > q.p.power) q.p = p; } else ph.sec.push({ p, n: 1, power: p.power, at: [at] });
     }
     else if (p.type === 'attachment') ph.att.push({ p, s: sOf.get(i) });
     else if (p.type === 'micro') { ph.M[p.res] += p.cap; ph.caps[p.res] += p.cap; }
@@ -179,11 +183,11 @@ export function express(g) {
     lipid: 0.5 * SA, // the membrane: counted in glucose, but fatty acid pays for it when the cell has some
   };
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
-  ph.costATP = 0.55 * (ph.cost.aa + ph.cost.glc);
+  ph.costATP = COPY_ATP * (ph.cost.aa + ph.cost.glc);
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
   ph.hpMax = 34 + 7 * V + 0.75 * nm;
-  ph.keepUp = 0.08 + 0.018 * ph.mass; // maintenance, ATP/s
+  ph.keepUp = 0.0145 + 0.0033 * ph.mass; // maintenance, ATP/s
   ph.F = ph.mov.reduce((s, m) => s + m.F, 0);
   ph.F0 = GLIDE; // its own, with no motor at all
   // Stokes drag, as viscosity times a length (6 pi a for a ball of radius a): inertia does not exist down here. The body
@@ -212,22 +216,27 @@ export const GLIDE = 0.02;
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 // How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
 // on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
-// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide.
-export const waterRate = (ph, i, v = 0) => { const c = CHEM[i]; return HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
+// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide. food: how much the
+// biome's water carries (World.Hg)
+export const waterRate = (ph, i, v = 0, food = 1) => { const c = CHEM[i]; return HOLDS[i] * food * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
 // How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
 // around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
-export function drawRate(ph, i, v = 0) {
-  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v);
+export function drawRate(ph, i, v = 0, food = 1) {
+  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v, food);
   return T * W / (T + W);
 }
 // What a cell's motors push with in some water (T, pH), pN. They run worse in water that does not suit them
 export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 0.75 * fit(m.p, at.T, at.pH)), 0);
 // How fast a cell swims flat out in that water, um/s
 export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
+// What a generation costs, kept in the proportions of E. coli dividing about twice a day: building a copy most,
+// swimming flat out at 25 um/s about three fifths of that, upkeep about a sixth (Lynch & Marinov 2015; Schavemaker &
+// Lynch 2022). ATP to lay down one unit of amino acid or glucose as body:
+export const COPY_ATP = 1.95;
 // Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
-export const SWIM_ATP = 0.135;
-// How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best whenever it has the
-// energy, as wild cells do
+export const SWIM_ATP = 0.0166;
+// How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best when it has energy to
+// spare, as wild cells do
 export const cruise = (ph, at) => swimSpeed(ph, at) * (ph.F ? 0.75 : 0.5);
 export const cruiseCost = (ph, at) => SWIM_ATP * motorForce(ph, at) * 0.75 * cruise(ph, at);
 // Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
@@ -246,13 +255,13 @@ export function newCell(sp, x, y, rng = Math.random) {
   st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
     sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
-    want: rng() * TAU, thrust: 0, phase: rng() * 9, age: 0, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), eff: 1,
+    want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1),
   };
 }
 
 const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
 // The share of the ATP store a cell needs before it grows
-const GROWS = 0.3;
+export const GROWS = 0.3;
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. They used to stop at a quarter, below it, and held the store where the cell
 // could not grow, making building blocks it had no energy to build with.
@@ -275,7 +284,7 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
 
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
 export function live(c, env, dt, o = {}) {
-  const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf * (o.uptake || 1);
+  const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
   const before = o.trace ? Float64Array.from(st) : null, atp0 = c.atp;
   for (let i = 0; i < NF; i++) {
     const ce = env.conc(i), cap = ph.caps[i];
@@ -283,14 +292,15 @@ export function live(c, env, dt, o = {}) {
     if (CHEM[i].gas || !ph.keep[i]) {
       const loose = Math.max(0, st[i] - ph.M[i]);
       d = 1.7 * (CHEM[i].quick || 1) * SA * (ce - loose / ph.cap) * dt;
-      if (ph.M[i] && st[i] < ph.M[i] && d < 0) d = 0;
     } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
     if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
   }
-  let cf = 0, cw = 0;
-  for (const it of ph.g.items) { const f = fit(it.p, env.T, env.pH); cf += f * it.p.size; cw += it.p.size; }
-  c.comfort = cw ? cf / cw : 1;
+  // comfort: how well its complexes work here. intact: how much of them keeps its shape, which only heat and pH take away. A cell
+  // can sit in cold water as long as what still works there keeps it fed.
+  let cf = 0, ci = 0, cw = 0;
+  for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
+  c.comfort = cw ? cf / cw : 1; c.intact = cw ? ci / cw : 1;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   for (let j = 0; j < ph.enz.length; j++) {
@@ -301,7 +311,6 @@ export function live(c, env, dt, o = {}) {
     let block = 1, builds = false;
     for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
     let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
-    if (food && !builds && atpFull > 0.55) idle *= 0.4; // spare building blocks when energy is fine
     if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
     const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
@@ -320,18 +329,19 @@ export function live(c, env, dt, o = {}) {
   let copy = 0, mend = 0;
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
-  if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.comfort > 0.12) {
+  if (c.load) replicate(c, env, dt); // a virus has taken over
+  else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
     const sugar = Math.min(want - fat, Math.max(0, st[GLC] - ph.cap * 0.1)), g = fat + sugar;
-    st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
+    st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = COPY_ATP * (a + g);
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
     if (c.grow > 0.9995) c.grow = 1;
   }
   let hurt = 0;
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
-  if (c.comfort < 0.16) { hurt += (0.16 - c.comfort) * 55; c.why = 'denatured by the water'; }
+  if (c.intact < 0.16) { hurt += (0.16 - c.intact) * 55; c.why = 'denatured by the water'; }
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {
@@ -341,16 +351,17 @@ export function live(c, env, dt, o = {}) {
   }
 }
 
-// What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
-// down the water around it as it feeds. at: T, pH, light and concentrations c, the home water (World.homeWater).
-// Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond. gave: every unit it
 // takes up (below zero) or gives off, by compound, from the time count is set.
 function pond(ph, at, v, dt) {
-  const Q = HOLDS.map(h => h * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
+  const food = at.food || 1, Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const s = Float64Array.from(at.c), gave = new Float64Array(NF); // what is left around it
   return { T: at.T, pH: at.pH, light: at.light, gave, count: false, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (this.count) gave[i] += a; if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }
+// What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
+// down the water around it as it feeds. at: T, pH, light, concentrations c and food, how much the water carries
+// (World.expect or World.around).
+// Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 export function forecast(g, at) {
   const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at), water = () => pond(ph, at, v, dt);
   const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
@@ -363,13 +374,14 @@ export function forecast(g, at) {
 
 // What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its lives: it grows,
 // copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
-// does nothing to it. This is how a region's life changes its water (planet.js).
+// does nothing to it. This is how a biome's life changes its water out of sight (planet.js). rate: how often it copied itself, each second.
 export function exchange(g, at) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
+  let copies = 0;
   for (let t = 0; t < 50; t += dt) {
-    if (c.grow >= 1) { for (let i = 0; i < NF; i++) c.st[i] *= 0.5; c.atp *= 0.5; c.gAA = c.gGlc = c.grow = 0; } // divides
+    if (c.grow >= 1) { for (let i = 0; i < NF; i++) c.st[i] *= 0.5; c.atp *= 0.5; c.gAA = c.gGlc = c.grow = 0; if (env.count) copies++; } // divides
     env.count = t >= 10; live(c, env, dt, { work }); env.settle(); // the first 10 s settle it in
-    if (c.hp <= 0) return new Float64Array(NF);
+    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0 });
   }
-  return env.gave.map(a => a / 40);
+  return Object.assign(env.gave.map(a => a / 40), { rate: (copies + c.grow) / 40 });
 }

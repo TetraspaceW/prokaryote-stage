@@ -4,19 +4,22 @@ import { Rng, clamp, lerp, hashStr } from './util.js';
 import { CHEM, IX, NF, RX, heatDrive } from './chem.js';
 import { PLACES } from './copy.js';
 
-// Micrometres between the middles of neighbouring regions: about as far as a cell with one flagellum gets in a generation
+// Micrometres between the middles of neighbouring regions: a little further than a cell with one flagellum gets in a generation
 // (11 um/s for a minute and a half) if it does nothing but swim straight. One that stops to feed stays where it was born.
-export const REGION = 1000;
-const EDGE = REGION * 0.065, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, how irregular they are, and how many share a climate
+// EDGE is how gradually one region's water gives way to the next. Regions sit far enough apart that the middle of each, where at
+// least 95% of the water is its own, is as big as when they were 1000 um apart and gave way over 65 um.
+export const REGION = 1240;
+const EDGE = 130, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, how irregular they are, and how many share a climate
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
 // Fatty acids gather where cells pile up and burst, in mud and mats.
-// silt browns the water. food scales sugar and amino acids. rocks: [how many per square, smallest, largest, kinds].
-// air: how fast the water trades gases with the air every region shares (planet.js), 1 for open, shallow, sunlit water; deep and buried
+// silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
+// Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
+// air: how fast the water trades gases with the air every biome shares (planet.js), 1 for open, shallow, sunlit water; deep and buried
 // water barely does.
-// c is today's water, which webs judge their complexes in. A game starts earlier, in the Archean, before oxygenic photosynthesis had put
-// oxygen into anything: start is that water, which life then changes (planet.js), and which a web is chosen to suit (rules 16 on, web.js).
+// c is today's water. A game starts earlier, in the Archean, before oxygenic photosynthesis had put oxygen into anything: start is that
+// water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (rules 16 on, web.js).
 const ARCHEAN = { o2: 0.03 }; // what is left of each compound then, of c
 const B = (id, T, pH, light, like, c, o) => {
   const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) };
@@ -24,27 +27,27 @@ const B = (id, T, pH, light, like, c, o) => {
 };
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004 },
-    { air: 1, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
+    { air: 1, food: 0.3, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
   B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004 },
-    { air: 0.7, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
+    { air: 0.7, food: 0.45, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
   B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04 },
-    { air: 0.04, silt: 1, food: 1.15, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
+    { air: 0.04, silt: 1, food: 0.38, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
   B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03 },
-    { air: 0.15, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
+    { air: 0.15, food: 0.4, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
   B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015 },
-    { air: 0.02, silt: 0.3, rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
+    { air: 0.02, food: 0.45, silt: 0.3, rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
   B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003 },
-    { air: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
+    { air: 0.3, food: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
   B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006 },
-    { air: 0.03, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
+    { air: 0.03, food: 0.5, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
   B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004 },
-    { air: 0.02, vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
+    { air: 0.02, food: 0.6, vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
   B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008 },
-    { air: 0.9, rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
+    { air: 0.9, food: 0.25, rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
   B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004 },
-    { air: 0.9, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }),
+    { air: 0.9, food: 0.28, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }),
   B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008 },
-    { air: 1, rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
+    { air: 1, food: 0.25, rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
 ];
 // Light as a share of the brightest there is, the open shallows
 const SUN = Math.max(...BIOMES.map(b => b.light));
@@ -61,6 +64,8 @@ export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
 const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
 export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
+// What life there has used up, or let build up, against how the water started out (Land.from)
+export const shifted = (o, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - o[i]) > 0.04).sort((x, y) => Math.abs(c[y] - o[y]) - Math.abs(c[x] - o[x])); return { less: l.filter(i => c[i] < o[i] * 0.7), more: l.filter(i => c[i] > o[i] * 1.4) }; };
 // What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
 const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
 export const findable = (b, c = b.c) => [...c.keys()].filter(i => c[i] * WEIGHT[i] > 2); // c: the water to look in, if not today's
@@ -72,8 +77,9 @@ const warpX = (x, y) => 0.063 * Math.sin(y * 4) + 0.027 * Math.sin(x * 8.6 + y *
 export class Land {
   constructor(seed, home) {
     this.seed = seed; this.sites = new Map(); this.marks = new Map(); this.di = this.dj = 0;
-    this.shift = null; // site => how far life has moved its water from its biome's start, if anything has (planet.js)
-    this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF) };
+    this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.start.slice()])); // the water of each biome as life has made it
+    this.from = Object.fromEntries(BIOMES.map(b => [b.id, b.start])); // and as it was when the game began: the Archean's, or today's for a lineage from after the planet changed
+    this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, food: 1, c: new Float64Array(NF) };
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);
   }
@@ -127,15 +133,14 @@ export class Land {
     for (let k = 0; k < 9; k++) W[k] /= sum;
     return top;
   }
+  // A biome with its water as it is now
+  now(b) { return { ...b, c: this.chem[b.id] }; }
   regionAt(x, y) { const k = this.blend(x, y); return this.hood[k]; }
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water, as life has left it. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
-    this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
-    for (let k = 0; k < 9; k++) {
-      const w = this.W[k], s = this.hood[k], b = s.b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt;
-      const d = this.shift && this.shift(s); for (let i = 0; i < NF; i++) c[i] += w * (b.start[i] + (d ? d[i] : 0));
-    }
+    this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = o.food = 0; c.fill(0);
+    for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; o.food += w * b.food; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i]; }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const n = 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2), m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
     o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120); o.light *= 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4);

@@ -1,8 +1,9 @@
 // The evolution editor: place complexes on the cell, open tiles on the web, look over the map and pick where to live.
 import { TAU, clamp } from './util.js';
 import { CHEM } from './chem.js';
-import { REGION, richIn, sunlit } from './biomes.js';
-import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
+import { REGION, richIn, shifted, sunlit } from './biomes.js';
+import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost, socketName } from './parts.js';
+import { infects } from './virus.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
@@ -38,7 +39,7 @@ export class Editor {
     new ResizeObserver(() => { if (app.mode === 'editor') { this.app.frameCell(); this.drawWeb(); this.drawMap(); } }).observe(st);
   }
   get m() { return this.app.m; }
-  open() { const p = this.m.world.player; this.plan = null; const land = this.m.world.land, s = land.regionAt(p.x, p.y); this.map = { x: (s.i + 0.5) * REGION, y: (s.j + 0.5) * REGION, span: 0, known: [s, ...land.around(s)] }; this.mapDue = false; this.home = null; this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
+  open() { const p = this.m.world.player; this.plan = null; this.m.visit(); const land = this.m.world.land, s = land.regionAt(p.x, p.y), been = [...this.m.been].map(k => land.site(...k.split(',').map(Number))); this.map = { cx: (s.i + 0.5) * REGION, cy: (s.j + 0.5) * REGION, span: 0, known: [...new Set([s, ...land.around(s), ...been])], been }; this.mapDue = false; this.home = null; this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
   close() { $('editor').hidden = true; }
   history(d) { if (d < 0 ? this.m.undo() : this.m.redo()) { sound.play('remove'); this.pick = -1; this.touch(); this.show(this.tab); } else sound.play('no'); }
   show(t) {
@@ -55,8 +56,8 @@ export class Editor {
   // The water the draft is judged in: where the cell is, or a region picked on the map
   water() {
     const m = this.m, w = m.world, p = w.player;
-    if (!this.home) { const at = w.homeWater(p.x, p.y); this.home = { at, b: forecast(m.sp.g, at) }; } // the same water wild species are judged in
-    if (!this.base) { const s = this.plan; if (s) { const at = w.homeWater(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
+    if (!this.home) { const at = w.around(p.x, p.y); this.home = { at, b: forecast(m.sp.g, at) }; } // the world stands still while the editor is open
+    if (!this.base) { const s = this.plan; if (s) { const at = w.expect(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
     return this.base;
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
@@ -131,18 +132,23 @@ export class Editor {
   }
   // The picked region, or the one the cell is in: what it is like and how the draft would do there
   placeHtml() {
-    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(at), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), now = w.land.now(s.b), rich = richIn(now), { less, more } = shifted(w.land.from[s.b.id], now.c), names = l => l.map(i => CHEM[i].name.toLowerCase()).join(', '), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
     }
-    return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${rich.map(i => CHEM[i].name.toLowerCase()).join(', ')}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
+    return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${names(rich)}</dd>` : ''}${less.length ? `<dt>Used up</dt><dd>${names(less)}</dd>` : ''}${more.length ? `<dt>Building up</dt><dd>${names(more)}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
   }
   mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
     const eats = s => { const p = s.g.items.find(i => i.p.type === 'enzyme'); return p ? p.p.name : 'No enzymes'; };
     const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && i.p.agent !== 'slime'); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${WALLS[s.g.wall.type].name} wall, ${s.g.wall.nm} nm.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
-    return `${this.placeHtml()}<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li>${x.sp ? `<i>${esc(x.sp)}</i> ` : ''}${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
+    const at = W.player ? W.land.regionAt(W.player.x, W.player.y).b.id : null, life = at && W.life.get(at), seen = new Map();
+    for (const v of W.virions) seen.set(v.s, (seen.get(v.s) || 0) + 1); for (const c of W.cells) if (c.load) seen.set(c.load.s, (seen.get(c.load.s) || 0) + 1);
+    const vir = life ? life.strains.filter(s => seen.get(s)).sort((a, b) => seen.get(b) - seen.get(a)).slice(0, 6) : [];
+    const whose = s => { if (infects(s.p, m.g)) return 'your'; const o = life.list.find(q => infects(s.p, q.g)); return o ? `${esc(o.name)}'s` : 'a lost'; }; // each fits one lineage's version
+    const viruses = vir.length ? `<h3>Viruses here</h3><ul class="news">${vir.map(s => `<li>${seen.get(s)} that fit ${whose(s)} ${esc(socketName(s.p.on).toLowerCase())}${infects(s.p, m.g) ? ' <span class="poor">They can get into your cell.</span>' : ''}</li>`).join('')}</ul>` : '';
+    return `${this.placeHtml()}${viruses}<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li>${x.sp ? `<i>${esc(x.sp)}</i> ` : ''}${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
   }
   click(e) {
     const m = this.m, b = e.target.closest('button'); if (!b || b.disabled) return; const a = b.dataset.act;
@@ -270,18 +276,21 @@ export class Editor {
     if (k !== undefined) { e.preventDefault(); e.stopPropagation(); let i = k; if (e.key === 'ArrowUp' && t.r % 2) i = 1; if (e.key === 'ArrowDown' && t.r % 2) i = 4; const n = m.web.tile(kid(t.q + DIRS[i][0], t.r + DIRS[i][1])); if (n) { this.tile = n.part.id; const [x, y] = this.pos(n), r = this.stageEl.getBoundingClientRect(); this.cam.x = clamp(this.cam.x, x - r.width / 2 + 60, x + r.width / 2 - 60); this.cam.y = clamp(this.cam.y, y - r.height / 2 + 60, y + r.height / 2 - 60); this.panel(); this.drawWeb(); } }
     if (e.key === 'Enter') { e.preventDefault(); if (!m.web.unlocked[this.tile]) this.unlock(this.tile); }
   }
-  // ---------- the map: the region your cell is in and the ones that touch it. The rest stays dark until you go there
+  // ---------- the map: the region your cell is in, the ones that touch it and every one it has been in. The rest stays dark until you go there
   regionUnder(e) { const r = this.stageEl.getBoundingClientRect(), o = this.map, k = o.span / r.width, s = this.m.world.land.regionAt(o.x + (e.clientX - r.left - r.width / 2) * k, o.y + (e.clientY - r.top - r.height / 2) * k); return o.known.includes(s) ? s : null; }
   paintMap() {
     if (this.tab !== 'map' || !this.m) return; const cv = $('bigmap'), r = this.stageEl.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), m = this.m, w = m.world, p = w.player, o = this.map; if (!r.width) return;
     if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
-    o.span = REGION * 3.7 * Math.max(1, r.width / r.height); const c = cv.getContext('2d'), k = r.width / o.span, X = x => (x - o.x) * k + r.width / 2, Y = y => (y - o.y) * k + r.height / 2, me = w.land.regionAt(p.x, p.y);
+    const a = r.width / r.height, hw = REGION * 1.85 * Math.max(1, a), hh = hw / a, pad = REGION * 0.75; let x0 = o.cx - hw, x1 = o.cx + hw, y0 = o.cy - hh, y1 = o.cy + hh; // around where the cell is, widened to take in where it has been
+    for (const s of o.been) { x0 = Math.min(x0, s.x - pad); x1 = Math.max(x1, s.x + pad); y0 = Math.min(y0, s.y - pad); y1 = Math.max(y1, s.y + pad); }
+    o.x = (x0 + x1) / 2; o.y = (y0 + y1) / 2; o.span = Math.max(x1 - x0, (y1 - y0) * a); const c = cv.getContext('2d'), k = r.width / o.span, X = x => (x - o.x) * k + r.width / 2, Y = y => (y - o.y) * k + r.height / 2, me = w.land.regionAt(p.x, p.y);
     c.setTransform(1, 0, 0, 1, 0, 0); paintMap(cv, w, o, m.kin.map(q => ({ x: q.x, y: q.y, r: 3 * d, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: (REGION * k < 90 ? 4 : 7) * d, c: '#ff7f5f', o: '#ffffff' }), o.known);
     c.setTransform(d, 0, 0, d, 0, 0); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(8,29,38,.8)';
     const text = (t, x, y, col, f) => { c.font = f; c.lineWidth = 4; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y); };
-    const tiny = REGION * k < 90, room = tiny ? 18 : 32; // on a phone held sideways, only names fit
+    const tiny = REGION * k < 90, room = tiny ? 18 : 32, bare = REGION * k < 46; // on a phone held sideways, only names fit; far enough out, only the chosen one's
     for (const s of o.known) {
       const x = X(s.x), y = Y(s.y) + (s === me && Math.hypot(s.x - p.x, s.y - p.y) * k < room + 2 ? room : 0), on = s === (this.plan || me); // the name makes room for the cell
+      if (bare && !on) continue;
       if (tiny) { s.b.name.split(' ').forEach((t, n, l) => text(t, x, y + (n - (l.length - 1) / 2) * 11, on ? '#ffe26b' : '#f0f9ee', '700 11px Gabarito, sans-serif')); continue; }
       text(s.b.name, x, y - 9, on ? '#ffe26b' : '#f0f9ee', `700 ${on ? 18 : 15}px Gabarito, sans-serif`); text(`${s.b.T} °C, pH ${s.b.pH.toFixed(1)}`, x, y + 10, '#d6ebe4', '14px "Atkinson Hyperlegible", sans-serif');
     }
