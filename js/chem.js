@@ -13,25 +13,25 @@ export const EL = ['C', 'H', 'N', 'O', 'S'];
 // oxygen has two (see rule 4). since: the rules a compound arrived with; webs grown by earlier rules never see it.
 // look: the colour a compound starts from, how far it may stray, and why; col is where tools/palette.mjs settled it (run it after adding one).
 export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: ['#000000', 8, 'grey, for carbon: a colourless gas'], col: '#a5958d' },
-  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, look: ['#ff0000', 8, 'red, for oxygen'], col: '#ff6453' },
-  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, look: ['#0000ff', 16, 'blue, for nitrogen'], col: '#9c91fd' },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: ['#ffffff', 32, 'pale, as sugar is'], col: '#fcfcc0' },
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: ['#000000', 32, 'grey, for carbon: a colourless gas'], col: '#849f91' },
+  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, look: ['#ff0000', 32, 'red, for oxygen'], col: '#fa6a0a' },
+  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, look: ['#0000ff', 32, 'blue, for nitrogen'], col: '#b27cf4' },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: ['#ffffff', 32, 'pale, as sugar is'], col: '#f3fccf' },
   { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: ['#ff00ff', 32, 'violet: nitrogen\'s blue in a carbon compound'], col: '#ff36fe' },
-  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: ['#808000', 32, 'none of its own: vinegar is clear'], col: '#62aa3c' },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, look: ['#000000', 16, 'none of its own: a colourless gas'], col: '#7ea1a5' },
-  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, gas: 1, look: ['#ffff00', 16, 'yellow, for sulfur'], col: '#d6fa0a' },
-  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: ['#ffff00', 16, 'amber: sulfur\'s yellow and oxygen\'s red'], col: '#ffff00' },
-  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, gas: 1, look: ['#0000ff', 8, 'blue, for nitrogen'], col: '#6394ff' },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: ['#0000ff', 16, 'between nitrogen\'s blue and oxygen\'s red'], col: '#2f9bf4' },
+  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: ['#808000', 32, 'none of its own: vinegar is clear'], col: '#6db135' },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, look: ['#000000', 32, 'none of its own: a colourless gas'], col: '#cd8492' },
+  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, gas: 1, look: ['#ffff00', 32, 'yellow, for sulfur'], col: '#b2fa0a' },
+  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: ['#ffff00', 32, 'amber: sulfur\'s yellow and oxygen\'s red'], col: '#faee0a' },
+  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, gas: 1, look: ['#0000ff', 32, 'blue, for nitrogen'], col: '#05a9f0' },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: ['#0000ff', 32, 'between nitrogen\'s blue and oxygen\'s red'], col: '#c2b4f8' },
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: ['#ffffff', 8, 'white, for hydrogen'], col: '#fbeff9' },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: ['#ffffff', 32, 'white, for hydrogen'], col: '#fbdffb' },
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: ['#808000', 32, 'golden, as oil and butter are'], col: '#cc9719' },
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: ['#808000', 32, 'golden, as oil and butter are'], col: '#c59c20' },
   // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: ['#00FFFF', 16, 'pale blue, as water is'], col: '#00ffff' },
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: ['#00FFFF', 32, 'pale blue, as water is'], col: '#00ffff' },
 ];
 export const NF = 13; // number of limited compounds: these have a field in the world and a store in the cell
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
