@@ -251,8 +251,12 @@ export function newCell(sp, x, y, rng = Math.random) {
 }
 
 const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
-// The share of the ATP store that complexes paid with ATP leave alone: they slow from twice this full and stop here
-const RESERVE = 0.25;
+// The share of the ATP store a cell needs before it grows
+const GROWS = 0.3;
+// The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
+// they spend only what is left once the cell has grown. They used to stop at a quarter, below it, and held the store where the cell
+// could not grow, making building blocks it had no energy to build with.
+const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !byLight(e.p);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
@@ -287,7 +291,7 @@ export function live(c, env, dt, o = {}) {
   let cf = 0, cw = 0;
   for (const it of ph.g.items) { const f = fit(it.p, env.T, env.pH); cf += f * it.p.size; cw += it.p.size; }
   c.comfort = cw ? cf / cw : 1;
-  const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / RESERVE), ease = 1 - Math.exp(-dt * 1.2);
+  const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   for (let j = 0; j < ph.enz.length; j++) {
     const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : lit(rx, env.light, e.E);
@@ -316,7 +320,7 @@ export function live(c, env, dt, o = {}) {
   let copy = 0, mend = 0;
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
-  if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
+  if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.comfort > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
