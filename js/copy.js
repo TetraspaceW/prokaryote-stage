@@ -19,7 +19,7 @@ export const PLACES = {
 // Starting organisms whose old text (kept here as it was) no longer matches the world
 export const START_TEXT = {
   // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It no longer ferments.
-  // No flagellum. Has a 6 nm wall, so not quite a bare membrane. It no longer brings any mutation points
+  // No flagellum and no wall: a bare membrane. A peptidoglycan wall can be grown for 40 mutation points from the first generation. It no longer brings any mutation points
   protobiont: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight and water, then performs respiration.' },
