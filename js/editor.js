@@ -4,7 +4,7 @@ import { CHEM } from './chem.js';
 import { REGION, richIn, sunlit } from './biomes.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, forecast, fit, drive, driven, works, suited } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, fit, drive, driven, works, suited } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -92,8 +92,8 @@ export class Editor {
       if (!first) h += doing;
       const w = m.g.wall, left = WALL_OPENS - m.unlockedCount;
       h += `<h3>Cell wall</h3><div class="stepper"><button data-act="thin" aria-label="Thinner wall">−</button><b>${w.nm} nm</b><button data-act="thick" aria-label="Thicker wall">+</button></div><p class="note" style="margin-top:8px">1 point per 2 nm. Thicker survives more, but feeds slower and costs more to copy.</p><div class="walls">${Object.entries(WALLS).map(([k, q]) => `<button data-wall="${k}" aria-pressed="${w.type === k}" ${w.type !== k && !m.wallOpen ? 'disabled' : ''}><b>${q.name}${w.type === k ? '' : ` (${WALL_SWITCH} points)`}</b><span>${q.note}</span></button>`).join('')}</div>${m.wallOpen ? '' : `<p class="note" style="margin-top:8px">Unlock ${left} more ${left === 1 ? 'tile' : 'tiles'} to specialize the wall.</p>`}`;
-      const cx = complexity(m.g), pr = plasmidRoom(m.g);
-      h += `<h3>Nucleoid</h3><dl class="facts"><dt>Complexity</dt><dd>${mbp(cx)} to encode</dd><dt>On plasmids</dt><dd>${mbp(Math.min(pr, cx))}</dd><dt>Smallest nucleoid</dt><dd>${mbp(nucleoidMin(m.g))}</dd></dl><div class="stepper"><button data-act="dnaless" aria-label="Fewer genome copies">−</button><b>${mbp(nucleoidMin(m.g) + (m.g.extra || 0))}</b><button data-act="dnamore" aria-label="More genome copies">+</button></div><p class="note" style="margin-top:8px">Spare genome copies speed up every enzyme a little and take up room.</p>`;
+      const ph = this.sp.ph, cx = complexity(m.g), pr = plasmidRoom(m.g), sp = (m.g.extra || 0) * 25, n = v => (v < 9.95 ? v.toFixed(1) : Math.round(v));
+      h += `<h3>Nucleoid</h3><dl class="facts"><dt>Genome</dt><dd>${mbp(cx)}</dd><dt>On plasmids</dt><dd>${mbp(Math.min(pr, cx))}</dd><dt>Copies</dt><dd>${n(ph.need)} to supply the cell${sp ? `, ${n(ph.copies - ph.need)} spare` : ''}</dd><dt>All its DNA</dt><dd>${mbp(ph.dna)}</dd></dl><div class="stepper"><button data-act="dnaless" aria-label="Fewer spare genome copies">−</button><b>${sp ? sp + '% spare' : 'No spare copies'}</b><button data-act="dnamore" aria-label="More spare genome copies">+</button></div><p class="note" style="margin-top:8px">Each kind of complex puts its genes in the genome once, however many of it you make. A cell needs a copy for every ${SUPPLY} µm³. Each copy is a nucleoid that takes room, and all are built again at every division, so variety costs most in a big cell. Spare copies speed up every enzyme; 4 points a step.</p>`;
     } else if (this.tab === 'web') h = this.tilePanel(); else h = this.mapPanel();
     P.innerHTML = h; if (this.tab === 'cell') this.reactions(); P.scrollTop = top; this.paintIcons(P);
   }
@@ -152,14 +152,14 @@ export class Editor {
     if (a === 'back') this.choose(null);
     if (a === 'remove') this.removePick();
     if (a === 'thin' || a === 'thick') this.wall(a === 'thin' ? -2 : 2);
-    if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -2 : 2);
+    if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -1 : 1);
     if (a === 'unlock') this.unlock(this.tile);
     if (a === 'use') { const p = m.web.tile(this.tile).part; this.show('cell'); this.sel = p; this.panel(); this.tip(); }
   }
   removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.pick = -1; this.touch(); this.panel(); }
   burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per run of clicks
   wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
-  dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, 40); if (v === (m.g.extra || 0) || m.mp < 1) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
+  dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, SPARE_MAX); if (v === (m.g.extra || 0) || m.mp < 4) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
   soon() { clearTimeout(this.pt); this.pt = setTimeout(() => this.app.mode === 'editor' && this.panel(), 60); }
   unlock(id) {
     const m = this.m, won = m.won; if (!m.unlock(id)) return sound.play('no');

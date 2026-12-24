@@ -151,7 +151,6 @@ function drawInside(c, hue, sh, k, rng, fine, key) {
   small(prot, hsl(hue + 12, 46, 62)); small(rib.flatMap(q => [q, [q[0] + q[2] * 1.1, q[1] + q[2] * 0.7, q[2] * 0.72]]), hsl(hue + 52, 36, 54));
   // DNA
   lobes.forEach((b, i) => { ring(c, b.x, b.y, b.r * 0.52, 7, b.r * 0.4, '#ffd84a', 0.036, i * 1.7); ring(c, b.x, b.y, b.r * 0.46, 5, b.r * 0.32, '#ffc02e', 0.03, i + 1); });
-  if (lobes.length > 1) { c.strokeStyle = '#ffd84a'; c.lineWidth = 0.022; c.beginPath(); lobes.forEach((b, i) => (i ? c.lineTo(b.x, b.y) : c.moveTo(b.x, b.y))); c.stroke(); }
   c.restore();
   for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p); c.restore(); }
   // membrane: two leaflets of lipid
@@ -203,7 +202,7 @@ export function draftSprite(sp, ppu) {
     c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
   };
   layer('wall', ww, [...base, g.wall.type, g.wall.nm].join());
-  layer('inside', 0, [...base, sh.nucA, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
+  layer('inside', 0, [...base, sh.shown, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
   return bench.s = sprite(cv, ppu, sp.ph, drawBody(centred(cv, ppu), g, sp.hue, 0, { px, only: 'rim' }));
 }
 

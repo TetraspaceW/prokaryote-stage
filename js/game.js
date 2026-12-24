@@ -2,12 +2,13 @@
 import { World } from './world.js';
 import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
-import { express, newCell, comfort, nucleoidMin, AA, GLC } from './cell.js';
+import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
 import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 const RULES = 9; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless. 3 to 8 were only tried out on the way to 9
+const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
 const MAP = 2; // which map positions belong to: 1 was a single small pool
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
@@ -112,13 +113,13 @@ export class Game {
     if (!d || c > this.mp) return false; this.pay(c); this.g.wall.nm = nm; return true;
   }
   setWallType(t) { if (!this.wallOpen || t === this.g.wall.type || this.mp < WALL_SWITCH || !WALLS[t]) return false; this.mark(); this.pay(WALL_SWITCH); this.g.wall.type = t; return true; }
-  setExtra(v) { v = Math.max(0, Math.min(40, v)); const d = v - (this.g.extra || 0); if (!d || Math.ceil(Math.abs(d) / 2) > this.mp) return false; this.pay(Math.ceil(Math.abs(d) / 2)); this.g.extra = v; return true; }
+  setExtra(v) { v = Math.max(0, Math.min(SPARE_MAX, v)); const d = v - (this.g.extra || 0), c = 4 * Math.abs(d); if (!d || c > this.mp) return false; this.pay(c); this.g.extra = v; return true; } // spare genome copies, in quarters of what the cell needs
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
-      v: 1, rules: this.rules, map: MAP, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })) })),
@@ -126,7 +127,7 @@ export class Game {
   }
   static load(d) {
     if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== RULES)) return null;
-    const G = g => ({ wall: g.w, extra: g.e || 0, items: g.i });
+    const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
     const old = d.map !== MAP, at = !old && d.p ? [d.p.x, d.p.y] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
