@@ -8,7 +8,8 @@ import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
 import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
-import { Planet, DEPTH } from './planet.js';
+import { Planet } from './planet.js';
+import { Transfer, Grid } from './bulk.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -22,6 +23,55 @@ export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: n
 // Share of the water swapped with the open water around it each second. Glucose and amino acids mix slowly, since patches well up to
 // keep them standing (upwell); fatty acids have none, so they come back as fast as the rest.
 const mixing = i => (i === GLC || i === AA ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
+
+// Beside what cells take up and give off, the window's water changes by three transfers (bulk.js), square by square:
+// Each square evens out with the four beside it, gases faster.
+class Spread extends Transfer {
+  constructor(w) { super('diffusion', w.field, w.field, i => 0.16 * (CHEM[i].gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1)); this.w = w; }
+  run(h) { for (let i = 0; i < NF; i++) this.one(i, h); }
+  one(i, h) {
+    const w = this.w, F = w.F[i], G = w.tmp, D = this.k(i) * h, keep = 1 - 4 * D, X = GX - 1;
+    for (let j = 0; j < GY; j++) {
+      const r = j * GX, up = j ? -GX : 0, dn = j < GY - 1 ? GX : 0;
+      G[r] = keep * F[r] + D * (F[r + up] + F[r + dn] + F[r] + F[r + 1]);
+      for (let k = r + 1, e = r + X; k < e; k++) G[k] = keep * F[k] + D * (F[k + up] + F[k + dn] + F[k - 1] + F[k + 1]);
+      const q = r + X; G[q] = keep * F[q] + D * (F[q + up] + F[q + dn] + F[q - 1] + F[q]);
+    }
+    w.F[i] = G; w.tmp = F;
+  }
+}
+// Each square evens out with the water behind it (B), which is its biomes' water as life has left it, with its patches and the plumes
+// of chimneys (Land.water). What the window gains, its biomes lose, each by its share of the window; but food that the window has more
+// of than they do, from patches welling up and cells bursting, is lost to the sea around rather than given back. So chimneys keep their
+// biome's water topped up with whatever cells leave uneaten, and what is eaten at a chimney never gets out into the rest of the field:
+// crowd the chimneys and the water between them goes lean.
+class Drift extends Transfer {
+  constructor(w) { super('the window and its biomes', w.field, { id: 'the biomes behind it' }, mixing, { gone: BLOCKS }); this.w = w; }
+  run(h) { for (let i = 0; i < NF; i++) this.one(i, h); }
+  one(i, h) {
+    const w = this.w, F = w.F[i], B = w.B[i], f = 1 - Math.exp(-this.k(i) * h); let s = 0;
+    for (let q = 0; q < F.length; q++) { const d = (B[q] - F[q]) * f; F[q] += d; s += d; }
+    const m = s / F.length; this.moved[i] = m; if (m < 0 && this.gone.has(i)) return;
+    for (const k in w.share) w.planet.water[k].add(i, -m * w.share[k]);
+  }
+}
+// Whatever something in the window holds, spilt into the squares around it: patches of food welling up, flakes of debris, bursting
+// and half-eaten cells, crumbling virions. A source: it moves all it is given, wherever it goes.
+class Spill extends Transfer {
+  constructor(w) { super('spills', { id: 'what the window holds' }, w.field, null); this.w = w; }
+  // s: { i, x, y, r }, spread over a patch r wide
+  pour(s, amt) {
+    const w = this.w, n = Math.ceil(s.r / GS * 1.6); let sum = 0; const ks = [];
+    const ci = Math.floor((s.x - w.ox) / GS), cj = Math.floor((s.y - w.oy) / GS);
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+      const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
+      const g = Math.exp(-((i * i + j * j) * GS * GS) / (s.r * s.r)); sum += g; ks.push([gj * GX + gi, g]);
+    }
+    if (sum) for (const [k, g] of ks) w.F[s.i][k] = clamp(w.F[s.i][k] + amt * g / sum / HOLDS[s.i] / w.Hg[k], 0, 1.3);
+  }
+  // into the one square at x, y
+  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = clamp(w.F[i][k] + amt / HOLDS[i] / w.Hg[k], 0, 2.5); }
+}
 const SPRINGS = 0.12, DEBRIS = 0.12; // patches of food and flakes that arrive each second
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 
@@ -56,6 +106,7 @@ export class World {
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
     this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
+    this.field = new Grid('the window', this.F); this.spread = new Spread(this); this.drift = new Drift(this); this.spill = new Spill(this);
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid(); this.Hg = grid().fill(1);
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
@@ -164,7 +215,7 @@ export class World {
     const f = this.felt(near); at.c[GLC] = f.c[GLC]; at.c[AA] = f.c[AA];
     return at;
   }
-  add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i] / this.Hg[k], 0, 2.5); }
+  add(i, x, y, amt) { this.spill.add(i, x, y, amt); }
   // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
   // square it lies across, each by how much of the body is there and how rich the water is.
   envAt(x, y, c) {
@@ -201,41 +252,11 @@ export class World {
     this.wells.push(w);
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }
-  pour(w, amt) {
-    const n = Math.ceil(w.r / GS * 1.6); let sum = 0; const ks = [];
-    const ci = Math.floor((w.x - this.ox) / GS), cj = Math.floor((w.y - this.oy) / GS);
-    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
-      const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
-      const g = Math.exp(-((i * i + j * j) * GS * GS) / (w.r * w.r)); sum += g; ks.push([gj * GX + gi, g]);
-    }
-    if (sum) for (const [k, g] of ks) this.F[w.i][k] = clamp(this.F[w.i][k] + amt * g / sum / HOLDS[w.i] / this.Hg[k], 0, 1.3);
-  }
+  pour(w, amt) { this.spill.pour(w, amt); }
   spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
 
-  // Diffusion and drift back to the baseline, for one compound
-  diffuse(i, dt) {
-    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1), k0 = mixing(i) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
-    for (let j = 0; j < GY; j++) {
-      const r = j * GX, up = j ? -GX : 0, dn = j < GY - 1 ? GX : 0;
-      G[r] = keep * F[r] + D * (F[r + up] + F[r + dn] + F[r] + F[r + 1]) + k0 * B[r];
-      for (let k = r + 1, e = r + X; k < e; k++) G[k] = keep * F[k] + D * (F[k + up] + F[k + dn] + F[k - 1] + F[k + 1]) + k0 * B[k];
-      const q = r + X; G[q] = keep * F[q] + D * (F[q + up] + F[q + dn] + F[q - 1] + F[q]) + k0 * B[q];
-    }
-    this.F[i] = G; this.tmp = F;
-  }
-  // Compounds take turns, so every step does a little instead of every fifth of a second doing it all
-  // Life changes its water for good. What the open water gives to the cells, or takes up from them, comes out of or goes into
-  // the water of the whole biome, which is only slowly made new (planet.js): food can run out, and waste, such as oxygen, can build up.
-  // Chimneys keep their biome's water topped up with whatever cells leave uneaten, so what is eaten at a chimney never gets
-  // out into the rest of the field: crowd the chimneys and the water between them goes lean.
-  weather(dt) {
-    for (let i = 0; i < NF; i++) {
-      const F = this.F[i], B = this.B[i]; let s = 0, n = 0; for (let k = i; k < F.length; k += 7) { s += B[k] - F[k]; n++; }
-      const food = BLOCKS.has(i), out = (food ? Math.max(0, s) : s) / n * mixing(i) * dt; // food that nobody eats is lost
-      for (const k in this.share) { const c = this.land.chem[k]; c[i] = clamp(c[i] - out * this.share[k] / DEPTH, 0, 1.2); }
-    }
-    for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY);
-  }
+  // The resting water in sight, two rows at a time, as its biomes' water changes
+  restRows() { for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY); }
   rest(j) { // the water's resting state, and its warmth, pH and light, which the climate changes
     for (let i = 0; i < GX; i++) { const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][k] = o.c[q]; this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; }
   }
@@ -251,7 +272,7 @@ export class World {
   }
   stepFields(dt) {
     for (let i = 0; i < NF; i++) this.due[i] += dt;
-    for (let n = Math.ceil(NF * dt / 0.22); n > 0; n--) { const i = this.turn = (this.turn + 1) % NF; if (this.due[i] > 0) { this.diffuse(i, Math.min(this.due[i], 0.5)); this.due[i] = 0; } }
+    for (let n = Math.ceil(NF * dt / 0.22); n > 0; n--) { const i = this.turn = (this.turn + 1) % NF; if (this.due[i] > 0) { const h = Math.min(this.due[i], 0.5); this.spread.one(i, h); this.drift.one(i, h); this.due[i] = 0; } }
   }
   upwell(dt) {
     for (const w of this.wells) { const p = Math.min(w.left, 22 * dt); this.pour(w, p); w.left -= p; w.x += w.dx * dt; w.y += w.dy * dt; }
@@ -611,7 +632,7 @@ export class World {
 
   step(dt) {
     this.t += dt; this.fieldT += dt; const eye = this.player || this.eye; if (eye) this.focus(eye.x, eye.y);
-    this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.weather(this.fieldT); this.fieldT = 0; }
+    this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.restRows(); this.fieldT = 0; }
     this.planet.step(dt); if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); } // the planet's slow work, ten times a second
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;

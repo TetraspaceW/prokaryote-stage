@@ -8,7 +8,9 @@
 //   Carbon: volcanoes breathe out CO2; rain weathers silicate rock, faster the warmer and wetter it is and the more CO2 there is,
 //   and the rivers carry it to the sea, where it settles as limestone; seawater reacting with the hot rock of the sea floor takes
 //   up a little more. So the planet keeps its own temperature (Walker, Hays & Kasting 1981): too cold and CO2 builds up, too warm
-//   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws.
+//   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws. The CO2 is the air's
+//   (planet.js), where volcanoes and weathering move it as transfers (bulk.js), at the rates worked out here, and life's breathing
+//   moves it too; the sea's carbonate takes up most of any change (store).
 // Geology keeps its own clock (GEO): a second of play is a quarter of a million years, so that a game starting in the late
 // Archean reaches the Great Oxygenation about when Earth did, 2.4 billion years ago.
 // The game starts each era at 10 °C, with ice on the polar seas, which its sea-ice biome (biomes.js) stands for, as the glacial
@@ -16,6 +18,7 @@
 // what changes after that is what each biome feels (at).
 import { clamp } from './util.js';
 import { BIOMES } from './biomes.js';
+import { HOLDS } from './chem.js';
 
 export const GEO = { myr: 0.25, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
 export const luminosity = ago => 1 / (1 + 0.4 * ago / 4570); // the Sun's brightness, of today's (Gough 1981)
@@ -81,8 +84,15 @@ const band = (T, lat) => { const u = clamp(Math.sin(lat * Math.PI / 180) * N - 0
 // Carbon, mol and mol per year. The air holds 1.77e20 mol per bar; the sea holds today's 3.2e18 mol of dissolved carbon at
 // pre-industrial CO2, more as the square root of pCO2 at higher (its carbonate saturated). The young mantle was hotter, and breathed out
 // about twice today's 7.5e12 mol a year (Gerlach 2011).
-const NA = 1.77e20, SEA = 3.2e18, OUT = 1.5e13;
+export const NA = 1.77e20, OUT = 1.5e13; const SEA = 3.2e18;
 const store = p => NA + 0.5 * SEA / Math.sqrt(p * P0); // carbon per bar of CO2, at p
+// What share of the air one unit of a compound's concentration is, the same for every compound by the molecule (HOLDS): today's
+// oxygen, 0.15 of concentration, is 21% of the air.
+export const MIX = i => HOLDS[i] * 0.21 / 0.15 / 4;
+// How many times what the air alone holds the air and the sea's carbonate hold together, for CO2 at a share p of the air
+export const buffered = p => store(Math.max(p, 1e-7)) / NA;
+// Mol a year of compound i, as concentration of the air per second of play
+export const perSecond = (i, mol) => mol * GEO.myr * 1e6 / (NA * MIX(i));
 // Silicate weathering on land as Berner & Kothavala (2001) have it, with Walker et al.'s (1981) square-root-or-less dependence on CO2
 // for land without plants; on the sea floor, by how warm the water in the rock is (90 kJ/mol) and a weak dependence on CO2, as in
 // models of the early carbon cycle (Krissansen-Totton et al. 2018). A quarter is on the sea floor at the start.
@@ -115,25 +125,16 @@ function reference(era) {
 
 export class Climate {
   constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, air: 1 }])); this.reset(era, t); }
-  // A fresh start of an era, at planet time t
+  // A fresh start of an era, at planet time t. ref: its start, whose CO2 (ref.p) the air starts with.
   reset(era, t) { const r = this.ref = reference(era); this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.T = Float64Array.from(r.T); this.feel(); }
   ago(t) { return GEO[this.era] - (t - this.t0) * GEO.myr; } // millions of years ago
   get Tm() { return mean(this.T); }
   get ice() { return iced(this.T); } // the share of the surface under ice
   get edge() { for (let i = 0; i < N; i++) if (this.T[i] < TICE) return i ? Math.asin(i / N) * 180 / Math.PI : 0; return 90; } // latitude the ice reaches down to
-  get co2k() { return Math.sqrt(this.p / this.ref.p); } // dissolved inorganic carbon, as against the start: the sea's is buffered
-  // h seconds of play, ending at planet time t, with m of methane in the air (mixing ratio)
-  step(t, h, m) {
-    const r = this.ref, L = luminosity(this.ago(t)); this.m = m;
-    let yr = h * GEO.myr * 1e6;
-    while (yr > 0) {
-      settle(this.T, L, this.p, m);
-      const Tm = this.Tm, w = r.wl * (1 - this.ice) * land(Tm, this.p, r) + r.wf * floor(deep(Tm), this.p, r), dp = (OUT - w) / store(this.p);
-      const step = Math.min(yr, 0.05 * this.p / Math.max(1e-30, Math.abs(dp))); // no more than 5% of the CO2 at once
-      this.p = clamp(this.p + dp * step, 1e-6, 10); yr -= step; this.weathering = w;
-    }
-    settle(this.T, L, this.p, m); this.feel();
-  }
+  // The climate at planet time t, with p of CO2 and m of methane in the air (shares of it)
+  settle(t, p, m) { this.p = p; this.m = m; settle(this.T, luminosity(this.ago(t)), p, m); this.feel(); }
+  // Silicate weathering now, in molecules of CO2 a year: on land, which ice stops, and on the sea floor
+  weathering() { const r = this.ref, Tm = this.Tm; return { land: r.wl * (1 - this.ice) * land(Tm, this.p, r), floor: r.wf * floor(deep(Tm), this.p, r) }; }
   // What each biome feels, against the start
   feel() {
     const r = this.ref, dpH = -0.5 * Math.log10(this.p / r.p), dd = deep(this.Tm) - r.Td; // at calcite saturation, pH falls by half a unit for each tenfold CO2
@@ -142,6 +143,7 @@ export class Climate {
       o.dT = f.T * (f.deep ? dd : band(this.T, f.lat) - band(r.T, f.lat)); o.dpH = f.pH * dpH; o.light = 1 - 0.9 * ice; o.air = 1 - 0.95 * ice;
     }
   }
-  save() { return { era: this.era, t0: Math.round(this.t0), p: +this.p.toPrecision(5), T: Array.from(this.T, v => +v.toFixed(2)) }; }
-  load(d) { this.reset(d.era || 'archean', d.t0 || 0); if (d.p) this.p = d.p; if (d.T && d.T.length === N) this.T.set(d.T); this.feel(); }
+  save() { return { era: this.era, t0: Math.round(this.t0), T: Array.from(this.T, v => +v.toFixed(2)) }; }
+  // Returns the CO2 the save kept, if it is from when the climate kept its own (the air has it now)
+  load(d) { this.reset(d.era || 'archean', d.t0 || 0); if (d.T && d.T.length === N) this.T.set(d.T); if (d.p) this.p = d.p; this.feel(); return d.p; }
 }

@@ -37,7 +37,7 @@ function run(b) {
   while (time < total - 1e-9) {
     w.step(DT); time += DT;
     if (time >= sample - 1e-9) {
-      sample += EVERY; t.push(+time.toFixed(2)); cells.push(w.cells.length); air.push(+w.planet.air[CHEM.findIndex(q => q.id === 'o2')].toFixed(5));
+      sample += EVERY; t.push(+time.toFixed(2)); cells.push(w.cells.length); air.push(+w.planet.air.c[CHEM.findIndex(q => q.id === 'o2')].toFixed(5));
       for (let i = 0; i < NF; i++) {
         c[i].push(+mean(w.F[i]).toFixed(5)); rest[i].push(+mean(w.B[i]).toFixed(5));
         let s = 0; for (const q of w.cells) s += q.st[i]; stored[i].push(+(s / HOLDS[i] / (GX * GY)).toFixed(5)); // held in cells, as concentration over the window
