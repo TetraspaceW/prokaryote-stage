@@ -23,7 +23,7 @@ import { newSpecies, mutate } from '../js/species.js';
 import { Selection, traits } from '../js/selection.js';
 import { STARTS } from '../js/parts.js';
 import { makeWeb } from '../js/web.js';
-import { BLOCKS } from '../js/cell.js';
+import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
 const NOW = Infinity; // webs grown by the latest rules
@@ -33,9 +33,10 @@ const missing = CHEM.filter(c => !c.look);
 if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
 // ---- How often each pair of compounds shares a cell ----
-// A cell shows the building blocks, everything its complexes' reactions use or make (water too, in its reactions), and what it stores.
+// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make (water too,
+// in its reactions), and what it stores.
 const seen = parts => {
-  const s = new Set(BLOCKS);
+  const s = new Set(BLOCKS).add(ACE);
   for (const p of parts) {
     if (p.type === 'enzyme') for (const [i] of RX[p.rx].re.concat(RX[p.rx].pr)) s.add(i);
     if (p.type === 'micro') s.add(p.res);
