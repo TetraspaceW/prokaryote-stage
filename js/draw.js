@@ -3,7 +3,7 @@
 import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
 import { WALLS, AGENTS, TYPES, rxOf } from './parts.js';
-import { shape, pack, rim, widthOf, radiusOf } from './cell.js';
+import { shape, pack, rim, widthOf, radiusOf, filamentOf } from './cell.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
 const memo = new Map();
@@ -70,7 +70,7 @@ const line = (c, x0, y0, x1, y1) => { c.beginPath(); c.moveTo(x0, y0); c.lineTo(
 
 // Rotating helical filament, seen from the side. (ux,uy) is the way it leaves, trailing towards (bx,by).
 export function filament(c, p, ux, uy, scale = 1, x0 = 0, y0 = 0, phase = 0, bx = ux, by = uy, spread = 1) {
-  const arc = p.kind === 'archaellum', len = (arc ? 1.7 + p.size * 0.35 : 2.5 + p.size * 0.6) * scale, wl = arc ? 0.62 : 1.05, A = (arc ? 0.075 : 0.135) * spread, n = Math.ceil(len / 0.075);
+  const arc = p.kind === 'archaellum', len = filamentOf(p) * scale, wl = arc ? 0.62 : 1.05, A = (arc ? 0.075 : 0.135) * spread, n = Math.ceil(len / 0.075);
   let x = x0, y = y0; const pts = [];
   for (let i = 0; i <= n; i++) {
     const u = i * len / n, m = smooth(0, 0.9, u); let dx = lerp(ux, bx, m), dy = lerp(uy, by, m); const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
@@ -151,7 +151,6 @@ function drawInside(c, hue, sh, k, rng, fine, key) {
   small(prot, hsl(hue + 12, 46, 62)); small(rib.flatMap(q => [q, [q[0] + q[2] * 1.1, q[1] + q[2] * 0.7, q[2] * 0.72]]), hsl(hue + 52, 36, 54));
   // DNA
   lobes.forEach((b, i) => { ring(c, b.x, b.y, b.r * 0.52, 7, b.r * 0.4, '#ffd84a', 0.036, i * 1.7); ring(c, b.x, b.y, b.r * 0.46, 5, b.r * 0.32, '#ffc02e', 0.03, i + 1); });
-  if (lobes.length > 1) { c.strokeStyle = '#ffd84a'; c.lineWidth = 0.022; c.beginPath(); lobes.forEach((b, i) => (i ? c.lineTo(b.x, b.y) : c.moveTo(b.x, b.y))); c.stroke(); }
   c.restore();
   for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p); c.restore(); }
   // membrane: two leaflets of lipid
@@ -203,7 +202,7 @@ export function draftSprite(sp, ppu) {
     c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
   };
   layer('wall', ww, [...base, g.wall.type, g.wall.nm].join());
-  layer('inside', 0, [...base, sh.nucA, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
+  layer('inside', 0, [...base, sh.shown, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
   return bench.s = sprite(cv, ppu, sp.ph, drawBody(centred(cv, ppu), g, sp.hue, 0, { px, only: 'rim' }));
 }
 

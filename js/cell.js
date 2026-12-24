@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { WALLS, TYPES, rxOf } from './parts.js';
 import { sunlit, heated } from './biomes.js';
 
@@ -15,26 +15,47 @@ export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.typ
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
 const onRim = p => TYPES[p.type].cat !== 'internal';
 
-// Genome bookkeeping: the nucleoid has a minimum size set by complexity, less whatever plasmids carry.
+// Genome bookkeeping. One copy of the genome holds the genes for each kind of complex once, however many of it the
+// cell makes, and the regulation that switches them on and off. Regulators grow faster than the genes they govern:
+// about 7% of E. coli's 4.6 Mbp (84 units here), and a bigger share of bigger genomes.
 export function complexity(g) {
-  const kinds = new Set(); let c = 4;
-  for (const it of g.items) { c += it.p.cx; kinds.add(it.p.id || it.p.seed); }
-  return c + 1.6 * kinds.size;
+  const kinds = new Map(); for (const it of g.items) kinds.set(it.p.id || it.p.seed, it.p.cx);
+  let c = 4 + 1.6 * kinds.size; for (const cx of kinds.values()) c += cx;
+  return c * (1 + 0.07 * (c / 84) ** 0.9);
 }
-export const plasmidRoom = g => g.items.reduce((s, it) => s + (it.p.type === 'plasmid' ? it.p.cap : 0), 0);
+// Genes plasmids carry instead of the nucleoid. Two of the same plasmid carry the same genes.
+export const plasmidRoom = g => { const k = new Map(); for (const it of g.items) if (it.p.type === 'plasmid') k.set(it.p.id || it.p.seed, it.p.cap); let s = 0; for (const c of k.values()) s += c; return s; };
+// What one copy of the nucleoid holds: the genome, less whatever plasmids carry
 export const nucleoidMin = g => Math.max(6, complexity(g) - plasmidRoom(g));
+// All the DNA in one copy of the genome. Plasmids are copied along with the nucleoid, so genes on them save nothing
+export const genomeSize = g => { const cx = complexity(g); return Math.max(6, cx - plasmidRoom(g)) + Math.min(plasmidRoom(g), cx); };
+// A copy of the genome can only keep so much cytoplasm supplied with fresh mRNA, so a big cell carries many, spread
+// through it, and makes all of them again each time it divides. Cells keep this ratio up by themselves.
+export const SUPPLY = 4; // um3 per copy. E. coli manages about 1, but DNA here costs more beside protein than it does there
+export const SPARE_MAX = 4; // spare copies, in quarters of what the cell needs
+// Every copy folds into a nucleoid of the same size, and each needs its room. Nucleoids are sized by the cytoplasm
+// around them rather than by their DNA, which a bigger genome packs tighter (Gray et al. 2019).
+export const NUC_A = 0.2; // um2, one nucleoid as drawn
+// Cytoplasm to make and serve each complex, by its size: cells keep their protein at a steady density, so more
+// machinery means a bigger cell, wherever the machinery sits
+export const CYTO = 0.03; // um2
 
 export function shape(g, grow = 0) {
-  const nuc = nucleoidMin(g) + (g.extra || 0);
-  const nucA = 0.013 * nuc;
-  let Ai = nucA, need = 0;
-  for (const it of g.items) { if (onRim(it.p)) need += widthOf(it.p); else { const r = radiusOf(it.p); Ai += Math.PI * r * r; } }
-  const r = clamp(0.33 + 0.24 * Math.sqrt(Ai), 0.46, 1.15);
-  const l1 = (1.9 * Ai - Math.PI * r * r) / (2 * r), l2 = (need * 1.22 - TAU * r) / 2;
-  let l = Math.max(0, l1, l2);
-  // grows lengthwise only, like a real rod, until the two halves can part
+  const nuc = nucleoidMin(g), k = 1 + (g.extra || 0) / 4; // k: all the copies, over those the cell needs
+  let Ai = 0, need = 0;
+  for (const it of g.items) { Ai += CYTO * it.p.size; if (onRim(it.p)) need += widthOf(it.p); else { const r = radiusOf(it.p); Ai += Math.PI * r * r; } }
+  const r = clamp(0.33 + 0.24 * Math.sqrt(NUC_A + Ai), 0.46, 1.15); // wide enough for a nucleoid beside what else is inside
+  const vol = l => Math.PI * r * r * l + 4 / 3 * Math.PI * r ** 3, copiesAt = l => k * Math.max(1, vol(l) / SUPPLY);
+  const fill = n => (1.9 * (n * NUC_A + Ai) - Math.PI * r * r) / (2 * r); // long enough to hold n nucleoids and the rest
+  let l = Math.max(0, (need * 1.22 - TAU * r) / 2); // long enough for the membrane's complexes
+  if (fill(copiesAt(l)) > l) { // the nucleoids set the length, and the length sets how many there are: solve for both
+    l = Math.max(l, fill(k));
+    if (vol(l) > SUPPLY) l = (1.9 * NUC_A * k * 4 / 3 * Math.PI * r ** 3 / SUPPLY + 1.9 * Ai - Math.PI * r * r) / (2 * r * (1 - 0.95 * NUC_A * k * Math.PI * r / SUPPLY));
+  }
+  const copies = copiesAt(l);
+  // grows lengthwise only, like a real rod, until the two halves can part, copying its genome as it goes
   if (grow > 0) l += grow * (l + 1.5 * r);
-  return { r, l, P: TAU * r + 2 * l, nuc, nucA };
+  return { r, l, P: TAU * r + 2 * l, nuc, nucA: NUC_A, need: copies / k, copies, shown: Math.min(40, Math.max(1, Math.round(copiesAt(l)))) };
 }
 
 // Point on the membrane at fraction s of the perimeter, starting at the front pole.
@@ -83,25 +104,20 @@ export function settleRim(items, sh) {
   relaxRim(l, sh.P); return l;
 }
 
-// Settles everything in place; returns bodies for drawing. Nucleoid is a chain of lobes along the axis.
+// Settles everything in place; returns bodies for drawing. There is a round nucleoid for each copy of the genome.
 export function pack(g, sh, extraItems = []) {
   const items = g.items.concat(extraItems);
   const rimL = settleRim(items, sh), bodies = [];
   items.forEach((it, i) => {
     if (!onRim(it.p)) bodies.push({ it, i, x: (it.x || 0) * (1 + sh.l / (2 * sh.r)), y: it.y || 0, r: radiusOf(it.p) });
   });
-  const rc = Math.min(sh.r * 0.56, Math.sqrt(sh.nucA / Math.PI));
-  const n = clamp(Math.round(sh.nucA / (Math.PI * rc * rc) * 1.15), 1, 7);
-  const lobes = [];
-  for (let i = 0; i < n; i++) lobes.push({ x: (i - (n - 1) / 2) * rc * 1.3, y: 0.05 * Math.sin(i * 2.3), r: rc * (n > 1 ? 0.92 : 1), dna: 1 });
+  const n = sh.shown, rc = Math.min(sh.r * 0.56, Math.sqrt(sh.nucA / Math.PI)), lobes = [];
+  for (let i = 0; i < n; i++) lobes.push({ x: n > 1 ? (i / (n - 1) - 0.5) * sh.l : 0, y: 0.05 * Math.sin(i * 2.3), r: rc, dna: 1 }); // spread along the cell
   const all = lobes.concat(bodies);
   for (let k = 0; k < 50; k++) {
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
-      const a = all[i], b = all[j]; if (a.dna && b.dna) {
-        const d = Math.hypot(b.x - a.x, b.y - a.y); if (j === i + 1 && d > rc * 1.45) { const m = (d - rc * 1.45) / d / 2; a.x += (b.x - a.x) * m; b.x -= (b.x - a.x) * m; a.y += (b.y - a.y) * m; b.y -= (b.y - a.y) * m; }
-        if (d >= rc * 1.2) continue;
-      }
-      let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); const want = a.dna && b.dna ? rc * 1.2 : (a.r + b.r) * 0.98;
+      const a = all[i], b = all[j];
+      let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy); const want = (a.r + b.r) * (a.dna && b.dna ? 0.9 : 0.98);
       if (d < want) { if (d < 1e-4) { dx = 0.01; dy = 0.012 * (i % 2 ? 1 : -1); d = 0.016; } const m = (want - d) / d / 2, wa = a.dna ? 0.6 : 1; a.x -= dx * m * wa; a.y -= dy * m * wa; b.x += dx * m; b.y += dy * m; }
     }
     for (const b of all) inside(sh, b, 0.13);
@@ -113,12 +129,14 @@ export function express(g) {
   const sh = shape(g), { r, l } = sh;
   const V = Math.PI * r * r * l + 4 / 3 * Math.PI * r ** 3, SA = TAU * r * l + 4 * Math.PI * r * r;
   const cap = 12 + 9 * V;
-  const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g) };
+  const spare = (g.extra || 0) / 4;
+  const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
+  ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
   const use = new Set([AA, GLC]), makes = new Set();
   let size = 0, aa = 0;
-  const boost = 1 + 0.012 * (g.extra || 0) / (1 + 0.012 * (g.extra || 0)); // spare genome copies raise expression
+  const boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
@@ -139,33 +157,66 @@ export function express(g) {
   ph.mpBonus = Math.round(ph.mpBonus);
   ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
   ph.use = [...use]; ph.makes = [...makes];
-  ph.mass = size + 0.12 * sh.nuc + 2 * V;
+  ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = WALLS[g.wall.type], nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   ph.cost = {
-    aa: aa + 0.13 * sh.nuc + wallQ * w.aa + 2,
-    glc: 0.22 * sh.nuc + 0.5 * SA + wallQ * w.glc + size * 0.35,
+    aa: aa + 0.13 * ph.dna + wallQ * w.aa + 2,
+    glc: 0.22 * ph.dna + 0.5 * SA + wallQ * w.glc + size * 0.35,
   };
-  ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * sh.nuc, wall: wallQ, membrane: 0.5 * SA + 2 };
+  ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
   ph.costATP = 0.55 * (ph.cost.aa + ph.cost.glc);
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
   ph.hpMax = 34 + 7 * V + 0.75 * nm;
   ph.keepUp = 0.08 + 0.018 * ph.mass; // maintenance, ATP/s
   ph.F = ph.mov.reduce((s, m) => s + m.F, 0);
-  // Stokes drag on a rod: what matters is size, because inertia does not exist down here
-  ph.a = r * Math.pow(ph.L / (2 * r), 0.42) + nm * 0.0012;
-  ph.speed = speedAt(ph, 25);
+  ph.F0 = GLIDE; // its own, with no motor at all
+  // Stokes drag, as viscosity times a length (6 pi a for a ball of radius a): inertia does not exist down here. The body
+  // is a rod pulled lengthwise (Tirado and de la Torre), and every motor drags its filament along with it, which
+  // is why more motors stop paying: the speed tends to what one filament could push itself to.
+  const d = 2 * (r + nm / 1000), p = Math.max(1, ph.L / d);
+  let drag = TAU * ph.L / (Math.log(p) - 0.207 + 0.98 / p - 0.133 / (p * p));
+  for (const m of ph.mov) drag += filamentDrag(m.p);
+  ph.a = drag / (6 * Math.PI); // the ball that drags as much; Brownian motion feels the same drag
   ph.reach = ph.att.reduce((m, a) => Math.max(m, a.p.reach), 0);
   ph.grip = ph.att.reduce((s, a) => s + a.p.grip, 0);
   ph.radius = r + nm * 0.0035;
   return ph;
 }
 
-// v = F / (6 pi eta a), with water thinning as it warms. pN and um in, um/s out.
+// Water's viscosity in mPa s, thinning as it warms
 export const viscosity = T => Math.max(0.28, 1.75 * Math.exp(-0.0265 * T) + 0.06);
+// A motor's filament, um long, and its drag pulled along its axis. A helix drags about twice what a straight rod of the
+// same length would, close to what was measured for E. coli's flagellum.
+export const filamentOf = p => (p.kind === 'archaellum' ? 1.7 + p.size * 0.35 : 2.5 + p.size * 0.6);
+export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f / (Math.log(f / (p.kind === 'archaellum' ? 0.012 : 0.02)) - 0.2); };
+// Every cell has a little thrust of its own with no motor at all, as gliding bacteria do, pN. It barely moves a big
+// cell: anything long needs motors
+export const GLIDE = 0.02;
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
-export const speedAt = (ph, T, f = 1) => 2.4 + (ph.F * f * 53) / (viscosity(T) * ph.a) * 0.62;
+// How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
+// on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
+// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide.
+export const waterRate = (ph, i, v = 0) => { const c = CHEM[i]; return HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
+// How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
+// around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
+export function drawRate(ph, i, v = 0) {
+  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56) * ph.SA * ph.wf, W = waterRate(ph, i, v);
+  return T * W / (T + W);
+}
+// What a cell's motors push with in some water (T, pH), pN. They run worse in water that does not suit them
+export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 0.75 * fit(m.p, at.T, at.pH)), 0);
+// How fast a cell swims flat out in that water, um/s
+export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
+// Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
+export const SWIM_ATP = 0.135;
+// How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best whenever it has the
+// energy, as wild cells do
+export const cruise = (ph, at) => swimSpeed(ph, at) * (ph.F ? 0.75 : 0.5);
+export const cruiseCost = (ph, at) => SWIM_ATP * motorForce(ph, at) * 0.75 * cruise(ph, at);
+// Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
+export const speedAt = (ph, T, f = 1) => ((ph.F0 + ph.F * f) * 1000) / (6 * Math.PI * viscosity(T) * ph.a);
 
 const mean = (ph, f) => {
   let s = 0, w = 0;
@@ -212,7 +263,7 @@ export function live(c, env, dt, o = {}) {
       d = 1.7 * (CHEM[i].quick || 1) * SA * (ce - loose / ph.cap) * dt;
       if (ph.M[i] && st[i] < ph.M[i] && d < 0) d = 0;
     } else d = 0.56 * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
-    if (d > 0) d = Math.min(d, env.avail(i) * 0.5); else d = Math.max(d, -st[i]);
+    if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
     st[i] += d; env.give(i, -d);
   }
   let cf = 0, cw = 0;
@@ -263,13 +314,20 @@ export function live(c, env, dt, o = {}) {
   }
 }
 
-// What a genome would do if it stayed in one place: the same physiology, run for a while in water that never changes.
-// at: T, pH, light and concentrations c. Returns what each enzyme could earn there, the ATP left over, and the time to copy.
+// What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
+// down the water around it as it feeds. at: T, pH, light and concentrations c, the home water (World.homeWater).
+// Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 export function forecast(g, at) {
-  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, env = { T: at.T, pH: at.pH, light: at.light, conc: i => (i === GLC || i === AA ? Math.max(at.c[i], 0.42) : at.c[i]), avail: () => 1e9, give() {} }; // a swimmer finds some food
-  const able = newCell(sp, 0, 0, () => 0.5); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; live(able, env, dt, { trace: true }); } // never so full of ATP that it rests
-  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), work = ph.F ? 0.25 : 0; let t = 0, was = 0;
-  while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; live(c, env, dt, { work }); t += dt; }
+  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at);
+  const Q = HOLDS.map(h => h * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
+  const water = () => {
+    const s = Float64Array.from(at.c); // what is left around it
+    return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
+  };
+  const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
+  const able = newCell(sp, 0, 0, () => 0.5), near = water(); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; run(able, near, { trace: true }); } // never so full of ATP that it rests
+  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = cruiseCost(ph, at); let t = 0, was = 0;
+  while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; run(c, env, { work }); t += dt; }
   if (c.grow < 1) t += (1 - c.grow) / Math.max(1e-5, (c.grow - was) / 20);
   return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };
 }
