@@ -102,25 +102,120 @@ for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 
 const cand = looks.map(a => [a, ...GRID.filter(c => stray(c, a) <= STRAY)]);
 
 // ---- Solve ----
-// Most of all, the pair that looks most alike for how often it shares a cell should look as unalike as it can. Then each compound
-// keeps the rest of its pairs apart, and stays as near its look as that allows. Each compound in turn takes its best colour, until none moves.
+// The aim, in order: the pair that looks most alike for how often it shares a cell should look as unalike as any palette can make it;
+// then the next closest pair, and so on (leximin: the smallest gap as large as it can be, then the next smallest, and so on).
+// 1. Exhaustive search on a thinned grid, where each compound keeps candidates at least COARSE noticeable steps apart. For a threshold,
+//    it either finds a palette that keeps every pair at least that far apart or proves there is none; halving the threshold closes in on
+//    the best palette there is on that grid.
+// 2. Refinement on the full grid by local search, from that palette, from today's colours and from the looks, then from many random
+//    changes to the best so far. Everything is seeded, so a rerun gives the same palette.
+const COARSE = 0.5, RESTARTS = 200, started = Date.now();
+// Each candidate's colour scaled so that distance counts noticeable steps on a small mark
+const P = cand.map(cs => { const a = new Float64Array(cs.length * 3); cs.forEach((c, k) => { const p = L(c); for (let d = 0; d < 3; d++) a[3 * k + d] = p[d] / ND[d]; }); return a; });
+const W = ids.map((_, i) => ids.map((_, j) => weight(i, j)));
+const far = (i, a, j, b) => { const p = P[i], q = P[j], x = p[3 * a] - q[3 * b], y = p[3 * a + 1] - q[3 * b + 1], z = p[3 * a + 2] - q[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z) * W[i][j]; };
 const gap = (col, i, j) => apart(col[i], col[j]) * weight(i, j);
-const col = looks.slice();
-for (let sweep = 0, moved = true; moved && sweep < 20; sweep++) {
-  moved = false;
-  for (let i = 0; i < n; i++) {
-    let rest = Infinity; // the closest pair not involving i
-    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (a !== i && b !== i) rest = Math.min(rest, gap(col, a, b));
-    let best = col[i], key = null;
-    for (const c of cand[i]) {
-      const mine = []; for (let j = 0; j < n; j++) if (j !== i) mine.push(apart(c, col[j]) * weight(i, j));
-      mine.sort((x, y) => x - y);
-      const k = [Math.round(Math.min(rest, mine[0]) * 20), Math.round((mine[0] + mine[1] + mine[2]) * 2), -stray(c, looks[i])];
-      if (!key || k[0] > key[0] || (k[0] === key[0] && (k[1] > key[1] || (k[1] === key[1] && k[2] > key[2])))) { key = k; best = c; }
+
+// 1. The thinned grid, nearest the look first, which is also the order the search tries colours in
+const step = (i, a, b) => { const p = P[i], x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z); };
+const thin = cand.map((cs, i) => {
+  const kept = [];
+  for (const k of cs.map((_, k) => k).sort((a, b) => stray(cs[a], looks[i]) - stray(cs[b], looks[i]))) if (kept.every(m => step(i, k, m) >= COARSE)) kept.push(k);
+  return kept;
+});
+// A palette whose every pair is at least t apart, or null if there is none. The search keeps every compound's colours arc-consistent: a
+// colour stays only while every other compound still has some colour far enough from it. It colours next the compound with fewest
+// colours left for how often its constraints have caused dead ends, and goes back when a compound has none left.
+const COUNT = cand.map(c => c.length);
+const resid = ids.map((_, j) => ids.map((_, k) => (j === k ? null : new Int32Array(COUNT[j]).fill(-1)))); // the colour of k that last let j's stay
+const wdeg = ids.map(() => new Float64Array(n).fill(1));
+const aliveOf = (D, k) => { const a = new Uint8Array(COUNT[k]); for (const c of D) a[c] = 1; return a; };
+let steps = 0;
+function palette(t) {
+  const x = new Array(n).fill(-1);
+  const revise = (dom, alive, j, k) => { // j's colours that still have a far enough colour in k
+    const Dj = dom[j], Dk = dom[k], al = alive[k], r = resid[j][k]; let out = null, m = 0;
+    for (let s = 0; s < Dj.length; s++) {
+      const b = Dj[s], c = r[b]; let ok = c >= 0 && al[c] === 1 && far(j, b, k, c) >= t;
+      if (!ok) for (let u = 0; u < Dk.length; u++) if (far(j, b, k, Dk[u]) >= t) { r[b] = Dk[u]; ok = true; break; }
+      if (ok) { if (out) out[m++] = b; } else if (!out) { out = new Int32Array(Dj.length); out.set(Dj.subarray(0, s)); m = s; }
     }
-    if (best !== col[i]) { col[i] = best; moved = true; }
-  }
+    return out ? out.subarray(0, m) : Dj;
+  };
+  const settle = (dom, alive, queue) => { // arc consistency over the uncoloured compounds; false if one runs out
+    while (queue.length) {
+      const [j, k] = queue.pop(), D = revise(dom, alive, j, k);
+      if (D === dom[j]) continue;
+      if (!D.length) { wdeg[j][k]++; wdeg[k][j]++; return false; }
+      dom[j] = D; alive[j] = aliveOf(D, j);
+      for (let h = 0; h < n; h++) if (h !== j && h !== k && x[h] < 0) queue.push([h, j]);
+    }
+    return true;
+  };
+  const go = (dom, alive) => {
+    let i = -1, bi = Infinity;
+    for (let k = 0; k < n; k++) if (x[k] < 0) { let w = 0; for (let h = 0; h < n; h++) if (h !== k && x[h] < 0) w += wdeg[k][h]; const v = dom[k].length / (w || 1); if (v < bi) { bi = v; i = k; } }
+    if (i < 0) return true;
+    for (const a of dom[i]) {
+      steps++;
+      const d2 = dom.slice(), a2 = alive.slice(); d2[i] = Int32Array.of(a); a2[i] = aliveOf(d2[i], i); x[i] = a;
+      const queue = []; for (let j = 0; j < n; j++) if (x[j] < 0) queue.push([j, i]);
+      if (settle(d2, a2, queue) && go(d2, a2)) return true;
+      x[i] = -1;
+    }
+    return false;
+  };
+  const dom = thin.map(o => Int32Array.from(o)), alive = dom.map(aliveOf), queue = [];
+  for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) if (j !== k) queue.push([j, k]);
+  return settle(dom, alive, queue) && go(dom, alive) ? x : null;
 }
+const minGap = x => { let m = Infinity; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m = Math.min(m, far(i, x[i], j, x[j])); return m; };
+let coarse = palette(0), lo = minGap(coarse), hi = lo + 1;
+while (palette(hi)) hi += 1;
+while (hi - lo > 0.002) { const mid = (lo + hi) / 2, x = palette(mid); if (x) { coarse = x; lo = minGap(x); } else hi = mid; }
+const exhaustive = Date.now() - started;
+
+// 2. Leximin: u beats v if, both sorted smallest first, u's first difference from v is larger
+const pairs = x => { const v = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) v.push(far(i, x[i], j, x[j])); return v.sort((a, b) => a - b); };
+const beats = (u, v) => { for (let k = 0; k < u.length; k++) { if (u[k] > v[k] + 1e-9) return true; if (u[k] < v[k] - 1e-9) return false; } return false; };
+// Recolour one compound at a time to whatever beats the palette most, until none can
+function descend(x) {
+  let cur = pairs(x); const mine = new Float64Array(n - 1);
+  for (let moved = true; moved;) {
+    moved = false;
+    for (let i = 0; i < n; i++) {
+      const rest = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (a !== i && b !== i) rest.push(far(a, x[a], b, x[b]));
+      rest.sort((p, q) => p - q);
+      let pick = -1, top = cur;
+      for (let a = 0; a < COUNT[i]; a++) {
+        if (a === x[i]) continue;
+        let m = 0, low = Infinity; for (let j = 0; j < n; j++) if (j !== i) { const v = far(i, a, j, x[j]); mine[m++] = v; if (v < low) low = v; }
+        if (low < top[0] - 1e-9) continue; // its closest pair is already worse
+        mine.sort();
+        let r = 0, k = 0, verdict = 0;
+        for (let idx = 0; idx < top.length && !verdict; idx++) {
+          const v = k >= mine.length || (r < rest.length && rest[r] <= mine[k]) ? rest[r++] : mine[k++];
+          verdict = v > top[idx] + 1e-9 ? 1 : v < top[idx] - 1e-9 ? -1 : 0;
+        }
+        if (verdict > 0) { pick = a; const y = x.slice(); y[i] = a; top = pairs(y); }
+      }
+      if (pick >= 0) { x[i] = pick; cur = top; moved = true; }
+    }
+  }
+  return { x, v: cur };
+}
+const today = CHEM.map((c, i) => cand[i].indexOf(c.col));
+const starts = [coarse, looks.map(() => 0)].concat(today.every(k => k >= 0) ? [today] : []);
+let won = null;
+for (const s of starts) { const got = descend(s.slice()); if (!won || beats(got.v, won.v)) won = got; }
+const rng = Rng('palette/restarts');
+for (let r = 0; r < RESTARTS; r++) {
+  const x = won.x.slice();
+  for (let k = 2 + Math.floor(rng() * 3); k > 0; k--) { const i = Math.floor(rng() * n); x[i] = Math.floor(rng() * COUNT[i]); }
+  const got = descend(x);
+  if (beats(got.v, won.v)) won = got;
+}
+const col = won.x.map((a, i) => cand[i][a]);
 
 // ---- Report ----
 const now = CHEM.map(c => c.col);
@@ -129,6 +224,8 @@ const closest = (cols, k) => {
   return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ${apart(cols[a], cols[b]).toFixed(1)} steps (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
 };
 console.log(`${cells.length} plausible cells. Share of cells each compound is in: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
+console.log(`\nExhaustive search on candidates ${COARSE} steps apart (${thin.map(t => t.length).join(', ')} per compound): the closest pair is at best ${lo.toFixed(3)}, proven (${steps} steps, ${(exhaustive / 1000).toFixed(1)} s).`);
+console.log(`Refined on the full grid: the closest gaps are ${won.v.slice(0, 4).map(v => v.toFixed(3)).join(', ')} (${((Date.now() - started - exhaustive) / 1000).toFixed(1)} s).`);
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
 console.log('Closest pairs for how often they share a cell, solved: ' + closest(col, 5) + '\n');
 CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}`));
