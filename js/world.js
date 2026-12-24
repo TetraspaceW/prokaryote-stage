@@ -7,7 +7,7 @@ import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, WALLS } from './parts.js';
 import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
-import { Land, CHUNK, REGION, BIOME } from './biomes.js';
+import { Land, CHUNK, BIOME } from './biomes.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -296,8 +296,9 @@ export class World {
   gather() { this.species = this.species.filter(s => s.kin).concat(...Object.keys(this.share).map(k => this.life.get(k).list)); }
   // Life starts out simple everywhere, however late the window gets there
   settlers(k, site) { const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota(); for (let n = 0; n < KINDS; n++) l.list.push(this.newKind(r, k, l, site)); settleViruses(r, l, k); return l; }
+  // Each species' home is well inside its region's pure middle
   newKind(r, k, l, site) {
-    const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
+    const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null, r)); s.pop = r.int(11, 16); return s;
   }
   catchUp(l) { // they went on evolving while nobody looked
