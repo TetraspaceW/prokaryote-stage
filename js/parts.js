@@ -118,7 +118,7 @@ export function facts(p, html = false) {
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
-  if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Genome room', '+' + p.cap.toFixed(1)]);
+  if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Carries', (p.cap * 0.055).toFixed(2) + ' Mbp of genes']);
   f.push(['Size', p.size.toFixed(1)], ['Likes', p.T + ' ± ' + p.Tw + ' °C, pH ' + p.pH.toFixed(1) + ' ± ' + p.pHw.toFixed(1)], ['Complexity', p.cx.toFixed(1)]);
   return f;
 }

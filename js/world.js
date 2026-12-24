@@ -1,8 +1,8 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, GLC_PER_FA } from './chem.js';
-import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
+import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
@@ -11,10 +11,34 @@ export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
-const HOLDS = CHEM.map(c => 8 * (c.rich || 1)); // units of each compound in one grid square at concentration 1
+// What patches of food well up with, and how often. They keep glucose and amino acids standing in the water, together,
+// at STOCK times a region's food
+const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3], WELL_ODDS = [8.5, 5, 1.3, 0.8, 0.7], STOCK = 0.27;
 const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a region, and what a window of water holds
 const KEEP = 9; // regions whose species are remembered
 const LAG = 0.15; // seconds a Brownian push lasts
+
+// A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
+// top size, so anything asking what touches one has to ask about the whole line, not just its middle.
+const halfOf = c => c.sp.ph.sh.l / 2 * (1 + c.grow * 0.8);
+// ATP/s for the work a cell's motors have done since it last paid, over dt seconds
+const swimWork = (c, dt) => { const w = SWIM_ATP * (c.used || 0) / dt; c.used = 0; return w; };
+const reachOf = c => halfOf(c) + c.sp.ph.radius;
+// Distance from a point to a cell's line
+function lineDist(c, x, y) {
+  const h = halfOf(c), cs = Math.cos(c.dir), sn = Math.sin(c.dir), dx = x - c.x, dy = y - c.y, t = clamp(dx * cs + dy * sn, -h, h);
+  return Math.hypot(dx - cs * t, dy - sn * t);
+}
+// Shortest step from a's line to b's, as [dx, dy, length]. Lines that cross part sideways, towards b's middle.
+function between(a, b) {
+  const la = halfOf(a), lb = halfOf(b), ax = Math.cos(a.dir), ay = Math.sin(a.dir), bx = Math.cos(b.dir), by = Math.sin(b.dir);
+  const rx = b.x - a.x, ry = b.y - a.y, dot = ax * bx + ay * by, ra = rx * ax + ry * ay, rb = rx * bx + ry * by, den = 1 - dot * dot;
+  let s = den > 1e-6 ? clamp((ra - rb * dot) / den, -la, la) : clamp(ra, -la, la), t = s * dot - rb;
+  if (t < -lb || t > lb) { t = clamp(t, -lb, lb); s = clamp(ra + t * dot, -la, la); }
+  const dx = rx + bx * t - ax * s, dy = ry + by * t - ay * s, d = Math.hypot(dx, dy);
+  if (d > 1e-6) return [dx, dy, d];
+  const side = rx * -ay + ry * ax < 0 ? -1e-6 : 1e-6; return [-ay * side, ax * side, 1e-6];
+}
 
 export class World {
   constructor(seed, home, x, y) {
@@ -29,7 +53,7 @@ export class World {
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.cells = []; this.away = []; this.species = []; this.fx = []; this.sounds = [];
     this.life = new Map(); // species by region
-    this.player = null; this.log = []; this.all = []; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
+    this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.menace = 0; // how boldly hunters treat the player; rises over the first generations
     this.conj = {}; this.eaten = 0; this.moves = 0;
     const s = this.land.site(0, 0); this.ox = this.oy = NaN; this.focus(x === undefined ? s.x : x, y === undefined ? s.y : y);
@@ -97,18 +121,43 @@ export class World {
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
   climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  // The water a species evolves in: its home's resting water, with the food that welling patches keep standing in it
+  homeWater(x, y) {
+    const at = this.climate(x, y), f = STOCK * this.land.regionAt(x, y).b.food / (WELL_ODDS[0] + WELL_ODDS[1]);
+    at.c[GLC] = Math.max(at.c[GLC], f * WELL_ODDS[0]); at.c[AA] = Math.max(at.c[AA], f * WELL_ODDS[1]); return at;
+  }
   add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
-  envAt(x, y) {
-    const w = this, k = this.cellIx(x, y); // one set of bilinear weights serves every field at this spot
-    const u = clamp((x - this.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - this.oy) / GS - 0.5, 0, GY - 1.001), q = (v | 0) * GX + (u | 0), a = u - (u | 0), b = v - (v | 0);
-    const w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, at = A => A[q] * w0 + A[q + 1] * w1 + A[q + GX] * w2 + A[q + GX + 1] * w3;
-    return { T: at(w.Tg), pH: at(w.Pg), light: at(w.Lg), conc: i => at(w.F[i]), avail: i => w.F[i][k] * HOLDS[i], give: (i, a) => { w.F[i][k] = clamp(w.F[i][k] + a / HOLDS[i], 0, 2.5); } };
+  // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
+  // square it lies across, each by how much of the body is there and how rich the water is.
+  envAt(x, y, c) {
+    const w = this, h = c ? halfOf(c) + c.sp.ph.sh.r : 0, n = Math.max(1, Math.ceil(h / (GS / 4))), cs = c ? Math.cos(c.dir) : 0, sn = c ? Math.sin(c.dir) : 0;
+    const spot = (x, y) => { // one set of bilinear weights serves every field at a spot
+      const u = clamp((x - w.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - w.oy) / GS - 0.5, 0, GY - 1.001), a = u - (u | 0), b = v - (v | 0);
+      return { q: (v | 0) * GX + (u | 0), w0: (1 - a) * (1 - b), w1: a * (1 - b), w2: (1 - a) * b, w3: a * b };
+    };
+    const at = (s, A) => A[s.q] * s.w0 + A[s.q + 1] * s.w1 + A[s.q + GX] * s.w2 + A[s.q + GX + 1] * s.w3;
+    const mid = spot(x, y), pts = [], share = new Map();
+    for (let j = 0; j < n; j++) {
+      const t = n > 1 ? h * (2 * (j + 0.5) / n - 1) : 0, px = x + cs * t, py = y + sn * t, k = this.cellIx(px, py);
+      pts.push(n > 1 ? spot(px, py) : mid); share.set(k, (share.get(k) || 0) + 1 / n);
+    }
+    let most = 0; for (const s of share.values()) most = Math.max(most, s);
+    const fed = i => { let s = 0; for (const [k, f] of share) s += f * w.F[i][k]; return s; };
+    return {
+      T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
+      conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
+      avail: i => fed(i) * HOLDS[i] / most, // half of this, taken by richness, leaves every square at least half what it held
+      give: (i, a) => {
+        const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
+        for (const [k, f] of share) F[k] = clamp(F[k] + a / HOLDS[i] * f * (a < 0 ? F[k] / s : 1), 0, 2.5);
+      },
+    };
   }
   zone(x, y) { return this.land.regionAt(x, y).b.name; }
 
   // Patches of dissolved food well up slowly, so nothing pops into view.
   spawnWell(old, x, y) {
-    const r = this.rng, kind = r.weighted([GLC, AA, IX.nh3, IX.ace, IX.no3], (_, k) => [8.5, 5, 1.3, 0.8, 0.7][k]);
+    const r = this.rng, kind = r.weighted(WELL_OF, (_, k) => WELL_ODDS[k]);
     if (!old) { x = this.ox + r.range(8, W - 8); y = this.oy + r.range(8, H - 8); }
     const w = { i: kind, x, y, r: r.range(6, 11), left: r.range(120, 260), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
     this.wells.push(w);
@@ -149,7 +198,7 @@ export class World {
     for (let k = 0; k < g.length; k += 3) stock += g[k] + h[k];
     this.stock = stock * 3 / g.length;
     const r = this.rng, eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 };
-    if (this.stock < 0.27 * this.land.regionAt(eye.x, eye.y).b.food && this.wells.length < 16) this.spawnWell();
+    if (this.stock < STOCK * this.land.regionAt(eye.x, eye.y).b.food && this.wells.length < 16) this.spawnWell();
     if (this.flakes.length < 40 && r() < 0.5) { const x = this.ox + r.range(4, W - 4), y = this.oy + r.range(4, H - 40); if (Math.abs(x - eye.x) > 70 || y < eye.y - 45) this.spawnFlake(x, y, r() < 0.5 ? 'sugar' : 'protein', r.range(10, 34)); }
   }
 
@@ -161,15 +210,15 @@ export class World {
   }
 
   hitSolids(c) {
-    const ph = c.sp.ph, R = ph.radius, l = ph.sh.l / 2 * (1 + c.grow * 0.8);
+    const ph = c.sp.ph, R = ph.radius, l = halfOf(c);
     // Grid squares reach 3 um past each rock, so a short cell in an empty square cannot be touching one
     if (l + R > 3 || this.solidsNear(c.x, c.y) !== NONE) this.pushOut(c, R, l);
   }
   pushOut(c, R, l) {
     const cs = Math.cos(c.dir), sn = Math.sin(c.dir);
-    for (const o of [-1, 0, 1]) {
-      if (o && l < 0.15) continue;
-      const px = c.x + cs * l * o, py = c.y + sn * l * o;
+    const n = l < 0.15 ? 0 : Math.ceil(l / 1.5); // enough points that no rock fits between two
+    for (let o = -n; o <= n; o++) {
+      const at = n ? l * o / n : 0, px = c.x + cs * at, py = c.y + sn * at;
       for (const s of this.solidsNear(px, py)) {
         const dx = px - s.x, dy = py - s.y, d = Math.hypot(dx, dy) || 0.01, m = s.r + R - d;
         if (m > 0) { c.x += dx / d * m; c.y += dy / d * m; c.touch = s; }
@@ -192,9 +241,9 @@ export class World {
     this.species = this.species.filter(s => s.kin).concat(...Object.keys(share).map(k => this.life.get(k).list));
   }
   settlers(k) { const [i, j] = k.split(',').map(Number), site = this.land.site(i, j), r = Rng(hashStr(this.seed + '/life/' + k)); return { ring: this.ring, list: Array.from({ length: KINDS }, () => this.newKind(r, site)) }; }
-  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.climate(x, y), this.ring, { k: site.key, x, y }); }
+  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.homeWater(x, y), this.ring, { k: site.key, x, y }); }
   catchUp(l) { // they went on evolving while nobody looked
-    for (let n = Math.min(4, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) mutate(s, this.rng, this.climate(s.home.x, s.home.y), this.ring);
+    for (let n = Math.min(4, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) mutate(s, this.rng, this.homeWater(s.home.x, s.home.y), this.ring);
     l.ring = this.ring; return l;
   }
   // Each species keeps to its own scattered patches
@@ -229,7 +278,7 @@ export class World {
     for (const k in this.share) this.life.get(k).ring = ring;
     for (const s of wild) {
       s.last = s.pop || 0; s.pop = n[s.id] || 0;
-      const at = this.climate(s.home.x, s.home.y), how = mutate(s, r, at, ring);
+      const at = this.homeWater(s.home.x, s.home.y), how = mutate(s, r, at, ring);
       if (how) news.push({ sp: s.name, id: s.id, text: how });
     }
     const weak = wild.filter(s => s.age > 2).sort((a, b) => (a.pop + a.fit * 3) - (b.pop + b.fit * 3))[0];
@@ -263,7 +312,6 @@ export class World {
   }
 
   damage(c, amt, by, why) {
-    if (c === this.player) amt *= 0.35 + 0.65 * this.menace;
     if (c.shield > 0) { c.shield -= amt * 0.16; amt *= 0.22; }
     c.hp -= amt; c.flash = Math.min(1, c.flash + amt * 0.12); c.why = why;
     if (c.hp <= 0 && by && by.sp !== c.sp) c.killer = by;
@@ -295,7 +343,7 @@ export class World {
   engulf(c) {
     const ph = c.sp.ph; if (c.meal || c.atp < 6) return 'tired';
     let best = null, bd = 1e9;
-    for (const o of this.near(c.x, c.y, 6)) { if (o === c || o.dead || o.sp === c.sp) continue; const d = Math.hypot(o.x - c.x, o.y - c.y) - (ph.L + o.sp.ph.L) / 2; if (d < bd) { bd = d; best = o; } }
+    for (const o of this.near(c.x, c.y, reachOf(c) + this.longest + 1)) { if (o === c || o.dead || o.sp === c.sp) continue; const d = between(c, o)[2] - ph.sh.r - o.sp.ph.sh.r; if (d < bd) { bd = d; best = o; } }
     if (!best || bd > 0.9) return 'none';
     if (best.sp.ph.V > ph.V * 0.85) return 'big';
     if (c.sp.g.wall.nm > 14) return 'wall';
@@ -328,17 +376,17 @@ export class World {
     let sp = 0;
     if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
-        const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y); let F = 0, tot = 0; for (const m of ph.mov) { F += m.F * (0.25 + 0.75 * fit(m.p, T, pH)); tot += m.F; }
-        c.top = speedAt(ph, T, tot ? F / tot : 1); c.idle = speedAt(ph, T, 0); c.topT = this.t + 0.15; c.topPh = ph;
+        const at = { T: this.T(c.x, c.y), pH: this.pH(c.x, c.y) }; c.top = swimSpeed(ph, at); c.idle = speedAt(ph, at.T, 0); c.motorF = motorForce(ph, at); c.topT = this.t + 0.15; c.topPh = ph;
       }
-      sp = (c.atp > 0.5 ? c.top : c.idle) * c.thrust;
+      const on = c.atp > 0.5; sp = (on ? c.top : c.idle) * c.thrust; // motors stop without ATP; gliding goes on
       if (c.slow > 0) sp *= 0.4;
       if (c.hold && c.hold.cell) sp *= 0.6;
+      if (on && ph.F) c.used = (c.used || 0) + c.motorF * c.thrust * sp * dt; // the motors' work, pN um, paid for at the next breath
     }
     const turn = (ph.F ? 4.2 : 2.4) / (0.7 + ph.L * 0.35), d = angDiff(c.dir, c.want);
     if (c.thrust > 0 || c.turning) c.dir += clamp(d, -turn * dt, turn * dt);
     c.dir += c.br * dt;
-    const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors creeps the way it wants, however it is turned
+    const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors glides the way it wants, however it is turned
     const [u, v] = this.flow(c.x, c.y);
     c.vx = Math.cos(way) * go + c.bx + u + (c.px || 0); c.vy = Math.sin(way) * go + c.by + v + (c.py || 0); c.px = c.py = 0;
     c.speed = go;
@@ -401,8 +449,8 @@ export class World {
 
   buildHash() {
     const all = this.all; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
-    this.head.fill(-1); if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
-    for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp((c.y - this.oy) >> 3, 0, HY - 1) * HX + clamp((c.x - this.ox) >> 3, 0, HX - 1); c.ix = i; this.link[i] = this.head[k]; this.head[k] = i; }
+    this.head.fill(-1); this.longest = 0; if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
+    for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp((c.y - this.oy) >> 3, 0, HY - 1) * HX + clamp((c.x - this.ox) >> 3, 0, HX - 1); c.ix = i; this.longest = Math.max(this.longest, reachOf(c)); this.link[i] = this.head[k]; this.head[k] = i; }
     return all;
   }
   near(x, y, r) {
@@ -412,15 +460,11 @@ export class World {
   }
 
   collide(all) {
-    for (const a of all) if (!a.rest) for (const b of this.near(a.x, a.y, 5)) {
+    for (const a of all) if (!a.rest) for (const b of this.near(a.x, a.y, reachOf(a) + this.longest)) {
       if (b === a || (!b.rest && a.ix > b.ix)) continue; // each pair once, whoever is awake does it
-      const la = a.sp.ph.sh.l / 2 * (1 + a.grow * 0.8), lb = b.sp.ph.sh.l / 2 * (1 + b.grow * 0.8), ra = a.sp.ph.radius, rb = b.sp.ph.radius;
-      if (Math.hypot(a.x - b.x, a.y - b.y) > la + lb + ra + rb) continue;
-      for (const i of la > 0.2 ? [-1, 0, 1] : [0]) for (const j of lb > 0.2 ? [-1, 0, 1] : [0]) {
-        const ax = a.x + Math.cos(a.dir) * la * i, ay = a.y + Math.sin(a.dir) * la * i, bx = b.x + Math.cos(b.dir) * lb * j, by = b.y + Math.sin(b.dir) * lb * j;
-        const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy) || 0.01, m = ra + rb - d;
-        if (m > 0) { const s = m / d * 0.4; a.x -= dx * s; a.y -= dy * s; b.x += dx * s; b.y += dy * s; }
-      }
+      const reach = a.sp.ph.radius + b.sp.ph.radius; if (Math.hypot(a.x - b.x, a.y - b.y) > halfOf(a) + halfOf(b) + reach) continue;
+      const [dx, dy, d] = between(a, b), m = reach - d;
+      if (m > 0) { const s = m / d * 0.4; a.x -= dx * s; a.y -= dy * s; b.x += dx * s; b.y += dy * s; }
       if (b === this.player) b.bump = a; if (a === this.player) a.bump = b;
     }
   }
@@ -432,9 +476,9 @@ export class World {
       if (p.agent === 'slime') { p.r = Math.min(3, p.r + dt * 0.8); if (p.c && !p.c.dead && p.t < 6) { p.x += (p.c.x - p.x) * Math.min(1, dt * 3); p.y += (p.c.y - p.y) * Math.min(1, dt * 3); } }
       else p.r += dt * (1.5 / (0.6 + p.t * 0.5));
       const dose = p.pow * (1 - p.t / p.life) / (0.7 + 0.32 * p.r * p.r);
-      for (const c of this.near(p.x, p.y, p.r + 2)) {
+      for (const c of this.near(p.x, p.y, p.r + this.longest)) {
         if (c.sp === p.sp || c.dead) continue;
-        const d = Math.hypot(c.x - p.x, c.y - p.y) - c.sp.ph.L * 0.35; if (d > p.r) continue;
+        const d = lineDist(c, p.x, p.y) - c.sp.ph.sh.r * 0.7; if (d > p.r) continue;
         if (p.agent === 'slime') c.slow = Math.max(c.slow, 0.5);
         else this.damage(c, 15 * dose * this.bite(p.agent, c) * dt, p.c, 'lysed by ' + AGENTS[p.agent].name.toLowerCase());
       }
@@ -471,14 +515,13 @@ export class World {
       if (c.dead || c.rest) continue;
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt; c.age += dt;
       if (c.tick > 0.2) {
-        live(c, this.envAt(c.x, c.y), c.tick, { work: c.thrust && c.sp.ph.F ? c.sp.ph.F * 1.4 : 0, uptake: 0.75, growth: 0.45 });
+        live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
         this.think(c, c.tick); c.tick = 0;
         if (c.grow >= 1) {
           if (this.cells.length + kids.length < NPC_CAP && !(c.sp.kin && kinN > 16)) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; if (c.sp.kin) kinN++; }
           else c.grow = 0.995, c.gAA *= 0.98;
         }
       }
-      if (c.age > 320 && Math.random() < dt / 90) { c.hp = 0; c.why = 'old age'; }
       this.moveCell(c, dt);
       if (c.hp <= 0 && !c.dead) this.lyse(c);
     }
@@ -496,8 +539,8 @@ export class World {
     const p = this.player;
     if (p && !p.dead) {
       p.age += dt;
-      const env = this.envAt(p.x, p.y);
-      live(p, env, dt, { work: p.thrust && p.sp.ph.F ? p.sp.ph.F * 1.1 : 0, trace: true });
+      const env = this.envAt(p.x, p.y, p);
+      live(p, env, dt, { work: swimWork(p, dt), trace: true });
       this.moveCell(p, dt);
       this.digest(p, dt);
       if (p.hp <= 0) this.lyse(p);

@@ -4,7 +4,7 @@ import { CHEM } from './chem.js';
 import { REGION, richIn, sunlit } from './biomes.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, nucleoidMin, forecast, fit, drive, driven, works, suited } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -55,8 +55,8 @@ export class Editor {
   // The water the draft is judged in: where the cell is, or a region picked on the map
   water() {
     const m = this.m, w = m.world, p = w.player;
-    if (!this.home) { const at = w.climate(p.x, p.y); at.c = at.c.map((v, i) => Math.max(v, w.conc(i, p.x, p.y))); this.home = { at, b: forecast(m.sp.g, at) }; } // the world stands still while the editor is open
-    if (!this.base) { const s = this.plan; if (s) { const at = w.climate(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
+    if (!this.home) { const at = w.homeWater(p.x, p.y); this.home = { at, b: forecast(m.sp.g, at) }; } // the same water wild species are judged in
+    if (!this.base) { const s = this.plan; if (s) { const at = w.homeWater(s.x, s.y); this.base = { at, b: forecast(m.sp.g, at) }; } else this.base = this.home; this.fsig = null; }
     return this.base;
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
@@ -67,14 +67,13 @@ export class Editor {
     const m = this.m;
     const { at, b } = this.water(), sig = m.g.wall.type + m.g.wall.nm + '/' + (m.g.extra || 0) + '/' + m.g.items.map(i => i.p.id || i.p.seed); if (sig !== this.fsig) { this.fsig = sig; this.cast = forecast(m.g, at); } // moving things about changes none of it
     const a = this.cast, A = this.sp.ph, B = b.ph, T = t => (t > 600 ? 'over 10 min' : t > 99 ? (t / 60).toFixed(1) + ' min' : Math.round(t) + ' s');
-    const rows = [['Swim speed', A.speed, B.speed, v => v.toFixed(1) + ' µm/s', 1], ['Energy ' + (esc(this.there) || 'here'), a.atp, b.atp, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' ATP/s', 1], ['Time to copy' + (this.plan ? ' there' : ''), a.t, b.t, T, -1], ['Membrane', A.hpMax, B.hpMax, v => Math.round(v), 1], ['Storage each', A.cap, B.cap, v => Math.round(v), 1], ['Genome', A.nuc, B.nuc, v => mbp(v), 0]];
+    const rows = [['Swim speed', swimSpeed(A, at), swimSpeed(B, at), v => v.toFixed(1) + ' µm/s', 1], ['Energy ' + (esc(this.there) || 'here'), a.atp, b.atp, v => (v > 0 ? '+' : '') + v.toFixed(1) + ' ATP/s', 1], ['Time to copy' + (this.plan ? ' there' : ''), a.t, b.t, T, -1], ['Membrane', A.hpMax, B.hpMax, v => Math.round(v), 1], ['Storage each', A.cap, B.cap, v => Math.round(v), 1], ['Genome', A.genome, B.genome, v => mbp(v), 0]];
     const html = rows.map(([n, x, y, f, dir]) => { const d = x - y, big = Math.abs(d) > Math.abs(y) * 0.015 + 0.02; return `<div>${n}<b>${f(x)}</b>${big ? `<small class="${dir * d > 0 ? 'good' : dir * d < 0 ? 'poor' : ''}">was ${f(y)}</small>` : ''}</div>`; }).join(''); if (html !== this.shown) $('stats').innerHTML = this.shown = html;
   }
   tip(t) {
     const m = this.m, part = this.sel && this.sel.type;
     $('stagetip').textContent = t !== undefined ? t : this.tab === 'cell' ? (this.sel ? (isRim(this.sel) ? `Click the membrane to place it. ${part === 'movement' ? 'Flagella push best from the back (left).' : ''}` : 'Click inside the cell to place it.') : (m.gen === 1 && !m.spent ? 'You have mutation points. Mutation points can be spent on buying new complexes, or on researching new complexes in the complex web tab.' : ''))
       : this.tab === 'web' ? 'Open a tile next to one you own. Each extra open neighbour raises its price.' : '';
-    if (this.tab === 'cell' && m.g.items.length >= 40) $('stagetip').textContent = 'The cell is full: 40 complexes is the most it can carry.';
   }
 
   // ---------- panels
@@ -93,8 +92,8 @@ export class Editor {
       if (!first) h += doing;
       const w = m.g.wall, left = WALL_OPENS - m.unlockedCount;
       h += `<h3>Cell wall</h3><div class="stepper"><button data-act="thin" aria-label="Thinner wall">−</button><b>${w.nm} nm</b><button data-act="thick" aria-label="Thicker wall">+</button></div><p class="note" style="margin-top:8px">1 point per 2 nm. Thicker survives more, but feeds slower and costs more to copy.</p><div class="walls">${Object.entries(WALLS).map(([k, q]) => `<button data-wall="${k}" aria-pressed="${w.type === k}" ${w.type !== k && !m.wallOpen ? 'disabled' : ''}><b>${q.name}${w.type === k ? '' : ` (${WALL_SWITCH} points)`}</b><span>${q.note}</span></button>`).join('')}</div>${m.wallOpen ? '' : `<p class="note" style="margin-top:8px">Unlock ${left} more ${left === 1 ? 'tile' : 'tiles'} to specialize the wall.</p>`}`;
-      const cx = complexity(m.g), pr = plasmidRoom(m.g);
-      h += `<h3>Nucleoid</h3><dl class="facts"><dt>Complexity</dt><dd>${mbp(cx)} to encode</dd><dt>On plasmids</dt><dd>${mbp(Math.min(pr, cx))}</dd><dt>Smallest nucleoid</dt><dd>${mbp(nucleoidMin(m.g))}</dd></dl><div class="stepper"><button data-act="dnaless" aria-label="Fewer genome copies">−</button><b>${mbp(nucleoidMin(m.g) + (m.g.extra || 0))}</b><button data-act="dnamore" aria-label="More genome copies">+</button></div><p class="note" style="margin-top:8px">Spare genome copies speed up every enzyme a little and take up room.</p>`;
+      const ph = this.sp.ph, cx = complexity(m.g), pr = plasmidRoom(m.g), sp = (m.g.extra || 0) * 25, n = v => (v < 9.95 ? v.toFixed(1) : Math.round(v));
+      h += `<h3>Nucleoid</h3><dl class="facts"><dt>Genome</dt><dd>${mbp(ph.genome)}</dd><dt>On plasmids</dt><dd>${mbp(Math.min(pr, cx))}</dd><dt>Copies</dt><dd>${n(ph.need)} to supply the cell${sp ? `, ${n(ph.copies - ph.need)} spare` : ''}</dd><dt>All its DNA</dt><dd>${mbp(ph.dna)}</dd></dl><div class="stepper"><button data-act="dnaless" aria-label="Fewer spare genome copies">−</button><b>${sp ? sp + '% spare' : 'No spare copies'}</b><button data-act="dnamore" aria-label="More spare genome copies">+</button></div><p class="note" style="margin-top:8px">Each kind of complex puts its genes in the genome once, however many of it you make. A cell needs a copy for every ${SUPPLY} µm³. Each copy is a nucleoid that takes room, and all are built again at every division, so variety costs most in a big cell. Spare copies speed up every enzyme; 4 points a step.</p>`;
     } else if (this.tab === 'web') h = this.tilePanel(); else h = this.mapPanel();
     P.innerHTML = h; if (this.tab === 'cell') this.reactions(); P.scrollTop = top; this.paintIcons(P);
   }
@@ -116,7 +115,7 @@ export class Editor {
     if (p.type === 'secretion') h += `<p class="note">${AGENTS[p.agent].does}</p>`;
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
-    if (p.type === 'plasmid') h += `<p class="note">A spare ring of DNA. It carries genes the nucleoid would otherwise need, and speeds up evolution. Each further plasmid adds a little less.</p>`;
+    if (p.type === 'plasmid') h += `<p class="note">A small ring of DNA, copied along with the nucleoid. The genes it carries still have to be in every copy, so it saves no DNA, but it speeds up evolution. Each further plasmid adds a little less.</p>`;
     const f = this.works(p);
     return h + `<dl class="facts">${facts(p, true).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}</dd></dl>`;
   }
@@ -135,7 +134,7 @@ export class Editor {
     const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
-      const g = Math.ceil(d / (m.sp.ph.speed * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
+      const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
     }
     return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${rich.map(i => CHEM[i].name.toLowerCase()).join(', ')}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
   }
@@ -153,14 +152,14 @@ export class Editor {
     if (a === 'back') this.choose(null);
     if (a === 'remove') this.removePick();
     if (a === 'thin' || a === 'thick') this.wall(a === 'thin' ? -2 : 2);
-    if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -2 : 2);
+    if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -1 : 1);
     if (a === 'unlock') this.unlock(this.tile);
     if (a === 'use') { const p = m.web.tile(this.tile).part; this.show('cell'); this.sel = p; this.panel(); this.tip(); }
   }
   removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.pick = -1; this.touch(); this.panel(); }
   burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per run of clicks
   wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
-  dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, 40); if (v === (m.g.extra || 0) || m.mp < 1) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
+  dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, SPARE_MAX); if (v === (m.g.extra || 0) || m.mp < 4) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
   soon() { clearTimeout(this.pt); this.pt = setTimeout(() => this.app.mode === 'editor' && this.panel(), 60); }
   unlock(id) {
     const m = this.m, won = m.won; if (!m.unlock(id)) return sound.play('no');
@@ -187,7 +186,7 @@ export class Editor {
     if (this.sel) {
       const sh = shape(m.g), out = Math.hypot(x - clamp(x, -sh.l / 2, sh.l / 2), y); if (out > sh.r + 1.3) { this.sel = null; this.ghost = null; this.panel(); this.tip(); return; }
       if (m.place(this.sel, this.spotAt(this.sel, x, y))) { sound.play('place'); this.touch(); if (placeCost(this.sel) > m.mp) { this.sel = null; this.ghost = null; } this.panel(); this.tip(); }
-      else { sound.play('no'); this.tip(m.g.items.length >= 40 ? undefined : `Not enough points: this needs ${placeCost(this.sel)} and you have ${m.mp}.`); } return;
+      else { sound.play('no'); this.tip(`Not enough points: this needs ${placeCost(this.sel)} and you have ${m.mp}.`); } return;
     }
     const h = this.hit(x, y); if (h.i !== this.pick) { this.pick = h.i; this.panel(); if (h.i >= 0) $('panel').scrollTop = 0; } if (h.i >= 0) { this.drag = { i: h.i, x, y, live: false }; this.stageEl.setPointerCapture(e.pointerId); sound.play('tick'); }
   }

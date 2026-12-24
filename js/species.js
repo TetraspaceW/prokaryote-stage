@@ -3,14 +3,15 @@ import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, FA, byLight } from './cell.js';
+import { express, fit, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost, swimSpeed } from './cell.js';
 
-// Rough steady-state fitness of a genome at one spot: energy first, then building blocks.
+// Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
+// transporters and the water allow, swimming whenever it can, as wild cells do.
 export function appraise(g, at) {
-  const ph = express(g), SA = ph.SA * ph.wf;
-  const supply = Array.from({ length: NF }, (_, i) => (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) * SA * at.c[i] * 0.6 : 0.56 * SA * Math.max(at.c[i], i === GLC || i === AA ? 0.42 : 0)));
+  const ph = express(g), v = cruise(ph, at);
+  const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
   const spare = supply[GLC] * 0.35; // glucose held back for building
-  let atp = -ph.keepUp - (ph.F ? 0.25 : 0);
+  let atp = -ph.keepUp - cruiseCost(ph, at);
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
   for (const e of order) {
     const rx = e.rx, buy = e.E > 0 && !byLight(e.p); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
@@ -24,7 +25,7 @@ export function appraise(g, at) {
   const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
   const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
   const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
-  return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(ph.speed, 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
+  return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
 }
 
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
@@ -32,7 +33,7 @@ const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: r
 // How far a reaction could go in this water, judged at its temperature, which a complex made here would be near
 const usable = (r, at) => {
   const E = energyAt(r, at.T); let ok = E < 0 ? 1 : Math.max(lit(r, at.light, E), BOUGHT);
-  for (const [i] of r.reL) ok = Math.min(ok, i === GLC || i === AA ? 0.35 : at.c[i]);
+  for (const [i] of r.reL) ok = Math.min(ok, at.c[i]);
   return ok;
 };
 
@@ -85,14 +86,13 @@ export function newSpecies(rng, at, ring, home) {
 
 // A generation of selection on one species. Returns a sentence when something visible changed.
 export function mutate(sp, rng, at, ring) {
-  const now = appraise(sp.g, at).score;
+  const cur = appraise(sp.g, at), now = cur.score;
   let best = null, bs = now * 1.02, how = '';
   for (let i = 0; i < 14; i++) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
-    if (roll < 0.5 || g.items.length < 3) {
+    if (roll < 0.34 || g.items.length < 3) { // gaining a complex is as likely as losing one
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5 }[x]));
-      if (g.items.length > 16) continue;
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());

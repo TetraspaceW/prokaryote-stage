@@ -3,7 +3,7 @@ import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
 import { STARTS, AGENTS } from './parts.js';
 import { World } from './world.js';
-import { AA, GLC, fit } from './cell.js';
+import { AA, GLC, fit, shape } from './cell.js';
 import { Game } from './game.js';
 import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
@@ -41,10 +41,17 @@ app.frameCell = () => { // in the editor the camera closes in on the draft cell
   if (app.mode !== 'editor' || !app.ed.sp) return; const r = $('stage').getBoundingClientRect(), d = app.dpr, sh = app.ed.sp.ph.sh, tails = app.ed.sp.ph.F ? 1.5 : 0.8, foot = r.width > 600 ? 84 : 100;
   app.want = { ppu: Math.min(r.width / (sh.l + 2 * sh.r + 2 * tails), Math.max(120, r.height - foot) / (2 * sh.r + 1.7)) * d, cx: (r.left + r.width / 2) * d, cy: (r.top + 14 + (r.height - foot) / 2) * d };
 };
+// Long cells are seen from further off, though they still look bigger than short ones. Goes by growth stage, as sprites
+// do, so the zoom is not forever moving, and stops before the view reaches water where cells may appear (48 um away).
+const ROOMY = 6; // um; cells up to this long are seen at the plain zoom
+function backOff(z, c) {
+  const sh = shape(c.sp.g, Math.min(6, Math.floor(c.grow * 6 + 1e-6)) / 6), len = sh.l + 2 * sh.r;
+  return len <= ROOMY ? z : Math.min(z, Math.max(z * Math.pow(ROOMY / len, 0.85), innerWidth / 110, innerHeight / 84));
+}
 function camera(dt) {
   const v = app.view, cv = $('scene'), k = calm ? 1 : 1 - Math.exp(-dt * 5.5), p = app.m.world.player, d = app.dpr;
   if (app.mode === 'editor') { v.res = app.want.ppu; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(app.want.ppu), k)); v.cx = lerp(v.cx, app.want.cx, k); v.cy = lerp(v.cy, app.want.cy, k); v.x = lerp(v.x, p.x, k); v.y = lerp(v.y, p.y, k); p.dir += angDiff(p.dir, 0) * k; return; }
-  const small = Math.min(innerWidth, innerHeight * 1.5) / 900, z = app.zoom * clamp(small, 0.62, 1.35) * d; if (z !== app.zTo) { app.zTo = z; app.zAt = app.t; } if (!v.res || app.t - app.zAt > 0.12) v.res = z; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(z), k)); v.cx = lerp(v.cx, cv.width / 2, k); v.cy = lerp(v.cy, cv.height / 2, k);
+  const small = Math.min(innerWidth, innerHeight * 1.5) / 900, near = app.zoom * clamp(small, 0.62, 1.35), z = (app.mode === 'title' ? near : backOff(near, p)) * d; v.near = near * d; if (z !== app.zTo) { app.zTo = z; app.zAt = app.t; } if (!v.res || app.t - app.zAt > 0.12) v.res = z; v.ppu = Math.exp(lerp(Math.log(v.ppu), Math.log(z), k)); v.cx = lerp(v.cx, cv.width / 2, k); v.cy = lerp(v.cy, cv.height / 2, k);
   if (app.star && app.star.dead) app.star = app.m.world.cells[0]; app.m.world.eye = app.star; const f = app.mode === 'title' ? app.star : p, q = calm && f && Math.hypot(f.x - v.x, f.y - v.y) > 6 ? 1 : 1 - Math.exp(-dt * 7); if (f) { const ty = f.y + (app.mode === 'title' ? cv.height * 0.24 / v.ppu : 0); v.x = lerp(v.x, f.x, q); v.y = lerp(v.y, ty, q); }
 }
 
@@ -207,7 +214,7 @@ function toTitle() {
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
-  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) mutate(s, r, w.climate(s.home.x, s.home.y), 5);
+  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) mutate(s, r, w.homeWater(s.home.x, s.home.y), 5);
   w.balancePop(true); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
