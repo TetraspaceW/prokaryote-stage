@@ -217,6 +217,9 @@ export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f /
 export const GLIDE = 0.02;
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
+// Seconds a Brownian push lasts. Everything that jiggles is pushed smoothly over this long, so it drifts instead of flickering,
+// and still spreads as far over a second or more as brownian says
+export const LAG = 0.15;
 // How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
 // on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
 // with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide. food: how much the
