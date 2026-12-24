@@ -3,7 +3,8 @@
 //   node tools/palette.mjs --write   puts its choice into js/chem.js
 //
 // Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
-// pale, or else its atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow.
+// pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
+// atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.
 // Each compound may stray up to STRAY (distance in CIELAB) from its look.
 // Compounds are drawn on dark water, so a look too dark to read there is first lifted to the darkest readable lightness, keeping its hue
 // and as much of its saturation as a screen can show, as molecule viewers draw carbon grey on a dark background. It strays from there.

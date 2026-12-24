@@ -13,36 +13,37 @@ export const EL = ['C', 'H', 'N', 'O', 'S', 'P'];
 // oxygen has two (see rule 4). since: the rules a compound arrived with; webs grown by earlier rules never see it.
 // look: the colour a compound starts from; col is where tools/palette.mjs settled it, near its look (run it after adding one).
 export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: '#000000', col: '#5fb49f' },
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: '#000000', col: '#7f9f75' },
   { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, look: '#ff0000', col: '#f7698c' },
   { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, look: '#0000ff', col: '#b87cf4' },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#d2fecd' },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#fdceaf' },
   { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: '#ff00ff', col: '#ff36fe' },
   { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#ff8000', col: '#fa6a0a' },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, look: '#000000', col: '#c889a2' },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, look: '#000000', col: '#bd84af' },
   { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, gas: 1, look: '#ffff00', col: '#b1fb28' },
   { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff00', col: '#fae20a', renew: 600 }, // the sea's vast store tops it up fast
-  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, gas: 1, look: '#0000ff', col: '#0ca6e9' },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#c2b4f8' },
+  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, gas: 1, look: '#0000ff', col: '#c2b4f8' },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#0ca6e9' },
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#fbd2d0' },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#91e2fd' },
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: '#ffbf00', col: '#fcb155' },
-  // What a fermenter makes when it hands glycolysis's electrons back to pyruvate, and what others live on after it: soured milk, cream
-  // to look at. Its bonds are acetate's with a CH(OH) put in: a C-C bond (0.347), a C-H (0.4125), a C-O (0.358) and an O-H (0.46).
-  { id: 'lac', name: 'Lactate', short: 'C₃H₆O₃', a: { C: 3, H: 6, O: 3 }, E: 4.79, w: 5.4, gas: 0, since: 16, look: '#fffdd0', col: '#b2a690' },
-  // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little. Green
-  // as white phosphorus glows in air, the glow that phosphorescence is named after.
-  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, since: 17, look: '#a0ff80', col: '#39d312' },
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: '#f3e3b0', col: '#d6fdaf' }, // the membrane's colour, as cells are drawn
+  // What a fermenter makes when it hands glycolysis's electrons back to pyruvate, and what others live on after it: soured milk, pale
+  // butter yellow to look at. Its bonds are acetate's with a CH(OH) put in: a C-C bond (0.347), a C-H (0.4125), a C-O (0.358) and an
+  // O-H (0.46).
+  { id: 'lac', name: 'Lactate', short: 'C₃H₆O₃', a: { C: 3, H: 6, O: 3 }, E: 4.79, w: 5.4, gas: 0, since: 16, look: '#ffffbf', col: '#ebfffc' },
+  // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little.
+  // Orange, phosphorus's colour in molecule diagrams (CPK), as oxygen is red and nitrogen blue.
+  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, since: 17, look: '#ffa500', col: '#fcd255' },
   // Adenosine monophosphate stands for all of them, as alanine does for amino acids. Its bonds are phosphate's with one O-H given up to
   // ribose, ribose's (four C-C, five C-O, two O-H, six C-H) and adenine's (three C=N at 0.615, a C=C at 0.614, a C-C, seven C-N at 0.305
   // counting the one to ribose, two N-H and two C-H), 15.58 in all, and about 0.21 for adenine's two aromatic rings (benzene's one gets 0.15).
-  // Gold, as the genome is drawn in a cell.
-  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, since: 17, look: '#ffd84a', col: '#a4aa3c' },
+  // Gold, the colour of the genome's DNA, as cells are drawn.
+  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, since: 17, look: '#ffd84a', col: '#c59420' },
   // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#19fac2' },
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#0bdaa6' },
 ];
 export const NF = 16; // number of limited compounds: these have a field in the world and a store in the cell
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
