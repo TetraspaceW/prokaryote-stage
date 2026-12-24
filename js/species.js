@@ -103,6 +103,9 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'].concat(at.rules >= 17 ? ['antenna'] : []), x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
+      // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
+      // cluster: a cell that gains its first reaction centre gains pigment with it
+      if (p.rc && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna')));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.68) { // losing one
       const k = rng.int(0, g.items.length - 1), p = g.items[k].p; g.items.splice(k, 1); msg = 'lost a ' + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
