@@ -34,7 +34,7 @@ export const START_TEXT = {
 };
 
 export const HINTS = {
-  // New, about 45 s in: a region is about 1 mm across, which takes a whole generation of straight swimming with one flagellum. The map is in the editor
+  // New, about 45 s in: a region is about 1.2 mm across, which takes a little over a generation of straight swimming with one flagellum. The map is in the editor
   region: 'If the current environment doesn\'t suit you, swimming in one direction for long enough will take you to a different region.',
   // Heat past what complexes like unfolds them and harms the cell. Shown as that starts, when heat does more of it than pH
   hot: 'Too hot here; your enzymes are denaturing. Find somewhere cooler.',
