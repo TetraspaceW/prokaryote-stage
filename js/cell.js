@@ -162,9 +162,9 @@ export function express(g) {
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
       ph.mov.push({ p, F: p.force * (0.45 + 0.55 * clamp(-n.nx)), s: sOf.get(i) });
-    } else if (p.type === 'secretion') { // secretors of one agent fire together, each from its own place on the rim, each extra one adding a little less
+    } else if (p.type === 'secretion') { // secretors of one agent fire together, each from its own place on the rim, and each counts in full
       const q = ph.sec.find(x => x.p.agent === p.agent), at = { p, s: sOf.get(i) };
-      if (q) { q.n++; q.power += p.power * 0.6; q.at.push(at); if (p.power > q.p.power) q.p = p; } else ph.sec.push({ p, n: 1, power: p.power, at: [at] });
+      if (q) { q.n++; q.power += p.power; q.at.push(at); if (p.power > q.p.power) q.p = p; } else ph.sec.push({ p, n: 1, power: p.power, at: [at] });
     }
     else if (p.type === 'attachment') ph.att.push({ p, s: sOf.get(i) });
     else if (p.type === 'micro') { ph.M[p.res] += p.cap; ph.caps[p.res] += p.cap; }
