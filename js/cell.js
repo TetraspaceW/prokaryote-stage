@@ -228,8 +228,10 @@ export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 
 export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
 // Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
 export const SWIM_ATP = 0.135;
-// How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best whenever it has the
-// energy, as wild cells do
+// A cell builds only while its ATP store is fuller than this share
+export const BUILD_ATP = 0.3;
+// How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best when it has energy to
+// spare, as wild cells do
 export const cruise = (ph, at) => swimSpeed(ph, at) * (ph.F ? 0.75 : 0.5);
 export const cruiseCost = (ph, at) => SWIM_ATP * motorForce(ph, at) * 0.75 * cruise(ph, at);
 // Thrust over drag: v = F / (6 pi eta a). pN in, um/s out. f is how well the motors run, 0 when they stop
@@ -317,7 +319,7 @@ export function live(c, env, dt, o = {}) {
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
   if (c.load) replicate(c, env, dt); // a virus has taken over
-  else if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
+  else if (c.grow < 1 && c.atp > ph.atpCap * BUILD_ATP && c.comfort > 0.12) {
     const rate = dt / 45;
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));

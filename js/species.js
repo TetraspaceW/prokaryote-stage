@@ -6,12 +6,17 @@ import { makePart, WALLS } from './parts.js';
 import { express, fit, comfort, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
-// transporters and the water allow, swimming whenever it can, as wild cells do. t: seconds to copy itself.
+// transporters and the water allow. Like wild cells, it swims on spare energy: if that is short, it stays put.
+// t: seconds to copy itself.
 export function appraise(g, at) {
-  const ph = express(g), v = cruise(ph, at);
+  const ph = express(g), go = run(ph, at, cruise(ph, at), cruiseCost(ph, at));
+  if (!ph.F) return go;
+  const stay = run(ph, at, 0, 0); return stay.t < go.t || (stay.t === go.t && stay.atp >= go.atp) ? stay : go;
+}
+function run(ph, at, v, work) {
   const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
   const spare = supply[GLC] * 0.35; // glucose held back for building
-  let atp = -ph.keepUp - cruiseCost(ph, at);
+  let atp = -ph.keepUp - work;
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
   for (const e of order) {
     const rx = e.rx, buy = e.E > 0 && !byLight(e.p); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
