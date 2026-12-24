@@ -75,7 +75,7 @@ function frame(now) {
   const m = app.m; if (!m) return; const w = m.world, live = (app.mode === 'swim' && !app.paused) || app.mode === 'title' || app.mode === 'dead';
   if (live) {
     if (app.mode === 'swim') steer(); const T = dt * (app.mode === 'swim' ? app.speed : 1), n = Math.ceil(T * 40) || 1; for (let i = 0; i < n; i++) w.step(T / n);
-    if (app.mode === 'swim') { m.time += dt; events(); }
+    if (app.mode === 'swim') { m.time += dt; m.visit(); events(); }
   }
   if (app.mode === 'editor') app.ed.tick();
   camera(dt); if (live && app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }

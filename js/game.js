@@ -18,7 +18,7 @@ export class Game {
     const s = STARTS.concat(PAST_STARTS).find(x => x.id === o.start) || STARTS[0];
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
     this.rules = o.rules || RULES; this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
-    this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {};
+    this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
     this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
@@ -52,6 +52,7 @@ export class Game {
     }
     return c;
   }
+  visit() { const p = this.world.player; if (p && !p.dead) this.been.add(this.world.land.regionAt(p.x, p.y).key); }
   get ring() { return Math.max(0, ...Object.keys(this.web.unlocked).map(k => this.web.tile(k).ring)); }
   get unlockedCount() { return Object.keys(this.web.unlocked).length - this.startTiles; }
   get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
@@ -120,7 +121,7 @@ export class Game {
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
-      deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
+      deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })) })),
     };
@@ -130,7 +131,7 @@ export class Game {
     const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
     const old = d.map !== MAP, at = !old && d.p ? [d.p.x, d.p.y] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
-    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
+    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained, been: new Set(old ? [] : d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
