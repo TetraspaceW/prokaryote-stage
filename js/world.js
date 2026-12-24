@@ -20,7 +20,8 @@ const LAG = 0.15; // seconds a Brownian push lasts
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
 const mixing = i => BLOCKS.has(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02; // share of the water swapped with the open water around it each second
-const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds it takes to be made new
+const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds it takes to be made new.
+// A compound the sea holds a vast store of, such as sulfate, says how much faster it comes back
 const SPRINGS = 0.12, DEBRIS = 0.12; // patches of food and flakes that arrive each second
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 
@@ -229,7 +230,7 @@ export class World {
     for (let i = 0; i < NF; i++) {
       const F = this.F[i], B = this.B[i]; let s = 0, n = 0; for (let k = i; k < F.length; k += 7) { s += B[k] - F[k]; n++; }
       const food = BLOCKS.has(i), out = (food ? Math.max(0, s) : s) / n * mixing(i) * dt; // food that nobody eats is lost
-      for (const k in this.share) { const c = this.land.chem[k]; c[i] = clamp(c[i] - out * this.share[k] / DEPTH + (BIOME[k].c[i] - c[i]) * dt / RENEWAL, 0, 1.2); }
+      for (const k in this.share) { const c = this.land.chem[k]; c[i] = clamp(c[i] - out * this.share[k] / DEPTH + (BIOME[k].c[i] - c[i]) * dt / (CHEM[i].renew || RENEWAL), 0, 1.2); }
     }
     for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY);
   }
