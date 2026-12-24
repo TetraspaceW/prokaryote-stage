@@ -1,7 +1,7 @@
 // Glue: the loop, input, camera, HUD and the screens around the pool.
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
-import { STARTS, AGENTS } from './parts.js';
+import { STARTS, AGENTS, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, fit, shape } from './cell.js';
 import { Game } from './game.js';
@@ -106,7 +106,7 @@ app.release = () => { const m = app.m; m.closeEditor(); m.world.player.want = 0;
 app.later = () => { clearTimeout(app.sv); app.sv = setTimeout(save, 500); };
 
 function events() {
-  const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock' }[e.kind]); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
+  const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock', caught: 'no' }[e.kind]); if (e.kind === 'caught' && p.load) hint(`A virus that fits your ${socketName(p.load.s.p.on).toLowerCase()} got in. It will have copies of itself built until your cell bursts. Without that complex, or behind a thicker wall, the next one gets in less easily.`, 9); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
   if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, and light or heat if they depend on it.', 'burst by a virus': 'A virus fitted one of its surface complexes, got inside and had copies of itself built. Lose that complex and it cannot get in; a thicker wall or slime makes it harder.', 'denatured by the water': 'The water was too far from the temperature or pH its complexes work at. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.kin.length ? `The lineage goes on: ${m.kin.length} sister ${m.kin.length === 1 ? 'cell is' : 'cells are'} still swimming.` : 'No sisters are left, but a dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
 }
 

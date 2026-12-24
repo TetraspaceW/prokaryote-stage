@@ -1,9 +1,9 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
-import { AGENTS } from './parts.js';
+import { AGENTS, TYPES } from './parts.js';
 
-import { bodySprite, draftSprite, drawTails, shade, hsl } from './draw.js';
+import { bodySprite, draftSprite, drawTails, shade, hsl, virionR } from './draw.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
@@ -56,6 +56,7 @@ export class Scene {
     }
     for (const f of w.flakes) if (see(f.x, f.y, 3)) this.flake(f);
     for (const q of w.puffs) if (see(q.x, q.y, q.r + 1)) this.puff(q);
+    this.virions(w.virions.filter(v => see(v.x, v.y, 1)));
     const me = w.player, shown = me && !me.dead && o.player !== false; // sprites are rationed, so the player's comes first
     if (shown) bodySprite(me.sp, Math.min(6, Math.floor(me.grow * 6 + 1e-6)), v.res || p);
     for (const q of w.cells) if (see(q.x, q.y, 5 + q.sp.ph.L)) this.cell(q, v, w, false, o);
@@ -71,6 +72,15 @@ export class Scene {
       for (const [cl, w] of [[shade(col, -0.68), 0.24], [col, 0.14]]) { c.strokeStyle = cl; c.lineWidth = w; c.beginPath(); const q = Rng(Math.floor(f.seed * 1000)); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + q() * 0.6; c.moveTo(0, 0); const x = Math.cos(a) * r * 0.55, y = Math.sin(a) * r * 0.55; c.lineTo(x, y); for (const d of [-0.6, 0.55]) { c.moveTo(x, y); c.lineTo(x + Math.cos(a + d) * r * q.range(0.35, 0.6), y + Math.sin(a + d) * r * q.range(0.35, 0.6)); } } c.stroke(); }
     } else { const L = Array.from({ length: 9 }, () => { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r * g.range(0.22, 0.38)]; }); for (const [cl, e] of [[shade(col, -0.68), 0.08], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x + q + e, y); c.arc(x, y, q + e, 0, TAU); } c.fill(); } c.fillStyle = shade(col, 0.4); c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x, y - q * 0.3); c.arc(x, y - q * 0.3, q * 0.36, 0, TAU); } c.fill(); }
     c.restore();
+  }
+
+  // Every virus in sight at once: a tail from where it touches, a shell beyond. Far too many to draw one at a time
+  virions(l) {
+    if (!l.length) return; const c = this.c, col = TYPES.virus.col, k = shade(col, -0.72), at = v => { const R = virionR(v.s.p), d = R * 2.2; return [R, v.x + Math.cos(v.a) * d, v.y + Math.sin(v.a) * d]; };
+    const hexa = (v, grow) => { const [R, x, y] = at(v), q = R * grow; c.moveTo(x + Math.cos(v.a) * q, y + Math.sin(v.a) * q); for (let i = 1; i < 6; i++) c.lineTo(x + Math.cos(v.a + i * TAU / 6) * q, y + Math.sin(v.a + i * TAU / 6) * q); c.closePath(); };
+    c.lineCap = 'round'; c.strokeStyle = k; c.lineWidth = 0.028; c.beginPath(); for (const v of l) { const [, x, y] = at(v); c.moveTo(v.x, v.y); c.lineTo(x, y); } c.stroke();
+    c.fillStyle = k; c.beginPath(); for (const v of l) hexa(v, 1.3); c.fill();
+    c.fillStyle = col; c.beginPath(); for (const v of l) hexa(v, 1); c.fill();
   }
 
   puff(p) {
