@@ -107,7 +107,7 @@ app.later = () => { clearTimeout(app.sv); app.sv = setTimeout(save, 500); };
 
 function events() {
   const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock' }[e.kind]); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
-  if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, and light or heat if they depend on it.', 'denatured by the water': 'The water was too far from the temperature or pH its complexes work at. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.kin.length ? `The lineage goes on: ${m.kin.length} sister ${m.kin.length === 1 ? 'cell is' : 'cells are'} still swimming.` : 'No sisters are left, but a dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
+  if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, water warm enough to work in, and light if they run on it.', 'denatured by the water': 'The water was hotter, or more acidic or alkaline, than its complexes can stand. Cold only slows them down. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.kin.length ? `The lineage goes on: ${m.kin.length} sister ${m.kin.length === 1 ? 'cell is' : 'cells are'} still swimming.` : 'No sisters are left, but a dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
 }
 
 // ---------- HUD
@@ -170,7 +170,13 @@ function hints() {
   const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || !t || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
   if (app.t > hintEnd) $('hint').classList.remove('on'); if (app.t < hintEnd - 0.4) return;
   const power = ph.enz.slice().sort((a, b) => b.atp / b.rx.norm - a.atp / a.rx.norm)[0], row = power && procs.find(g => g.rx === power.rx), why = row && p.run ? reading(p, row, { T: w.T(p.x, p.y), pH: w.pH(p.x, p.y) }) : null;
-  if (p.comfort < 0.3 && app.t - (app.w1 || -99) > 14) { app.w1 = app.t; const T = w.T(p.x, p.y), avgT = ph.g.items.reduce((s, i) => s + i.p.T, 0) / ph.g.items.length; return hint(Math.abs(T - avgT) > 14 ? (T > avgT ? HINTS.hot : HINTS.cold) : 'The pH here is wrong for your complexes. Watch the green band.', 5); }
+  // Heat and pH unfold complexes. Cold only slows them, which matters once that leaves the cell too short of energy to grow
+  const cold = p.comfort < 0.3 && p.atp < ph.atpCap * 0.3;
+  if ((p.intact < 0.3 || cold) && app.t - (app.w1 || -99) > 14) {
+    app.w1 = app.t; const T = w.T(p.x, p.y), q = w.pH(p.x, p.y); let heat = 0, acid = 0;
+    for (const { p: k } of ph.g.items) { heat += Math.max(0, T - k.T) / k.Tw * k.size; acid += Math.abs(q - k.pH) / k.pHw * k.size; }
+    return hint(p.intact >= 0.3 ? HINTS.cold : heat > acid ? HINTS.hot : 'The pH here is wrong for your complexes. Watch the green band.', 5);
+  }
   if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(!power ? 'Energy is running low, and your cell has no enzymes.' : why && why.mood !== 'good' && why.mood !== 'rest' && why.text ? `Energy is running low. ${power.p.name}: ${why.text[0].toLowerCase() + why.text.slice(1)}.` : 'Energy is running low. Your cell spends ATP faster than it makes it.', 5); }
   once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food. Glucose is pale yellow and amino acids are lilac; drift through to soak them up.', 8)
     || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.')

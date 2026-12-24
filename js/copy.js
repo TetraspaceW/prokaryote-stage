@@ -36,9 +36,13 @@ export const START_TEXT = {
 export const HINTS = {
   // New, about 45 s in: a region is about 1 mm across, which takes a whole generation of straight swimming with one flagellum. The map is in the editor
   region: 'If the current environment doesn\'t suit you, swimming in one direction for long enough will take you to a different region.',
+  // Heat past what complexes like unfolds them and harms the cell. Shown as that starts, when heat does more of it than pH
   hot: 'Too hot here; your enzymes are denaturing. Find somewhere cooler.',
+  // Cold never unfolds complexes or harms the cell, it only slows them. Shown once that leaves the cell too short of ATP to grow;
+  // a cell with complexes that work in the cold, and keep it fed, never sees this
   cold: 'Too cold here; your enzymes are inactive. Find somewhere warmer.',
 };
 
-// Under "Staying alive" in the guide
+// Under "Staying alive" in the guide. Water hotter than complexes like, or too acidic or alkaline for them, unfolds them and harms the
+// cell, by how much of its complexes (by size) it unfolds. Cold only slows them, so a cell lives in cold water if what still works keeps it fed
 export const GUIDE_PLACES = 'Each macromolecular complex has a temperature and pH it works best at; the ideal conditions for your cell are displayed in the green bands on the gauges. Shallows, hot springs, soda lakes and sea ice are close to the surface, and are bright; acidic pools are illuminated but less bright. Alkaline vents, black smokers and hot springs are hot; cold seeps and sea ice are cold. Acidic pools are highly acidic; black smokers are acidic; alkaline vents are basic; soda lakes are highly basic. Sulfur mats and warm mud are warm and slightly acidic. Open seawater is moderate in all three factors.';
