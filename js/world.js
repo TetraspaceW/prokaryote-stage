@@ -19,7 +19,9 @@ const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cell
 const LAG = 0.15; // seconds a Brownian push lasts
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
-const mixing = i => BLOCKS.has(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02; // share of the water swapped with the open water around it each second
+// Share of the water swapped with the open water around it each second. Glucose and amino acids mix slowly, since patches well up to
+// keep them standing (upwell); fatty acids have none, so they come back as fast as the rest.
+const mixing = i => (i === GLC || i === AA ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
 const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds it takes to be made new.
 // A compound the sea holds a vast store of, such as sulfate, says how much faster it comes back
 const SPRINGS = 0.12, DEBRIS = 0.12; // patches of food and flakes that arrive each second

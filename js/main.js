@@ -152,10 +152,19 @@ function metab(p, T, pH) {
   put($('mNet'), $('metab').classList.contains('full') ? 'ATP/s' : signed(l.net) + (innerWidth < 640 ? '' : ' ATP/s')); put($('mKeep'), signed(l.keep)); put($('mSwim'), signed(l.swim)); put($('mCopy'), signed(l.copy)); put($('mBal'), signed(l.net));
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
+// Which way a store is going: up when more comes in than goes out by a fifth, down when more goes out by a fifth, and both at once
+// when it is used about as fast as it arrives, as a small cell's fatty acids are, so that something shows even when the level holds
+// still. A flow counts from a hundredth of the store a second, up to 0.04: one fatty acid goes as far as four glucose, and a cell may
+// hold well under one.
+const ARROWS = { up: '▲', dn: '▼', both: '<span>▲</span><span>▼</span>', '': '' };
+function trend(p, i, cap) {
+  const tiny = Math.min(0.04, 0.01 * cap), a = p.came[i], b = p.went[i];
+  return a <= tiny && b <= tiny ? '' : a > 1.2 * b ? 'up' : b > 1.2 * a ? 'dn' : 'both';
+}
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
   at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');
-  for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); put(r.d, n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''); const c = n > 0 ? 'up' : 'dn'; if (r.d.className !== c) r.d.className = c; }
+  for (const r of rows) { const v = Math.max(0, p.st[r.i]); r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); const t = trend(p, r.i, ph.caps[r.i]); if (r.d.className !== t) { r.d.className = t; r.d.innerHTML = ARROWS[t]; } }
   $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; put($('vAtp'), Math.round(p.atp) + ' / ' + Math.round(ph.atpCap)); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; put($('vHp'), Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax));
   metab(p, T, q);
   const tot = ph.cost.aa + ph.cost.glc; $('bAa').style.width = p.gAA / tot * 100 + '%'; $('bGlc').style.width = p.gGlc / tot * 100 + '%'; const la = ph.cost.aa - p.gAA, lg = ph.cost.glc - p.gGlc;
