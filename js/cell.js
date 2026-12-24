@@ -344,17 +344,32 @@ export function live(c, env, dt, o = {}) {
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
 // down the water around it as it feeds. at: T, pH, light and concentrations c, the home water (World.homeWater).
 // Returns what each enzyme could earn there, the ATP left over, and the time to copy.
-export function forecast(g, at) {
-  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at);
+// The water right around one cell, which it runs down as it feeds and which refills from the water beyond. gave: every unit it
+// takes up (below zero) or gives off, by compound, from the time count is set.
+function pond(ph, at, v, dt) {
   const Q = HOLDS.map(h => h * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
-  const water = () => {
-    const s = Float64Array.from(at.c); // what is left around it
-    return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
-  };
+  const s = Float64Array.from(at.c), gave = new Float64Array(NF); // what is left around it
+  return { T: at.T, pH: at.pH, light: at.light, gave, count: false, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (this.count) gave[i] += a; if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
+}
+export function forecast(g, at) {
+  const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at), water = () => pond(ph, at, v, dt);
   const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
   const able = newCell(sp, 0, 0, () => 0.5), near = water(); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; run(able, near, { trace: true }); } // never so full of ATP that it rests
   const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = cruiseCost(ph, at); let t = 0, was = 0;
   while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; run(c, env, { work }); t += dt; }
   if (c.grow < 1) t += (1 - c.grow) / Math.max(1e-5, (c.grow - was) / 20);
   return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };
+}
+
+// What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its lives: it grows,
+// copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
+// does nothing to it. This is how a region's life changes its water (planet.js).
+export function exchange(g, at) {
+  const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
+  for (let t = 0; t < 50; t += dt) {
+    if (c.grow >= 1) { for (let i = 0; i < NF; i++) c.st[i] *= 0.5; c.atp *= 0.5; c.gAA = c.gGlc = c.grow = 0; } // divides
+    env.count = t >= 10; live(c, env, dt, { work }); env.settle(); // the first 10 s settle it in
+    if (c.hp <= 0) return new Float64Array(NF);
+  }
+  return env.gave.map(a => a / 40);
 }

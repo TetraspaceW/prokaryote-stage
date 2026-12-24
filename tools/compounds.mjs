@@ -4,7 +4,8 @@
 //
 // The window sits still on the middle of the biome's nearest region, as if the player stayed home; the player's own lineage is
 // left out, so what changes the water is wild life alone. Every gen-s seconds wild species evolve, as they do each time the player
-// divides (World.evolve), and the ring they draw complexes from climbs as it does in a game (ringAt in game.js).
+// divides (World.evolve), and the ring they draw complexes from climbs as it does in a game (ringAt in game.js). What life does to
+// the region's water and to the air (planet.js) moves the resting water the window drifts back to: rest, sampled with the rest.
 import { writeFileSync } from 'fs';
 import { World, GX, GY } from '../js/world.js';
 import { BIOMES } from '../js/biomes.js';
@@ -24,7 +25,7 @@ function run(b) {
   Math.random = Rng(SEED + '/random/' + b.id); // cells' jiggling and choices, so that a run can be repeated
   const w = new World(SEED + '/' + b.id, b.id), site = w.land.site(0, 0);
   w.eye = { x: site.x, y: site.y }; w.focus(site.x, site.y); w.populate(0);
-  const t = [], c = Array.from({ length: NF }, () => []), base = w.B.map(mean); // base: the resting water, which the fields drift back to
+  const t = [], c = Array.from({ length: NF }, () => []), base = w.B.map(mean), rest = Array.from({ length: NF }, () => []), air = []; // base: the resting water at the start
   const cells = [], stored = Array.from({ length: NF }, () => []), gens = [];
   const census = () => { // who lives here, and what they run
     const sp = new Map(); for (const q of w.cells) sp.set(q.sp, (sp.get(q.sp) || 0) + 1);
@@ -36,9 +37,9 @@ function run(b) {
   while (time < total - 1e-9) {
     w.step(DT); time += DT;
     if (time >= sample - 1e-9) {
-      sample += EVERY; t.push(+time.toFixed(2)); cells.push(w.cells.length);
+      sample += EVERY; t.push(+time.toFixed(2)); cells.push(w.cells.length); air.push(+w.planet.air[CHEM.findIndex(q => q.id === 'o2')].toFixed(5));
       for (let i = 0; i < NF; i++) {
-        c[i].push(+mean(w.F[i]).toFixed(5));
+        c[i].push(+mean(w.F[i]).toFixed(5)); rest[i].push(+mean(w.B[i]).toFixed(5));
         let s = 0; for (const q of w.cells) s += q.st[i]; stored[i].push(+(s / HOLDS[i] / (GX * GY)).toFixed(5)); // held in cells, as concentration over the window
       }
     }
@@ -47,7 +48,7 @@ function run(b) {
       gens.push({ gen, t: +time.toFixed(2), ring, species: census() });
     }
   }
-  return { id: b.id, name: b.name, T: b.T, pH: b.pH, light: b.light, base, t, c, stored, cells, gens };
+  return { id: b.id, name: b.name, T: b.T, pH: b.pH, light: b.light, base, t, c, rest, air, stored, cells, gens };
 }
 
 const list = BIOMES.filter(b => !ONLY || ONLY.split(',').includes(b.id)), res = [];

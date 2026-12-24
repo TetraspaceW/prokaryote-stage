@@ -22,6 +22,7 @@ export class Game {
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
     this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
+    if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rebase(true); } // a lineage from after the planet changed
     this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: 0, y: 0, T: s.parts[0].T, pH: s.parts[0].pH, k: -1 }, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
     if (!o.bare) { this.world.populate(0); this.spawn(this.startSpot(), true); }
@@ -122,6 +123,7 @@ export class Game {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
+      planet: this.world.planet.save(),
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })) })),
     };
   }
@@ -130,6 +132,8 @@ export class Game {
     const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
     const old = d.map !== MAP, at = !old && d.p ? [d.p.x, d.p.y] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
+    if (d.planet) w.planet.load(d.planet); else w.planet.oxic(); // saves from before the planet changed find it as it is today
+    w.rebase(true);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };

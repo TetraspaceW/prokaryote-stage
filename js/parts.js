@@ -149,7 +149,7 @@ export const STARTS = [
     put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88]],
   },
   {
-    id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open',
+    id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open', era: 'oxic', // it breathes oxygen, so it begins after the Great Oxygenation
     hue: 215, mp: 0, wall: { type: 'peptidoglycan', nm: 10 },
     parts: [E('glc+o2>co2+h2o', 2, 25, 7.6, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 25, pH: 7.6 }, 'h')],
     put: [[0, 0.12], [0, 0.38], [1, 0.5]],

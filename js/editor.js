@@ -131,7 +131,7 @@ export class Editor {
   }
   // The picked region, or the one the cell is in: what it is like and how the draft would do there
   placeHtml() {
-    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(at), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
@@ -142,7 +142,7 @@ export class Editor {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
     const eats = s => { const p = s.g.items.find(i => i.p.type === 'enzyme'); return p ? p.p.name : 'No enzymes'; };
     const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && i.p.agent !== 'slime'); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${WALLS[s.g.wall.type].name} wall, ${s.g.wall.nm} nm.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
-    return `${this.placeHtml()}<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li><i>${esc(x.sp)}</i> ${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
+    return `${this.placeHtml()}<h3>While you divided</h3><ul class="news">${(m.news || []).slice(0, 8).map(x => `<li>${x.sp ? `<i>${esc(x.sp)}</i> ` : ''}${esc(x.text)}.</li>`).join('') || '<li>Nobody changed much.</li>'}</ul><h3>Living here</h3>${row(m.sp)}${l.map(row).join('')}`;
   }
   click(e) {
     const m = this.m, b = e.target.closest('button'); if (!b || b.disabled) return; const a = b.dataset.act;

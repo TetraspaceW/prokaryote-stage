@@ -26,7 +26,7 @@ export const START_TEXT = {
   // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
   // One enzyme: respires glucose with oxygen. Can't make amino acids, so it has to find those too. One flagellum, thin 10 nm wall.
   // Alteromonas is a common open-ocean swimmer that eats sugars and other dissolved leftovers, and turns up fast where there is a lot of it
-  heterotroph: { title: 'Heterotroph', blurb: 'Swims in open seawater, using respiration to get energy from dissolved glucose.' },
+  heterotroph: { title: 'Heterotroph', blurb: 'Swims in open seawater, using respiration to get energy from dissolved glucose. Begins after the Great Oxygenation, once there is oxygen to breathe.' },
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
   // This one has a flagellum and one nitrate microcompartment
@@ -41,4 +41,9 @@ export const HINTS = {
 };
 
 // Under "Staying alive" in the guide
+// What happens to the whole planet, told among the news between generations (planet.js)
+export const PLANET_NEWS = {
+  rusted: 'The sea has rusted the last of its iron, so the oxygen made in sunlit water no longer burns away. It is building up, in the water and in the air',
+  oxic: 'There is oxygen in the air now, and in all open water. The Great Oxygenation has come',
+};
 export const GUIDE_PLACES = 'Each macromolecular complex has a temperature and pH it works best at; the ideal conditions for your cell are displayed in the green bands on the gauges. Shallows, hot springs, soda lakes and sea ice are close to the surface, and are bright; acidic pools are illuminated but less bright. Alkaline vents, black smokers and hot springs are hot; cold seeps and sea ice are cold. Acidic pools are highly acidic; black smokers are acidic; alkaline vents are basic; soda lakes are highly basic. Sulfur mats and warm mud are warm and slightly acidic. Open seawater is moderate in all three factors.';

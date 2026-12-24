@@ -6,6 +6,7 @@ import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comf
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
+import { Planet } from './planet.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -17,6 +18,11 @@ const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3], WELL_ODDS = [8.5, 5, 1.3, 0.8
 const NPC_CAP = 150, KINDS = 8, WELLS = 24, FLAKES = 46; // cells, species to a region, and what a window of water holds
 const KEEP = 9; // regions whose species are remembered
 const LAG = 0.15; // seconds a Brownian push lasts
+// Water with the food welling patches keep standing in it, in a region with this much food
+export const stocked = (at, food) => {
+  const f = STOCK * food / (WELL_ODDS[0] + WELL_ODDS[1]);
+  at.c[GLC] = Math.max(at.c[GLC], f * WELL_ODDS[0]); at.c[AA] = Math.max(at.c[AA], f * WELL_ODDS[1]); return at;
+};
 
 // A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
 // top size, so anything asking what touches one has to ask about the whole line, not just its middle.
@@ -45,6 +51,7 @@ export class World {
     this.seed = seed;
     this.rng = Rng(hashStr(seed + '/world'));
     this.land = new Land(seed, home);
+    this.planet = new Planet(this.land, seed, stocked); this.planet.world = this; this.land.shift = s => this.planet.shift(s); // what life has done to the water
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
     this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
@@ -122,9 +129,14 @@ export class World {
   // The resting water anywhere on the map, in the window or not
   climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   // The water a species evolves in: its home's resting water, with the food that welling patches keep standing in it
-  homeWater(x, y) {
-    const at = this.climate(x, y), f = STOCK * this.land.regionAt(x, y).b.food / (WELL_ODDS[0] + WELL_ODDS[1]);
-    at.c[GLC] = Math.max(at.c[GLC], f * WELL_ODDS[0]); at.c[AA] = Math.max(at.c[AA], f * WELL_ODDS[1]); return at;
+  homeWater(x, y) { return stocked(this.climate(x, y), this.land.regionAt(x, y).b.food); }
+  // The water the window drifts back to follows what life does to the regions it shows, a row at a time, whenever the planet has moved
+  // since the last pass. all: every row at once, and the water itself too, as when the planet has just been set as it was
+  rebase(all) {
+    const v = this.planet.version; if (all) { this.slide(GX, GY); this.based = v; this.row = 0; return; }
+    const j = this.row || 0; if (!j) { if (this.based === v) return; this.based = v; }
+    for (let i = 0; i < GX; i++) { const k = j * GX + i, c = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents).c; for (let q = 0; q < NF; q++) this.B[q][k] = c[q]; }
+    this.row = (j + 1) % GY;
   }
   add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
   // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
@@ -236,7 +248,7 @@ export class World {
     for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].key; share[q] = (share[q] || 0) + L.W[k] / 9; } }
     for (const k in share) if (share[k] < 0.08) delete share[k];
     const key = Object.keys(share).sort().join(' '); if (key === this.here) return; this.here = key;
-    for (const k in share) { let l = this.life.get(k); if (l) this.life.delete(k); else l = this.settlers(k); this.life.set(k, this.catchUp(l)); } // most recent last
+    for (const k in share) { this.planet.region(k); let l = this.life.get(k); if (l) this.life.delete(k); else l = this.settlers(k); this.life.set(k, this.catchUp(l)); } // most recent last
     for (const k of this.life.keys()) { if (this.life.size <= KEEP) break; if (!(k in share)) this.life.delete(k); }
     this.species = this.species.filter(s => s.kin).concat(...Object.keys(share).map(k => this.life.get(k).list));
   }
@@ -290,7 +302,7 @@ export class World {
     }
     // cells keep living, but on their updated genome
     for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); c.gAA = Math.min(c.gAA, c.sp.ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, c.sp.ph.cost.glc * 0.9); c.grow = 0; }
-    this.balancePop(false);
+    this.balancePop(false); news.unshift(...this.planet.evolve(ring));
     return this.log = news;
   }
 
@@ -504,6 +516,7 @@ export class World {
   step(dt) {
     this.t += dt; this.fieldT += dt; const eye = this.player || this.eye; if (eye) this.focus(eye.x, eye.y);
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.fieldT = 0; }
+    this.planet.step(dt); this.rebase(); if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); } // the planet's slow work, ten times a second
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;
     const all = this.buildHash();
