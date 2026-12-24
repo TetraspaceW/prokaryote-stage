@@ -44,7 +44,7 @@ export const sunlit = light => clamp(light / SUN);
 // E / norm. Full sun gives each unit of rate as much as the oxygenic photosystem needs, so that runs flat out in the shallows
 // as it always has; anything needing less gets by on dimmer light, and nothing goes faster than its own rate, however bright.
 const OXY = RX['co2+h2o>glc+o2'], FULL_SUN = OXY.E / OXY.norm;
-export const lit = (rx, light) => clamp(sunlit(light) * FULL_SUN * rx.norm / rx.E);
+export const lit = (rx, light, E = rx.E) => clamp(sunlit(light) * FULL_SUN * rx.norm / E); // E: what the complex's reaction needs, if not its energy at 25 °C
 const HOTTEST = Math.max(...BIOMES.map(b => b.T));
 export const heated = T => Math.min(1, heatDrive(T) / heatDrive(HOTTEST)); // likewise for heat, against black smokers: only for webs grown when heat drove enzymes
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));

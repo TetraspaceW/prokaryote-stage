@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, REACTIONS, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT } from './chem.js';
+import { CHEM, IX, NF, REACTIONS, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt } from './chem.js';
 import { BIOMES, lit } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
@@ -81,7 +81,8 @@ export function makePart(type, o, rng) {
     p.rx = r.key;
     p.rate = pct(o.rate || rng.range(0.75, 1.25) * (0.55 + size * 0.42) * tier);
     // Paid with light, or else with ATP: where heat paid, in webs grown when it could, and in the dark of the vents.
-    if (r.E > 0) p.source = o.source || (p.T > 62 || rng() < 0.2 ? (o.hot ? 'heat' : 'atp') : 'light');
+    if (o.source) p.source = o.source;
+    else if (r.E > 0) p.source = p.T > 62 || rng() < 0.2 ? (o.hot ? 'heat' : 'atp') : 'light';
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
     p.name = r.name;
   } else if (type === 'micro') {
@@ -99,6 +100,8 @@ export function makePart(type, o, rng) {
 }
 
 export const rxOf = p => RX[p.rx];
+// What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
+export const energyOf = p => energyAt(rxOf(p), p.T);
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
@@ -108,9 +111,9 @@ export function facts(p, html = false) {
   if (p.type === 'secretion') f.push(['Agent', AGENTS[p.agent].name], ['Potency', '×' + p.power.toFixed(2)]);
   if (p.type === 'attachment') f.push(['Reach', p.reach.toFixed(1) + ' µm'], ['Grip', p.grip.toFixed(2)]);
   if (p.type === 'enzyme') {
-    const r = rxOf(p);
+    const E = energyOf(p), at = ' at ' + p.T + ' °C';
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
-    f.push(r.E <= 0 ? ['Releases', (-r.E).toFixed(2) + ' MJ/mol (' + r.atp.toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', r.E.toFixed(2) + ' MJ/mol from light'] : ['Costs', r.price.toFixed(1) + ' ATP (' + r.E.toFixed(2) + ' MJ/mol)']);
+    f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
   }
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Genome room', '+' + p.cap.toFixed(1)]);

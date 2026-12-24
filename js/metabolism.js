@@ -13,11 +13,11 @@ export function equation(rx, source, brief = false) {
 export function processes(ph) {
   const by = new Map();
   ph.enz.forEach((e, j) => {
-    const source = e.rx.E > 0 ? payment(e.p) : '', k = e.rx.key + source; let g = by.get(k);
-    if (!g) by.set(k, g = { rx: e.rx, p: e.p, source, enz: [], items: new Set(), rate: 0 });
-    g.enz.push(j); g.items.add(e.i); g.rate += e.rate;
+    const source = e.E > 0 ? payment(e.p) : '', k = e.rx.key + source; let g = by.get(k);
+    if (!g) by.set(k, g = { rx: e.rx, p: e.p, source, enz: [], items: new Set(), rate: 0, pow: 0 });
+    g.enz.push(j); g.items.add(e.i); g.rate += e.rate; g.pow += e.atp * e.rate / e.rx.norm;
   });
-  return [...by.values()].sort((a, b) => b.rx.atp * b.rate / b.rx.norm - a.rx.atp * a.rate / a.rx.norm);
+  return [...by.values()].sort((a, b) => b.pow - a.pow);
 }
 
 const blobs = new Map(); // drawn once each: the editor rebuilds its list often

@@ -2,7 +2,7 @@
 import { Rng, clamp, hashStr } from './util.js';
 import { RX } from './chem.js';
 import { BIOMES, findable } from './biomes.js';
-import { works, worked } from './cell.js';
+import { grown } from './cell.js';
 import { makePart, waters, rxOf } from './parts.js';
 
 export const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -70,8 +70,8 @@ class Web {
 
 // What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes
 function usable(start, hot) {
-  const judge = hot ? worked : works, home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
-  return p => judge(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  return p => grown(p, home, hot) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
 export function makeWeb(seedStr, start, rules) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.

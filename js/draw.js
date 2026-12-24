@@ -3,7 +3,7 @@
 import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
 import { WALLS, AGENTS, TYPES, rxOf } from './parts.js';
-import { shape, pack, rim, widthOf, radiusOf } from './cell.js';
+import { shape, pack, rim, widthOf, radiusOf, driven } from './cell.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
 const memo = new Map();
@@ -37,8 +37,9 @@ export function drawRimPart(c, p, wall = 0.1, live = false) {
     for (let i = 0; i < n; i++) { const y = (i - (n - 1) / 2) / n * w * 2, q = w / n * 1.05; L.push([0.045 + r() * 0.02, y, q], [-0.075 - r() * 0.03, y + r.range(-0.02, 0.02), q * r.range(0.9, 1.15)]); }
     for (let i = 0; i < 1 + s * 0.6; i++) L.push([-0.15 - r() * 0.05 * s, r.range(-w, w) * 0.6, w * r.range(0.28, 0.44)]);
     clump(c, L, col);
-    if (p.source === 'light') { const g = '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); }
-    else if (p.source) clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#ffc24d', 0.012); // paid with ATP
+    if (!driven(p)) {} // downhill where it likes to work: nothing to pay
+    else if (p.source === 'light') { const g = '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); }
+    else clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#ffc24d', 0.012); // paid with ATP
     c.fillStyle = shade(col, -0.6); c.beginPath(); c.ellipse(-0.02, 0, 0.055, 0.018 + 0.006 * s, 0, 0, TAU); c.fill(); // the channel
   } else if (p.type === 'movement') {
     const b = '#8fb8c4', k = 0.75 + s * 0.13;

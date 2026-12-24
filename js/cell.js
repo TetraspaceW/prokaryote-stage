@@ -1,7 +1,7 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
-import { WALLS, TYPES, rxOf } from './parts.js';
+import { CHEM, IX, NF, ATP_PER_MJ } from './chem.js';
+import { WALLS, TYPES, rxOf, energyOf } from './parts.js';
 import { sunlit, heated, lit } from './biomes.js';
 
 export const AA = IX.aa, GLC = IX.glc;
@@ -10,12 +10,17 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
 export const byLight = p => p.source === 'light';
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
-export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light) : 1);
-export const driven = p => p.type === 'enzyme' && rxOf(p).E > 0;
+// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf)
+export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light, energyOf(p)) : 1);
+export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
 export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light) : 1);
-// The same, as it was judged when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) still go by
-export const worked = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? (p.source === 'heat' ? heated(at.T) : sunlit(at.light)) : 1);
+// The same, as webs judge it while they grow, by each reaction's energy at 25 °C, so that they grow as they always have.
+// hot: as when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) go by.
+export const grown = (p, at, hot) => {
+  const r = rxOf(p), d = p.type === 'enzyme' && r.E > 0;
+  return fit(p, at.T, at.pH) * (!d ? 1 : hot ? (p.source === 'heat' ? heated(at.T) : sunlit(at.light)) : byLight(p) ? lit(r, at.light) : 1);
+};
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
 const onRim = p => TYPES[p.type].cat !== 'internal';
@@ -128,7 +133,7 @@ export function express(g) {
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
     if (p.type === 'enzyme') {
-      const rx = rxOf(p); ph.enz.push({ p, rx, rate: p.rate * boost, i });
+      const rx = rxOf(p), E = energyOf(p); ph.enz.push({ p, rx, rate: p.rate * boost, i, E, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ });
       rx.reL.forEach(x => use.add(x[0])); rx.prL.forEach(x => makes.add(x[0]));
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
@@ -194,7 +199,7 @@ export function newCell(sp, x, y, rng = Math.random) {
 const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
 // The share of the ATP store that complexes paid with ATP leave alone: they slow from twice this full and stop here
 const RESERVE = 0.25;
-const buys = e => e.rx.E > 0 && !byLight(e.p);
+const buys = e => e.E > 0 && !byLight(e.p);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
@@ -206,7 +211,7 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
-  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * (buys(e) ? -rx.price : rx.atp) }, r = run.enz[j];
+  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * (buys(e) ? -e.price : e.atp) }, r = run.enz[j];
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
@@ -231,7 +236,7 @@ export function live(c, env, dt, o = {}) {
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / RESERVE), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = rx.E <= 0 ? 1 : buy ? spare : lit(rx, env.light);
+    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : lit(rx, env.light, e.E);
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (i === GLC || i === AA) food = true; }
@@ -243,12 +248,12 @@ export function live(c, env, dt, o = {}) {
     const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
-    if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / rx.price);
+    if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
     if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
     if (ext <= 0) continue;
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
-    c.atp += ext * (buy ? -rx.price : rx.atp);
+    c.atp += ext * (buy ? -e.price : e.atp);
   }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }

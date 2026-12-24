@@ -31,6 +31,20 @@ export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per gl
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
 export const QUANTUM = 0.25 / ATP_PER_MJ;
 
+// Entropy, from each compound's mass alone. A dissolved molecule's entropy is mostly its freedom to wander, which the Sackur–Tetrode
+// formula gives: S/R = (3/2) ln M + ln(1 / (n Λ³)) + 5/2, with n molecules to the cubic metre (here 1 mol/L) and Λ = h / √(2π u k T) the
+// quantum wavelength of a molecule of one atomic mass unit. Water is free: the cell sits in it, so it counts for nothing. Water hems in
+// small gases more than this allows, so reactions that give off hydrogen or carbon dioxide gain about twice what they would.
+const MASS = { C: 12.011, H: 1.008, N: 14.007, O: 15.999, S: 32.06 };
+const PLANCK = 6.62607015e-34, BOLTZMANN = 1.380649e-23, UNIT = 1.66053907e-27, PER_M3 = 6.02214076e26; // the last: molecules in a cubic metre at 1 mol/L
+const GAS = 8.314462618e-6; // R, in MJ/(mol K)
+export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
+const wander = (M, T) => 1.5 * Math.log(M) - Math.log(PER_M3 * (PLANCK / Math.sqrt(2 * Math.PI * UNIT * BOLTZMANN * T)) ** 3) + 2.5;
+export const ENTROPY = CHEM.map(c => (c.id === 'h2o' ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
+// The energy a reaction needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S. Each
+// molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
+export const energyAt = (r, T) => { const K = T + 273.15; return r.E - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+
 // Known metabolisms, keyed reactants>products.
 const KNOWN = {
   'co2+h2o>glc+o2': ['Oxygenic photosystem', 'Cyanobacteria'],
@@ -163,7 +177,9 @@ function makeReaction(set, q, dir, onejob) {
   // norm: the busiest compound's share, so a rate counts molecules handled. mask: which compounds take part.
   // past: the same two from when hydrogen was unlimited, which webs grown then still go by.
   // atp: what a downhill run banks. price: what an uphill run costs when ATP pays for it, the same rate of exchange, so no loop of the two gains anything.
-  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
+  // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
+  const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
+  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1) };
 }
 
 // The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
