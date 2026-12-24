@@ -39,8 +39,10 @@ const EARLY = PAST_REACTIONS.filter(r => !r.late);
 // past: grow the web by the rules from before hydrogen was a resource, as older saves need. rules: draw from the reactions those rules allowed, as webs grown by them do.
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
-// How far a reaction could go in one biome's water, and which biomes have water like this. hot: as webs grown when heat drove complexes judged it
-const runs = (r, b, hot) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+// How far a reaction could go in the biomes with water like this: by their light (or, as webs grown when heat drove complexes judged it, hot),
+// and for webs grown before rules 16 by what their water holds too. From rules 16 a web heeds only heat, pH and light once it is chosen,
+// as compounds change over a game (planet.js): what its start can find is checked once, when the web is chosen (usable, web.js).
+const runs = (r, b, hot, rules) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); if (rules < 16) for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -75,7 +77,7 @@ export function makePart(type, o, rng) {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.hot), 0));
+        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.hot, o.rules), 0));
         return w;
       });
     }
