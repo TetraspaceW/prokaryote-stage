@@ -384,12 +384,15 @@ export class World {
     const A = { cost: Object.fromEntries(Object.entries(AGENTS[sec.p.agent].cost).map(([q, v]) => [q, v * (0.7 + 0.3 * sec.n)])) };
     if (c.atp < A.cost.atp || c.st[AA] < (A.cost.aa || 0) || c.st[GLC] < (A.cost.glc || 0)) return false;
     c.atp -= A.cost.atp; c.st[AA] -= A.cost.aa || 0; c.st[GLC] -= A.cost.glc || 0;
-    const p = sec.p, f = fit(p, this.T(c.x, c.y), this.pH(c.x, c.y));
+    const p = sec.p, T = this.T(c.x, c.y), pH = this.pH(c.x, c.y), f = fit(p, T, pH);
     c.cd = 0.9 / (0.6 + 0.4 * f);
     if (p.agent === 'slime') { c.shield = Math.max(c.shield, 7 * sec.power * (0.4 + 0.6 * f)); this.puffs.push({ x: c.x, y: c.y, vx: 0, vy: 0, r: 1.4, t: 0, life: 9, agent: 'slime', pow: sec.power, sp: c.sp, c }); }
-    else {
-      const q = rim(c.sp.ph.sh, sec.s, 0.3), cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim !== undefined ? c.aim : c.dir;
-      this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: p.agent, pow: sec.power * (0.35 + 0.65 * f), sp: c.sp, c });
+    else { // a puff from every secretor of the agent, sharing the dose by how strong each is, and each working as well as the water suits it
+      const cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim !== undefined ? c.aim : c.dir, all = sec.at.reduce((s, a) => s + a.p.power, 0);
+      for (const a of sec.at) {
+        const q = rim(c.sp.ph.sh, a.s, 0.3), share = sec.power * a.p.power / all;
+        this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: p.agent, pow: share * (0.35 + 0.65 * fit(a.p, T, pH)), sp: c.sp, c });
+      }
     }
     return true;
   }
