@@ -92,8 +92,9 @@ export function drawInner(c, p) {
   } else if (p.type === 'plasmid') ring(c, 0, 0, r * 0.82, 5, r * 0.2, col, 0.05);
   else if (p.type === 'virus') { c.save(); c.translate(r * 0.45, 0); drawVirion(c, p, r * 0.42); c.restore(); }
 }
-// A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x
-export const virionR = p => 0.05 + 0.03 * p.size;
+// A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x. Drawn, legs to
+// shell, as big as a complex in the membrane, some 4 R or 0.35 to 0.45 um, as complexes are drawn far bigger than they are
+export const virionR = p => 0.07 + 0.04 * p.size;
 export function drawVirion(c, p, R = virionR(p)) {
   const col = partColor(p), k = shade(col, -0.72), hexa = q => { c.beginPath(); for (let i = 0; i < 6; i++) c.lineTo(Math.cos(i * TAU / 6) * q, Math.sin(i * TAU / 6) * q); c.closePath(); };
   c.lineCap = 'round'; c.strokeStyle = k; c.lineWidth = R * 0.5; line(c, 0, 0, -R * 2.2, 0); for (const s of [-1, 1]) line(c, -R * 2.2, 0, -R * 2.8, s * R * 0.9);

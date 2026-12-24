@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, WALLS } from './parts.js';
@@ -16,7 +16,6 @@ const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spa
 const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3], WELL_ODDS = [8.5, 5, 1.3, 0.8, 0.7]; // what patches of food well up with, and how often
 const KINDS = 8, WELLS = 24, FLAKES = 46; // species to a biome to begin with, and what a window of water holds
 const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
-const LAG = 0.15; // seconds a Brownian push lasts
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
 // Share of the water swapped with the open water around it each second. Glucose and amino acids mix slowly, since patches well up to

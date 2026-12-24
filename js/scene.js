@@ -86,13 +86,15 @@ export class Scene {
     c.restore();
   }
 
-  // Every virus in sight at once: a tail from where it touches, a shell beyond. Far too many to draw one at a time
+  // Every virus in sight at once, as drawVirion draws one: legs and a tail from where it touches, a shell beyond. Far too many to draw one at a time
   virions(l) {
-    if (!l.length) return; const c = this.c, col = TYPES.virus.col, k = shade(col, -0.72), at = v => { const R = virionR(v.s.p), d = R * 2.2; return [R, v.x + Math.cos(v.a) * d, v.y + Math.sin(v.a) * d]; };
-    const hexa = (v, grow) => { const [R, x, y] = at(v), q = R * grow; c.moveTo(x + Math.cos(v.a) * q, y + Math.sin(v.a) * q); for (let i = 1; i < 6; i++) c.lineTo(x + Math.cos(v.a + i * TAU / 6) * q, y + Math.sin(v.a + i * TAU / 6) * q); c.closePath(); };
-    c.lineCap = 'round'; c.strokeStyle = k; c.lineWidth = 0.028; c.beginPath(); for (const v of l) { const [, x, y] = at(v); c.moveTo(v.x, v.y); c.lineTo(x, y); } c.stroke();
-    c.fillStyle = k; c.beginPath(); for (const v of l) hexa(v, 1.3); c.fill();
-    c.fillStyle = col; c.beginPath(); for (const v of l) hexa(v, 1); c.fill();
+    if (!l.length) return; const c = this.c, col = TYPES.virus.col, k = shade(col, -0.72);
+    const L = l.map(v => { const R = virionR(v.s.p), u = Math.cos(v.a), s = Math.sin(v.a); return [v, R, u, s, v.x + u * R * 2.2, v.y + s * R * 2.2]; });
+    const hexa = grow => { for (const [v, R, , , x, y] of L) { const q = R * grow; c.moveTo(x + Math.cos(v.a) * q, y + Math.sin(v.a) * q); for (let i = 1; i < 6; i++) c.lineTo(x + Math.cos(v.a + i * TAU / 6) * q, y + Math.sin(v.a + i * TAU / 6) * q); c.closePath(); } };
+    c.lineCap = c.lineJoin = 'round'; c.strokeStyle = k; c.lineWidth = 0.045; c.beginPath();
+    for (const [v, R, u, s, x, y] of L) { c.moveTo(x, y); c.lineTo(v.x, v.y); for (const e of [-1, 1]) { c.moveTo(v.x, v.y); c.lineTo(v.x - (u * 0.6 + s * e * 0.9) * R, v.y - (s * 0.6 - u * e * 0.9) * R); } }
+    c.stroke(); c.strokeStyle = shade(col, 0.25); c.lineWidth = 0.02; c.beginPath(); for (const [v, , , , x, y] of L) { c.moveTo(v.x, v.y); c.lineTo(x, y); } c.stroke();
+    for (const [f, grow] of [[k, 1.3], [col, 1], [shade(col, 0.35), 0.5]]) { c.fillStyle = f; c.beginPath(); hexa(grow); c.fill(); }
   }
 
   puff(p) {
