@@ -1,8 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, heatDrive } from './chem.js';
+import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
+import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, drive, drawRate, cruise, cruiseCost, swimSpeed } from './cell.js';
+import { express, fit, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost, swimSpeed } from './cell.js';
 
 // Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow, swimming whenever it can, as wild cells do.
@@ -13,21 +14,25 @@ export function appraise(g, at) {
   let atp = -ph.keepUp - cruiseCost(ph, at);
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
   for (const e of order) {
-    const rx = e.rx; let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-    if (rx.E > 0) k *= drive(e.p, at.T, at.light);
+    const rx = e.rx, buy = e.E > 0 && !byLight(e.p); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
+    if (e.E > 0) k *= buy ? (e.wanted ? 1 : 0) : lit(rx, at.light, e.E);
     for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
     for (const [i, n] of rx.reL) supply[i] -= k * n;
     for (const [i, n] of rx.prL) supply[i] += k * n;
-    atp += k * rx.atp;
+    atp += k * (buy ? -e.price : e.atp);
   }
-  const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), ph.cost.glc / Math.max(0.01, supply[GLC]), ph.costATP / Math.max(0.004, atp));
+  // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
+  const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
+  const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
+  const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
   return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
 }
 
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
 
+// How far a reaction could go in this water, judged at its temperature, which a complex made here would be near
 const usable = (r, at) => {
-  let ok = r.E < 0 ? 1 : Math.max(at.light, heatDrive(at.T));
+  const E = energyAt(r, at.T); let ok = E < 0 ? 1 : Math.max(lit(r, at.light, E), BOUGHT);
   for (const [i] of r.reL) ok = Math.min(ok, at.c[i]);
   return ok;
 };
@@ -35,16 +40,16 @@ const usable = (r, at) => {
 function randomPart(rng, at, ring, type, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
-    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (q.E < 0 ? 1 : 0.8));
-    o.rx = r.key; if (r.E > 0) o.source = at.light > heatDrive(at.T) ? 'light' : 'heat';
+    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
+    o.rx = r.key; o.source = E > 0 ? (lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline
   }
   return makePart(type, o, rng);
 }
 
 function randomGenome(rng, at, ring) {
   const items = [], add = (t, rx, n = 1) => { const p = randomPart(rng, at, ring, t, rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = REACTIONS.filter(r => r.E < 0 && r.who && usable(r, at) > 0.05);
-  add('enzyme', power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, r.atp / r.norm)) : null, rng.int(1, 3));
+  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05);
+  add('enzyme', power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, rng.int(1, 3));
   if (at.light > 0.35 && rng() < 0.7) add('enzyme', RX[at.c[IX.h2s] > 0.15 ? 'co2+h2o+h2s>glc+so4' : 'co2+h2o>glc+o2'], 2);
   else if (rng() < 0.4) add('enzyme', at.c[IX.h2] > 0.12 ? RX['co2+h2>glc+h2o'] : null);
   if (rng() < 0.55) add('enzyme', RX[rng() < 0.6 || at.c[IX.h2] < 0.12 ? 'glc+nh3>aa+h2o' : 'co2+h2+nh3>aa+h2o']);

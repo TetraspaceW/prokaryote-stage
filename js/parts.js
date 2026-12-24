@@ -1,7 +1,7 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, REACTIONS, RX, formula, symbol, heatDrive } from './chem.js';
-import { BIOMES } from './biomes.js';
+import { CHEM, IX, NF, reactionsFor, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt } from './chem.js';
+import { BIOMES, lit } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
 export const TYPES = {
@@ -32,14 +32,14 @@ export const AGENTS = {
 
 const pct = v => Math.round(v * 100) / 100;
 const KNOWN_W = r => (r.who ? 7 : 0.35);
-const EARLY = REACTIONS.filter(r => !r.late);
+const EARLY = PAST_REACTIONS.filter(r => !r.late);
 
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
-// past: grow the web by the rules from before hydrogen was a resource, as older saves need.
+// past: grow the web by the rules from before hydrogen was a resource, as older saves need. rules: draw from the reactions those rules allowed, as webs grown by them do.
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
-// How far a reaction could go in one biome's water, and which biomes have water like this
-const runs = (r, b) => { let ok = r.E < 0 ? 1 : Math.max(b.light, heatDrive(b.T)); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+// How far a reaction could go in one biome's water, and which biomes have water like this. hot: as webs grown when heat drove complexes judged it
+const runs = (r, b, hot) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -70,21 +70,23 @@ export function makePart(type, o, rng) {
     let r = o.rx && RX[o.rx];
     if (!r) {
       const near = o.near || [];
-      r = rng.weighted(o.past ? EARLY : REACTIONS, q => {
+      r = rng.weighted(o.past ? EARLY : reactionsFor(o.rules), q => {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b), 0));
+        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.hot), 0));
         return w;
       });
     }
     p.rx = r.key;
     p.rate = pct(o.rate || rng.range(0.75, 1.25) * (0.55 + size * 0.42) * tier);
-    if (r.E > 0) p.source = o.source || (p.T > 62 ? 'heat' : rng() < 0.2 ? 'heat' : 'light');
+    // Paid with light, or else with ATP: where heat paid, in webs grown when it could, and in the dark of the vents.
+    if (o.source) p.source = o.source;
+    else if (r.E > 0) p.source = p.T > 62 || rng() < 0.2 ? (o.hot ? 'heat' : 'atp') : 'light';
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
     p.name = r.name;
   } else if (type === 'micro') {
-    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => ({ h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6 }[CHEM[i].id] || 0.5));
+    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => (CHEM[i].since > o.rules ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
   } else if (type === 'plasmid') {
@@ -98,6 +100,8 @@ export function makePart(type, o, rng) {
 }
 
 export const rxOf = p => RX[p.rx];
+// What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
+export const energyOf = p => energyAt(rxOf(p), p.T);
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
@@ -107,9 +111,11 @@ export function facts(p, html = false) {
   if (p.type === 'secretion') f.push(['Agent', AGENTS[p.agent].name], ['Potency', '×' + p.power.toFixed(2)]);
   if (p.type === 'attachment') f.push(['Reach', p.reach.toFixed(1) + ' µm'], ['Grip', p.grip.toFixed(2)]);
   if (p.type === 'enzyme') {
-    const r = rxOf(p);
+    const E = energyOf(p), at = ' at ' + p.T + ' °C';
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
-    f.push(r.E > 0 ? ['Needs', r.E.toFixed(2) + ' MJ/mol from ' + p.source] : ['Releases', (-r.E).toFixed(2) + ' MJ/mol (' + r.atp.toFixed(1) + ' ATP)']);
+    f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
+    const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
+    if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Carries', (p.cap * 0.055).toFixed(2) + ' Mbp of genes']);

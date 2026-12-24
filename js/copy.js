@@ -10,7 +10,7 @@ export const PLACES = {
   seep: 'Cold seep', // 8 °C, pH 7.8, dark. Methane and sulfate
   ice: 'Sea ice', // 4 °C, pH 8, bright. Oxygen and nitrate
   alkaline: 'Alkaline vents', // 58 °C, pH 8.8, dark. Hydrogen, methane, acetate, ammonia
-  smoker: 'Black smokers', // 78 °C, pH 4.6, dark. Sulfide; hot enough to drive heat enzymes
+  smoker: 'Black smokers', // 78 °C, pH 4.6, dark. Sulfide
   spring: 'Hot spring', // 56 °C, pH 7.6, bright
   acid: 'Acidic pool', // 38 °C, pH 2.9, half lit. Sulfate, some sulfide
   soda: 'Soda lake', // 30 °C, pH 10.2, bright. Carbon dioxide, ammonia

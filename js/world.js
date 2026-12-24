@@ -1,8 +1,8 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, HOLDS, heatDrive } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
+import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
@@ -176,7 +176,7 @@ export class World {
 
   // Diffusion and drift back to the baseline, for one compound
   diffuse(i, dt) {
-    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1), k0 = (i === GLC || i === AA ? 0.004 : gas ? 0.035 : 0.02) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
+    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1), k0 = (BLOCKS.has(i) ? 0.004 : gas ? 0.035 : 0.02) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
     for (let j = 0; j < GY; j++) {
       const r = j * GX, up = j ? -GX : 0, dn = j < GY - 1 ? GX : 0;
       G[r] = keep * F[r] + D * (F[r + up] + F[r + dn] + F[r] + F[r + 1]) + k0 * B[r];
@@ -321,7 +321,9 @@ export class World {
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
-    this.pour({ i: AA, x: c.x, y: c.y, r: 3.5 }, 6 + c.gAA + c.sp.ph.cost.aa * 0.35); this.pour({ i: GLC, x: c.x, y: c.y, r: 3.5 }, 4 + c.gGlc + c.sp.ph.cost.glc * 0.35);
+    const co = c.sp.ph.cost; // the membrane comes out as fatty acids
+    this.pour({ i: AA, x: c.x, y: c.y, r: 3.5 }, 6 + c.gAA + co.aa * 0.35); this.pour({ i: GLC, x: c.x, y: c.y, r: 3.5 }, 4 + c.gGlc + (co.glc - co.lipid) * 0.35);
+    this.pour({ i: FA, x: c.x, y: c.y, r: 3.5 }, co.lipid * 0.35 / GLC_PER_FA);
     this.spawnFlake(c.x, c.y, 'protein', c.sp.ph.cost.aa * 0.5); this.spawnFlake(c.x + 1, c.y + 0.6, 'sugar', 5 + c.sp.ph.cost.glc * 0.5);
     this.say('lyse', c.x, c.y, { hue: c.sp.hue, r: c.sp.ph.L });
   }
@@ -545,4 +547,4 @@ export class World {
     }
   }
 }
-export { heatDrive, dress };
+export { dress };

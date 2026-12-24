@@ -61,7 +61,7 @@ export class Editor {
   }
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
   works(p) { return works(p, this.water().at); }
-  lacks(p) { const { at } = this.water(), d = driven(p) ? drive(p, at.T, at.light) : 1; return d < 0.6 && d < fit(p, at.T, at.pH) ? (p.source === 'heat' ? ', needs hotter water' : ', too dark') : ''; } // when that is what holds it back most
+  lacks(p) { const { at } = this.water(), d = driven(p) ? drive(p, at.light) : 1; return d < 0.6 && d < fit(p, at.T, at.pH) ? ', too dark' : ''; } // when that is what holds it back most
   choose(s) { this.plan = s && s !== this.m.world.land.regionAt(this.m.world.player.x, this.m.world.player.y) ? s : null; this.base = null; this.touch(); this.panel(); this.drawMap(); }
   stats() {
     const m = this.m;
