@@ -3,7 +3,7 @@ import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
 import { AGENTS, TYPES } from './parts.js';
 
-import { bodySprite, draftSprite, drawTails, shade, hsl, virionR } from './draw.js';
+import { bodySprite, draftSprite, drawTails, shade, hsl, virionR, drawVirion } from './draw.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
@@ -74,6 +74,17 @@ export class Scene {
     c.restore();
   }
 
+  // The viruses an infected cell has built so far, each where it was put together, and the one under way faint
+  brood(q, sh, p) {
+    const n = Math.min(30, q.n), c = this.c, g = Rng(q.seed || (q.seed = 1 + Math.floor(Math.random() * 1e9))), h = sh.l / 2, r = sh.r * 0.72; if (n <= 0) return;
+    c.save(); c.scale(p, p);
+    for (let i = 0; i < Math.ceil(n); i++) {
+      let x = 0, y = 0; for (let t = 0; t < 12; t++) { x = (g() * 2 - 1) * (h + r); y = (g() * 2 - 1) * r; if (Math.hypot(Math.max(0, Math.abs(x) - h), y) < r) break; }
+      c.save(); c.globalAlpha = Math.min(1, n - i) * 0.9; c.translate(x, y); c.rotate(g() * TAU); drawVirion(c, q.s.p); c.restore();
+    }
+    c.restore();
+  }
+
   // Every virus in sight at once: a tail from where it touches, a shell beyond. Far too many to draw one at a time
   virions(l) {
     if (!l.length) return; const c = this.c, col = TYPES.virus.col, k = shade(col, -0.72), at = v => { const R = virionR(v.s.p), d = R * 2.2; return [R, v.x + Math.cos(v.a) * d, v.y + Math.sin(v.a) * d]; };
@@ -103,6 +114,7 @@ export class Scene {
     if (q.sunk) c.globalAlpha = 1 - q.sunk * 0.6;
     c.save(); c.scale(p, p); drawTails(c, s, q.phase, q.thrust || 0); c.restore();
     const iw = s.cv.width / s.res * p, ih = s.cv.height / s.res * p; c.drawImage(s.cv, -iw / 2, -ih / 2, iw, ih);
+    if (q.load) this.brood(q.load, s.sh, p);
     if (o.mark && (me || q.sp.id === 'draft')) for (const t of s.spots) if (o.mark.has(t.i)) { // the complexes behind the chosen reaction
       c.beginPath(); c.arc(t.q.x * p, t.q.y * p, (t.w / 2 + 0.07) * p, 0, TAU); for (const [cl, lw] of [['#0b2630', 0.11], ['#ffe26b', 0.055]]) { c.strokeStyle = cl; c.lineWidth = lw * clamp(p, 36, 80); c.stroke(); }
     }
