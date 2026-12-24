@@ -8,24 +8,34 @@ import { express, fit, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost
 // Rough steady-state fitness of a genome in its home water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow, swimming whenever it can, as wild cells do.
 export function appraise(g, at) {
-  const ph = express(g), v = cruise(ph, at);
-  const supply = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
-  const spare = supply[GLC] * 0.35; // glucose held back for building
-  let atp = -ph.keepUp - cruiseCost(ph, at);
+  const ph = express(g), v = cruise(ph, at), swim = cruiseCost(ph, at), bonus = 1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0);
+  const drawn = Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v) * (CHEM[i].gas ? 0.6 : 1));
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
-  for (const e of order) {
-    const rx = e.rx, buy = e.E > 0 && !byLight(e.p); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-    if (e.E > 0) k *= buy ? (e.wanted ? 1 : 0) : lit(rx, at.light, e.E);
-    for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
-    for (const [i, n] of rx.reL) supply[i] -= k * n;
-    for (const [i, n] of rx.prL) supply[i] += k * n;
-    atp += k * (buy ? -e.price : e.atp);
-  }
-  // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
-  const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
-  const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
-  const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
-  return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(swimSpeed(ph, at), 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
+  const buys = e => e.E > 0 && !byLight(e.p);
+  // The steady state with the complexes paid with ATP at pace f of their best
+  const run = f => {
+    const supply = drawn.slice(), spare = supply[GLC] * 0.35; // glucose held back for building
+    let atp = -ph.keepUp - swim;
+    for (const e of order) {
+      const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
+      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : lit(rx, at.light, e.E);
+      for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
+      for (const [i, n] of rx.reL) supply[i] -= k * n;
+      for (const [i, n] of rx.prL) supply[i] += k * n;
+      atp += k * (buy ? -e.price : e.atp);
+    }
+    // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
+    const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
+    const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
+    const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
+    return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * bonus, atp, t, ph };
+  };
+  // Complexes paid with ATP spend only what the cell has left once it has grown (live), so they settle where what they make and the
+  // ATP the cell builds with run out together: the pace at which it copies itself soonest. Run flat out regardless, they once sank
+  // any cell that could not afford them, and wild species all but never kept one.
+  let best = run(0);
+  if (ph.enz.some(e => buys(e) && e.wanted)) for (let k = 1; k <= 8; k++) { const r = run(k / 8); if (r.score > best.score) best = r; }
+  return best;
 }
 
 const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
