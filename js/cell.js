@@ -182,6 +182,9 @@ export function express(g) {
     lipid: 0.5 * SA, // the membrane: counted in glucose, but fatty acid pays for it when the cell has some
   };
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
+  // Free fatty acids are detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
+  // only when it can burn them. A complex that works on them, or a lipid body to keep them in, lets it hold more.
+  if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === FA))) ph.caps[FA] = ph.M[FA] + ph.cost.lipid / GLC_PER_FA;
   ph.costATP = 0.55 * (ph.cost.aa + ph.cost.glc);
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;

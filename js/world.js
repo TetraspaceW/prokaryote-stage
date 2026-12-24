@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, FA, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK } from './biomes.js';
@@ -174,9 +174,10 @@ export class World {
   }
   spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
 
-  // Diffusion and drift back to the baseline, for one compound
+  // Diffusion and drift back to the baseline, for one compound. Glucose and amino acids drift slowly, since patches well up to keep
+  // them standing (upwell); fatty acids have none, so they come back as fast as the rest.
   diffuse(i, dt) {
-    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1), k0 = (BLOCKS.has(i) ? 0.004 : gas ? 0.035 : 0.02) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
+    const F = this.F[i], B = this.B[i], G = this.tmp, gas = CHEM[i].gas, D = 0.16 * dt * (gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1), k0 = (i === GLC || i === AA ? 0.004 : gas ? 0.035 : 0.02) * dt, keep = 1 - 4 * D - k0, X = GX - 1;
     for (let j = 0; j < GY; j++) {
       const r = j * GX, up = j ? -GX : 0, dn = j < GY - 1 ? GX : 0;
       G[r] = keep * F[r] + D * (F[r + up] + F[r + dn] + F[r] + F[r + 1]) + k0 * B[r];
