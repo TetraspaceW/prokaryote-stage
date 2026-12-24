@@ -1,6 +1,6 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World, biota } from './world.js';
-import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost } from './parts.js';
+import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
 import { dress, setNextId } from './species.js';
@@ -8,6 +8,7 @@ import { IX } from './chem.js';
 import { BIOME, REGION } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
+export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
 const RULES = 15; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be. 3 to 8 were only tried out on the way to 9
 const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
 const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 had regions closer together
@@ -58,6 +59,8 @@ export class Game {
   get ring() { return Math.max(0, ...Object.keys(this.web.unlocked).map(k => this.web.tile(k).ring)); }
   get unlockedCount() { return Object.keys(this.web.unlocked).length - this.startTiles; }
   get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
+  // Losing the wall, or growing the first one, can be done from the start; the other walls once the wall is open
+  canWall(t) { return t === 'bare' || t === FIRST_WALL || (this.wallOpen && !!WALLS[t]); }
   get kin() { return this.world.cells.concat(this.world.away).filter(c => c.sp === this.sp && !c.dead); }
 
   // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
@@ -112,11 +115,15 @@ export class Game {
     this.mark(); this.pay(fresh ? -placeCost(it.p) : REMOVE_COST); this.g.items.splice(i, 1);
     this.placedNow = new Set([...this.placedNow].filter(k => k !== i).map(k => (k > i ? k - 1 : k))); return true;
   }
-  setWall(nm) {
+  setWall(nm) { // thickness: a bare membrane has none to change
+    if (isBare(this.g.wall)) return false;
     nm = Math.max(WALL_MIN, Math.min(WALL_MAX, nm)); const d = Math.abs(nm - this.g.wall.nm), c = Math.ceil(d / 2);
     if (!d || c > this.mp) return false; this.pay(c); this.g.wall.nm = nm; return true;
   }
-  setWallType(t) { if (!this.wallOpen || t === this.g.wall.type || this.mp < WALL_SWITCH || !WALLS[t]) return false; this.mark(); this.pay(WALL_SWITCH); this.g.wall.type = t; return true; }
+  setWallType(t) { // every change costs the same, to or from a bare membrane too. A new wall starts as thin as a wall can be
+    if (t === this.g.wall.type || this.mp < WALL_SWITCH || !this.canWall(t)) return false;
+    this.mark(); this.pay(WALL_SWITCH); this.g.wall = t === 'bare' ? { ...BARE_WALL } : { type: t, nm: isBare(this.g.wall) ? WALL_MIN : this.g.wall.nm }; return true;
+  }
   setExtra(v) { v = Math.max(0, Math.min(SPARE_MAX, v)); const d = v - (this.g.extra || 0), c = 4 * Math.abs(d); if (!d || c > this.mp) return false; this.pay(c); this.g.extra = v; return true; } // spare genome copies, in quarters of what the cell needs
   nucMin() { return nucleoidMin(this.g); }
 

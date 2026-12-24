@@ -22,6 +22,12 @@ export const WALLS = {
   glycoprotein: { name: 'Glycoprotein', aa: 0.88, glc: 0.12, col: '#d59ac0', dark: '#94557d', by: 'protease', note: 'Mostly amino acids. Cut by protease.' },
 };
 export const WALL_MAX = 80, WALL_MIN = 4;
+// No wall at all, only the membrane: type 'bare' and 0 nm, so there is nothing to copy, nothing in the way of food, toxins or viruses,
+// and nothing for wall enzymes to cut. The membrane's own colours, for the septum.
+export const BARE = { name: 'Bare membrane', aa: 0, glc: 0, col: '#f3e3b0', dark: '#b5a06a', note: 'Nothing to copy, and feeds fastest, but toxins and viruses get straight through. Wall enzymes find nothing to cut.' };
+export const BARE_WALL = { type: 'bare', nm: 0 };
+export const isBare = w => w.type === 'bare';
+export const wallOf = w => WALLS[w.type] || BARE;
 
 export const AGENTS = {
   bacteriocin: { name: 'Bacteriocin', noun: 'toxin', col: '#ff5d8f', does: 'Punches holes in any membrane. Thick walls blunt it.', cost: { aa: 1.2, atp: 2.5 } },
@@ -140,7 +146,7 @@ const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, s
 export const STARTS = [
   {
     id: 'acetogen', ...START_TEXT.protobiont, tag: 'Carried over from the last stage', biome: 'alkaline',
-    hue: 172, mp: 0, wall: { type: 'peptidoglycan', nm: 6 },
+    hue: 172, mp: 0, wall: { ...BARE_WALL },
     parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
   {

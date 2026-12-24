@@ -2,7 +2,7 @@
 import { TAU, clamp } from './util.js';
 import { CHEM } from './chem.js';
 import { REGION, richIn, shifted, sunlit } from './biomes.js';
-import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost, socketName } from './parts.js';
+import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName } from './parts.js';
 import { infects } from './virus.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited } from './cell.js';
@@ -91,8 +91,8 @@ export class Editor {
         h += `<h3>${CATS[cat]}</h3>` + (l.length ? `<div class="parts">${l.map(p => this.partRow(p, this.sel === p)).join('')}</div>` : `<p class="note">None unlocked yet. Look on the complex web.</p>`);
       }
       if (!first) h += doing;
-      const w = m.g.wall, left = WALL_OPENS - m.unlockedCount;
-      h += `<h3>Cell wall</h3><div class="stepper"><button data-act="thin" aria-label="Thinner wall">−</button><b>${w.nm} nm</b><button data-act="thick" aria-label="Thicker wall">+</button></div><p class="note" style="margin-top:8px">1 point per 2 nm. Thicker survives more, but feeds slower and costs more to copy.</p><div class="walls">${Object.entries(WALLS).map(([k, q]) => `<button data-wall="${k}" aria-pressed="${w.type === k}" ${w.type !== k && !m.wallOpen ? 'disabled' : ''}><b>${q.name}${w.type === k ? '' : ` (${WALL_SWITCH} points)`}</b><span>${q.note}</span></button>`).join('')}</div>${m.wallOpen ? '' : `<p class="note" style="margin-top:8px">Unlock ${left} more ${left === 1 ? 'tile' : 'tiles'} to specialize the wall.</p>`}`;
+      const w = m.g.wall, left = WALL_OPENS - m.unlockedCount, kinds = [['bare', BARE], ...Object.entries(WALLS)];
+      h += `<h3>Cell wall</h3>${isBare(w) ? '' : `<div class="stepper"><button data-act="thin" aria-label="Thinner wall">−</button><b>${w.nm} nm</b><button data-act="thick" aria-label="Thicker wall">+</button></div><p class="note" style="margin-top:8px">1 point per 2 nm. Thicker survives more, but feeds slower and costs more to copy.</p>`}<div class="walls">${kinds.map(([k, q]) => `<button data-wall="${k}" aria-pressed="${w.type === k}" ${w.type !== k && !m.canWall(k) ? 'disabled' : ''}><b>${q.name}${w.type === k ? '' : ` (${WALL_SWITCH} points)`}</b><span>${q.note}</span></button>`).join('')}</div>${m.wallOpen ? '' : `<p class="note" style="margin-top:8px">Unlock ${left} more ${left === 1 ? 'tile' : 'tiles'} to specialize the wall.</p>`}`;
       const ph = this.sp.ph, cx = complexity(m.g), pr = plasmidRoom(m.g), sp = (m.g.extra || 0) * 25, n = v => (v < 9.95 ? v.toFixed(1) : Math.round(v));
       h += `<h3>Nucleoid</h3><dl class="facts"><dt>Genome</dt><dd>${mbp(ph.genome)}</dd><dt>On plasmids</dt><dd>${mbp(Math.min(pr, cx))}</dd><dt>Copies</dt><dd>${n(ph.need)} to supply the cell${sp ? `, ${n(ph.copies - ph.need)} spare` : ''}</dd><dt>All its DNA</dt><dd>${mbp(ph.dna)}</dd></dl><div class="stepper"><button data-act="dnaless" aria-label="Fewer spare genome copies">−</button><b>${sp ? sp + '% spare' : 'No spare copies'}</b><button data-act="dnamore" aria-label="More spare genome copies">+</button></div><p class="note" style="margin-top:8px">Each kind of complex puts its genes in the genome once, however many of it you make. A cell needs a copy for every ${SUPPLY} µm³. Each copy is a nucleoid that takes room, and all are built again at every division, so variety costs most in a big cell. Spare copies speed up every enzyme; 4 points a step.</p>`;
     } else if (this.tab === 'web') h = this.tilePanel(); else h = this.mapPanel();
@@ -142,7 +142,7 @@ export class Editor {
   mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
     const eats = s => { const p = s.g.items.find(i => i.p.type === 'enzyme'); return p ? p.p.name : 'No enzymes'; };
-    const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && i.p.agent !== 'slime'); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${WALLS[s.g.wall.type].name} wall, ${s.g.wall.nm} nm.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
+    const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && i.p.agent !== 'slime'); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${isBare(s.g.wall) ? BARE.name : `${wallOf(s.g.wall).name} wall, ${s.g.wall.nm} nm`}.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
     const at = W.player ? W.land.regionAt(W.player.x, W.player.y).b.id : null, life = at && W.life.get(at), seen = new Map();
     for (const v of W.virions) seen.set(v.s, (seen.get(v.s) || 0) + 1); for (const c of W.cells) if (c.load) seen.set(c.load.s, (seen.get(c.load.s) || 0) + 1);
     const vir = life ? life.strains.filter(s => seen.get(s)).sort((a, b) => seen.get(b) - seen.get(a)).slice(0, 6) : [];
@@ -164,7 +164,7 @@ export class Editor {
   }
   removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.pick = -1; this.touch(); this.panel(); }
   burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per run of clicks
-  wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
+  wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (isBare(m.g.wall) || nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
   dna(d) { const m = this.m, v = clamp((m.g.extra || 0) + d, 0, SPARE_MAX); if (v === (m.g.extra || 0) || m.mp < 4) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
   soon() { clearTimeout(this.pt); this.pt = setTimeout(() => this.app.mode === 'editor' && this.panel(), 60); }
   unlock(id) {
