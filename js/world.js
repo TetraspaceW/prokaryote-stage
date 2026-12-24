@@ -5,7 +5,7 @@ import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
 import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, brownian, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
-import { Land, CHUNK, REGION } from './biomes.js';
+import { Land, CHUNK } from './biomes.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -241,7 +241,8 @@ export class World {
     this.species = this.species.filter(s => s.kin).concat(...Object.keys(share).map(k => this.life.get(k).list));
   }
   settlers(k) { const [i, j] = k.split(',').map(Number), site = this.land.site(i, j), r = Rng(hashStr(this.seed + '/life/' + k)); return { ring: this.ring, list: Array.from({ length: KINDS }, () => this.newKind(r, site)) }; }
-  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * REGION * 0.25, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.homeWater(x, y), this.ring, { k: site.key, x, y }); }
+  // Each species' home is well inside its region's pure middle
+  newKind(r, site) { const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d; return newSpecies(r, this.homeWater(x, y), this.ring, { k: site.key, x, y }); }
   catchUp(l) { // they went on evolving while nobody looked
     for (let n = Math.min(4, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) mutate(s, this.rng, this.homeWater(s.home.x, s.home.y), this.ring);
     l.ring = this.ring; return l;

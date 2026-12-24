@@ -4,10 +4,12 @@ import { Rng, clamp, lerp, hashStr } from './util.js';
 import { CHEM, IX, NF, RX, heatDrive } from './chem.js';
 import { PLACES } from './copy.js';
 
-// Micrometres between the middles of neighbouring regions: about as far as a cell with one flagellum gets in a generation
+// Micrometres between the middles of neighbouring regions: a little further than a cell with one flagellum gets in a generation
 // (11 um/s for a minute and a half) if it does nothing but swim straight. One that stops to feed stays where it was born.
-export const REGION = 1000;
-const EDGE = REGION * 0.065, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, how irregular they are, and how many share a climate
+// EDGE is how gradually one region's water gives way to the next. Regions sit far enough apart that the middle of each, where at
+// least 95% of the water is its own, is as big as when they were 1000 um apart and gave way over 65 um.
+export const REGION = 1240;
+const EDGE = 130, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, how irregular they are, and how many share a climate
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
