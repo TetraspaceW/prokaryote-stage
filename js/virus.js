@@ -1,23 +1,31 @@
 // Viruses. To this game a virus is a macromolecular complex like any other, with a size, a cost and water it likes, that
-// happens to be outside a cell. It fits one kind of complex on a cell's surface, and a cell without that is safe from it.
+// happens to be outside a cell. It fits one complex on a cell's surface: one kind, and of that kind only the version one
+// lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp } from './util.js';
 import { fit, brownian, AA, GLC } from './cell.js';
 import { makePart, socket } from './parts.js';
 
-const HALFLIFE = 40; // seconds a loose virus lasts in water it likes, before it falls apart
+// How long a loose virus lasts. Out of sunlight, in water it likes, about one generation of the cells it fits, the short end of
+// what is seen at sea, where viruses lose 1 to 3% of their infectivity an hour and their hosts divide about once a day.
+// Sunlight breaks them up some 25 times as fast, but its ultraviolet is gone within the top few metres, so this goes as light cubed
+const HALFLIFE = 200, SUN = 24;
 const DOCKING = 1.5; // seconds from touching a cell to being inside
-const STRAINS = 3, SOWN = 25, DRIFTERS = 0.5; // kinds in a biome to begin with, how many of each a window holds, and the chance that a new kind drifts in each generation
+const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, how many of a new kind a window holds when it turns up, and new kinds each generation.
+// A new kind starts as a few: it spreads only where enough cells it fits live close together
 const DRIFT = 0.04; // the chance that a burst is of a changed kind
 const costOf = p => ({ aa: 2.2 * p.size, glc: 0.35 * p.size }); // as for complexes in a cell: see express
 
-const sockets = g => [...new Set(g.items.map(i => socket(i.p)).filter(Boolean))];
-export const infects = (p, g) => g.items.some(i => socket(i.p) === p.on);
+const outer = g => g.items.filter(i => socket(i.p));
+const fits = (p, q) => socket(q) === p.on && (p.fit === undefined || q.seed === p.fit); // viruses from old saves know only the kind
+export const infects = (p, g) => g.items.some(i => fits(p, i.p));
 const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a thick wall is hard to get through
 
 // A kind of virus made for a species, or one changed a little
-const kindFor = (r, g, at, ring) => makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: r.pick(sockets(g)) }, r);
-const changed = (r, p, g) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), on: r() < 0.5 ? r.pick(sockets(g)) : p.on }, r);
+const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: socket(q), fit: q.seed }, r); };
+// A changed kind now and then fits the same kind of complex in another lineage, or another complex of the cell it came out of
+const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g)).p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
+const changed = (r, p, g, list) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...retarget(r, p, g, list) }, r);
 
 const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU });
 const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
@@ -67,7 +75,7 @@ export function replicate(c, env, dt) {
 export function release(w, c) {
   const left = bodyLeft(c), q = c.load; if (!q) return left;
   const n = Math.floor(q.n), one = costOf(q.s.p); let s = q.s;
-  if (n && c.why === 'burst by a virus' && w.rng() < DRIFT) { s = { p: changed(w.rng, s.p, c.sp.g), k: s.k, pop: 0 }; const l = w.life.get(s.k); if (l) l.strains.push(s); else s = q.s; if (s !== q.s) { const d = costOf(s.p); left.aa += n * (one.aa - d.aa); left.glc += n * (one.glc - d.glc); } }
+  if (n && c.why === 'burst by a virus' && w.rng() < DRIFT) { const l = w.life.get(s.k); s = { p: changed(w.rng, s.p, c.sp.g, l ? l.list : []), k: s.k, pop: 0 }; if (l) l.strains.push(s); else s = q.s; if (s !== q.s) { const d = costOf(s.p); left.aa += n * (one.aa - d.aa); left.glc += n * (one.glc - d.glc); } }
   for (let i = 0; i < n; i++) { const a = w.rng() * TAU, d = w.rng() * 0.6 + 0.2; add(w, s, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d); }
   left.aa += (q.n - n) * one.aa; left.glc += (q.n - n) * one.glc; c.load = null;
   return left;
@@ -94,7 +102,7 @@ export function stepViruses(w, dt) {
       }
     }
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
-    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); if (Math.random() < 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)))) { crumble(v); continue; } v.lag = 0; }
+    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); if (Math.random() < 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3))) { crumble(v); continue; } v.lag = 0; }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.D * Math.sqrt(dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
     // the water goes on past the window: as many drift in as drift out
     if (!w.inside(v.x, v.y)) { v.x = X + ((v.x - X) % W + W) % W; v.y = Y + ((v.y - Y) % H + H) % H; if (w.land.regionAt(v.x, v.y).b.id !== v.s.k) continue; }

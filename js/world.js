@@ -53,7 +53,7 @@ export class World {
     this.land = new Land(seed, home);
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
-    this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.P = Array.from({ length: NF }, grid); this.tmp = grid(); // P: the part of B that chimneys pour out
+    this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid();
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
@@ -105,12 +105,12 @@ export class World {
   // Move every grid by whole squares and work out the squares that were not there before
   slide(di, dj) {
     const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
-    for (const l of [this.F, this.B, this.P]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
+    for (const l of [this.F, this.B]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
     for (const k of ['Tg', 'Pg', 'Lg', 'Sg']) this[k] = move(this[k]);
     for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
       if (i + di >= 0 && i + di < GX && j + dj >= 0 && j + dj < GY) { i = Math.min(GX, GX - di) - 1; continue; } // this whole run came along
       const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
-      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; for (let q = 0; q < NF; q++) { this.F[q][k] = this.B[q][k] = o.c[q]; this.P[q][k] = o.v[q]; }
+      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
     }
   }
   layRocks() {
@@ -222,17 +222,17 @@ export class World {
   // Compounds take turns, so every step does a little instead of every fifth of a second doing it all
   // Life changes its water for good. What the open water gives to the cells, or takes up from them, comes out of or goes into
   // the water of the whole biome, which is only slowly made new: food can run out, and waste, such as oxygen, can build up.
-  // Chimneys are fed from the rock below: what cells take from their outflow does not drain the rest of the biome.
+  // Chimneys keep their biome's water topped up with whatever cells leave uneaten, so what is eaten at a chimney never gets
+  // out into the rest of the field: crowd the chimneys and the water between them goes lean.
   weather(dt) {
     for (let i = 0; i < NF; i++) {
-      const F = this.F[i], B = this.B[i], P = this.P[i]; let s = 0, n = 0; // what chimneys give comes from below, not out of the biome's water
-      for (let k = i; k < F.length; k += 7) { const d = B[k] - F[k]; s += d > 0 ? Math.max(0, d - P[k]) : d; n++; }
+      const F = this.F[i], B = this.B[i]; let s = 0, n = 0; for (let k = i; k < F.length; k += 7) { s += B[k] - F[k]; n++; }
       const food = BLOCKS.has(i), out = (food ? Math.max(0, s) : s) / n * mixing(i) * dt; // food that nobody eats is lost
       for (const k in this.share) { const c = this.land.chem[k]; c[i] = clamp(c[i] - out * this.share[k] / DEPTH + (BIOME[k].c[i] - c[i]) * dt / RENEWAL, 0, 1.2); }
     }
     for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY);
   }
-  rest(j) { for (let i = 0; i < GX; i++) { const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) { this.B[q][j * GX + i] = o.c[q]; this.P[q][j * GX + i] = o.v[q]; } } }
+  rest(j) { for (let i = 0; i < GX; i++) { const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][j * GX + i] = o.c[q]; } }
   // Water of these make-ups, as saved
   restore(chem) {
     for (const k in chem) if (k in BIOME) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });

@@ -95,7 +95,7 @@ export function makePart(type, o, rng) {
     p.mp = Math.round(rng.range(6, 9) * (0.6 + size * 0.35) * tier);
     p.name = 'Plasmid';
   } else if (type === 'virus') {
-    p.on = o.on; p.hold = Math.round(o.hold || rng.range(25, 55)); // what it fits, and the seconds it stays inside
+    p.on = o.on; p.fit = o.fit; p.hold = Math.round(o.hold || rng.range(25, 55)); // the kind of complex it fits, whose version of it, and the seconds it stays inside
     p.name = 'Virus';
   }
   const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, virus: 0.4, phago: 6 }[type];
@@ -106,7 +106,7 @@ export function makePart(type, o, rng) {
 export const rxOf = p => RX[p.rx];
 // What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
 export const energyOf = p => energyAt(rxOf(p), p.T);
-// Which surface complex this is to a virus: they fit one kind each. And what to call that
+// Which surface complex this is to a virus. A virus fits one kind, and of that only one lineage's version, by its seed. And what to call that
 export const socket = p => p.type === 'enzyme' ? p.rx : p.type === 'movement' || p.type === 'attachment' ? p.kind : p.type === 'secretion' ? p.agent : null;
 export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name + ' secretor' : k[0].toUpperCase() + k.slice(1);
 export const placeCost = p => Math.round(5 + p.size * 4);
