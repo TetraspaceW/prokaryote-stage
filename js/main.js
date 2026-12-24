@@ -152,14 +152,14 @@ function metab(p, T, pH) {
   put($('mNet'), $('metab').classList.contains('full') ? 'ATP/s' : signed(l.net) + (innerWidth < 640 ? '' : ' ATP/s')); put($('mKeep'), signed(l.keep)); put($('mSwim'), signed(l.swim)); put($('mCopy'), signed(l.copy)); put($('mBal'), signed(l.net));
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
-// Which way a store is going: up or down on the whole, or both at once when what comes in is used about as fast as it arrives, as a
-// small cell's fatty acids are, so that something shows even when the level holds still. A flow counts from a hundredth of the
-// store a second, up to 0.04: one fatty acid goes as far as four glucose, and a cell may hold well under one.
+// Which way a store is going: up when more comes in than goes out by a fifth, down when more goes out by a fifth, and both at once
+// when it is used about as fast as it arrives, as a small cell's fatty acids are, so that something shows even when the level holds
+// still. A flow counts from a hundredth of the store a second, up to 0.04: one fatty acid goes as far as four glucose, and a cell may
+// hold well under one.
 const ARROWS = { up: '▲', dn: '▼', both: '<span>▲</span><span>▼</span>', '': '' };
 function trend(p, i, cap) {
-  const tiny = Math.min(0.04, 0.01 * cap), n = p.net[i], a = p.came[i], b = p.went[i];
-  if (a > tiny && b > tiny && Math.abs(n) < Math.max(tiny, 0.2 * Math.max(a, b))) return 'both';
-  return n > tiny ? 'up' : n < -tiny ? 'dn' : '';
+  const tiny = Math.min(0.04, 0.01 * cap), a = p.came[i], b = p.went[i];
+  return a <= tiny && b <= tiny ? '' : a > 1.2 * b ? 'up' : b > 1.2 * a ? 'dn' : 'both';
 }
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
