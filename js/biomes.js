@@ -67,7 +67,7 @@ export class Land {
   constructor(seed, home) {
     this.seed = seed; this.sites = new Map(); this.marks = new Map(); this.di = this.dj = 0;
     this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.c.slice()])); // the water of each biome as life has made it
-    this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF) };
+    this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF), v: new Float64Array(NF) }; // v: the part of c that chimneys give
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);
   }
@@ -127,7 +127,7 @@ export class Land {
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
-    this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
+    this.blend(x, y); const o = this.out, c = o.c, g = o.v; o.T = o.pH = o.light = o.silt = 0; c.fill(0); g.fill(0);
     for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i]; }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const n = 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2), m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
@@ -136,9 +136,9 @@ export class Land {
     if (vents) for (const v of vents) {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
       o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
-      if (v.k === 'alk') { c[IX.h2] += 0.5 * far; c[IX.ch4] += 0.18 * far; c[IX.nh3] += 0.08 * far; } else { c[IX.h2s] += 0.3 * far; c[IX.co2] += 0.12 * far; c[IX.h2] += 0.08 * far; }
+      if (v.k === 'alk') { g[IX.h2] += 0.5 * far; g[IX.ch4] += 0.18 * far; g[IX.nh3] += 0.08 * far; } else { g[IX.h2s] += 0.3 * far; g[IX.co2] += 0.12 * far; g[IX.h2] += 0.08 * far; }
     }
-    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
+    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) { c[i] = clamp(c[i] + g[i], 0, 1.2); g[i] = Math.min(g[i], c[i]); }
     return o;
   }
   // A square of scenery: rocks, and in vent fields sometimes a chimney standing on a heap of rubble

@@ -93,9 +93,9 @@ export function stepViruses(w, dt) {
         v.c = null;
       }
     }
-    const T = w.T(v.x, v.y), good = fit(p, T, w.pH(v.x, v.y)); // water it dislikes breaks it up, as it would any complex
-    if (Math.random() < 1 - Math.pow(0.5, dt / HALFLIFE * (1 + 6 * (1 - good)))) { crumble(v); continue; }
-    const [u, q] = w.flow(v.x, v.y), k = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size) * dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
+    v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
+    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); if (Math.random() < 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)))) { crumble(v); continue; } v.lag = 0; }
+    const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.D * Math.sqrt(dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
     // the water goes on past the window: as many drift in as drift out
     if (!w.inside(v.x, v.y)) { v.x = X + ((v.x - X) % W + W) % W; v.y = Y + ((v.y - Y) % H + H) % H; if (w.land.regionAt(v.x, v.y).b.id !== v.s.k) continue; }
     for (const s of w.solidsNear(v.x, v.y)) { const dx = v.x - s.x, dy = v.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { v.x = s.x + dx / d * s.r; v.y = s.y + dy / d * s.r; } }
