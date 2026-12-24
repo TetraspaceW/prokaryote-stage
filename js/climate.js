@@ -11,14 +11,15 @@
 //   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws.
 // Geology keeps its own clock (GEO): a second of play is a quarter of a million years, so that a game starting in the late
 // Archean reaches the Great Oxygenation about when Earth did, 2.4 billion years ago.
-// The game starts each era at 15 °C, which its biomes' warmth (biomes.js) stands for, with the CO2 the faint Sun needs for that;
+// The game starts each era at 10 °C, with ice on the polar seas, which its sea-ice biome (biomes.js) stands for, as the glacial
+// deposits of 2.9 billion years ago (the Pongola glaciation) show the Archean could have; and with the CO2 the faint Sun needs for that;
 // what changes after that is what each biome feels (at).
 import { clamp } from './util.js';
 import { BIOMES } from './biomes.js';
 
 export const GEO = { myr: 0.25, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
 export const luminosity = ago => 1 / (1 + 0.4 * ago / 4570); // the Sun's brightness, of today's (Gough 1981)
-const S0 = 1361, START = 288.15; // sunlight today, W m-2; how warm each era starts out, K
+const S0 = 1361, START = 283.15; // sunlight today, W m-2; how warm each era starts out, K
 
 // Infrared to space for a surface temperature T (K) under pCO2 p (bar), with water vapour, from Williams & Kasting (1997, eq. A18).
 const WK = [9.468980, -7.714727e-5, -2.794778, -3.244753e-3, -3.547406e-4, 2.212108e-2, 2.229142e-3, 3.088497e-5, -2.789815e-5, -3.442973e-3,
@@ -100,7 +101,7 @@ const FEEL = {
 // What methane there is at each era's start without life: about 10 ppm from impacts and rock before oxygen (Kasting 2005), 1 ppm after
 export const BACKGROUND = { archean: 1e-5, oxic: 1e-6 };
 
-// Each era's starting climate: the CO2 that warms the Sun of then to 15 °C, worked out once
+// Each era's starting climate: the CO2 that warms the Sun of then to 10 °C, worked out once
 const REFS = {};
 function reference(era) {
   if (REFS[era]) return REFS[era];

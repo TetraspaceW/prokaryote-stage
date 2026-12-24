@@ -141,7 +141,7 @@ export class Planet {
     if (this.red < GONE) tell('rusted');
     if (this.air[O2] > OXIC) tell('oxic');
     const c = this.climate, k = this.chill || { edge: c.edge, ice: c.ice }; this.chill = null; // ice can come and go, and so be told of again
-    if (k.ice > 0.97) tell('snowball'); else if (k.edge < 60) tell('ice');
+    if (k.ice > 0.97) tell('snowball'); else if (k.edge < 60 && !this.told.snowball) tell('ice'); // not as a snowball thaws
     if (this.told.snowball && c.ice < 0.3) { tell('thaw'); delete this.told.snowball; }
     if (this.told.ice && c.edge > 72) delete this.told.ice;
     for (const [k, l] of w.life) {
