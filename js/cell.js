@@ -180,11 +180,11 @@ export function express(g) {
     lipid: 0.5 * SA, // the membrane: counted in glucose, but fatty acid pays for it when the cell has some
   };
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
-  ph.costATP = 0.55 * (ph.cost.aa + ph.cost.glc);
+  ph.costATP = COPY_ATP * (ph.cost.aa + ph.cost.glc);
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
   ph.hpMax = 34 + 7 * V + 0.75 * nm;
-  ph.keepUp = 0.08 + 0.018 * ph.mass; // maintenance, ATP/s
+  ph.keepUp = 0.0145 + 0.0033 * ph.mass; // maintenance, ATP/s
   ph.F = ph.mov.reduce((s, m) => s + m.F, 0);
   ph.F0 = GLIDE; // its own, with no motor at all
   // Stokes drag, as viscosity times a length (6 pi a for a ball of radius a): inertia does not exist down here. The body
@@ -226,8 +226,12 @@ export function drawRate(ph, i, v = 0, food = 1) {
 export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 0.75 * fit(m.p, at.T, at.pH)), 0);
 // How fast a cell swims flat out in that water, um/s
 export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
+// What a generation costs, kept in the proportions of E. coli dividing about twice a day: building a copy most,
+// swimming flat out at 25 um/s about three fifths of that, upkeep about a sixth (Lynch & Marinov 2015; Schavemaker &
+// Lynch 2022). ATP to lay down one unit of amino acid or glucose as body:
+export const COPY_ATP = 1.95;
 // Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
-export const SWIM_ATP = 0.135;
+export const SWIM_ATP = 0.0166;
 // A cell builds only while its ATP store is fuller than this share
 export const BUILD_ATP = 0.3;
 // How fast a cell swims on average, um/s, and the ATP/s that costs: three quarters of its best when it has energy to
@@ -324,7 +328,7 @@ export function live(c, env, dt, o = {}) {
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
     const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
     const sugar = Math.min(want - fat, Math.max(0, st[GLC] - ph.cap * 0.1)), g = fat + sugar;
-    st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
+    st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = COPY_ATP * (a + g);
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
     if (c.grow > 0.9995) c.grow = 1;
   }

@@ -11,7 +11,7 @@ const N = TRAITS.length, FADE = 0.85; // old generations count for less, since t
 // threat: how hard the toxins around would bite this wall. exposed: how many viruses around fit it
 export function traits(g, at, threat, exposed) {
   const a = appraise(g, at), ph = a.ph, tox = ph.sec.filter(s => s.p.agent !== 'slime').reduce((s, q) => s + q.power, 0), slime = ph.sec.filter(s => s.p.agent === 'slime').reduce((s, q) => s + q.power, 0);
-  return [1, 60 / Math.max(45, a.t), clamp(a.atp / ph.keepUp, -1, 3) / 2, a.fit, swimSpeed(ph, at) / 15, Math.min(tox, 4) / 1.5, Math.min(slime, 4) / 1.5, Math.min(ph.grip, 4) / 1.5, Math.min(3, ph.M.reduce((s, v) => s + v, 0) / 50), g.wall.nm / 25, threat, ph.V / 2, exposed];
+  return [1, 60 / Math.max(45, a.t), clamp(a.atp * 60 / ph.costATP, -1, 3) / 2, a.fit, swimSpeed(ph, at) / 15, Math.min(tox, 4) / 1.5, Math.min(slime, 4) / 1.5, Math.min(ph.grip, 4) / 1.5, Math.min(3, ph.M.reduce((s, v) => s + v, 0) / 50), g.wall.nm / 25, threat, ph.V / 2, exposed];
 }
 
 // Bayesian ridge regression. Without evidence every gradient stays near its prior, and how unsure it is stays known.
