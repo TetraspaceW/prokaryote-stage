@@ -1,7 +1,7 @@
 // The evolution editor: place complexes on the cell, open tiles on the web, look over the map and pick where to live.
 import { TAU, clamp } from './util.js';
 import { CHEM } from './chem.js';
-import { REGION, richIn, sunlit } from './biomes.js';
+import { REGION, richIn, shifted, sunlit } from './biomes.js';
 import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, AGENTS, facts, formula, rxOf, placeCost } from './parts.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited } from './cell.js';
@@ -131,12 +131,12 @@ export class Editor {
   }
   // The picked region, or the one the cell is in: what it is like and how the draft would do there
   placeHtml() {
-    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), rich = richIn(s.b), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), now = w.land.now(s.b), rich = richIn(now), { less, more } = shifted(s.b, now.c), names = l => l.map(i => CHEM[i].name.toLowerCase()).join(', '), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;
     }
-    return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${rich.map(i => CHEM[i].name.toLowerCase()).join(', ')}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
+    return `<h2>${esc(s.b.name)}</h2><dl class="facts"><dt>Heat</dt><dd>${Math.round(at.T)} °C</dd><dt>pH</dt><dd>${at.pH.toFixed(1)}</dd><dt>Light</dt><dd>${Math.round(sunlit(at.light) * 100)}%</dd>${rich.length ? `<dt>Rich in</dt><dd>${names(rich)}</dd>` : ''}${less.length ? `<dt>Used up</dt><dd>${names(less)}</dd>` : ''}${more.length ? `<dt>Building up</dt><dd>${names(more)}</dd>` : ''}${far}</dl><h3>Your cell ${this.plan ? 'there' : 'here'}</h3><dl class="facts"><dt>Complexes</dt><dd class="${good(f, 0.3, 0.6)}">work at ${Math.round(f * 100)}%</dd><dt>Energy</dt><dd class="${good(a.atp, 0, 0)}">${signed(a.atp)} ATP/s</dd><dt>Time to copy</dt><dd>${a.t > 1e8 ? 'dies first' : a.t > 600 ? 'over 10 min' : Math.round(a.t) + ' s'}</dd></dl>${this.plan ? '<button class="wide" data-act="back">Back to where you are</button>' : ''}`;
   }
   mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));

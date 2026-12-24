@@ -53,6 +53,8 @@ export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
 const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
 export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
+// What life there has used up, or let build up, against how the water started out
+export const shifted = (b, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - b.c[i]) > 0.04).sort((x, y) => Math.abs(c[y] - b.c[y]) - Math.abs(c[x] - b.c[x])); return { less: l.filter(i => c[i] < b.c[i] * 0.7), more: l.filter(i => c[i] > b.c[i] * 1.4) }; };
 // What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
 const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
 export const findable = b => [...b.c.keys()].filter(i => b.c[i] * WEIGHT[i] > 2);
@@ -64,6 +66,7 @@ const warpX = (x, y) => 0.063 * Math.sin(y * 4) + 0.027 * Math.sin(x * 8.6 + y *
 export class Land {
   constructor(seed, home) {
     this.seed = seed; this.sites = new Map(); this.marks = new Map(); this.di = this.dj = 0;
+    this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.c.slice()])); // the water of each biome as life has made it
     this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF) };
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);
@@ -118,12 +121,14 @@ export class Land {
     for (let k = 0; k < 9; k++) W[k] /= sum;
     return top;
   }
+  // A biome with its water as it is now
+  now(b) { return { ...b, c: this.chem[b.id] }; }
   regionAt(x, y) { const k = this.blend(x, y); return this.hood[k]; }
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
     this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
-    for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * b.c[i]; }
+    for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i]; }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const n = 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2), m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
     o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120); o.light *= 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4);

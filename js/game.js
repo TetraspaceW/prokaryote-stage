@@ -124,6 +124,7 @@ export class Game {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
+      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
     };
   }
@@ -141,6 +142,7 @@ export class Game {
       w.life.set(k, biota({ ring: l.ring, sel: l.sel, list: l.list.map(s => dress({ pop: 12, ...s, home: { ...s.home, k }, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     }
     setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));
+    if (d.chem) w.restore(d.chem);
     w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) { if (at) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; }
