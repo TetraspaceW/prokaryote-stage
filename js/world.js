@@ -20,7 +20,7 @@ const LAG = 0.15; // seconds a Brownian push lasts
 export const biota = (o = {}) => ({ ring: 0, list: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
 const mixing = i => BLOCKS.has(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02; // share of the water swapped with the open water around it each second
 const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds it takes to be made new
-const SPRINGS = 0.36, DEBRIS = 0.36; // patches of food and flakes that arrive each second
+const SPRINGS = 0.07, DEBRIS = 0.07; // patches of food and flakes that arrive each second
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 
 // A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
@@ -192,7 +192,7 @@ export class World {
   spawnWell(old, x, y) {
     const r = this.rng, kind = r.weighted(WELL_OF, (_, k) => WELL_ODDS[k]);
     if (!old) { x = this.ox + r.range(8, W - 8); y = this.oy + r.range(8, H - 8); }
-    const w = { i: kind, x, y, r: r.range(6, 11), left: r.range(120, 260), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
+    const w = { i: kind, x, y, r: r.range(6, 11), left: r.range(30, 65), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
     this.wells.push(w);
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }

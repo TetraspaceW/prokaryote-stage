@@ -269,6 +269,8 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
+const WEAR = 0.1 / 60, FRAY = 0.3; // share of its body a cell replaces each second, and the damage each second when it cannot
+
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
 export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
@@ -309,6 +311,9 @@ export function live(c, env, dt, o = {}) {
   }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
+  // protein and wall wear out and are replaced; the old goes back into the water
+  let bare = 0;
+  for (const i of [AA, GLC]) { const need = (i === AA ? ph.cost.aa : ph.cost.glc) * WEAR * dt, put = Math.min(st[i], need); st[i] -= put; env.give(i, put); bare = Math.max(bare, 1 - put / need); }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
@@ -326,6 +331,7 @@ export function live(c, env, dt, o = {}) {
   let hurt = 0;
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
   if (c.comfort < 0.16) { hurt += (0.16 - c.comfort) * 55; c.why = 'denatured by the water'; }
+  if (bare > 0.01) { hurt += FRAY * bare; if (c.atp > 0) c.why = 'worn out'; }
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {
