@@ -68,14 +68,17 @@ class Web {
   }
 }
 
-// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes
-function usable(start, hot) {
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes.
+// There to find in the water the game starts with: the Archean's (rules 16 on), unless the lineage begins after the planet changed.
+// Webs chosen before that looked in today's water, and still do. Tiles judge their complexes in today's water either way, so that
+// what oxygen is good for is there to unlock once the planet has some.
+function usable(start, hot, rules) {
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, rules >= 16 && start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
   return p => grown(p, home, hot) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
 export function makeWeb(seedStr, start, rules) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
-  const past = rules < 2, old = rules < 3, near = [], fits = old ? () => true : usable(start, rules < 10), pays = r => r.atp / (past ? r.past : r).norm; let best = null, bestScore = -1;
+  const past = rules < 2, old = rules < 3, near = [], fits = old ? () => true : usable(start, rules < 10, rules), pays = r => r.atp / (past ? r.past : r).norm; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
   const well = old ? 2.5 : Math.min(2.5, Math.max(...start.parts.filter(p => p.type === 'enzyme').map(p => pays(rxOf(p)))) - 1e-9); // ATP that counts as a living: where there is little to be had, as much as the cell starts with
   for (let i = 0; i < 60; i++) {

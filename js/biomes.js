@@ -15,8 +15,8 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // silt browns the water. food scales sugar and amino acids. rocks: [how many per square, smallest, largest, kinds].
 // air: how fast the water trades gases with the air every region shares (planet.js), 1 for open, shallow, sunlit water; deep and buried
 // water barely does.
-// c is the water as webs judge it, as they always have. A game starts earlier, in the Archean, before oxygenic photosynthesis had put
-// oxygen into anything: start is that water, which life then changes (planet.js).
+// c is today's water, which webs judge their complexes in. A game starts earlier, in the Archean, before oxygenic photosynthesis had put
+// oxygen into anything: start is that water, which life then changes (planet.js), and which a web is chosen to suit (rules 16 on, web.js).
 const ARCHEAN = { o2: 0.03 }; // what is left of each compound then, of c
 const B = (id, T, pH, light, like, c, o) => {
   const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) };
@@ -63,7 +63,7 @@ const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b
 export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
 // What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
 const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
-export const findable = b => [...b.c.keys()].filter(i => b.c[i] * WEIGHT[i] > 2);
+export const findable = (b, c = b.c) => [...c.keys()].filter(i => c[i] * WEIGHT[i] > 2); // c: the water to look in, if not today's
 
 const ease = t => t * t * (3 - 2 * t);
 // Borders bend; x, y and the answer are in regions
