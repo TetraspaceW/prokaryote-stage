@@ -139,6 +139,7 @@ export class World {
   T(x, y) { return this.sample(this.Tg, x, y); }
   pH(x, y) { return this.sample(this.Pg, x, y); }
   light(x, y) { return this.sample(this.Lg, x, y); }
+  silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
   climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c) }; }

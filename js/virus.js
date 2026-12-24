@@ -10,6 +10,8 @@ import { makePart, socket } from './parts.js';
 // what is seen at sea, where viruses lose 1 to 3% of their infectivity an hour and their hosts divide about once a day.
 // Sunlight breaks them up some 25 times as fast, but its ultraviolet is gone within the top few metres, so this goes as light cubed
 const HALFLIFE = 200, SUN = 24;
+// Viruses stick to grains of clay and silt and are lost with them, so muddy water clears them faster, by this much at the muddiest
+const SILT = +(globalThis.process?.env.SILT ?? 8);
 const DOCKING = 1.5; // seconds from touching a cell to being inside
 // A cell here is built of far fewer, bigger pieces than a real one, so a burst gives 5 to 10 viruses where a real one gives 25 to 50
 // or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
@@ -105,7 +107,7 @@ export function stepViruses(w, dt) {
       }
     }
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
-    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); const odds = 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3)); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
+    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.D = Math.sqrt(2 * brownian(T, 0.05 + 0.03 * p.size)); const odds = 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3) * (1 + SILT * w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
       v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.D * Math.sqrt(dt); v.x += u * dt + norm() * k; v.y += q * dt + norm() * k; v.a += norm() * 0.6 * Math.sqrt(dt);
     // the water goes on past the window: as many drift in as drift out

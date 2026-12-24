@@ -12,7 +12,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
 // Fatty acids gather where cells pile up and burst, in mud and mats.
-// silt browns the water. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
+// silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
 const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
 export const BIOMES = [
@@ -21,9 +21,9 @@ export const BIOMES = [
   B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004 },
     { food: 0.5, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
   B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04 },
-    { silt: 1, food: 1.15, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
+    { silt: 1, food: 1, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
   B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03 },
-    { food: 0.6, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
+    { food: 0.4, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
   B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015 },
     { food: 1, silt: 0.3, rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
   B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003 },
