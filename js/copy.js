@@ -30,7 +30,7 @@ export const START_TEXT = {
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
   // This one has a flagellum and one nitrate microcompartment
-  sulfur: { title: 'Sulfur diver', blurb: "Glides between nitrate-rich seawater and sulfide-rich mud, oxidizing the sulfide with the nitrate." },
+  sulfur: { title: 'Sulfur diver', blurb: "Glides between nitrate-rich seawater and sulfide-rich mud, oxidizing the sulfide with the nitrate. Begins after the Great Oxygenation, once there is nitrate to breathe." },
 };
 
 export const HINTS = {
@@ -46,7 +46,7 @@ export const HINTS = {
 // What happens to the whole planet, told among the news between generations (planet.js)
 export const PLANET_NEWS = {
   rusted: 'The sea has rusted the last of its iron, so the oxygen made in sunlit water no longer burns away. It is building up, in the water and in the air',
-  oxic: 'There is oxygen in the air now, and in all open water. The Great Oxygenation has come',
+  oxic: 'There is oxygen in the air now, and in all open water, and rain on oxygenated rock is washing sulfate into the sea. The Great Oxygenation has come',
 };
 // Under "Staying alive" in the guide. Water hotter than complexes like, or too acidic or alkaline for them, unfolds them and harms the
 // cell, by how much of its complexes (by size) it unfolds. Cold only slows them, so a cell lives in cold water if what still works keeps it fed

@@ -4,7 +4,8 @@
 // window has not been to yet are settled all the same, as the window would find them, and every biome's species evolve
 // between generations, in sight or not.
 //   Rocks, rivers, vents and the sea at large slowly make each biome's water new, back to how it began (RENEWAL, or renew in
-//   chem.js), and oxygen burns what is reduced in the water: sulfide, methane and hydrogen. Gases trade with the air every
+//   chem.js), and oxygen burns what is reduced in the water: sulfide, methane and hydrogen. Once there is oxygen in the air it
+//   weathers sulfate out of rock (WEATHERED), so the sea fills with it as the air does with oxygen. Gases trade with the air every
 //   biome shares, quickly in open sunlit water and hardly at all in deep or buried water (biome air). The Archean sea is full of
 //   dissolved iron, and volcanoes add reduced gas: together they burn oxygen wherever life makes it, rusting as they go, so the
 //   water stays all but free of it. Once life has rusted the last of the iron, faster than volcanoes add more, oxygen builds up
@@ -25,7 +26,8 @@ export const IRON = { start: 0.04, volc: 3e-6 }; // iron in the Archean sea and 
 const RUST = 0.2; // how fast it burns oxygen in water, while there is plenty, each second
 const BURNS = [[IX.h2s, 2, IX.so4], [IX.ch4, 2, IX.co2], [IX.h2, 0.5, -1]]; // what is reduced, the oxygen it takes, what it becomes
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
-const GONE = 0.005, OXIC = 0.02; // iron as good as gone, as the news tells it; oxygen in the air that counts as the Great Oxygenation
+const GONE = 0.005, OXIC = 0.02;
+const WEATHERED = [IX.so4], TODAY = 0.15; // what oxygen in the air weathers out of rock and rivers wash into the sea; oxygen in today's air // iron as good as gone, as the news tells it; oxygen in the air that counts as the Great Oxygenation
 
 export const MEMORY = [...Array(NF).keys()].filter(i => !BLOCKS.has(i));
 const GAS = MEMORY.filter(i => CHEM[i].gas);
@@ -81,8 +83,10 @@ export class Planet {
   // One biome's water over h seconds: life out of sight, what makes it new, the air, and oxygen burning what is reduced
   move(b, h) {
     const k = b.id, c = this.land.chem[k], o = this.land.from[k], ka = KX * b.air, f = this.flux(k, this.f[k]);
+    const wf = clamp(this.air[O2] / TODAY); // how far weathering has come towards today's
     for (const i of MEMORY) {
-      let d = f[i] + KR[i] * (o[i] - c[i]);
+      const to = WEATHERED.includes(i) ? o[i] + (b.c[i] - o[i]) * wf : o[i]; // what the water is made new towards
+      let d = f[i] + KR[i] * (to - c[i]);
       if (CHEM[i].gas) d += ka * (o[i] + this.air[i] - c[i]);
       c[i] = clamp(c[i] + d * h, 0, 1.2);
     }
