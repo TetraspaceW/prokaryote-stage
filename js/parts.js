@@ -12,6 +12,7 @@ export const TYPES = {
   micro: { name: 'Microcompartment', cat: 'internal', col: '#79a8ff' },
   plasmid: { name: 'Plasmid', cat: 'internal', col: '#ffe26b' },
   antenna: { name: 'Pigment antenna', cat: 'internal', col: '#a6e05a' },
+  virus: { name: 'Virus', cat: 'internal', col: '#f0475b' }, // at home inside a cell, but found outside
   phago: { name: 'Phagocytosis', cat: 'goal', col: '#ffffff' },
 };
 export const CATS = { external: 'External', membrane: 'Membrane', internal: 'Internal' };
@@ -39,8 +40,10 @@ const EARLY = PAST_REACTIONS.filter(r => !r.late);
 // past: grow the web by the rules from before hydrogen was a resource, as older saves need. rules: draw from the reactions those rules allowed, as webs grown by them do.
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
-// How far a reaction could go in one biome's water, and which biomes have water like this. hot: as webs grown when heat drove complexes judged it
-const runs = (r, b, hot) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+// How far a reaction could go in the biomes with water like this: by their light (or, as webs grown when heat drove complexes judged it, hot),
+// and for webs grown before rules 16 by what their water holds too. From rules 16 a web heeds only heat, pH and light once it is chosen,
+// as compounds change over a game (planet.js): what its start can find is checked once, when the web is chosen (usable, web.js).
+const runs = (r, b, hot, rules) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); if (rules < 16) for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -75,7 +78,7 @@ export function makePart(type, o, rng) {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.hot), 0));
+        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.hot, o.rules), 0));
         return w;
       });
     }
@@ -102,8 +105,11 @@ export function makePart(type, o, rng) {
     p.cap = pct(rng.range(2.6, 3.8) * size * tier);
     p.mp = Math.round(rng.range(6, 9) * (0.6 + size * 0.35) * tier);
     p.name = 'Plasmid';
+  } else if (type === 'virus') {
+    p.on = o.on; p.fit = o.fit; p.hold = Math.round(o.hold || rng.range(25, 55)); // the kind of complex it fits, whose version of it, and the seconds it stays inside
+    p.name = 'Virus';
   }
-  const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, antenna: 1, phago: 6 }[type];
+  const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, antenna: 1, virus: 0.4, phago: 6 }[type];
   p.cx = pct(base + size * 0.5 + far * 0.12);
   return p;
 }
@@ -111,6 +117,9 @@ export function makePart(type, o, rng) {
 export const rxOf = p => RX[p.rx];
 // What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
 export const energyOf = p => energyAt(rxOf(p), p.T);
+// Which surface complex this is to a virus. A virus fits one kind, and of that only one lineage's version, by its seed. And what to call that
+export const socket = p => p.type === 'enzyme' ? p.rx : p.type === 'movement' || p.type === 'attachment' ? p.kind : p.type === 'secretion' ? p.agent : null;
+export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name + ' secretor' : k[0].toUpperCase() + k.slice(1);
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
@@ -127,6 +136,7 @@ export function facts(p, html = false) {
     if (p.rc) f.push(['Pigment', 'its own catches ' + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
+  if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
   if (p.type === 'antenna') f.push(['Catches', caught(SUN, p.ant).toFixed(2) + ' MJ/s of light in full sun']);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Carries', (p.cap * 0.055).toFixed(2) + ' Mbp of genes']);

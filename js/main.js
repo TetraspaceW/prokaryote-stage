@@ -1,7 +1,7 @@
 // Glue: the loop, input, camera, HUD and the screens around the pool.
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
-import { STARTS, AGENTS, TYPES, startFor } from './parts.js';
+import { STARTS, AGENTS, TYPES, startFor, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, fit, shape } from './cell.js';
 import { Game, RULES } from './game.js';
@@ -75,7 +75,7 @@ function frame(now) {
   const m = app.m; if (!m) return; const w = m.world, live = (app.mode === 'swim' && !app.paused) || app.mode === 'title' || app.mode === 'dead';
   if (live) {
     if (app.mode === 'swim') steer(); const T = dt * (app.mode === 'swim' ? app.speed : 1), n = Math.ceil(T * 40) || 1; for (let i = 0; i < n; i++) w.step(T / n);
-    if (app.mode === 'swim') { m.time += dt; events(); }
+    if (app.mode === 'swim') { m.time += dt; m.visit(); events(); }
   }
   if (app.mode === 'editor') app.ed.tick();
   camera(dt); if (live && app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
@@ -97,7 +97,7 @@ function steer() {
   if (dx || dy) { p.want = Math.atan2(dy, dx); p.thrust = 1; } else if (ptr.down && Math.hypot(px, py) > 14 * d) { p.want = Math.atan2(py, px); p.thrust = 1; } else p.thrust = 0;
   p.aim = ptr.seen && app.t - ptr.seen < 6 ? Math.atan2(py, px) : p.dir; if (p.meal) p.thrust *= 0.4;
 }
-function secrete() { const m = app.m, p = m.world.player, s = p.sp.ph.sec; if (!s.length) return hint('Your cell has no secretion complex yet.', 3); app.agent %= s.length; if (m.world.secrete(p, app.agent)) { sound.play('puff'); m.told.sec = 1; } else if (p.cd <= 0) { sound.play('no'); hint(AGENTS[s[app.agent].p.agent].cost.glc ? 'Slime needs 2 glucose and some ATP.' : 'Not enough amino acids or ATP to secrete that.', 2.5); } }
+function secrete() { const m = app.m, p = m.world.player, s = p.sp.ph.sec; if (!s.length) return hint('Your cell has no secretion complex yet.', 3); app.agent %= s.length; if (m.world.secrete(p, app.agent)) { sound.play('puff'); m.told.sec = 1; } else if (p.cd <= 0) { sound.play('no'); const glc = m.world.price(s[app.agent]).glc; hint(glc ? `Slime needs ${glc} glucose and some ATP.` : 'Not enough amino acids or ATP to secrete that.', 2.5); } }
 function attach() { const w = app.m.world, p = w.player, r = w.attach(p); if (r === false) { sound.play('no'); hint(p.sp.ph.reach ? 'Nothing within reach of your pili.' : 'Your cell has no pili or fimbriae yet.', 2.5); } else { sound.play('grab'); if (r === 'solid') hint('Holding on. The current cannot move you; swim straight out to let go.', 3); } }
 function engulf() { const w = app.m.world, r = w.engulf(w.player); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
 function divide() { if (app.mode !== 'swim' || !app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
@@ -106,8 +106,8 @@ app.release = () => { const m = app.m; m.closeEditor(); m.world.player.want = 0;
 app.later = () => { clearTimeout(app.sv); app.sv = setTimeout(save, 500); };
 
 function events() {
-  const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock' }[e.kind]); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
-  if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, and light or heat if they depend on it.', 'denatured by the water': 'The water was too far from the temperature or pH its complexes work at. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.kin.length ? `The lineage goes on: ${m.kin.length} sister ${m.kin.length === 1 ? 'cell is' : 'cells are'} still swimming.` : 'No sisters are left, but a dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
+  const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock', caught: 'no' }[e.kind]); if (e.kind === 'caught' && p.load) hint(`A virus that fits your ${socketName(p.load.s.p.on).toLowerCase()} got in. It will have copies of itself built until your cell bursts. It fits only that version of the complex: drop it or take another version from the web, or thicken your wall, and the next one gets in less easily.`, 9); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
+  if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, water warm enough to work in, and light if they run on it.', 'burst by a virus': 'A virus fitted one of its surface complexes, got inside and had copies of itself built. It fits only that version of the complex: lose it, or take another version from the web, and it cannot get in; a thicker wall or slime makes it harder.', 'denatured by the water': 'The water was hotter, or more acidic or alkaline, than its complexes can stand. Cold only slows them down. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.kin.length ? `The lineage goes on: ${m.kin.length} sister ${m.kin.length === 1 ? 'cell is' : 'cells are'} still swimming.` : 'No sisters are left, but a dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
 }
 
 // ---------- HUD
@@ -152,10 +152,19 @@ function metab(p, T, pH, light) {
   put($('mNet'), $('metab').classList.contains('full') ? 'ATP/s' : signed(l.net) + (innerWidth < 640 ? '' : ' ATP/s')); put($('mKeep'), signed(l.keep)); put($('mSwim'), signed(l.swim)); put($('mCopy'), signed(l.copy)); put($('mBal'), signed(l.net));
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
+// Which way a store is going: up when more comes in than goes out by a fifth, down when more goes out by a fifth, and both at once
+// when it is used about as fast as it arrives, as a small cell's fatty acids are, so that something shows even when the level holds
+// still. A flow counts from a hundredth of the store a second, up to 0.04: one fatty acid goes as far as four glucose, and a cell may
+// hold well under one.
+const ARROWS = { up: '▲', dn: '▼', both: '<span>▲</span><span>▼</span>', '': '' };
+function trend(p, i, cap) {
+  const tiny = Math.min(0.04, 0.01 * cap), a = p.came[i], b = p.went[i];
+  return a <= tiny && b <= tiny ? '' : a > 1.2 * b ? 'up' : b > 1.2 * a ? 'dn' : 'both';
+}
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
   at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');
-  for (const r of rows) { const v = p.st[r.i], n = p.net[r.i]; r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); put(r.d, n > 0.04 ? '▲' : n < -0.04 ? '▼' : ''); const c = n > 0 ? 'up' : 'dn'; if (r.d.className !== c) r.d.className = c; }
+  for (const r of rows) { const v = Math.max(0, p.st[r.i]); r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); const t = trend(p, r.i, ph.caps[r.i]); if (r.d.className !== t) { r.d.className = t; r.d.innerHTML = ARROWS[t]; } }
   $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; put($('vAtp'), Math.round(p.atp) + ' / ' + Math.round(ph.atpCap)); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; put($('vHp'), Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax));
   metab(p, T, q, w.light(p.x, p.y));
   const tot = ph.cost.aa + ph.cost.glc; $('bAa').style.width = p.gAA / tot * 100 + '%'; $('bGlc').style.width = p.gGlc / tot * 100 + '%'; const la = ph.cost.aa - p.gAA, lg = ph.cost.glc - p.gGlc;
@@ -170,7 +179,13 @@ function hints() {
   const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || !t || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
   if (app.t > hintEnd) $('hint').classList.remove('on'); if (app.t < hintEnd - 0.4) return;
   const power = ph.enz.slice().sort((a, b) => b.atp / b.rx.norm - a.atp / a.rx.norm)[0], row = power && procs.find(g => g.rx === power.rx), why = row && p.run ? reading(p, row, { T: w.T(p.x, p.y), pH: w.pH(p.x, p.y), light: w.light(p.x, p.y) }) : null;
-  if (p.comfort < 0.3 && app.t - (app.w1 || -99) > 14) { app.w1 = app.t; const T = w.T(p.x, p.y), avgT = ph.g.items.reduce((s, i) => s + i.p.T, 0) / ph.g.items.length; return hint(Math.abs(T - avgT) > 14 ? (T > avgT ? HINTS.hot : HINTS.cold) : 'The pH here is wrong for your complexes. Watch the green band.', 5); }
+  // Heat and pH unfold complexes. Cold only slows them, which matters once that leaves the cell too short of energy to grow
+  const cold = p.comfort < 0.3 && p.atp < ph.atpCap * 0.3;
+  if ((p.intact < 0.3 || cold) && app.t - (app.w1 || -99) > 14) {
+    app.w1 = app.t; const T = w.T(p.x, p.y), q = w.pH(p.x, p.y); let heat = 0, acid = 0;
+    for (const { p: k } of ph.g.items) { heat += Math.max(0, T - k.T) / k.Tw * k.size; acid += Math.abs(q - k.pH) / k.pHw * k.size; }
+    return hint(p.intact >= 0.3 ? HINTS.cold : heat > acid ? HINTS.hot : 'The pH here is wrong for your complexes. Watch the green band.', 5);
+  }
   if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(!power ? 'Energy is running low, and your cell has no enzymes.' : why && why.mood !== 'good' && why.mood !== 'rest' && why.text ? `Energy is running low. ${power.p.name}: ${why.text[0].toLowerCase() + why.text.slice(1)}.` : 'Energy is running low. Your cell spends ATP faster than it makes it.', 5); }
   once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food. Glucose is pale yellow and amino acids are lilac; drift through to soak them up.', 8)
     || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.')
@@ -214,8 +229,8 @@ function toTitle() {
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
-  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) mutate(s, r, w.homeWater(s.home.x, s.home.y), 5);
-  w.balancePop(true); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
+  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) { const at = w.expect(s.home.x, s.home.y); mutate(s, r, at, 5, w.worth(w.life.get(s.home.k), at, s)); }
+  w.settle(); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
 }

@@ -1,15 +1,17 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
-import { World } from './world.js';
+import { World, biota } from './world.js';
 import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, TYPES, placeCost, startFor } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
 import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
+import { BIOME, REGION } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
-export const RULES = 17; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before webs were chosen to suit the Archean water a game starts with. 16 from before complexes paid with light were bare reaction centres, needing pigment antennae. 3 to 8 were only tried out on the way to 9
+export const RULES = 17; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before webs were chosen to suit the Archean water a game starts with and then heeded only heat, pH and light. 16 from before complexes paid with light were bare reaction centres, needing pigment antennae. 3 to 8 were only tried out on the way to 9
 const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
-const MAP = 2; // which map positions belong to: 1 was a single small pool
+const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 had regions closer together
+const SPACED = { 2: 1000 }; // um between regions, on maps since gone
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
 
@@ -19,11 +21,11 @@ export class Game {
     const s = startFor(STARTS.concat(PAST_STARTS).find(x => x.id === o.start) || STARTS[0], this.rules);
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
     this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
-    this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {};
+    this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
     this.world = new World(o.seed + s.id, s.biome, ...(o.at || [])); this.world.rules = this.rules;
-    if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rebase(true); } // a lineage from after the planet changed
+    if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rewater(); } // a lineage from after the planet changed
     this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: 0, y: 0, T: s.parts[0].T, pH: s.parts[0].pH, k: -1 }, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
     if (!o.bare) { this.world.populate(0); this.spawn(this.startSpot(), true); }
@@ -54,6 +56,7 @@ export class Game {
     }
     return c;
   }
+  visit() { const p = this.world.player; if (p && !p.dead) this.been.add(this.world.land.regionAt(p.x, p.y).key); }
   get ring() { return Math.max(0, ...Object.keys(this.web.unlocked).map(k => this.web.tile(k).ring)); }
   get unlockedCount() { return Object.keys(this.web.unlocked).length - this.startTiles; }
   get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
@@ -61,7 +64,7 @@ export class Game {
 
   // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
   rebirth() {
-    const w = this.world, p = w.player, k = this.kin.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    const w = this.world, p = w.player, k = this.kin.sort((a, b) => !!a.load - !!b.load || Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     this.deaths++;
     if (k) { for (const l of ['cells', 'away']) w[l] = w[l].filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
     this.spawn(this.lastBirth || this.startSpot()); return 'spore';
@@ -82,8 +85,9 @@ export class Game {
   closeEditor() {
     this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
-    for (const c of [p, ...this.kin]) { c.hp = Math.max(c.hp, 1); c.hp = c.sp.ph.hpMax; c.atp = Math.max(c.atp, c.sp.ph.atpCap * 0.55); c.gAA = c.gGlc = c.grow = 0; for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], c.sp.ph.caps[i]); }
-    w.menace = Math.min(1, (this.gen - 1) * 0.2);
+    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); p.gAA = p.gGlc = p.grow = 0; p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
+    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); c.gAA = Math.min(c.gAA, ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, ph.cost.glc * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
+    for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
   }
 
   // --- editor transactions; every change can be undone until the cell is released
@@ -119,31 +123,36 @@ export class Game {
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
-    const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
+    const p = this.world.player, n = this.world.census(), G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
-      deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0,
-      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc },
+      deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
+      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(),
-      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, age: s.age, fit: s.fit, g: G(s.g) })) })),
+      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
+      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
     };
   }
   static load(d) {
     if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== 16 && d.rules !== RULES)) return null;
     const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
-    const old = d.map !== MAP, at = !old && d.p ? [d.p.x, d.p.y] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
+    const was = d.map === MAP ? REGION : SPACED[d.map], old = !was, k = old ? 1 : REGION / was, at = !old && d.p ? [d.p.x * k, d.p.y * k] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
+    const home = h => ({ ...h, x: h.x * k, y: h.y * k }); // on a map whose regions have moved apart, the same spot in the same region
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
-    if (d.planet) w.planet.load(d.planet); else w.planet.oxic(); // saves from before the planet changed find it as it is today
-    w.rebase(true);
-    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained });
+    if (d.planet) w.planet.load(d.planet); else w.planet.oxic(); // saves from before the planet changed find it as it is today, or as they kept it (chem, below)
+    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained, been: new Set(old ? [] : d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
-    if (!old) for (const l of d.life) w.life.set(l.k, { ring: l.ring, list: l.list.map(s => dress({ ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) });
+    if (!old) for (const l of d.life) { // kept by region in older saves: then the last one visited speaks for its biome
+      const b = l.k in BIOME ? l.k : w.land.site(...l.k.split(',').map(Number)).b.id;
+      w.life.set(b, biota({ ring: l.ring, sel: l.sel, strains: l.strains || [], list: l.list.map(s => dress({ pop: 12, ...s, home: { ...home(s.home), k: b }, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+    }
     setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));
-    w.populate(ringAt(m.gen - 1)); w.menace = Math.min(1, (m.gen - 1) * 0.2); w.eaten = d.eaten || 0;
+    if (d.chem) w.restore(d.chem);
+    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
     const c = m.spawn(at || m.startSpot(), true);
-    if (d.p) { if (at) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; }
+    if (d.p) { if (at && k === 1) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; c.load = d.p.load || null; }
     m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;
     return m;
   }

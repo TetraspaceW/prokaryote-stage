@@ -97,6 +97,15 @@ export function drawInner(c, p) {
     for (let j = 0; j < 3; j++) disc((j - 1) * d * 1.7, y0 - d * 0.2, -0.25);
     for (let k = 0; k < n; k++) { const a = Math.PI * (1.1 + 0.8 * k / (n - 1)) + tilt, ca = Math.cos(a), sa = Math.sin(a); for (let j = 1; j <= 3; j++) disc(ca * (d * 1.2 + j * d * 1.6), y0 - d * 0.2 + sa * (d * 1.2 + j * d * 1.6), -0.15 + j * 0.15); }
   }
+  else if (p.type === 'virus') { c.save(); c.translate(r * 0.45, 0); drawVirion(c, p, r * 0.42); c.restore(); }
+}
+// A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x
+export const virionR = p => 0.05 + 0.03 * p.size;
+export function drawVirion(c, p, R = virionR(p)) {
+  const col = partColor(p), k = shade(col, -0.72), hexa = q => { c.beginPath(); for (let i = 0; i < 6; i++) c.lineTo(Math.cos(i * TAU / 6) * q, Math.sin(i * TAU / 6) * q); c.closePath(); };
+  c.lineCap = 'round'; c.strokeStyle = k; c.lineWidth = R * 0.5; line(c, 0, 0, -R * 2.2, 0); for (const s of [-1, 1]) line(c, -R * 2.2, 0, -R * 2.8, s * R * 0.9);
+  c.strokeStyle = shade(col, 0.25); c.lineWidth = R * 0.22; line(c, 0, 0, -R * 2.2, 0);
+  hexa(R + R * 0.3); c.fillStyle = k; c.fill(); hexa(R); c.fillStyle = col; c.fill(); hexa(R * 0.5); c.fillStyle = shade(col, 0.35); c.fill();
 }
 function ring(c, x, y, R, k, amp, col, w, ph = 0) {
   c.lineJoin = 'round';
