@@ -334,11 +334,12 @@ export function live(c, env, dt, o = {}) {
   let copy = 0, mend = 0;
   // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
   // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
+  // The membrane grows along with the rest, so fatty acid lays down no more than its share of what glucose lays down beside it.
   if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
-    const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
-    const sugar = Math.min(want - fat, Math.max(0, st[GLC] - ph.cap * 0.1)), g = fat + sugar;
+    const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), most = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
+    const sugar = Math.min(want - most, Math.max(0, st[GLC] - ph.cap * 0.1)), fat = sugar > 0 ? most * sugar / (want - most) : 0, g = fat + sugar;
     st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
     if (o.trace) { WENT[AA] += a; WENT[GLC] += sugar; WENT[FA] += fat / GLC_PER_FA; }
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
