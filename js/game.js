@@ -8,7 +8,7 @@ import { IX } from './chem.js';
 import { BIOME, REGION } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
-const RULES = 15; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be. 3 to 8 were only tried out on the way to 9
+const RULES = 16; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before three Firmicutes' reactions were named. 3 to 8 were only tried out on the way to 9
 const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
 const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 had regions closer together
 const SPACED = { 2: 1000 }; // um between regions, on maps since gone
@@ -131,7 +131,7 @@ export class Game {
     };
   }
   static load(d) {
-    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== RULES)) return null;
+    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== RULES)) return null;
     const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
     const was = d.map === MAP ? REGION : SPACED[d.map], old = !was, k = old ? 1 : REGION / was, at = !old && d.p ? [d.p.x * k, d.p.y * k] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const home = h => ({ ...h, x: h.x * k, y: h.y * k }); // on a map whose regions have moved apart, the same spot in the same region

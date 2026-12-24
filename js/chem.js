@@ -54,7 +54,8 @@ export const ENTROPY = CHEM.map(c => (c.id === 'h2o' ? 0 : GAS * wander(Object.k
 // molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
 export const energyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
 
-// Known metabolisms, keyed reactants>products.
+// Known metabolisms, keyed reactants>products. A third entry is the rules a name arrived with: webs grown by earlier rules judge the
+// reaction, and draw it, as they did when it had none, so that saves keep the webs they had.
 const KNOWN = {
   'co2+h2o>glc+o2': ['Oxygenic photosystem', 'Cyanobacteria'],
   'glc+o2>co2+h2o': ['Aerobic respiratory chain', 'Escherichia coli'],
@@ -91,6 +92,12 @@ const KNOWN = {
   'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
   'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
   'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
+  // Three Firmicutes. B. subtilis breathes nitrate down to nitrite and its cytoplasm takes the nitrite on to ammonium. C. sporogenes
+  // ferments amino acids in pairs, one giving electrons to the other, as Stickland found in it; alanine alone stands for both here.
+  // Thermacetogenium runs the Wood–Ljungdahl pathway backwards, which pays only while a partner keeps hydrogen scarce.
+  'glc+no3>co2+h2o+nh3': ['Ammonifying respiratory chain', 'Bacillus subtilis', 16],
+  'aa+h2o>ace+nh3': ['Stickland fermentase', 'Clostridium sporogenes', 16],
+  'ace+h2o>co2+h2': ['Reverse Wood–Ljungdahl complex', 'Thermacetogenium', 16],
 };
 // Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change]
 const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
@@ -210,16 +217,16 @@ function makeReaction(set, q, dir, rules) {
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
-  const known = KNOWN[key];
+  const known = KNOWN[key], vouched = known && !(known[2] > rules); // vouched: known to these rules, which let it past the rules below
   const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the hand rules and the names do
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
-  if (onejob && !known && redox(re, pr) > 2) return null;
+  if (onejob && !vouched && redox(re, pr) > 2) return null;
   const reach = reached(re, pr);
-  if (rules >= 12 && !known && exposed(reach, rules)) return null;
+  if (rules >= 12 && !vouched && exposed(reach, rules)) return null;
   if (!onejob && !lim(pr).length && key !== 'h2+o2>h2o') return null;
   if (!onejob && !lim(re).length && key !== 'h2o>h2+o2') return null;
-  if (!onejob && !known) {
+  if (!onejob && !vouched) {
     // Chemically balanced, but nothing alive would do it: free hydrogen beside oxygen, and similar.
     if (has(re, 'o2') && (has(pr, 'h2') || has(re, 'h2'))) return null;
     if (has(pr, 'o2') && (!has(re, 'h2o') || has(re, 'h2') || has(pr, 'h2'))) return null;
@@ -252,8 +259,9 @@ function makeReaction(set, q, dir, rules) {
   // atp: what a downhill run banks. price: what an uphill run costs when ATP pays for it, the same rate of exchange, so no loop of the two gains anything.
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
   // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
+  // since: the rules its name arrived with; webs grown by earlier rules draw it as though it had none (see KNOWN).
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
-  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
+  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, since: known ? known[2] || 0 : 0, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
 }
 
 // The two lists share each reaction they both have, so that it is the same reaction whichever list it came from

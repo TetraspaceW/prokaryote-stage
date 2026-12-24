@@ -32,7 +32,8 @@ export const AGENTS = {
 };
 
 const pct = v => Math.round(v * 100) / 100;
-const KNOWN_W = r => (r.who ? 7 : 0.35);
+// Named reactions turn up far more often, though not in webs grown before the name arrived (r.since), which keep the webs they had
+const KNOWN_W = (r, rules) => (r.who && !(r.since > rules) ? 7 : 0.35);
 const EARLY = PAST_REACTIONS.filter(r => !r.late);
 
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
@@ -72,7 +73,7 @@ export function makePart(type, o, rng) {
     if (!r) {
       const near = o.near || [];
       r = rng.weighted(o.past ? EARLY : reactionsFor(o.rules), q => {
-        let w = KNOWN_W(q);
+        let w = KNOWN_W(q, o.rules);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q, o.past) * 0.45; }
         if (q.E < 0) w *= 1.5;
         if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b, o.hot), 0));
