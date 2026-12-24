@@ -86,7 +86,7 @@ export function makePart(type, o, rng) {
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
     p.name = r.name;
   } else if (type === 'micro') {
-    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => ({ h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6 }[CHEM[i].id] || 0.5));
+    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => (CHEM[i].since > o.rules ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
   } else if (type === 'plasmid') {

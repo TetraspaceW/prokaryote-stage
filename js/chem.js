@@ -9,7 +9,8 @@ export const EL = ['C', 'H', 'N', 'O', 'S'];
 // The rest use the same bond-energy bookkeeping and exist so early-Earth metabolisms are possible.
 // w: width in Å, the narrowest hole the molecule passes through. For small molecules this is the measured kinetic diameter, from how
 // they pass molecular sieves; for the big ones it is the width of a ball of their volume, summed from their atoms, which no channel
-// sorts finely anyway. rad: a radical, with unpaired electrons, as oxygen has two (see rule 4).
+// sorts finely anyway, save the fatty acid, whose chain threads through as an alkane does. rad: a radical, with unpaired electrons, as
+// oxygen has two (see rule 4). since: the rules a compound arrived with; webs grown by earlier rules never see it.
 export const CHEM = [
   { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, col: '#a9c3c9' },
   { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, col: '#ff8a76' },
@@ -25,10 +26,13 @@ export const CHEM = [
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
   { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, col: '#ffffff' },
+  // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
+  // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, col: '#e070e0' },
   // Unlimited: the cell sits in it.
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, col: '#9adcf0' },
 ];
-export const NF = 12; // number of limited compounds: these have a field in the world and a store in the cell
+export const NF = 13; // number of limited compounds: these have a field in the world and a store in the cell
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
@@ -82,6 +86,9 @@ const KNOWN = {
   'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
   'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
   'glc+h2o>ace+co2+h2': ['Hydrogen-evolving fermentase', 'Clostridium'],
+  'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
+  'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
+  'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
 };
 // Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change]
 const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
@@ -121,8 +128,8 @@ function balance(set, maybe = -1) {
   return null;
 }
 
-const VALUE = { glc: 9, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
+const VALUE = { glc: 9, fa: 8.5, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
+const ROOT = { fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
 
 // Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3 and sulfur -2, as in amines
 // and thiols, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
@@ -261,7 +268,7 @@ const byHand = rules => BY_HAND.map(l => once({ ...makeReaction(l.map(x => IX[x[
 //   4. Radicals, in makeReaction.
 //   And it must release or need at least the biological energy quantum.
 const oneJob = rules => {
-  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
+  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o && (CHEM[i].since || 0) <= rules), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length) {
       const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
@@ -272,13 +279,13 @@ const oneJob = rules => {
   rec(0, []);
   return out.concat(byHand(rules));
 };
-export const REACTIONS = oneJob(13);
-// The lists from before radicals counted (rules 11), and from when they ruled out every low reduction they could reach (rules 12),
-// which webs grown then still draw from
-const BEFORE = { 11: oneJob(11), 12: oneJob(12) };
+export const REACTIONS = oneJob(14);
+// The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), and from
+// before fatty acids (rules 13), which webs grown then still draw from
+const BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13) };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
-  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2).concat(IX.h2), n = order.length; // this order decides which web a seed grows
+  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2 && !CHEM[i].since).concat(IX.h2), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length >= 2) {
       const q = balance(set);
@@ -289,7 +296,9 @@ export const PAST_REACTIONS = (() => {
   rec(0, []);
   return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], REACTIONS).map(r => [r.key, r]));
+// Glucose that makes one fatty acid, as every cell can for its membrane: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water
+export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 // The reactions a web grown by these rules draws from; the current ones if none are given
 export const reactionsFor = rules => (rules <= 10 ? PAST_REACTIONS : BEFORE[rules] || REACTIONS);
 

@@ -1,9 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt } from './chem.js';
+import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, AA, GLC, byLight } from './cell.js';
+import { express, fit, AA, GLC, FA, byLight } from './cell.js';
 
 // Rough steady-state fitness of a genome at one spot: energy first, then building blocks.
 export function appraise(g, at) {
@@ -20,7 +20,10 @@ export function appraise(g, at) {
     for (const [i, n] of rx.prL) supply[i] += k * n;
     atp += k * (buy ? -e.price : e.atp);
   }
-  const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), ph.cost.glc / Math.max(0.01, supply[GLC]), ph.costATP / Math.max(0.004, atp));
+  // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
+  const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
+  const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
+  const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
   return { score: (atp > 0 ? 1 : 0.15) / (t + 25) * 100 * (1 + Math.min(ph.speed, 16) * 0.02 + (ph.sec.length ? 0.12 : 0)), atp, t, ph };
 }
 

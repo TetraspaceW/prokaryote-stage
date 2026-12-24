@@ -1,10 +1,12 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, ATP_PER_MJ } from './chem.js';
+import { CHEM, IX, NF, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
 import { WALLS, TYPES, rxOf, energyOf } from './parts.js';
 import { sunlit, heated, lit } from './biomes.js';
 
-export const AA = IX.aa, GLC = IX.glc;
+export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
+// What a cell builds from: amino acids, glucose, and fatty acids for its membrane
+export const BLOCKS = new Set([AA, GLC, FA]);
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
@@ -126,7 +128,7 @@ export function express(g) {
   const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g) };
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
-  const use = new Set([AA, GLC]), makes = new Set();
+  const use = new Set(BLOCKS), makes = new Set();
   let size = 0, aa = 0;
   const boost = 1 + 0.012 * (g.extra || 0) / (1 + 0.012 * (g.extra || 0)); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
@@ -149,13 +151,14 @@ export function express(g) {
   ph.mpBonus = Math.round(ph.mpBonus);
   ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
   // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
-  for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => i === GLC || i === AA || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
+  for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * sh.nuc + 2 * V;
   const w = WALLS[g.wall.type], nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   ph.cost = {
     aa: aa + 0.13 * sh.nuc + wallQ * w.aa + 2,
     glc: 0.22 * sh.nuc + 0.5 * SA + wallQ * w.glc + size * 0.35,
+    lipid: 0.5 * SA, // the membrane: counted in glucose, but fatty acid pays for it when the cell has some
   };
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * sh.nuc, wall: wallQ, membrane: 0.5 * SA + 2 };
   ph.costATP = 0.55 * (ph.cost.aa + ph.cost.glc);
@@ -210,7 +213,7 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
-  for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
+  for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * (buys(e) ? -e.price : e.atp) }, r = run.enz[j];
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
@@ -239,9 +242,9 @@ export function live(c, env, dt, o = {}) {
     const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : lit(rx, env.light, e.E);
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
-    for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (i === GLC || i === AA) food = true; }
+    for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
     let block = 1, builds = false;
-    for (const [i] of rx.prL) if (ph.keep[i] && (i === GLC || i === AA || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
+    for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
     let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
     if (food && !builds && atpFull > 0.55) idle *= 0.4; // spare building blocks when energy is fine
     if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
@@ -260,12 +263,14 @@ export function live(c, env, dt, o = {}) {
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
-  // replication: biomass is laid down from amino acids and glucose, paid for in ATP
+  // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
+  // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
   if (c.grow < 1 && c.atp > ph.atpCap * 0.3 && c.comfort > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
-    const g = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc, Math.max(0, st[GLC] - ph.cap * 0.1));
-    st[AA] -= a; st[GLC] -= g; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
+    const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), fat = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
+    const sugar = Math.min(want - fat, Math.max(0, st[GLC] - ph.cap * 0.1)), g = fat + sugar;
+    st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = 0.55 * (a + g);
     c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
     if (c.grow > 0.9995) c.grow = 1;
   }
