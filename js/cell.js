@@ -170,20 +170,32 @@ export function express(g) {
   ph.hpMax = 34 + 7 * V + 0.75 * nm;
   ph.keepUp = 0.08 + 0.018 * ph.mass; // maintenance, ATP/s
   ph.F = ph.mov.reduce((s, m) => s + m.F, 0);
-  // Stokes drag on a rod: what matters is size, because inertia does not exist down here
-  ph.a = r * Math.pow(ph.L / (2 * r), 0.42) + nm * 0.0012;
-  ph.speed = speedAt(ph, 25);
+  // Stokes drag, as viscosity times a length (6 pi a for a ball of radius a): inertia does not exist down here. The body
+  // is a rod pulled lengthwise (Tirado and de la Torre), and every motor drags its filament along with it, which
+  // is why more motors stop paying: the speed tends to what one filament could push itself to.
+  const d = 2 * (r + nm / 1000), p = Math.max(1, ph.L / d);
+  let drag = TAU * ph.L / (Math.log(p) - 0.207 + 0.98 / p - 0.133 / (p * p));
+  for (const m of ph.mov) drag += filamentDrag(m.p);
+  ph.a = drag / (6 * Math.PI); // the ball that drags as much; Brownian motion feels the same drag
+  ph.speed = Math.max(CREEP, speedAt(ph, 25));
   ph.reach = ph.att.reduce((m, a) => Math.max(m, a.p.reach), 0);
   ph.grip = ph.att.reduce((s, a) => s + a.p.grip, 0);
   ph.radius = r + nm * 0.0035;
   return ph;
 }
 
-// v = F / (6 pi eta a), with water thinning as it warms. pN and um in, um/s out.
+// Water's viscosity in mPa s, thinning as it warms
 export const viscosity = T => Math.max(0.28, 1.75 * Math.exp(-0.0265 * T) + 0.06);
+// A motor's filament, um long, and its drag pulled along its axis. A helix drags about twice what a straight rod of the
+// same length would, close to what was measured for E. coli's flagellum.
+export const filamentOf = p => (p.kind === 'archaellum' ? 1.7 + p.size * 0.35 : 2.5 + p.size * 0.6);
+export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f / (Math.log(f / (p.kind === 'archaellum' ? 0.012 : 0.02)) - 0.2); };
+// Not physics: a cell with no motor running still creeps, um/s, as if gliding
+export const CREEP = 2.4;
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
-export const speedAt = (ph, T, f = 1) => 2.4 + (ph.F * f * 53) / (viscosity(T) * ph.a) * 0.62;
+// Thrust over drag: v = F / (6 pi eta a). pN in, um/s out
+export const speedAt = (ph, T, f = 1) => (ph.F * f * 1000) / (6 * Math.PI * viscosity(T) * ph.a);
 
 const mean = (ph, f) => {
   let s = 0, w = 0;

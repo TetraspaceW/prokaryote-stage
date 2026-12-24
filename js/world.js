@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, heatDrive } from './chem.js';
-import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
+import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim, CREEP } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
@@ -118,11 +118,31 @@ export class World {
   // The resting water anywhere on the map, in the window or not
   climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   add(i, x, y, amt) { const k = this.cellIx(x, y); this.F[i][k] = clamp(this.F[i][k] + amt / HOLDS[i], 0, 2.5); }
-  envAt(x, y) {
-    const w = this, k = this.cellIx(x, y); // one set of bilinear weights serves every field at this spot
-    const u = clamp((x - this.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - this.oy) / GS - 0.5, 0, GY - 1.001), q = (v | 0) * GX + (u | 0), a = u - (u | 0), b = v - (v | 0);
-    const w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, at = A => A[q] * w0 + A[q + 1] * w1 + A[q + GX] * w2 + A[q + GX + 1] * w3;
-    return { T: at(w.Tg), pH: at(w.Pg), light: at(w.Lg), conc: i => at(w.F[i]), avail: i => w.F[i][k] * HOLDS[i], give: (i, a) => { w.F[i][k] = clamp(w.F[i][k] + a / HOLDS[i], 0, 2.5); } };
+  // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
+  // square it lies across, each by how much of the body is there and how rich the water is.
+  envAt(x, y, c) {
+    const w = this, h = c ? halfOf(c) + c.sp.ph.sh.r : 0, n = Math.max(1, Math.ceil(h / (GS / 4))), cs = c ? Math.cos(c.dir) : 0, sn = c ? Math.sin(c.dir) : 0;
+    const spot = (x, y) => { // one set of bilinear weights serves every field at a spot
+      const u = clamp((x - w.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - w.oy) / GS - 0.5, 0, GY - 1.001), a = u - (u | 0), b = v - (v | 0);
+      return { q: (v | 0) * GX + (u | 0), w0: (1 - a) * (1 - b), w1: a * (1 - b), w2: (1 - a) * b, w3: a * b };
+    };
+    const at = (s, A) => A[s.q] * s.w0 + A[s.q + 1] * s.w1 + A[s.q + GX] * s.w2 + A[s.q + GX + 1] * s.w3;
+    const mid = spot(x, y), pts = [], share = new Map();
+    for (let j = 0; j < n; j++) {
+      const t = n > 1 ? h * (2 * (j + 0.5) / n - 1) : 0, px = x + cs * t, py = y + sn * t, k = this.cellIx(px, py);
+      pts.push(n > 1 ? spot(px, py) : mid); share.set(k, (share.get(k) || 0) + 1 / n);
+    }
+    let most = 0; for (const s of share.values()) most = Math.max(most, s);
+    const fed = i => { let s = 0; for (const [k, f] of share) s += f * w.F[i][k]; return s; };
+    return {
+      T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
+      conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
+      avail: i => fed(i) * HOLDS[i] / most, // half of this, taken by richness, leaves every square at least half what it held
+      give: (i, a) => {
+        const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
+        for (const [k, f] of share) F[k] = clamp(F[k] + a / HOLDS[i] * f * (a < 0 ? F[k] / s : 1), 0, 2.5);
+      },
+    };
   }
   zone(x, y) { return this.land.regionAt(x, y).b.name; }
 
@@ -347,9 +367,9 @@ export class World {
     if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
         const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y); let F = 0, tot = 0; for (const m of ph.mov) { F += m.F * (0.25 + 0.75 * fit(m.p, T, pH)); tot += m.F; }
-        c.top = speedAt(ph, T, tot ? F / tot : 1); c.idle = speedAt(ph, T, 0); c.topT = this.t + 0.15; c.topPh = ph;
+        c.top = speedAt(ph, T, tot ? F / tot : 1); c.topT = this.t + 0.15; c.topPh = ph;
       }
-      sp = (c.atp > 0.5 ? c.top : c.idle) * c.thrust;
+      sp = Math.max(c.atp > 0.5 ? c.top : 0, CREEP) * c.thrust;
       if (c.slow > 0) sp *= 0.4;
       if (c.hold && c.hold.cell) sp *= 0.6;
     }
@@ -485,7 +505,7 @@ export class World {
       if (c.dead || c.rest) continue;
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt; c.age += dt;
       if (c.tick > 0.2) {
-        live(c, this.envAt(c.x, c.y), c.tick, { work: c.thrust && c.sp.ph.F ? c.sp.ph.F * 1.4 : 0, uptake: 0.75, growth: 0.45 });
+        live(c, this.envAt(c.x, c.y, c), c.tick, { work: c.thrust && c.sp.ph.F ? c.sp.ph.F * 1.4 : 0, uptake: 0.75, growth: 0.45 });
         this.think(c, c.tick); c.tick = 0;
         if (c.grow >= 1) {
           if (this.cells.length + kids.length < NPC_CAP && !(c.sp.kin && kinN > 16)) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; if (c.sp.kin) kinN++; }
@@ -510,7 +530,7 @@ export class World {
     const p = this.player;
     if (p && !p.dead) {
       p.age += dt;
-      const env = this.envAt(p.x, p.y);
+      const env = this.envAt(p.x, p.y, p);
       live(p, env, dt, { work: p.thrust && p.sp.ph.F ? p.sp.ph.F * 1.1 : 0, trace: true });
       this.moveCell(p, dt);
       this.digest(p, dt);

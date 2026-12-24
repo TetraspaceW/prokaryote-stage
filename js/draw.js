@@ -3,7 +3,7 @@
 import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
 import { WALLS, AGENTS, TYPES, rxOf } from './parts.js';
-import { shape, pack, rim, widthOf, radiusOf } from './cell.js';
+import { shape, pack, rim, widthOf, radiusOf, filamentOf } from './cell.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
 const memo = new Map();
@@ -70,7 +70,7 @@ const line = (c, x0, y0, x1, y1) => { c.beginPath(); c.moveTo(x0, y0); c.lineTo(
 
 // Rotating helical filament, seen from the side. (ux,uy) is the way it leaves, trailing towards (bx,by).
 export function filament(c, p, ux, uy, scale = 1, x0 = 0, y0 = 0, phase = 0, bx = ux, by = uy, spread = 1) {
-  const arc = p.kind === 'archaellum', len = (arc ? 1.7 + p.size * 0.35 : 2.5 + p.size * 0.6) * scale, wl = arc ? 0.62 : 1.05, A = (arc ? 0.075 : 0.135) * spread, n = Math.ceil(len / 0.075);
+  const arc = p.kind === 'archaellum', len = filamentOf(p) * scale, wl = arc ? 0.62 : 1.05, A = (arc ? 0.075 : 0.135) * spread, n = Math.ceil(len / 0.075);
   let x = x0, y = y0; const pts = [];
   for (let i = 0; i <= n; i++) {
     const u = i * len / n, m = smooth(0, 0.9, u); let dx = lerp(ux, bx, m), dy = lerp(uy, by, m); const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
