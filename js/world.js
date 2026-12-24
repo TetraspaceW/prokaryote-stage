@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, heatDrive } from './chem.js';
-import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim, CREEP } from './cell.js';
+import { live, newCell, speedAt, brownian, comfort, fit, AA, GLC, rim } from './cell.js';
 import { newSpecies, mutate, dress } from './species.js';
 import { AGENTS, WALLS } from './parts.js';
 import { Land, CHUNK, REGION } from './biomes.js';
@@ -367,16 +367,16 @@ export class World {
     if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
         const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y); let F = 0, tot = 0; for (const m of ph.mov) { F += m.F * (0.25 + 0.75 * fit(m.p, T, pH)); tot += m.F; }
-        c.top = speedAt(ph, T, tot ? F / tot : 1); c.topT = this.t + 0.15; c.topPh = ph;
+        c.top = speedAt(ph, T, tot ? F / tot : 1); c.idle = speedAt(ph, T, 0); c.topT = this.t + 0.15; c.topPh = ph;
       }
-      sp = Math.max(c.atp > 0.5 ? c.top : 0, CREEP) * c.thrust;
+      sp = (c.atp > 0.5 ? c.top : c.idle) * c.thrust; // motors stop without ATP; gliding goes on
       if (c.slow > 0) sp *= 0.4;
       if (c.hold && c.hold.cell) sp *= 0.6;
     }
     const turn = (ph.F ? 4.2 : 2.4) / (0.7 + ph.L * 0.35), d = angDiff(c.dir, c.want);
     if (c.thrust > 0 || c.turning) c.dir += clamp(d, -turn * dt, turn * dt);
     c.dir += c.br * dt;
-    const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors creeps the way it wants, however it is turned
+    const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors glides the way it wants, however it is turned
     const [u, v] = this.flow(c.x, c.y);
     c.vx = Math.cos(way) * go + c.bx + u + (c.px || 0); c.vy = Math.sin(way) * go + c.by + v + (c.py || 0); c.px = c.py = 0;
     c.speed = go;
