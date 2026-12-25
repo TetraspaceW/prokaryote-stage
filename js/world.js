@@ -10,6 +10,7 @@ import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, rel
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { Planet, CLUMPS, CLUMPED, DEPTH, KIN_FEW } from './planet.js';
 import { Transfer, Grid } from './bulk.js';
+import { bodyColor } from './pigment.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -470,7 +471,7 @@ export class World {
       this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, fe * (1 - r)); this.pour({ i: IX.fe3, x: c.x, y: c.y, r: 3.5 }, fe * r);
     }
     Object.entries(FLAKE).forEach(([k, i], n) => this.spawnFlake(c.x + n, c.y + 0.6 * n, k, body[CHEM[i].id] * FLAKED));
-    this.say('lyse', c.x, c.y, { hue: c.sp.hue, r: c.sp.ph.L });
+    this.say('lyse', c.x, c.y, { col: bodyColor(c.sp.g, c.sp.ph.sh), r: c.sp.ph.L });
   }
 
   attach(c) {

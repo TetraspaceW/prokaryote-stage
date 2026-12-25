@@ -4,7 +4,7 @@
 // purple bacterium full of carotenoids goes brown.
 import { clamp } from './util.js';
 import { RX, CHEM } from './chem.js';
-import { rxOf, energyOf } from './parts.js';
+import { rxOf, energyOf, ironOf } from './parts.js';
 import { CORE } from './biomes.js';
 
 // Absorbance bands in a living cell, where proteins shift them: [peak nm, width nm (sigma), height]. Only 380 to 720 nm is seen, so the
@@ -18,6 +18,7 @@ const BANDS = {
   sph: [[455, 15, 0.8], [485, 15, 1], [515, 15, 0.8]], // spheroidene, the brown of purple non-sulfur bacteria
   bchlc: [[460, 22, 0.5], [745, 36, 1], [675, 30, 0.3]], // bacteriochlorophyll c, in chlorosomes, with the shoulder on the near side of its red band
   cbx: [[437, 14, 0.6], [462, 14, 1], [492, 14, 0.8]], // chlorobactene
+  haem: [[414, 13, 1], [521, 9, 0.08], [550, 6, 0.13]], // cytochromes, mostly reduced in a living cell: the Soret band and the alpha and beta bands
 };
 // What harvests light for each kind of light-driven complex, after the bacteria that do it that way: [band set, share]. core: the pigment
 // held in the reaction centre itself. antenna: what pigment antennae serving it hold. Cyanobacteria keep chlorophyll in their reaction
@@ -98,16 +99,19 @@ function served(items) {
 // The colour of a cell's antennae, as drawn
 export function antennaColor(g) { const w = served(g.items.map(it => it.p)); return hexOf(through(fill(NM.map((_, i) => Object.entries(w).reduce((s, [k, f]) => s + f * SPECTRA[k].antenna[i], 0)), 0.6))); }
 
-// The colour light through a cell's body comes out, as a filter to multiply over it, or null if it has no pigment. Absorbances add,
-// each pigment's as how much of it the cell holds. The share of light it takes out goes as all the pigment over the body's area, so a
-// cell crowded with antennae is deeply coloured and one with a single small reaction centre only faintly tinged. DEPTH sets the scale.
-const DEPTH = 0.2, MOST = 0.85;
+// The colour light through a cell's body comes out, as a filter to multiply over it, or null if nothing in it absorbs. Absorbances add.
+// Light-harvesting pigment counts as how much of it the cell holds, and the share of white light it takes out goes as all of it over
+// the body's area, so a cell crowded with antennae is deeply coloured and one with a single small reaction centre only faintly tinged.
+// Cytochromes add their haem, in the iron of the complexes that move electrons (ironOf), which gives cells that breathe hard the pink to
+// red-brown of a dense culture of Paracoccus. DEPTH and HAEM set the scales.
+const DEPTH = 0.2, HAEM = 0.08, MOST = 0.85;
+const HAEM_A = spectrum([['haem', 1]]);
 const memo = new WeakMap();
 export function tintOf(g, area) {
-  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna').map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
+  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || p.fe).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
   const m = memo.get(g); if (m && m.k === k) return m.v;
-  const A = NM.map(() => 0); let all = 0;
-  const hold = (S, n) => { all += n; for (let i = 0; i < A.length; i++) A[i] += n * S[i]; };
+  const L = NM.map(() => 0); let all = 0;
+  const hold = (S, n) => { all += n; for (let i = 0; i < L.length; i++) L[i] += n * S[i]; };
   for (const p of ps) {
     const q = pigmentOf(p); if (!q) continue;
     if (p.rc) hold(SPECTRA[q].core, CORE * p.rate);
@@ -115,6 +119,24 @@ export function tintOf(g, area) {
   }
   const ants = ps.filter(p => p.type === 'antenna');
   if (ants.length) { const w = served(ps), n = ants.reduce((s, p) => s + p.ant, 0); for (const q in w) hold(SPECTRA[q].antenna, n * w[q]); }
-  const v = all > 0 ? hexOf(through(fill(A, MOST * (1 - Math.exp(-DEPTH * all / area))))) : null;
+  const fe = ps.reduce((s, p) => s + ironOf(p), 0), part = (A, n, d) => fill(A, n > 0 ? MOST * (1 - Math.exp(-d * n / area)) : 0);
+  const A = part(L, all, DEPTH), H = part(HAEM_A, fe, HAEM);
+  const v = all > 0 || fe > 0 ? hexOf(through(A.map((a, i) => a + H[i]))) : null;
   memo.set(g, { k, v }); return v;
+}
+
+// What a cell leaves where it can be seen, by how fast its complexes can do it. Sulfide oxidisers park sulfur as white globules in the
+// cell, as Beggiatoa and the purple sulfur bacteria do on the way to sulfate; iron oxidisers leave orange rust, ferrihydrite, crusted
+// on their outside, as Gallionella and Leptothrix do.
+const oxidises = (p, from, to) => p.type === 'enzyme' && has(rxOf(p).reL, from) && has(rxOf(p).prL, to);
+export const sulfurOf = g => g.items.reduce((s, it) => s + (oxidises(it.p, 'h2s', 'so4') ? it.p.rate : 0), 0);
+export const rustOf = g => g.items.reduce((s, it) => s + (oxidises(it.p, 'fe2', 'fe3') ? it.p.rate : 0), 0);
+export const SULFUR = '#fbfaf2', RUST = '#b8612a';
+// Cytoplasm itself: near colourless, the grey of protein seen through water. Pigment (tintOf) is all that colours a cell.
+export const CYTO = '#e6e4dc';
+// The colour of a cell's inside, cytoplasm seen through its pigment: for what spills out when it bursts. sh: its shape (cell.js)
+export function bodyColor(g, sh) {
+  const t = tintOf(g, Math.PI * sh.r ** 2 + 2 * sh.r * sh.l); if (!t) return CYTO;
+  const h = x => [1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16) / 255);
+  return '#' + h(CYTO).map((v, i) => Math.round(255 * v * h(t)[i]).toString(16).padStart(2, '0')).join('');
 }
