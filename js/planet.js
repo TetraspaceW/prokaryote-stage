@@ -254,7 +254,7 @@ export class Planet {
         { share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
       flows.push(new Transfer(k + "'s rain", w, air, null, { share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
       flows.push(new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0))); // rust sinking
-      flows.push(new Transfer(k + "'s dead buried", w, this.crust, null, { of: [...MADE], flux: i => -LIFE.buried * this.dead[k][i] * DEPTH }));
+      flows.push(new Transfer(k + "'s dead buried", w, this.crust, null, { of: [...MADE], flux: i => -LIFE.buried * Math.max(0, this.dead[k][i]) * DEPTH })); // only what the dead give back: a cell counted over less than a whole life may end with less stored than it began
       flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * w.c[PHO] * w.c[FE3] / SINKS * w.depth }));
       for (const m of MINERALS) flows.push(new Transfer(k + "'s " + m.name, w, this.crust, null, { mineral: from(m, w), flux: () => m.rate(w.c, pH(), w.c[CO2]) * UNIT * w.depth }));
       // oxygen rusts iron, as far as there is enough of it and the water lets it, and burns what else is reduced
