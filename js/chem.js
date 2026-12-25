@@ -57,9 +57,14 @@ const GAS = 8.314462618e-6; // R, in MJ/(mol K)
 export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
 const wander = (M, T) => 1.5 * Math.log(M) - Math.log(PER_M3 * (PLANCK / Math.sqrt(2 * Math.PI * UNIT * BOLTZMANN * T)) ** 3) + 2.5;
 export const ENTROPY = CHEM.map(c => (c.id === 'h2o' ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
-// The energy a reaction needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S. Each
-// molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
-export const energyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+// The energy a reaction itself needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S.
+// Each molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
+export const ownEnergyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+// What a complex is paid to run a reaction, or banks from it, at a temperature. A complex banks or is paid no less than the quantum for each
+// unit of rate, so a reaction that moves less than that either way, near-neutral, can neither bank anything nor go by itself: the cell
+// drives it with a quantum of ATP for each unit, as real cells spend ATP building what is nearly free to make.
+export const neutralAt = (r, T) => Math.abs(ownEnergyAt(r, T)) < QUANTUM * r.norm;
+export const energyAt = (r, T) => (neutralAt(r, T) ? QUANTUM * r.norm : ownEnergyAt(r, T));
 
 // Known metabolisms, keyed reactants>products.
 const KNOWN = {
@@ -108,38 +113,45 @@ const KNOWN = {
 const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+const abs = x => (x < 0 ? -x : x);
 
 // Smallest whole-number balance of a set of species, or null if there is not exactly one. Every species must take part, but the one at maybe
-// (or those, given several) may not.
-function balance(set, maybe = -1) {
-  const may = [].concat(maybe);
-  const m = EL.map(e => set.map(i => CHEM[i].a[e] || 0));
+// (or those, given several) may not. It is worked in whole numbers as big as they need to be, so a balance is found exactly however large
+// its numbers come out.
+const balance = (set, maybe = -1) => solve(set, [].concat(maybe));
+// Ordinary numbers hold whole numbers exactly up to 2^53, and are quick. Should a step ever need more, the set is solved again in BigInt,
+// which holds any whole number, so the answer is exact either way. fits: whether a step's result, or the most it could come to, is held exactly.
+function solve(set, may, big = false) {
+  const N = big ? BigInt : Number, fits = x => big || abs(x) <= Number.MAX_SAFE_INTEGER, top = l => l.reduce((t, x) => (abs(x) > t ? abs(x) : t), N(0));
+  const m = EL.map(e => set.map(i => N(CHEM[i].a[e] || 0)));
   const k = set.length, piv = [];
   let row = 0;
   for (let c = 0; c < k && row < EL.length; c++) {
-    let p = -1;
-    for (let r = row; r < EL.length; r++) if (Math.abs(m[r][c]) > 1e-9 && (p < 0 || Math.abs(m[r][c]) > Math.abs(m[p][c]))) p = r;
-    if (p < 0) continue;
+    let p = row;
+    while (p < EL.length && !m[p][c]) p++;
+    if (p === EL.length) continue;
     [m[row], m[p]] = [m[p], m[row]];
-    const d = m[row][c];
-    for (let j = 0; j < k; j++) m[row][j] /= d;
-    for (let r = 0; r < EL.length; r++) if (r !== row) { const f = m[r][c]; if (f) for (let j = 0; j < k; j++) m[r][j] -= f * m[row][j]; }
+    // Clear the column from every other row by scaling, never dividing, then take out what the row's numbers have in common
+    for (let r = 0; r < EL.length; r++) {
+      if (r === row || !m[r][c]) continue;
+      const a = m[row][c], f = m[r][c];
+      if (!fits(top(m[r]) * abs(a) + top(m[row]) * abs(f))) return solve(set, may, true);
+      m[r] = m[r].map((x, j) => x * a - m[row][j] * f);
+      const g = m[r].reduce((s, x) => gcd(s, abs(x)), N(0));
+      if (g > 1) m[r] = m[r].map(x => x / g);
+    }
     piv.push(c); row++;
   }
   if (piv.length !== k - 1) return null;
-  const free = [...Array(k).keys()].find(c => !piv.includes(c));
-  const v = Array(k).fill(0);
-  v[free] = 1;
-  piv.forEach((c, r) => { v[c] = -m[r][free]; });
-  if (v.some((x, j) => !may.includes(j) && Math.abs(x) < 1e-9)) return null;
-  for (let s = 1; s <= 120; s++) {
-    const w = v.map(x => x * s);
-    if (w.every(x => Math.abs(x - Math.round(x)) < 1e-6)) {
-      const q = w.map(Math.round), g = q.reduce((a, b) => gcd(Math.abs(a), Math.abs(b)));
-      return q.map(x => x / g);
-    }
-  }
-  return null;
+  // Each row now ties one species to the free one alone: m[r][c] v[c] + m[r][free] v[free] = 0
+  const free = [...Array(k).keys()].find(c => !piv.includes(c)), v = Array(k).fill(N(0));
+  let L = N(1);
+  for (const [r, c] of piv.entries()) { const d = abs(m[r][c]); L = L / gcd(L, d) * d; if (!fits(L)) return solve(set, may, true); }
+  v[free] = L;
+  for (const [r, c] of piv.entries()) { v[c] = -m[r][free] * (L / m[r][c]); if (!fits(v[c])) return solve(set, may, true); }
+  if (v.some((x, j) => !may.includes(j) && !x)) return null;
+  const g = v.reduce((s, x) => gcd(s, abs(x)), N(0));
+  return v.map(x => Number(x / g));
 }
 
 const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
@@ -229,7 +241,6 @@ function makeReaction(set, q, dir) {
   if (!known && exposed(reach)) return null;
   const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
   const E = sum(re) - sum(pr);
-  if (Math.abs(E) < QUANTUM) return null;
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
   const mainP = pr[0][0];
   let name = known && known[0];
@@ -260,7 +271,8 @@ function makeReaction(set, q, dir) {
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.
-//   And it must release or need at least the biological energy quantum.
+//   And one that releases or needs less than the biological energy quantum for each unit of rate is near-neutral, and is paid a
+//   quantum of ATP for each unit instead (energyAt).
 export const REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
   const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play

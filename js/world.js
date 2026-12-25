@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, NUC, BLOCKS, BUILD, laid, unlaid, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BLOCKS, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
@@ -516,7 +516,7 @@ export class World {
     const T = w.T(c.x, c.y), pH = w.pH(c.x, c.y);
     let v = 2.6 * comfort(ph, T, pH);
     for (const i of ph.use) { const q = w.conc(i, c.x, c.y), hungry = 1 - c.st[i] / ph.caps[i]; v += 1.5 * hungry * q / (q + 0.18); } // whatever it takes in, by how short of it it is
-    if (ph.enz.some(e => e.p.source === 'light')) v += 1.6 * w.light(c.x, c.y);
+    if (ph.enz.some(e => byLight(e.p))) v += 1.6 * w.light(c.x, c.y);
     c.mem = c.mem === undefined ? v : c.mem + (v - c.mem) * (1 - Math.exp(-dt / 1.4));
     const better = v - c.mem;
     // Motors run on spare energy, as real ones slow when the cell's charge runs down: not at all at the store that
