@@ -453,12 +453,12 @@ export function forecast(g, at) {
 
 // What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its life: it grows,
 // copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
-// does nothing to it, and died says how many seconds it lasted. This is how a biome's life changes its water out of sight (planet.js). It counts one whole life, from one division
-// to the next, so that the cell begins and ends with the stores a daughter is born with, and lives on nothing it was not given; or, if it
-// copies itself too slowly for that, 40 s of its life, once it has settled in. rate: how often it copies itself, each second. dead: what as
-// many dying as are born give back, each second: all that went into the bodies it laid down, the stores it gave its daughters, and what it
-// stored beside, so that with what it takes and gives off, nothing comes or goes but by its chemistry. body: what one of its cells comes
-// apart into, as it is born (or as it died).
+// does nothing to it, and died says how many seconds it lasted. This is how a biome's life changes its water out of sight (planet.js).
+// It counts one whole life, from one division to the next, or, if it copies itself too slowly for that, 40 s of its life, once it has
+// settled in; and gives what it saw as it would go on for good, every copy one more cell like the first, so that with what it takes and
+// gives off, nothing comes or goes but by its chemistry. rate: how often it copies itself, each second. body: what one of its cells comes
+// apart into, as it is born (or as it died). upkeep: what keeping going costs it, in copies of itself each second: a cell short of food
+// pays its upkeep first (Pirt 1965).
 // What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
 // membrane as fatty acids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
 export function contents(c) {
@@ -485,6 +485,9 @@ export function exchange(g, at) {
     live(c, env, dt, { work, lay: env.count ? dead : null }); env.settle();
     if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF), died: t + dt, body: contents(c) }); // and how long it lasted
   }
-  const span = end - t0; for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
-  return Object.assign(env.gave.map(a => a / span), { rate: (copies + c.grow - g0) / span, dead, body: born });
+  // As it would go on for good: each copy one more cell like the first, so what its stores gained or lost while it was watched came from
+  // the water or went back to it instead
+  const span = end - t0, rate = (copies + c.grow - g0) / span;
+  for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
+  return Object.assign(env.gave.map((a, i) => a / span - (rate * born[i] - dead[i])), { rate, body: born, upkeep: (ph.keepUp + work) / (COPY_ATP * ph.cost.all) });
 }

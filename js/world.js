@@ -387,7 +387,7 @@ export class World {
     const there = this.land.regionAt(x, y).b.id, k = this.life.has(there) && there in this.share ? there : sp.home.k, l = this.life.get(k);
     const d = branch(sp, this.rng, at, this.ring, { k, x, y }, this.species.map(s => s.name), this.worth(l, at, sp));
     for (const c of half) c.sp = d;
-    const part = half.length / own.length; d.pop = sp.pop * part; sp.pop -= d.pop; l.list.push(d); return d;
+    this.planet.part(sp, d, half.length / own.length); l.list.push(d); return d;
   }
 
   // The player's kind lives where the player divides. Moved into another biome, it leaves those back home to go their own way, as a
@@ -395,7 +395,7 @@ export class World {
   // the relatives around the player, for as much of the window as that biome is.
   rehome(sp, k) {
     const old = sp.home, l = this.life.get(old.k), at = this.expect(old.x, old.y), p = this.player, of = b => c => c.sp === sp && this.land.regionAt(c.x, c.y).b.id === b;
-    const d = branch(sp, this.rng, at, this.ring, old, this.species.map(s => s.name), this.worth(l, at, sp)); d.pop = sp.pop; l.list.push(d);
+    const d = branch(sp, this.rng, at, this.ring, old, this.species.map(s => s.name), this.worth(l, at, sp)); this.planet.part(sp, d, 1); l.list.push(d);
     for (const c of this.cells.filter(of(old.k))) c.sp = d;
     sp.home = { x: p.x, y: p.y, T: this.T(p.x, p.y), pH: this.pH(p.x, p.y), k }; sp.pop = Math.max(KIN_FEW, (1 + this.cells.filter(of(k)).length) / this.presence(sp));
     this.gather(); return d;
@@ -409,7 +409,7 @@ export class World {
     countViruses(this);
     for (const k in this.share) {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
-      const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); first.push(...gone.map(s => item(s, 'went extinct')));
+      const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); for (const s of gone) this.planet.lose(s); first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = mutate(s, r, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
       if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); came.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }

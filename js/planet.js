@@ -388,8 +388,24 @@ export class Planet {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
     if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
     const q = exchange(s.g, at);
-    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph: express(s.g), q, rate: q.rate, live: q.some(v => v !== 0), body: q.body, died: q.died || 0, meets: new Map() };
+    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph: express(s.g), q, rate: q.rate, live: q.some(v => v !== 0), died: q.died || 0, meets: new Map() };
+    s.mass ||= new Float64Array(NF);
     return true;
+  }
+  // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
+  // (cell.js). It is only ever what they took from their water to build themselves (births), less what their dead gave back (Life), so
+  // nothing comes or goes but by chemistry. A species' first cells, come from elsewhere, are too few to count: it starts with none, and
+  // its numbers and its mass grow together from there.
+  // A share f of species a's cells become species b's, bodies and all: half of them as one splits in two, or those that go elsewhere
+  part(a, b, f) {
+    b.pop = (b.pop || 0) + a.pop * f; a.pop *= 1 - f;
+    if (a.mass) { b.mass ||= new Float64Array(NF); for (let i = 0; i < NF; i++) { b.mass[i] += a.mass[i] * f; a.mass[i] *= 1 - f; } }
+  }
+  // A species gone from its biome: its last cells die, and come apart into its water as all the dead do (Life)
+  lose(s) {
+    const p = this.water[s.home.k], n = this.world.F[0].length;
+    if (s.mass && p) for (let i = 0; i < NF; i++) p.add(i, s.mass[i] * kept(i) / (n * HOLDS[i]));
+    s.mass = null; s.pop = 0;
   }
   // A little of the slow work at a time: now and then one more biome settled, and exchanges out of date. ms: how long it may take
   work(ms) {
@@ -428,42 +444,52 @@ export class Planet {
       c.settle(this.t - left, a[CO2] * MIX(CO2), this.methane(), this.nitrous());
     }
   }
-  // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, and as
-  // they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water, as they do in
+  // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, as they
+  // starve, and as they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water, as they do in
   // sight (virus.js decay). A virus gets into a cell as often as the cell sweeps into one that fits it (sweeps, grip), and the cell
   // bursts into as many as it would make (burst). So a virus holds the species it fits where it only just keeps up with it, at
   // m / (beta (b - 1)) cells to a window full, whatever the species eats: of several that fit it, the one that holds it lowest, the rest
   // dying out; and a species that none hold, or that has not yet grown so many, grows until its food runs short: the kill-the-winner
   // balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of step with the rest, which
   // average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it and its virus come to it
-  // as fast as they can, the virus as numerous as kills it as fast as it is born. Numbers are to a window full of the biome, cells and
-  // viruses alike. Who is born comes after the step (births).
+  // as fast as they can, the virus as numerous as kills it as fast as it is born. Cells starve as those in sight do, paying their upkeep
+  // before they grow: with a share x of the food they were measured in (Life), they are born x times as fast, and so many die as the
+  // rest of their food would not keep (exchange's upkeep), so that a species just keeping up with its upkeep neither grows nor shrinks
+  // (Pirt 1965). Numbers are to a window full of the biome, cells and viruses alike. Who is born comes after the step (births).
   deaths(h) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
       const go = new Map(this.lives[k].going()), here = this.living(k).filter(s => s.ex);
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
-      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), gain = new Float64Array(l.strains.length), held = new Map();
+      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), made = new Float64Array(l.strains.length), held = new Map();
       for (const s of here) {
-        const e = s.ex, born = e.rate * (go.get(s) || 0), starve = e.died ? 1 / e.died : 0, fits = [];
+        const e = s.ex, x = go.get(s) || 0, born = e.rate * x, starve = e.died ? 1 / e.died : e.q.upkeep * Math.max(0, 1 - x), fits = [];
         l.strains.forEach((v, j) => { let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
+        const kill = fits.reduce((a, [j, m]) => a + m.beta * l.strains[j].pop, 0);
         if (m && born > starve && s.pop >= n) { // held by its virus, which kills as many as are born, and more till it is down to the balance
           s.dying = born + (1 - (n / s.pop) ** (1 - Math.exp(-(born + fade[j]) * h))) / h;
           held.set(j, Math.max(held.get(j) || 0, (born - starve) / m.beta));
-        } else s.dying = starve + fits.reduce((a, [j, m]) => a + m.beta * l.strains[j].pop, 0); // as they come
-        for (const [j, m] of fits) gain[j] += m.beta * s.pop * (m.b - 1);
+        } else s.dying = starve + kill; // as they come
+        s.dying = Math.min(s.dying, 1 / h); // but no more than there are
+        // and those that burst, shared among the viruses as often as each gets in: all each makes but the one that got in
+        const burst = kill ? Math.max(0, s.dying - starve) * s.pop * h / kill : 0;
+        for (const [j, m] of fits) made[j] += burst * m.beta * l.strains[j].pop * (m.b - 1);
       }
-      l.strains.forEach((v, j) => { v.pop *= held.has(j) ? (held.get(j) / v.pop) ** (1 - Math.exp(-fade[j] * h)) : Math.exp((gain[j] - fade[j]) * h); });
+      l.strains.forEach((v, j) => { v.pop = held.has(j) ? v.pop * (held.get(j) / v.pop) ** (1 - Math.exp(-fade[j] * h)) : v.pop * Math.exp(-fade[j] * h) + made[j]; });
     }
   }
   // Who was born out of sight, in the step just taken: each species' cells as fast as the water let them copy themselves (exchange,
-  // Life), against those who died (deaths). Just as the step's own flows have it, so that what the bodies of the born took from the
-  // water and those of the dead gave back to it balance, and nothing is made or lost.
+  // Life), and the bodies and stores they built from it, against those who died (deaths) and what they were. Just as the step's own
+  // flows have it, so that what the born took from the water and the dead gave back to it is what the species' mass gained and lost.
   births(h) {
     const kin = this.kin();
     for (const k of this.world.life.keys()) {
-      for (const [s, x] of this.lives[k].going()) s.pop *= Math.max(0, 1 + (s.ex.rate * x - dying(s, x)) * h);
+      for (const [s, x] of this.lives[k].going()) {
+        const d = dying(s, x), { rate, body } = s.ex.q;
+        for (let i = 0; i < NF; i++) s.mass[i] += (s.pop * x * rate * body[i] - d * s.mass[i]) * h;
+        s.pop += s.pop * (s.ex.rate * x - d) * h;
+      }
       if (kin && kin.home.k === k) kin.pop = Math.max(kin.pop, KIN_FEW);
     }
   }
@@ -482,12 +508,12 @@ export class Planet {
     if (this.told.ice && c.edge > 72) delete this.told.ice;
     for (const [k, l] of w.life) {
       const here = this.living(k), all = here.reduce((a, s) => a + s.pop, 0);
-      if (l.list.some(s => s.pop >= 0.5)) l.list = l.list.filter(s => s.pop >= 0.5);
+      if (l.list.some(s => s.pop >= 0.5)) l.list = l.list.filter(s => s.pop >= 0.5 || this.lose(s));
       if (w.share && k in w.share) continue; // in sight, the window's own evolution has done the rest (World.evolve)
       w.catchUp(l); drift(w.rng, l, k);
       if (split) for (const s of here) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's
         const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s));
-        d.pop = s.pop / 2; s.pop -= d.pop; l.list.push(d);
+        this.part(s, d, 0.5); l.list.push(d);
       }
     }
     return news;
@@ -523,8 +549,8 @@ function firstOrder(key, pool, k) {
   return r;
 }
 // What a biome's species do to its water, all of it out of sight: each what its exchange has it do (freshen), for as many cells as it
-// has, and its dead, as many as are dying (turnover), each coming apart into what it was built of and the stores its mother gave it, as
-// cells in sight do (World.lyse), but for what is buried with them (LIFE). A cell draws what it takes in proportion to how much of it there is (cell.js
+// has and as fast as the water lets them, and its dead, as many as are dying (deaths), coming apart into what they were built of and
+// their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE). A cell draws what it takes in proportion to how much of it there is (cell.js
 // drawRate), against the water it was measured in (World.expect), and the time it spends gathering each adds up, in proportion to how
 // much of all it takes is that (a synthesizing unit, Kooijman 2010): so what it takes most of holds it back most as it runs short,
 // and a trace of something it happens to take hardly at all. What it gives off and builds goes as what it takes.
@@ -535,7 +561,7 @@ class Life {
   *going() {
     const p = this.pool, c = p.c;
     for (const s of this.P.living(this.k)) {
-      if (!(s.ex && s.pop > 0)) continue;
+      if (!(s.ex && s.mass && s.pop > 0)) continue;
       if (!s.ex.live) { yield [s, 0]; continue; }
       const { q, c: was } = s.ex; let all = 0, t = 0;
       for (let i = 0; i < NF; i++) if (q[i] < 0) { all -= q[i]; t -= q[i] / Math.max(1e-300, Math.max(0, c[i]) * p.holds(i) / p.depth / Math.max(was[i], 1e-12)); }
@@ -543,18 +569,20 @@ class Life {
     }
   }
   flow(add) {
-    const w = this.pool, per = 1 / (DEPTH * this.P.world.F[0].length);
+    const w = this.pool, n = this.P.world.F[0].length;
     for (const [s, x] of this.going()) {
-      const { q, body } = s.ex, k = s.pop * per * DEPTH, d = dying(s, x);
-      for (let i = 0; i < NF; i++) { const v = x * q[i] + d * body[i] * (MADE.has(i) ? 1 - LIFE.buried : 1); if (v) add(w, i, k * v / HOLDS[i]); }
+      const { q } = s.ex, d = dying(s, x);
+      for (let i = 0; i < NF; i++) { const v = s.pop * x * q[i] + d * s.mass[i] * kept(i); if (v) add(w, i, v / (n * HOLDS[i])); }
     }
   }
   // What the dead came apart into, of food, each second, in concentration (World.clumps)
   record() {
     const per = 1 / (DEPTH * this.P.world.F[0].length); this.dead.fill(0);
-    for (const [s, x] of this.going()) { const d = dying(s, x); for (const i of MADE) this.dead[i] += d * s.pop * s.ex.body[i] * per / HOLDS[i]; }
+    for (const [s, x] of this.going()) { const d = dying(s, x); for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i]; }
   }
 }
+// What of the dead goes back to the water: all but the share of what life alone makes that is buried with them (LIFE)
+const kept = i => (MADE.has(i) ? 1 - LIFE.buried : 1);
 // How often a cell of species s, its exchange e, takes in a loose virus of kind p, for each to a window full of the area: as often as it
 // sweeps into one that gets in (virus.js); and how many it bursts into
 const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, s.g) * fit(p, e.at.T, e.at.pH) / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
