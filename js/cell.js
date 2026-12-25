@@ -454,15 +454,29 @@ export function forecast(g, at) {
 
 // What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its life: it grows,
 // copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
-// does nothing to it. This is how a biome's life changes its water out of sight (planet.js). It counts one whole life, from one division
+// does nothing to it, and died says how many seconds it lasted. This is how a biome's life changes its water out of sight (planet.js). It counts one whole life, from one division
 // to the next, so that the cell begins and ends with the stores a daughter is born with, and lives on nothing it was not given; or, if it
 // copies itself too slowly for that, 40 s of its life, once it has settled in. rate: how often it copies itself, each second. dead: what as
 // many dying as are born give back, each second: all that went into the bodies it laid down, the stores it gave its daughters, and what it
-// stored beside, so that with what it takes and gives off, nothing comes or goes but by its chemistry.
+// stored beside, so that with what it takes and gives off, nothing comes or goes but by its chemistry. body: what one of its cells comes
+// apart into, as it is born (or as it died).
+// What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
+// membrane as fatty acids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
+export function contents(c) {
+  const o = Float64Array.from(c.st), cost = c.sp.ph.cost, [fe2, fe3] = ironIn(c);
+  for (const b of BUILD) o[b.i] += (c[b.g] + cost[b.k]) / b.per;
+  o[FE2] += fe2; o[FE3] += fe3;
+  return o;
+}
+// A dead cell's iron, ferrous and rust: rust it laid down comes back as rust
+export function ironIn(c) {
+  const fe = (c.sp.ph.cost.fe || 0) * (1 + c.grow), s = c.st[FE2] + c.st[FE3], r = s > 0 ? c.st[FE3] / s : 0;
+  return [fe * (1 - r), fe * r];
+}
 export function exchange(g, at) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  let copies = 0, g0 = 0, st0 = null, t0 = 0, end = 120, whole = false; const dead = new Float64Array(NF); // what went into its bodies and its daughters' stores, and what it held as the count began
-  const count = t => { env.count = true; t0 = t; g0 = c.grow; st0 = Float64Array.from(c.st); };
+  let copies = 0, g0 = 0, st0 = null, t0 = 0, end = 120, whole = false, born = null; const dead = new Float64Array(NF); // what went into its bodies and its daughters' stores, and what it held as the count began
+  const count = t => { env.count = true; t0 = t; g0 = c.grow; st0 = Float64Array.from(c.st); born = contents(c); };
   for (let t = 0; t < end; t += dt) {
     if (c.grow >= 1) { // divides
       for (let i = 0; i < NF; i++) { if (env.count) dead[i] += c.st[i] * 0.5; c.st[i] *= 0.5; } c.atp *= 0.5; unlaid(c);
@@ -470,8 +484,8 @@ export function exchange(g, at) {
     }
     if (!env.count && t >= 30) { count(t); end = t + 40; }
     live(c, env, dt, { work, lay: env.count ? dead : null }); env.settle();
-    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF) });
+    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF), died: t + dt, body: contents(c) }); // and how long it lasted
   }
   const span = end - t0; for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
-  return Object.assign(env.gave.map(a => a / span), { rate: (copies + c.grow - g0) / span, dead });
+  return Object.assign(env.gave.map(a => a / span), { rate: (copies + c.grow - g0) / span, dead, body: born });
 }

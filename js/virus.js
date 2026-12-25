@@ -3,7 +3,7 @@
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp } from './util.js';
-import { fit, brownian, LAG, AA, NUC, COPY_ATP, laid } from './cell.js';
+import { fit, brownian, LAG, AA, NUC, COPY_ATP, laid, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
 
@@ -25,10 +25,20 @@ const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, ho
 const DRIFT = 0.04; // the chance that a burst is of a changed kind
 const costOf = p => ({ aa: 2.2 * p.size, nuc: 0.35 * p.size }); // in units of body (BUILD in cell.js): protein as for complexes in a cell, and a genome
 
+// How fast one real virus of kind p breaks up, each second, in water at T, pH, light and silt: as HALFLIFE, SUN and SILT have it
+export const decay = (p, T, pH, light, silt) => Math.LN2 / HALFLIFE * (1 + 6 * (1 - fit(p, T, pH))) * (1 + SUN * light ** 3) * (1 + SILT * silt);
+// One the game shows stands for STANDS real ones and lasts until all of them have broken up: on average this many times as long as one
+export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0);
+// How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
+// (replicate), for as long as the virus holds off (hold)
+export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / 45 * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
+// The area a cell of phenotype ph sweeps each second for loose viruses of kind p, um2/s: as wide as the two of them side by side, as
+// fast as it swims and the virus jiggles (stepViruses); and how likely each touch is to get in (grip, and how the water suits it)
+export const sweeps = (p, ph, at) => 2 * (ph.radius + BODY(p)) * (cruise(ph, at) + Math.sqrt(2 * brownian(at.T, BODY(p)) / LAG));
 const outer = g => g.items.filter(i => socket(i.p));
 const fits = (p, q) => socket(q) === p.on && (p.fit === undefined || q.seed === p.fit); // viruses from old saves know only the kind
 export const infects = (p, g) => g.items.some(i => fits(p, i.p));
-const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a thick wall is hard to get through
+export const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a thick wall is hard to get through
 
 // A kind of virus made for a species, or one changed a little
 const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: socket(q), fit: q.seed }, r); };
@@ -52,16 +62,24 @@ export function furnishViruses(w, box, part) { for (const k in w.share) for (con
 // How exposed a genome is to a biome's viruses
 export const exposure = (l, g) => Math.min(3, l.strains.reduce((s, q) => s + q.pop * grip(q.p, g), 0) / 40);
 
-// Between generations: how common each kind has become, and which have died out
+// Between generations, in sight. How common each kind is the planet keeps, as it does its cells' (planet.js turnover): the window is
+// only a sample of it. A kind that first burst out of a cell in the window starts as common as it is there; those gone from the biome
+// and the window are gone, and a new kind drifts in (drift)
 export function countViruses(w) {
   const n = new Map(), count = s => n.set(s, (n.get(s) || 0) + 1);
   for (const v of w.virions) count(v.s); for (const c of w.player ? w.cells.concat(w.player) : w.cells) if (c.load) count(c.load.s);
   for (const k in w.share) {
     const l = w.life.get(k); if (!l) continue;
-    for (const s of l.strains) s.pop = s.pop * (1 - Math.min(1, w.share[k])) + (n.get(s) || 0);
-    l.strains = l.strains.filter(s => s.pop >= 1 || n.has(s));
-    if (l.list.length && w.rng() < DRIFTERS) { arrive(w, w.rng, l, k); sow(w, l.strains[l.strains.length - 1], SOWN * w.share[k], w.window()); }
+    for (const s of l.strains) if (!s.pop && n.has(s)) s.pop = n.get(s) / Math.max(w.share[k], 0.08);
+    const was = l.strains.length; drift(w.rng, l, k, s => n.has(s), w);
+    if (l.strains.length > was) sow(w, l.strains[l.strains.length - 1], SOWN * w.share[k], w.window());
   }
+}
+// Between generations, anywhere: kinds with less than one to a window full of their biome are gone, unless keep says otherwise,
+// and a new one drifts in, fitting whatever lives there
+export function drift(r, l, k, keep = () => false, w = null) {
+  l.strains = l.strains.filter(s => s.pop >= 1 || keep(s));
+  if (l.list.length && r() < DRIFTERS) arrive(w, r, l, k);
 }
 
 // What a cell still has of its own body, once its viruses have taken their share of its genome
@@ -114,7 +132,7 @@ export function stepViruses(w, dt) {
       }
     }
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
-    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.pow(0.5, v.lag / HALFLIFE * (1 + 6 * (1 - v.good)) * (1 + SUN * w.light(v.x, v.y) ** 3) * (1 + SILT * w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
+    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.exp(-v.lag * decay(p, T, w.pH(v.x, v.y), w.light(v.x, v.y), w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
       v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.push * kick;
     v.bx = (v.bx || 0) * hold + norm() * k; v.by = (v.by || 0) * hold + norm() * k; v.ba = (v.ba || 0) * hold + norm() * spin;

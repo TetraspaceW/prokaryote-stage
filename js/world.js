@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, NUC, BUILD, laid, unlaid, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
@@ -465,10 +465,7 @@ export class World {
     // genome as nucleotides; the other half of its protein and sugar is left in flakes
     const body = release(this, c);
     for (const b of BUILD) this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, (c[b.g] + body[b.k] * (1 - flaked(b.i))) / b.per);
-    if (c.sp.ph.cost.fe) { // its iron, as it took it in: rust it laid down comes back as rust
-      const fe = c.sp.ph.cost.fe * (1 + c.grow), r = c.st[IX.fe2] + c.st[IX.fe3] > 0 ? c.st[IX.fe3] / (c.st[IX.fe2] + c.st[IX.fe3]) : 0;
-      this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, fe * (1 - r)); this.pour({ i: IX.fe3, x: c.x, y: c.y, r: 3.5 }, fe * r);
-    }
+    if (c.sp.ph.cost.fe) { const [fe2, fe3] = ironIn(c); this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, fe2); this.pour({ i: IX.fe3, x: c.x, y: c.y, r: 3.5 }, fe3); } // its iron (cell.js)
     Object.entries(FLAKE).forEach(([k, i], n) => this.spawnFlake(c.x + n, c.y + 0.6 * n, k, body[CHEM[i].id] * FLAKED));
     this.say('lyse', c.x, c.y, { hue: c.sp.hue, r: c.sp.ph.L });
   }
