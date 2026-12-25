@@ -245,6 +245,7 @@ function rename() { const s = STARTS.find(x => x.id === chosen); $('inName').val
 // The starting organisms along a timeline: each era a stretch of the line, labelled with when its games begin, and the
 // Great Oxygenation between them. Time runs left to right, toward today.
 const ERAS = [
+  { id: 'hadean', name: 'Hadean', note: 'Soon after life began' },
   { id: 'archean', name: 'Neoarchean', note: 'No oxygen in the air or sea' },
   { id: 'oxic', name: 'Paleoproterozoic', note: '<i>After the Great Oxygenation</i>' },
 ];
