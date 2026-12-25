@@ -1,9 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, reactionsFor, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
+import { CHEM, IX, NF, RX, reactionsFor, BOUGHT, ATP_PER_MJ, energyAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS, TYPES } from './parts.js';
-import { express, fit, comfort, AA, GLC, FA, FE2, FE3, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -24,10 +24,10 @@ export function appraise(g, at) {
       for (const [i, n] of rx.prL) supply[i] += k * n;
       atp += k * (buy ? -e.price : e.atp);
     }
-    // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
-    const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
-    const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
-    const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp), ph.cost.fe / Math.max(0.001, supply[FE2] + supply[FE3]));
+    // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
+    supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
+    let t = Math.max(ph.costATP / Math.max(0.004, atp), ph.cost.fe / Math.max(0.001, supply[FE2] + supply[FE3]));
+    for (const b of BUILD) if (ph.cost[b.k] > 0) t = Math.max(t, ph.cost[b.k] / Math.max(0.01, supply[b.i] * b.per));
     return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
@@ -49,12 +49,12 @@ const usable = (r, at) => {
   return ok;
 };
 
-// at.rules: the rules of the game the species lives in. From 17 they make its complexes paid with light reaction centres, and those that
+// at.rules: the rules of the game the species lives in. From 18 they make its complexes paid with light reaction centres, and those that
 // move electrons need iron (makePart), and iron's reactions join the rest; before, wild complexes were made without them, and still are,
 // so older games go on as they did
-const wildReactions = at => reactionsFor(at.rules >= 17 ? at.rules : 16);
+const wildReactions = at => reactionsFor(at.rules >= 18 ? at.rules : 17);
 function randomPart(rng, at, ring, type, rx) {
-  const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4, rules: at.rules >= 17 ? at.rules : undefined };
+  const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4, rules: at.rules >= 18 ? at.rules : undefined };
   if (type === 'enzyme') {
     const r = rx || rng.weighted(wildReactions(at), q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline
@@ -102,7 +102,7 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is offered as often as losing one, so genomes grow only where it pays
-      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'].concat(at.rules >= 17 ? ['antenna'] : []), x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
+      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'].concat(at.rules >= 18 ? ['antenna'] : []), x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene

@@ -3,7 +3,7 @@
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
 import { clamp } from './util.js';
 
-export const EL = ['C', 'H', 'N', 'O', 'S', 'Fe'];
+export const EL = ['C', 'H', 'N', 'O', 'S', 'P', 'Fe'];
 
 // The first six are the design table (ammonia corrected to NH3: 1.16 MJ is three N-H bonds).
 // The rest use the same bond-energy bookkeeping and exist so early-Earth metabolisms are possible.
@@ -13,23 +13,35 @@ export const EL = ['C', 'H', 'N', 'O', 'S', 'Fe'];
 // oxygen has two (see rule 4). since: the rules a compound arrived with; webs grown by earlier rules never see it.
 // look: the colour a compound starts from; col is where tools/palette.mjs settled it, near its look (run it after adding one).
 export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: '#000000', col: '#7d9f75' },
-  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, look: '#ff0000', col: '#fc646c' },
-  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, look: '#0000ff', col: '#0ca6e9' },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#a0f4fd' },
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: '#000000', col: '#7f9f75' },
+  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, look: '#ff0000', col: '#f7698c' },
+  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, look: '#0000ff', col: '#b87cf4' },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#fdceaf' },
   { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: '#ff00ff', col: '#ff36fe' },
-  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#808000', col: '#d8f18e' },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, look: '#000000', col: '#cd849a' },
+  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#ff8000', col: '#fa6a0a' },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, gas: 1, look: '#000000', col: '#bd84af' },
   { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, gas: 1, look: '#ffff00', col: '#b1fb28' },
-  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff00', col: '#fad919', renew: 600 }, // the sea's vast store tops it up fast
+  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff00', col: '#fae20a', renew: 600 }, // the sea's vast store tops it up fast
   { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, gas: 1, look: '#0000ff', col: '#c2b4f8' },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#b87cf4' },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#0ca6e9' },
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#fecbbe' },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#91e2fd' },
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: '#808000', col: '#cb8b2a' },
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: '#f3e3b0', col: '#d6fdaf' }, // the membrane's colour, as cells are drawn
+  // What a fermenter makes when it hands glycolysis's electrons back to pyruvate, and what others live on after it: soured milk, pale
+  // butter yellow to look at. Its bonds are acetate's with a CH(OH) put in: a C-C bond (0.347), a C-H (0.4125), a C-O (0.358) and an
+  // O-H (0.46).
+  { id: 'lac', name: 'Lactate', short: 'C₃H₆O₃', a: { C: 3, H: 6, O: 3 }, E: 4.79, w: 5.4, gas: 0, since: 16, look: '#ffffbf', col: '#ebfffc' },
+  // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little.
+  // Orange, phosphorus's colour in molecule diagrams (CPK), as oxygen is red and nitrogen blue.
+  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, since: 17, look: '#ffa500', col: '#fcd255' },
+  // Adenosine monophosphate stands for all of them, as alanine does for amino acids. Its bonds are phosphate's with one O-H given up to
+  // ribose, ribose's (four C-C, five C-O, two O-H, six C-H) and adenine's (three C=N at 0.615, a C=C at 0.614, a C-C, seven C-N at 0.305
+  // counting the one to ribose, two N-H and two C-H), 15.58 in all, and about 0.21 for adenine's two aromatic rings (benzene's one gets 0.15).
+  // Gold, the colour of the genome's DNA, as cells are drawn.
+  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, since: 17, look: '#ffd84a', col: '#c59420' },
   // Iron as it sits in water. Ferrous iron dissolves wherever there is no oxygen, as the Archean sea was full of it; ferric iron is rust,
   // grains of ferrihydrite a few nanometres across, which settle (solid: a cell takes in only what its surface can dissolve). The sea at
   // large tops up each biome's ferrous iron quickly while it has some (planet.js), and rust settles out of the water in half an hour. Both are
@@ -37,12 +49,12 @@ export const CHEM = [
   // heat of formation from the atoms. Rust's are set by how readily it takes an electron: from hydrogen, at 0.34 V, as ferrihydrite
   // does at pH 7 beside millimolar Fe²⁺. So rusting iron with oxygen earns about one ATP an iron, and fixing carbon with ferrous iron's
   // electrons is 0.3 V uphill, which light must pay. Iron is also in nearly every complex that moves electrons (ironOf, cell.js).
-  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, since: 17, renew: 600, look: '#008000', col: '#85cc19' },
-  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, since: 17, solid: 1, renew: 1800, look: '#800000', col: '#fb6837' },
+  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, since: 18, renew: 600, look: '#008000', col: '#43d312' },
+  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, since: 18, solid: 1, renew: 1800, look: '#800000', col: '#dc7f74' },
   // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#12f3ba' },
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#0bdaa6' },
 ];
-export const NF = 15; // number of limited compounds: these have a field in the world and a store in the cell
+export const NF = 18; // number of limited compounds: these have a field in the world and a store in the cell
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
@@ -53,7 +65,7 @@ export const QUANTUM = 0.25 / ATP_PER_MJ;
 // formula gives: S/R = (3/2) ln M + ln(1 / (n Λ³)) + 5/2, with n molecules to the cubic metre (here 1 mol/L) and Λ = h / √(2π u k T) the
 // quantum wavelength of a molecule of one atomic mass unit. Water is free: the cell sits in it, so it counts for nothing. Water hems in
 // small gases more than this allows, so reactions that give off hydrogen or carbon dioxide gain about twice what they would.
-const MASS = { C: 12.011, H: 1.008, N: 14.007, O: 15.999, S: 32.06, Fe: 55.845 };
+const MASS = { C: 12.011, H: 1.008, N: 14.007, O: 15.999, S: 32.06, P: 30.974, Fe: 55.845 };
 const PLANCK = 6.62607015e-34, BOLTZMANN = 1.380649e-23, UNIT = 1.66053907e-27, PER_M3 = 6.02214076e26; // the last: molecules in a cubic metre at 1 mol/L
 const GAS = 8.314462618e-6; // R, in MJ/(mol K)
 export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
@@ -108,21 +120,32 @@ const KNOWN = {
   'fe2+h2o+no3>fe3+n2': ['Nitrate-dependent iron oxidase', 'Acidovorax'],
   'fe3+nh3>fe2+h2o+n2': ['Feammox complex', 'Acidimicrobium A6'],
   'ch4+fe3>co2+fe2+h2o': ['Iron-dependent methane oxidase', 'Methanoperedens'],
-  // How the dead's amino acids are used up without oxygen: fermented to acetate and ammonia, as in the Stickland reaction, and broken
-  // down to methane by the consortia that turn sugar to methane too
+  'glc>lac': ['Homolactic fermentase', 'Lactobacillus'],
+  'lac+o2>co2+h2o': ['Lactate oxidase', 'Neisseria'],
+  'lac+so4>ace+co2+h2o+h2s': ['Lactate–sulfate reductase', 'Desulfovibrio'],
+  // Ribose from glucose, the rings' carbon from glycine, formate and carbon dioxide, their nitrogen from ammonia by way of glutamine and
+  // aspartate: what the whole pathway comes to. The first cells may not have had it, and took nucleotides from the water.
+  'co2+glc+nh3+pho>h2o+nuc': ['Purine synthesis pathway', 'Escherichia coli'],
+  'h2o+nuc>ace+co2+nh3+pho': ['Purine fermentase', 'Clostridium purinilyticum'],
+  'h2o+nuc+o2>co2+nh3+pho': ['Purine oxidation chain', 'Bacillus subtilis'],
+  // How the dead's amino acids are used up without oxygen: fermented to acetate and ammonia, as in the Stickland reaction, broken down
+  // to methane by the consortia that turn sugar to methane too, and to acetate, carbon dioxide and hydrogen, as hyperthermophiles do
+  // with the peptides they live on
   'aa+h2o>ace+nh3': ['Stickland complex', 'Clostridium sporogenes'],
   'aa+h2o>ch4+co2+nh3': ['Methanogenic consortium chain', 'anaerobic digesters'],
-  // and to acetate, carbon dioxide and hydrogen, as hyperthermophiles do with the peptides they live on
   'aa+h2o>ace+co2+h2+nh3': ['Peptide-fermenting hydrogenase', 'Pyrococcus furiosus'],
 };
 // The rules from which a pathway is known, where that is later than the rest, so that webs grown before still draw as they did
-const KNOWN_SINCE = { 'aa+h2o>ace+nh3': 18, 'aa+h2o>ch4+co2+nh3': 18, 'aa+h2o>ace+co2+h2+nh3': 18 };
+const KNOWN_SINCE = { 'aa+h2o>ace+nh3': 19, 'aa+h2o>ch4+co2+nh3': 19, 'aa+h2o>ace+co2+h2+nh3': 19 };
 // Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change], and the rules
-// they join from. Fermenting sugar or an amino acid to acetate gives off the hydrogen of what is oxidized, which the search would
-// take for two reactions side by side (rule 1), though in the cell the electrons from one step make the hydrogen of the next.
+// they join from where that is later than their compounds. Fermenting sugar or an amino acid to acetate gives off the hydrogen of what
+// is oxidized, which the search would take for two reactions side by side (rule 1), though in the cell the electrons from one step make
+// the hydrogen of the next. Desulfovibrio oxidizes lactate only as far as acetate, which leaves room for lactate to become acetate by
+// itself as well
 const BY_HAND = [
   [['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]],
-  Object.assign([['aa', -1], ['h2o', -2], ['ace', 1], ['co2', 1], ['nh3', 1], ['h2', 2]], { since: 18 }),
+  [['lac', -2], ['so4', -1], ['ace', 2], ['co2', 2], ['h2s', 1], ['h2o', 2]],
+  Object.assign([['aa', -1], ['h2o', -2], ['ace', 1], ['co2', 1], ['nh3', 1], ['h2', 2]], { since: 19 }),
 ];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -160,15 +183,15 @@ function balance(set, maybe = -1) {
   return null;
 }
 
-const VALUE = { glc: 9, fa: 8.5, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, fe3: 2.2, ch4: 2, h2s: 1.8, fe2: 1.5, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen', fe2: 'iron', fe3: 'rust' };
+const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, lac: 6, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, fe3: 2.2, ch4: 2, h2s: 1.8, fe2: 1.5, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
+const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', lac: 'lactate', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen', fe2: 'iron', fe3: 'rust' };
 
-// Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3 and sulfur -2, as in amines
-// and thiols, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
+// Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3, sulfur -2 and phosphorus
+// +5, as in amines, thiols and phosphate esters, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
 const OX = CHEM.map(c => {
   const s = {}, els = Object.keys(c.a);
   if (els.length === 1) return { [els[0]]: 0 };
-  if (c.a.H) s.H = 1; if (c.a.O) s.O = -2; if (c.a.C) { if (c.a.N) s.N = -3; if (c.a.S) s.S = -2; }
+  if (c.a.H) s.H = 1; if (c.a.O) s.O = -2; if (c.a.C) { if (c.a.N) s.N = -3; if (c.a.S) s.S = -2; if (c.a.P) s.P = 5; }
   const rest = els.filter(e => !(e in s)), fixed = Object.keys(s).reduce((t, e) => t + s[e] * c.a[e], 0);
   if (rest.length === 1) s[rest[0]] = -fixed / c.a[rest[0]];
   return s;
@@ -181,8 +204,8 @@ const redox = (re, pr) => EL.filter(e => Math.abs(charge(pr, e) - charge(re, e))
 export const movesElectrons = r => redox(r.re, r.pr) > 0;
 
 // Where an element sits when it is not the one that changes: hydrogen and oxygen in water, nitrogen and sulfur in ammonia and sulfide,
-// at the states the rule above gives them beside carbon. Moving an element at its carrier's state moves no electrons.
-const CARRIER = { H: IX.h2o, O: IX.h2o, N: IX.nh3, S: IX.h2s };
+// phosphorus in phosphate, at the states the rule above gives them beside carbon. Moving an element at its carrier's state moves no electrons.
+const CARRIER = { H: IX.h2o, O: IX.h2o, N: IX.nh3, S: IX.h2s, P: IX.pho };
 const carried = (i, e) => (CARRIER[e] !== undefined && OX[i][e] === OX[CARRIER[e]][e] ? CARRIER[e] : i);
 // The reductions in a reaction: element e goes from reactant i to product j, which holds it lower, where the reactant holds it above every
 // product or the product holds it below every reactant, so that glucose splitting into methane and carbon dioxide counts its carbon going
@@ -290,35 +313,38 @@ function makeReaction(set, q, dir, rules) {
 }
 
 // The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
-const made = new Map(), once = r => { if (!r) return null; const k = r.key + (r.who ? '' : '?'); return made.get(k) || (made.set(k, r), r); }; // a pathway known only later is two
-const byHand = rules => BY_HAND.filter(l => (l.since || 0) <= rules).map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, rules), late: 1 }));
+// (a pathway named only from later rules is two reactions, unnamed before and named after)
+const made = new Map(), once = r => { if (!r) return null; const k = r.key + (r.who ? '' : '?'); return made.get(k) || (made.set(k, r), r); };
+const byHand = rules => BY_HAND.filter(l => (l.since || 0) <= rules && l.every(([id]) => (CHEM[IX[id]].since || 0) <= rules)).map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, rules), late: 1 }));
 
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
 //   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
 //      opens a second way, the reaction is two smaller ones side by side, each lacking one of its compounds, with nothing passing between
-//      them, and two such jobs gain nothing from sharing a complex. So a reaction has at most as many compounds as it has elements, and
-//      hydrogen meets oxygen only in the Knallgas hydrogenase and Photosystem II core, since alone they balance with water.
+//      them, and two such jobs gain nothing from sharing a complex. So a reaction has at most as many compounds as there are elements in
+//      play, and hydrogen meets oxygen only in the Knallgas hydrogenase and Photosystem II core, since alone they balance with water.
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.
 //   And it must release or need at least the biological energy quantum.
 const oneJob = rules => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o && (CHEM[i].since || 0) <= rules), n = order.length; // this order decides which web a seed grows
+  const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play: phosphorus only once phosphate is
   const rec = (start, set) => {
-    if (set.length) {
+    if (set.length && EL.every(e => set.filter(i => CHEM[i].a[e]).length !== 1 || e === 'H' || e === 'O')) { // an element in only one compound cannot balance
       const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
       if (q) for (const d of [1, -1]) { const r = once(makeReaction(s, q, d, rules)); if (r) out.push(r); }
     }
-    if (set.length < EL.length) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
+    if (set.length < most) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
   return out.concat(byHand(rules));
 };
-export const REACTIONS = oneJob(18);
+export const REACTIONS = oneJob(19);
 // The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
-// before fatty acids (rules 13), from before iron (rules 14 to 16), and from before the dead's amino acids had known ways to be used
-// up without oxygen (rules 17), which webs grown then still draw from
-const NO_IRON = oneJob(16), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: NO_IRON, 15: NO_IRON, 16: NO_IRON, 17: oneJob(17) };
+// before fatty acids (rules 13), from before lactate (rules 14 and 15, which drew from the same list), from before phosphate (rules 16)
+// from before iron (rules 17), and from before the dead's amino acids had named ways to be fermented (rules 18), which webs grown then
+// still draw from
+const UNLACTIC = oneJob(15), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: UNLACTIC, 15: UNLACTIC, 16: oneJob(16), 17: oneJob(17), 18: oneJob(18) };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2 && !CHEM[i].since).concat(IX.h2), n = order.length; // this order decides which web a seed grows
@@ -332,9 +358,17 @@ export const PAST_REACTIONS = (() => {
   rec(0, []);
   return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], NO_IRON, BEFORE[17], REACTIONS).map(r => [r.key, r]));
-// Glucose that makes one fatty acid, as every cell can for its membrane: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], BEFORE[15], BEFORE[16], BEFORE[17], BEFORE[18], REACTIONS).map(r => [r.key, r]));
+// What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A fatty acid lays down as much
+// as the glucose that made it when cells made their membranes from glucose: 23 glucose made 6 fatty acids, 42 carbon dioxide and 42 water.
+// A nucleotide lays down as much as the amino acids and glucose that the genome was built from before, 0.13 and 0.22 of each unit, by weight.
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
+const weight = i => Object.keys(CHEM[i].a).reduce((m, e) => m + MASS[e] * CHEM[i].a[e], 0);
+export const NUC_UNITS = weight(IX.nuc) / ((0.13 * weight(IX.aa) + 0.22 * weight(IX.glc)) / 0.35);
+// The fatty acids every cell makes for its membrane, from acetate, as Escherichia coli does when that is all it has to grow on: 23 acetate
+// make 2 fatty acids, burning 14 to carbon dioxide for the electrons to reduce the rest
+export const LIPOGENESIS = RX['ace>co2+fa+h2o'];
+export const ACE_PER_FA = (r => r.reL[0][1] / r.prL.find(x => x[0] === IX.fa)[1])(LIPOGENESIS);
 // The reactions a web grown by these rules draws from; the current ones if none are given
 export const reactionsFor = rules => (rules <= 10 ? PAST_REACTIONS : BEFORE[rules] || REACTIONS);
 

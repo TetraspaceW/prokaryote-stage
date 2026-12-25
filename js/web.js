@@ -11,7 +11,7 @@ export const kid = (q, r) => q + ',' + r;
 const SPOTS = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]]; // where the starting organism's own complexes go
 const PATCH = 4.4; // how far apart patches of one kind are
 const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08 }, KINDS = Object.keys(SHARE);
-const LIT = { ...SHARE, antenna: 0.07 }, LIT_KINDS = Object.keys(LIT); // from rules 17, when complexes paid with light need pigment antennae
+const LIT = { ...SHARE, antenna: 0.07 }, LIT_KINDS = Object.keys(LIT); // from rules 18, when complexes paid with light need pigment antennae
 const HEAT = 15, ACID = 1.6; // °C and pH that matter about equally to a complex: one unit of difference between waters
 const KEEP = 0.85, STEP = 0.17; // how much of its neighbours' direction the drift keeps, and the size of its random steps, in those units
 const LIMIT = f => [Math.min(...BIOMES.map(f)), Math.max(...BIOMES.map(f))], [T0, T1] = LIMIT(b => b.T), [P0, P1] = LIMIT(b => b.pH);
@@ -29,7 +29,7 @@ class Web {
     this.endless = true; this.seed = seed; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
     this.hot = rules < 10; // grown when heat drove complexes (rules 9), and so grown the same way still
     this.rules = rules; // its complexes are drawn from the reactions these rules allowed
-    [this.share, this.kinds] = rules >= 17 ? [LIT, LIT_KINDS] : [SHARE, KINDS];
+    [this.share, this.kinds] = rules >= 18 ? [LIT, LIT_KINDS] : [SHARE, KINDS];
     this.steps = new Map([['0,0', { x: start.parts[0].T / HEAT, y: start.parts[0].pH / ACID, vx: 0, vy: 0 }]]);
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
   }
@@ -71,11 +71,11 @@ class Web {
 }
 
 // What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes.
-// There to find in the water the game starts with: the Archean's (rules 16 on), unless the lineage begins after the planet changed.
+// There to find in the water the game starts with: the Archean's (rules 18 on), unless the lineage begins after the planet changed.
 // Webs chosen before that looked in today's water, and still do. Tiles judge their complexes in today's water either way, so that
 // what oxygen is good for is there to unlock once the planet has some.
 function usable(start, hot, rules) {
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, rules >= 16 && start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, rules >= 18 && start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
   return p => grown(p, home, hot) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
 export function makeWeb(seedStr, start, rules) {
