@@ -1,6 +1,6 @@
 // The lie of the land: an endless map of big regions, worked out from the seed alone, so any spot can be asked about
 // at any time. The live part of the world (world.js) is a small window that slides over it.
-import { Rng, clamp, lerp, hashStr } from './util.js';
+import { Rng, clamp, lerp, hashStr, TAU } from './util.js';
 import { CHEM, IX, NF, RX, heatDrive } from './chem.js';
 import { PLACES } from './copy.js';
 
@@ -10,6 +10,14 @@ import { PLACES } from './copy.js';
 // least 95% of the water is its own, is as big as when they were 1000 um apart and gave way over 65 um.
 export const REGION = 1240;
 const EDGE = 130, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, how irregular they are, and how many share a climate
+// Water is patchy, each compound in a pattern of its own, so that none rises and falls with another: two waves crossing, each 90-140 µm
+// long, at its own angle and phase, spread by the golden ratio. For each compound, for each wave: its wavenumber along x and y, and phase.
+const GOLD = (Math.sqrt(5) - 1) / 2, frac = v => v - Math.floor(v);
+const RIPPLE = Float64Array.from({ length: NF * 6 }, (_, n) => {
+  const i = n / 6 | 0, j = (n % 6) / 3 | 0, a = Math.PI * frac(i * GOLD + j / 2), k = TAU / (90 + 50 * frac((2 * i + j + 1) * GOLD));
+  return [k * Math.cos(a), k * Math.sin(a), TAU * frac(i * 0.7548776662 + j * 0.5698402910)][n % 3];
+});
+const ripple = (i, x, y) => { const r = RIPPLE, q = 6 * i; return 0.5 + 0.25 * Math.sin(r[q] * x + r[q + 1] * y + r[q + 2]) + 0.25 * Math.sin(r[q + 3] * x + r[q + 4] * y + r[q + 5]); }; // 0 to 1, 0.5 on average
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
@@ -164,9 +172,9 @@ export class Land {
       o.T += w * (q ? Math.max(-1.8, b.T + q.dT) : b.T); o.pH += w * (q ? b.pH + q.dpH : b.pH); o.light += w * b.light * (q ? q.light : 1); o.silt += w * b.silt; o.food += w * b.food; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i];
     }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
-    const n = 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2), m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
+    const m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
     o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120); o.light *= 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4);
-    for (let i = 0; i < NF; i++) c[i] *= 0.72 + 0.56 * (i & 1 ? n : 1 - n);
+    for (let i = 0; i < NF; i++) c[i] *= 0.72 + 0.56 * ripple(i, x, y);
     if (vents) for (const v of vents) {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
       o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
