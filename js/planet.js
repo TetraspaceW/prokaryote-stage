@@ -49,7 +49,7 @@ import { PLANET_NEWS } from './copy.js';
 import { exchange } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
-import { Pool, Transfer, Reaction } from './bulk.js';
+import { Pool, Transfer, Reaction, System } from './bulk.js';
 
 export const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds a biome's water takes to mix through the sea at large
 // Seconds for the air to lose a gas, with no ozone to shade it. Hydrogen escapes to space as fast as the top of the air lets it through,
@@ -72,7 +72,6 @@ const GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace, LAC = IX.lac, NUC = IX
 // Ferrous iron rusts in proportion to the hydroxide in the water squared, a hundredfold for each step of pH, so slowly in acid
 const rustsAt = pH => clamp(100 ** (pH - 7));
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
-export const STEP = { s: 0.025 }; // the longest the bulk's transfers and reactions take turns over, seconds
 const GONE = 0.005, OXIC = 0.02, TODAY = 0.15; // iron as good as gone, as the news tells it; oxygen in the air that counts as the Great Oxygenation; oxygen in today's air
 // The sea at large: its ferrous iron at the start, as much as it holds before iron carbonate and phosphate settle out of it
 // (MINERALS); its sulfate today, which oxygen weathers out of rock as it burns pyrite, and which settles
@@ -260,15 +259,15 @@ export class Planet {
       flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * w.c[PHO] * w.c[FE3] / SINKS * w.depth }));
       for (const m of MINERALS) flows.push(new Transfer(k + "'s " + m.name, w, this.crust, null, { mineral: from(m, w), flux: () => m.rate(w.c, pH(), w.c[CO2]) * UNIT * w.depth }));
       // oxygen rusts iron, as far as there is enough of it and the water lets it, and burns what else is reduced
-      burns.push(this.rusts(new Reaction('fe2+h2o+o2>fe3', w, (q, h) => q[O2] * HOLDS[O2] * (1 - Math.exp(-RUST * rustsAt(pH()) * Math.min(1, q[FE2] / PLENTY) * h))), cover));
+      burns.push(this.rusts(new Reaction('fe2+h2o+o2>fe3', w, q => q[O2] * HOLDS[O2] * RUST * rustsAt(pH()) * Math.min(1, q[FE2] / PLENTY)), cover));
       for (const key in BURNS) burns.push(burning(key, w));
-      burns.push(new Reaction('fe2+h2o>fe3+h2', w, (q, h) => PHOTO * sunlit(b.light * c.at[k].light) * shade(air.c[O2]) * q[FE2] * HOLDS[FE2] / 2 * h));
-      burns.push(...(catalysed[k] = b.vent ? Object.keys(ABIOTIC).map(key => new Reaction(key, w, (q, h) => ABIOTIC[key] * q[H2] * HOLDS[H2] * h)) : []));
+      burns.push(new Reaction('fe2+h2o>fe3+h2', w, q => PHOTO * sunlit(b.light * c.at[k].light) * shade(air.c[O2]) * q[FE2] * HOLDS[FE2] / 2, { reads: [air] }));
+      burns.push(...(catalysed[k] = b.vent ? Object.keys(ABIOTIC).map(key => new Reaction(key, w, q => ABIOTIC[key] * q[H2] * HOLDS[H2])) : []));
     }
     flows.push(new Transfer('the sea and the air', sea, air, i => (CHEM[i].gas && i !== CO2 ? SURFACE / ions(i, this.acidity()) : 0), { eq: (i, v) => this.even(i) * v }));
     flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { of: [FE2], flux: () => (4 * IRON.volc * AIR + this.vents) * this.k.sea }));
-    flows.push(new Transfer('weathered pyrite', sea, this.crust, null, { of: [H2S], flux: () => this.bury * SEA * sea.depth * WEATHERED(air.c[O2]) }));
-    for (const m of MINERALS) flows.push(new Transfer(m.name, sea, this.crust, null, { mineral: from(m, air), flux: () => m.rate(sea.c, this.acidity(), this.carbonate('open', air.c[CO2])) * UNIT * sea.depth }));
+    flows.push(new Transfer('weathered pyrite', sea, this.crust, null, { of: [H2S], reads: [air], flux: () => this.bury * SEA * sea.depth * WEATHERED(air.c[O2]) }));
+    for (const m of MINERALS) flows.push(new Transfer(m.name, sea, this.crust, null, { mineral: from(m, air), reads: [air], flux: () => m.rate(sea.c, this.acidity(), this.carbonate('open', air.c[CO2])) * UNIT * sea.depth }));
     flows.push(new Transfer('rust and phosphate settling', sea, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * sea.c[PHO] * sea.c[FE3] * BANDED * sea.depth }));
     flows.push(new Transfer('the sea floor', sea, this.crust, i => (i === SO4 ? this.bury : i === FE3 ? BANDED : MADE.has(i) ? 1 / RENEWAL : i === PHO ? this.buries[i] * this.kept() : this.buries[i]))); // gypsum, banded iron, the dead, minerals
     // the air's own sinks, which the era's start goes by (ground): what it loses to rock and space, and its chemistry
@@ -281,8 +280,9 @@ export class Planet {
     ];
     for (const s of sinks) (s instanceof Transfer ? flows : burns).push(s);
     this.escapes = flows.filter(t => t.b === this.space); // what the crust's store loses (step)
-    burns.push(this.seaRust = new Reaction('fe2+h2o+o2>fe3', sea, (q, h, p) => q[O2] * HOLDS[O2] * (1 - Math.exp(-SEA_RUST * rustsAt(p.pH) * Math.min(1, q[FE2] / PLENTY) * h))));
+    burns.push(this.seaRust = new Reaction('fe2+h2o+o2>fe3', sea, (q, p) => q[O2] * HOLDS[O2] * SEA_RUST * rustsAt(p.pH) * Math.min(1, q[FE2] / PLENTY)));
     for (const key in BURNS) burns.push(burning(key, sea));
+    this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], [...flows, ...burns]); // all at once, each step
     // the slow carbon cycle, which runs in steps short enough for the climate to keep up with it (carbon)
     const co2 = mol => perSecond(CO2, mol) * AIR;
     this.carbonFlows = [
@@ -424,16 +424,13 @@ export class Planet {
     this.due += dt; if (this.due < 0.5) return;
     const h = this.due; this.due = 0; this.t += h;
     for (const b of BIOMES) { const w = this.water[b.id], f = this.flux(b.id, this.f[b.id], h); for (const i of MEMORY) if (f[i]) w.add(i, f[i] * h * DEPTH); } // life out of sight
-    // Transfers and reactions take turns, in steps short enough that the fast ones (gases in the air, the sea's surface) see each other
-    const n = Math.ceil(h / STEP.s - 1e-9), d = h / n, into = this.into = new Float64Array(NF); let rust = 0;
-    const c = this.climate; this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
-    for (let m = 0; m < n; m++) {
-      for (const t of this.flows) t.run(d);
-      for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * HOLDS[i] * RED[i] / HOLDS[O2]; // the crust's store
-      for (const r of this.burns) r.run(d);
-      for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
-      for (const [r, a] of this.rusting) rust += a * r.ran;
-    }
+    // Transfers and reactions all at once (System)
+    const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
+    this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
+    this.bulk.step(h);
+    for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * HOLDS[i] * RED[i] / HOLDS[O2]; // the crust's store
+    for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
+    for (const [r, a] of this.rusting) rust += a * r.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.carbon(h); this.climate.feel(); // and each biome's pH follows what life did to its carbon
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
@@ -517,15 +514,11 @@ const WEATHERED = o2 => clamp(o2 / TODAY);
 const acting = rx => rx.reL.find(([j]) => j !== O2);
 // A reaction that takes a share k(c) each second of what it acts on, as far as there is enough of the rest it takes
 function firstOrder(key, pool, k) {
-  const r = new Reaction(key, pool, (c, h) => { const [i, n] = acting(r.rx); return c[i] * HOLDS[i] / n * (1 - Math.exp(-k(c) * h)); });
+  const r = new Reaction(key, pool, c => { const [i, n] = acting(r.rx); return c[i] * HOLDS[i] / n * k(c); });
   return r;
 }
 // Oxygen burning something reduced in a pool of water, by both concentrations
 function burning(key, w) {
-  const r = new Reaction(key, w, (c, h) => {
-    const e = c[O2]; if (!(e > 0)) return 0;
-    const [i, n] = acting(r.rx), no = -r.of(O2);
-    return Math.min(BURN.water * e * c[i] * HOLDS[i] * h / n, e * HOLDS[O2] / no);
-  });
+  const r = new Reaction(key, w, c => { const e = c[O2]; if (!(e > 0)) return 0; const [i, n] = acting(r.rx); return BURN.water * e * c[i] * HOLDS[i] / n; });
   return r;
 }
