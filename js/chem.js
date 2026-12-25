@@ -62,9 +62,14 @@ const GAS = 8.314462618e-6; // R, in MJ/(mol K)
 export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
 const wander = (M, T) => 1.5 * Math.log(M) - Math.log(PER_M3 * (PLANCK / Math.sqrt(2 * Math.PI * UNIT * BOLTZMANN * T)) ** 3) + 2.5;
 export const ENTROPY = CHEM.map(c => (c.id === 'h2o' ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
-// The energy a reaction needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S. Each
-// molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
-export const energyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+// The energy a reaction itself needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S.
+// Each molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
+export const ownEnergyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+// What a complex is paid to run a reaction, or banks from it, at a temperature. A complex banks or is paid no less than the quantum for each
+// unit of rate, so a reaction that moves less than that either way, near-neutral, can neither bank anything nor go by itself: the cell
+// drives it with a quantum of ATP for each unit, as real cells spend ATP building what is nearly free to make.
+export const neutralAt = (r, T) => Math.abs(ownEnergyAt(r, T)) < QUANTUM * r.norm;
+export const energyAt = (r, T) => (neutralAt(r, T) ? QUANTUM * r.norm : ownEnergyAt(r, T));
 
 // Known metabolisms, keyed reactants>products.
 const KNOWN = {
@@ -266,10 +271,10 @@ function makeReaction(set, q, dir, rules) {
   }
   const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
   const E = sum(re) - sum(pr);
+  // Before rules 18, a reaction had to release or need at least the quantum, as written, to be one complex's job. Since, one that moves less
+  // for each unit of rate is near-neutral, and stays, paid a quantum of ATP for each unit (energyAt).
+  if (onejob ? rules < 18 && Math.abs(E) < QUANTUM : Math.abs(E) < 0.004) return null;
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
-  // The quantum is asked of each unit of rate, one of the busiest compound, as the cell banks or pays it, so that writing a reaction out
-  // twice over, or in rings of eight, cannot carry it past. Before rules 18 it was asked of the reaction as written.
-  if (Math.abs(E) / (rules >= 18 ? most(kept) : 1) < (onejob ? QUANTUM : 0.004)) return null;
   if (!onejob && Math.abs(E) / most(lim) > 1.2) return null;
   const mainP = pr[0][0];
   let name = known && known[0];
@@ -305,7 +310,8 @@ const byHand = rules => BY_HAND.filter(l => l.every(([id]) => (CHEM[IX[id]].sinc
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.
-//   And it must release or need at least the biological energy quantum, for each unit of its rate.
+//   And, before rules 18, it had to release or need at least the biological energy quantum. Since, one that moves less is near-neutral,
+//   and is paid a quantum of ATP for each unit of rate instead (energyAt).
 const oneJob = rules => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o && (CHEM[i].since || 0) <= rules), n = order.length; // this order decides which web a seed grows
   const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play: phosphorus only once phosphate is
@@ -322,8 +328,8 @@ const oneJob = rules => {
 export const REACTIONS = oneJob(18);
 // The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
 // before fatty acids (rules 13), from before lactate (rules 14 and 15, which drew from the same list), from before phosphate (rules 16)
-// and from before a balance could need any numbers at all or the quantum was asked of each unit of rate (rules 17), which webs grown then
-// still draw from
+// and from before a balance could need any numbers at all or near-neutral reactions were paid a quantum of ATP (rules 17), which webs
+// grown then still draw from
 const UNLACTIC = oneJob(15), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: UNLACTIC, 15: UNLACTIC, 16: oneJob(16), 17: oneJob(17) };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
