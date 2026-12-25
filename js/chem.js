@@ -266,8 +266,10 @@ function makeReaction(set, q, dir, rules) {
   }
   const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
   const E = sum(re) - sum(pr);
-  if (Math.abs(E) < (onejob ? QUANTUM : 0.004)) return null;
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
+  // The quantum is asked of each unit of rate, one of the busiest compound, as the cell banks or pays it, so that writing a reaction out
+  // twice over, or in rings of eight, cannot carry it past. Before rules 18 it was asked of the reaction as written.
+  if (Math.abs(E) / (rules >= 18 ? most(kept) : 1) < (onejob ? QUANTUM : 0.004)) return null;
   if (!onejob && Math.abs(E) / most(lim) > 1.2) return null;
   const mainP = pr[0][0];
   let name = known && known[0];
@@ -303,7 +305,7 @@ const byHand = rules => BY_HAND.filter(l => l.every(([id]) => (CHEM[IX[id]].sinc
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.
-//   And it must release or need at least the biological energy quantum.
+//   And it must release or need at least the biological energy quantum, for each unit of its rate.
 const oneJob = rules => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o && (CHEM[i].since || 0) <= rules), n = order.length; // this order decides which web a seed grows
   const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play: phosphorus only once phosphate is
@@ -320,7 +322,8 @@ const oneJob = rules => {
 export const REACTIONS = oneJob(18);
 // The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
 // before fatty acids (rules 13), from before lactate (rules 14 and 15, which drew from the same list), from before phosphate (rules 16)
-// and from before a balance could need any numbers at all (rules 17), which webs grown then still draw from
+// and from before a balance could need any numbers at all or the quantum was asked of each unit of rate (rules 17), which webs grown then
+// still draw from
 const UNLACTIC = oneJob(15), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: UNLACTIC, 15: UNLACTIC, 16: oneJob(16), 17: oneJob(17) };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
