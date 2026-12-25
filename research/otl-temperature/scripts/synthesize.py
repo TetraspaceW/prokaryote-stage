@@ -127,11 +127,14 @@ class Synthesis:
         return self.T[:, m]
 
     def coldest(self, Tw, myr):
-        """Coldest running mean over myr Myr within a window (N x m), or the window mean if it is shorter."""
-        k = max(1, int(round(myr / 1000 / (self.ages[1] - self.ages[0]))) + 1)
+        """Coldest mean over any myr-Myr stretch within a window (N x m), reading the history as a line between grid
+        points (trapezoid weights: k points spanning exactly myr Myr, ends counted half), or the window mean if shorter."""
+        k = int(round(myr / 1000 / (self.ages[1] - self.ages[0]))) + 1
+        if k <= 1: return Tw.min(axis=1)
         if k >= Tw.shape[1]: return Tw.mean(axis=1)
-        c = np.cumsum(np.pad(Tw, ((0, 0), (1, 0))), axis=1)
-        return ((c[:, k:] - c[:, :-k]) / k).min(axis=1)
+        wt = np.ones(k); wt[[0, -1]] = 0.5; wt /= wt.sum()
+        win = np.lib.stride_tricks.sliding_window_view(Tw, k, axis=1)  # N x (m-k+1) x k
+        return (win @ wt).min(axis=1)
 
     def glac_stat(self, gid):
         g = self.glac[gid]
@@ -177,10 +180,16 @@ class Synthesis:
             out["glacial-" + gid] = (g["name"], (g["lo"] + g["hi"]) / 2, np.log(L))
         for f in self.cfg["floors"]:
             Tw = self.cols(f["lo"], f["hi"])
-            if "except" in f:
+            if "except" in f:  # the stretches either side of the excluded interval, kept apart
                 a = self.ages[(self.ages >= f["lo"] - 1e-9) & (self.ages <= f["hi"] + 1e-9)]
-                Tw = Tw[:, ~((a >= f["except"][0] - 1e-9) & (a <= f["except"][1] + 1e-9))]
-            stat = self.coldest(Tw, f.get("runningMyr", 0)) if f["stat"] == "min" else Tw.mean(axis=1)
+                segs = [Tw[:, a < f["except"][0] - 1e-9], Tw[:, a > f["except"][1] + 1e-9]]
+            else:
+                segs = [Tw]
+            segs = [x for x in segs if x.shape[1]]
+            if f["stat"] == "min":
+                stat = np.min([self.coldest(x, f.get("runningMyr", 0)) for x in segs], axis=0)
+            else:
+                stat = np.hstack(segs).mean(axis=1)
             L = (1 - f["q"]) + f["q"] * ndtr((stat - f["floor"]) / f["softness"])
             out[f["id"]] = (f["label"], (f["lo"] + f["hi"]) / 2, np.log(L))
         gy = self.cfg["gypsum"]
