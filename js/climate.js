@@ -154,6 +154,5 @@ export class Climate {
     }
   }
   save() { return { era: this.era, t0: Math.round(this.t0), T: Array.from(this.T, v => +v.toFixed(2)) }; }
-  // Returns the CO2 the save kept, if it is from when the climate kept its own (the air has it now)
-  load(d) { this.reset(d.era || 'archean', d.t0 || 0); if (d.T && d.T.length === N) this.T.set(d.T); if (d.p) this.p = d.p; this.feel(); return d.p; }
+  load(d) { this.reset(d.era, d.t0); this.T.set(d.T); this.feel(); }
 }

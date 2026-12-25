@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
@@ -194,14 +194,13 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  // rules: the game's, which decide what wild species' complexes are like
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c), rules: this.rules }; }
+  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c) }; }
   // What to expect of a place that may be out of sight: its water as life and rock have left it, with the food in its clumps
   expect(x, y) { const at = this.climate(x, y); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))), rules: this.rules };
+    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {
@@ -265,7 +264,7 @@ export class World {
   }
   // Water of these make-ups, as saved
   restore(chem) {
-    for (const k in chem) if (k in BIOME) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
+    for (const k in chem) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is
@@ -563,7 +562,7 @@ export class World {
     const T = w.T(c.x, c.y), pH = w.pH(c.x, c.y);
     let v = 2.6 * comfort(ph, T, pH);
     for (const i of ph.use) { const q = w.conc(i, c.x, c.y), hungry = 1 - c.st[i] / ph.caps[i]; v += 1.5 * hungry * q / (q + 0.18); } // whatever it takes in, by how short of it it is
-    if (ph.enz.some(e => e.p.source === 'light')) v += 1.6 * w.light(c.x, c.y);
+    if (ph.enz.some(e => byLight(e.p))) v += 1.6 * w.light(c.x, c.y);
     c.mem = c.mem === undefined ? v : c.mem + (v - c.mem) * (1 - Math.exp(-dt / 1.4));
     const better = v - c.mem;
     // Motors run on spare energy, as real ones slow when the cell's charge runs down: not at all at the store that
@@ -643,7 +642,7 @@ export class World {
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
     for (let i = 0; i < NF; i++) { c.st[i] *= 0.5; d.st[i] = c.st[i]; }
     c.atp *= 0.5; d.atp = c.atp; d.hp = c.hp; unlaid(c);
-    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] = (q[k] || 0) * 0.5; d.load = { ...q }; }
+    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] *= 0.5; d.load = { ...q }; }
     this.say('split', c.x, c.y);
     return d;
   }

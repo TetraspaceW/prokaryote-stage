@@ -1,31 +1,25 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World, biota } from './world.js';
-import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, startFor } from './parts.js';
+import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
 import { dress, setNextId, cloneG } from './species.js';
 import { IX } from './chem.js';
-import { BIOME, REGION } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
-export const RULES = 20; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before lactate, 16 from before phosphate, 17 from before webs were chosen to suit the Archean water a game starts with and then heeded only heat, pH and light, complexes paid with light were bare reaction centres needing pigment antennae, and iron, 18 from before the dead's amino acids had named ways to be fermented, 19 from before nitrous oxide. 3 to 8 were only tried out on the way to 9
-const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
-const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 had regions closer together
-const SPACED = { 2: 1000 }; // um between regions, on maps since gone
 const COMPANY = 2; // relatives the first cell begins beside
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 
 export class Game {
   constructor(o) {
-    this.rules = o.rules || RULES;
-    const s = startFor(STARTS.concat(PAST_STARTS).find(x => x.id === o.start) || STARTS[0], this.rules);
+    const s = STARTS.find(x => x.id === o.start) || STARTS[0];
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
-    this.web = makeWeb(o.seed + s.id, s, this.rules); this.startTiles = Object.keys(this.web.unlocked).length;
+    this.web = makeWeb(o.seed + s.id, s); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
-    this.world = new World(o.seed + s.id, s.biome, ...(o.at || [])); this.world.rules = this.rules;
+    this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
     if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rewater(); } // a lineage from after the planet changed
     // The player's kind lives all over the biome it began in, of which what the window shows is a sample (World.settle, furnish,
     // trade): to begin with, as many to a window full of it as the first cell and the relatives beside it (spawn)
@@ -130,13 +124,13 @@ export class Game {
     if (t === this.g.wall.type || this.mp < WALL_SWITCH || !this.canWall(t)) return false;
     this.mark(); this.pay(WALL_SWITCH); this.g.wall = t === 'bare' ? { ...BARE_WALL } : { type: t, nm: isBare(this.g.wall) ? WALL_MIN : this.g.wall.nm }; return true;
   }
-  setExtra(v) { v = Math.max(0, Math.min(SPARE_MAX, v)); const d = v - (this.g.extra || 0), c = 4 * Math.abs(d); if (!d || c > this.mp) return false; this.pay(c); this.g.extra = v; return true; } // spare genome copies, in quarters of what the cell needs
+  setExtra(v) { v = Math.max(0, Math.min(SPARE_MAX, v)); const d = v - this.g.extra, c = 4 * Math.abs(d); if (!d || c > this.mp) return false; this.pay(c); this.g.extra = v; return true; } // spare genome copies, in quarters of what the cell needs
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
-      v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { pop: +this.sp.pop.toPrecision(4), home: this.sp.home },
@@ -145,28 +139,22 @@ export class Game {
     };
   }
   static load(d) {
-    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== 16 && d.rules !== 17 && d.rules !== 18 && d.rules !== 19 && d.rules !== RULES)) return null;
-    const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
-    const was = d.map === MAP ? REGION : SPACED[d.map], old = !was, k = old ? 1 : REGION / was, at = !old && d.p ? [d.p.x * k, d.p.y * k] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
-    const home = h => ({ ...h, x: h.x * k, y: h.y * k }); // on a map whose regions have moved apart, the same spot in the same region
-    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, rules: d.rules || 1, at }), w = m.world;
-    if (d.planet) w.planet.load(d.planet); else w.planet.oxic(); // saves from before the planet changed find it as it is today, or as they kept it (chem, below)
-    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills || 0, time: d.time || 0, spent: d.spent, history: d.history || [], told: d.told || {}, news: d.news, gained: d.gained, been: new Set(old ? [] : d.been) });
+    if (!d) return null;
+    const G = g => ({ wall: g.w, extra: g.e, items: g.i }), at = d.p ? [d.p.x, d.p.y] : null;
+    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, at }), w = m.world;
+    w.planet.load(d.planet);
+    Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
-    const own = g => { for (const it of g.items) if (it.p.id && m.web.tile(it.p.id)) it.p = m.web.tile(it.p.id).part; return g; };
-    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); if (d.kin && !old) Object.assign(m.sp, { pop: d.kin.pop, home: home(d.kin.home) }); // saves from before it lived out of sight begin it again
-    if (!old) for (const l of d.life) { // kept by region in older saves: then the last one visited speaks for its biome
-      const b = l.k in BIOME ? l.k : w.land.site(...l.k.split(',').map(Number)).b.id;
-      w.life.set(b, biota({ ring: l.ring, sel: l.sel, strains: l.strains || [], list: l.list.map(s => dress({ pop: 12, ...s, home: { ...home(s.home), k: b }, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
-    }
-    setNextId(1 + Math.max(0, ...(old ? [] : d.life.flatMap(l => l.list.map(s => s.id)))));
-    if (d.chem) w.restore(d.chem);
-    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
+    const own = g => { for (const it of g.items) if (it.p.id) it.p = m.web.tile(it.p.id).part; return g; };
+    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin);
+    for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+    setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
+    w.restore(d.chem);
+    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {
-      if (at && k === 1) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load || null;
-      if (d.p.gFa !== undefined) for (const b of BUILD) c[b.g] = d.p[b.g];
-      else { const f = Math.min(1, (d.p.gAA + d.p.gGlc) / c.sp.ph.cost.all); for (const b of BUILD) c[b.g] = c.sp.ph.cost[b.k] * f; } // from before the membrane and genome had blocks of their own: every part as far along as the whole was
+      [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load;
+      for (const b of BUILD) c[b.g] = d.p[b.g];
       c.grow = laid(c) / c.sp.ph.cost.all;
     }
     m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;

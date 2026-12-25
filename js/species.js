@@ -1,8 +1,8 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, reactionsFor, BOUGHT, ATP_PER_MJ, energyAt, ACE_PER_FA } from './chem.js';
+import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS, TYPES } from './parts.js';
+import { makePart, WALLS, TYPES, centre } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
@@ -18,7 +18,7 @@ export function appraise(g, at) {
     let atp = -ph.keepUp - work;
     for (const e of order) {
       const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : e.p.rc ? pool : lit(rx, at.light, e.E);
+      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : pool;
       for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
       for (const [i, n] of rx.reL) supply[i] -= k * n;
       for (const [i, n] of rx.prL) supply[i] += k * n;
@@ -49,15 +49,11 @@ const usable = (r, at) => {
   return ok;
 };
 
-// at.rules: the rules of the game the species lives in. From 18 they make its complexes paid with light reaction centres, and those that
-// move electrons need iron (makePart), and iron's reactions join the rest; before, wild complexes were made without them, and still are,
-// so older games go on as they did
-const wildReactions = at => reactionsFor(at.rules >= 18 ? at.rules : 17);
 function randomPart(rng, at, ring, type, rx) {
-  const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4, rules: at.rules >= 18 ? at.rules : undefined };
+  const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
-    const r = rx || rng.weighted(wildReactions(at), q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
-    o.rx = r.key; o.source = E > 0 ? (lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline
+    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
+    o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
   return makePart(type, o, rng);
 }
@@ -65,7 +61,7 @@ function randomPart(rng, at, ring, type, rx) {
 // A simple cell like the protocell, though walled: two enzymes in a thin wall. Anything more has to evolve.
 function simpleGenome(rng, at, ring) {
   const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = wildReactions(at).filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
+  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
   add(power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, pair ? 2 : 1);
   if (!pair) add(null, 1);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
@@ -99,15 +95,15 @@ export function newSpecies(rng, at, ring, home, worth) {
 export function mutate(sp, rng, at, ring, worth, tries = 14) {
   let best = null, bs = worth(sp.g), how = '';
   for (let i = 0; i < tries; i++) {
-    const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
+    const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra };
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is offered as often as losing one, so genomes grow only where it pays
-      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'].concat(at.rules >= 18 ? ['antenna'] : []), x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
+      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid', 'antenna'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
       g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
       // cluster: a cell that gains its first reaction centre gains pigment with it
-      if (p.rc && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna')));
+      if (centre(p) && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna')));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.68) { // losing one
       const k = rng.int(0, g.items.length - 1), p = g.items[k].p; g.items.splice(k, 1); msg = 'lost a ' + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());

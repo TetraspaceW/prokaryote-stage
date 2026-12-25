@@ -1,13 +1,13 @@
 // The lie of the land: an endless map of big regions, worked out from the seed alone, so any spot can be asked about
 // at any time. The live part of the world (world.js) is a small window that slides over it.
 import { Rng, clamp, lerp, hashStr, TAU } from './util.js';
-import { CHEM, IX, NF, RX, heatDrive } from './chem.js';
+import { CHEM, IX, NF, RX } from './chem.js';
 import { PLACES } from './copy.js';
 
 // Micrometres between the middles of neighbouring regions: a little further than a cell with one flagellum gets in a generation
 // (11 um/s for a minute and a half) if it does nothing but swim straight. One that stops to feed stays where it was born.
 // EDGE is how gradually one region's water gives way to the next. Regions sit far enough apart that the middle of each, where at
-// least 95% of the water is its own, is as big as when they were 1000 um apart and gave way over 65 um.
+// least 95% of the water is its own, takes up about two fifths of it.
 export const REGION = 1240;
 const EDGE = 130, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, how irregular they are, and how many share a climate
 // Water is patchy, each compound in a pattern of its own, so that none rises and falls with another: two waves crossing, each 90-140 µm
@@ -21,10 +21,9 @@ const ripple = (i, x, y) => { const r = RIPPLE, q = 6 * i; return 0.5 + 0.25 * M
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
-// Fatty acids gather where cells pile up and burst, in mud and mats. Lactate lasts only where fermenters make it faster than others eat
-// it, in mud and a little in mats and seeps; anywhere else it is a trace, well below acetate, as in real sediments. Phosphate is scarce in
-// open water, where life strips it, richer in mud and acid water, where rotting and acid free it, and richest in soda lakes, whose water
-// keeps the calcium that would take it out of solution. Nucleotides, from cells that burst, are a trace everywhere but mud, and the vents
+// Fatty acids gather where cells pile up and burst, in mud and mats. Phosphate is scarce in open water, where life strips it, richer in
+// mud and acid water, where rotting and acid free it, and richest in soda lakes, whose water keeps the calcium that would take it out of
+// solution. Nucleotides, from cells that burst, are a trace everywhere but mud, and the vents
 // that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).
 // silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
@@ -35,7 +34,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // from buried mud, and volcanic gas that makes sulfuric acid. Everything else in a biome's water comes from the sea at large, the air,
 // sunlight or life.
 // c is today's water. A game starts earlier, in the Archean, before oxygenic photosynthesis had put oxygen into anything: start is that
-// water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (rules 18 on, web.js). Without oxygen there was
+// water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (web.js). Without oxygen there was
 // next to no sulfate, which comes from rock that oxygen weathers, and next to no nitrate, which cells make from ammonia with oxygen.
 // archean: a biome's own share of today's levels then, where it differs. then: its levels then outright, for iron. The Archean sea was
 // full of dissolved ferrous iron, which oxygen has since rusted out of all but acid, buried and vent water; the rust settled, and
@@ -47,35 +46,35 @@ const B = (id, T, pH, light, like, c, o) => {
   b.start = b.c.map((v, i) => (o && o.then && o.then[CHEM[i].id]) ?? v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1)); return b;
 };
 export const BIOMES = [
-  B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, lac: 0.004, pho: 0.03, nuc: 0.02, fe2: 0.004, fe3: 0.06 },
+  B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, pho: 0.03, nuc: 0.02, fe2: 0.004, fe3: 0.06 },
     { then: { fe2: 0.3, fe3: 0.03 }, air: 1, food: 0.3, rock: ['pho'], rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
-  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004, lac: 0.004, pho: 0.02, nuc: 0.02, fe2: 0.003, fe3: 0.03 },
+  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004, pho: 0.02, nuc: 0.02, fe2: 0.003, fe3: 0.03 },
     { then: { fe2: 0.35, fe3: 0.02 }, air: 0.7, food: 0.45, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
-  B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04, lac: 0.04, pho: 0.2, nuc: 0.05, fe2: 0.5, fe3: 0.6 },
+  B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04, pho: 0.2, nuc: 0.05, fe2: 0.5, fe3: 0.6 },
     { then: { fe2: 0.6, fe3: 0.25 }, air: 0.04, silt: 1, rock: ['fe2', 'pho'], food: 0.38, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
-  B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03, lac: 0.02, pho: 0.1, nuc: 0.03, fe2: 0.15, fe3: 0.3 },
+  B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03, pho: 0.1, nuc: 0.03, fe2: 0.15, fe3: 0.3 },
     { then: { fe2: 0.4, fe3: 0.1 }, air: 0.15, food: 0.4, rock: ['h2s', 'fe2', 'pho'], silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
-  B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015, lac: 0.012, pho: 0.08, nuc: 0.025, fe2: 0.2, fe3: 0.15 },
+  B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015, pho: 0.08, nuc: 0.025, fe2: 0.2, fe3: 0.15 },
     { then: { fe2: 0.4, fe3: 0.05 }, air: 0.02, food: 0.45, silt: 0.3, rock: ['ch4', 'h2s', 'nh3'], rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
-  B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003, lac: 0.003, pho: 0.04, nuc: 0.015, fe2: 0.003, fe3: 0.05 },
+  B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003, pho: 0.04, nuc: 0.015, fe2: 0.003, fe3: 0.05 },
     { then: { fe2: 0.25, fe3: 0.02 }, air: 0.3, food: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
-  B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006, lac: 0.008, pho: 0.05, nuc: 0.04, fe2: 0.03, fe3: 0.05 },
+  B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006, pho: 0.05, nuc: 0.04, fe2: 0.03, fe3: 0.05 },
     { then: { fe2: 0.08, fe3: 0.01 }, air: 0.03, food: 0.5, rock: ['h2', 'ch4', 'nh3'], vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
-  B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004, lac: 0.004, pho: 0.04, nuc: 0.02, fe2: 0.8, fe3: 0.25 },
+  B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004, pho: 0.04, nuc: 0.02, fe2: 0.8, fe3: 0.25 },
     { then: { fe2: 0.9, fe3: 0.03 }, air: 0.02, food: 0.6, rock: ['h2s', 'fe2', 'h2', 'ch4'], vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
-  B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008, lac: 0.008, pho: 0.06, nuc: 0.02, fe2: 0.02, fe3: 0.3 },
+  B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008, pho: 0.06, nuc: 0.02, fe2: 0.02, fe3: 0.3 },
     { then: { fe2: 0.4, fe3: 0.05 }, air: 0.9, food: 0.25, rock: ['h2s', 'h2', 'fe2'], rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
-  B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004, lac: 0.006, pho: 0.15, nuc: 0.015, fe2: 0.7, fe3: 0.15 },
+  B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004, pho: 0.15, nuc: 0.015, fe2: 0.7, fe3: 0.15 },
     { then: { fe2: 0.8, fe3: 0.04 }, air: 0.9, food: 0.28, archean: { so4: 1 }, rock: ['so4', 'h2s', 'fe2', 'h2', 'pho'], rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }), // volcanic gas makes sulfuric acid in hot water, oxygen or not
-  B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008, lac: 0.008, pho: 0.6, nuc: 0.03, fe2: 0.002, fe3: 0.04 },
+  B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008, pho: 0.6, nuc: 0.03, fe2: 0.002, fe3: 0.04 },
     { then: { fe2: 0.04, fe3: 0.01 }, air: 1, food: 0.25, rock: ['pho'], rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
 ];
 // Light as a share of the brightest there is, the open shallows
 export const SUN = Math.max(...BIOMES.map(b => b.light));
 export const sunlit = light => clamp(light / SUN);
 // Light is a budget. A run of an uphill reaction needs E, and a rate counts its busiest compound, so each unit of rate needs
-// E / norm. Full sun gives each unit of rate as much as the oxygenic photosystem needs, so that runs flat out in the shallows
-// as it always has; anything needing less gets by on dimmer light, and nothing goes faster than its own rate, however bright.
+// E / norm. Full sun gives each unit of rate as much as the oxygenic photosystem needs, so that runs flat out in the shallows;
+// anything needing less gets by on dimmer light, and nothing goes faster than its own rate, however bright.
 const OXY = RX['co2+h2o>glc+o2'], FULL_SUN = OXY.E / OXY.norm;
 export const lit = (rx, light, E = rx.E) => clamp(sunlit(light) * FULL_SUN * rx.norm / E); // E: what the complex's reaction needs, if not its energy at 25 °C
 // The light pigment catches, as energy per second, for so much antenna: in full sun, a unit catches what a unit of rate of oxygenic
@@ -83,8 +82,6 @@ export const lit = (rx, light, E = rx.E) => clamp(sunlit(light) * FULL_SUN * rx.
 export const caught = (light, ant) => sunlit(light) * FULL_SUN * ant;
 // A bare reaction centre's own core of pigment catches this share of the light it could use; antennae must catch the rest
 export const CORE = 0.15;
-const HOTTEST = Math.max(...BIOMES.map(b => b.T));
-export const heated = T => Math.min(1, heatDrive(T) / heatDrive(HOTTEST)); // likewise for heat, against black smokers: only for webs grown when heat drove enzymes
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first

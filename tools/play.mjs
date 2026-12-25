@@ -17,7 +17,7 @@ const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k);
 const me = fileURLToPath(import.meta.url);
 const root = resolve(opt('--root', resolve(dirname(me), '..'))), seeds = +opt('--seeds', 8), secs = +opt('--secs', 300);
 const load = f => import(pathToFileURL(resolve(root, 'js', f)).href);
-const [{ Game }, { comfort }, { IX }, { STARTS }] = await Promise.all(['game.js', 'cell.js', 'chem.js', 'parts.js'].map(load));
+const [{ Game }, { comfort, byLight }, { IX }, { STARTS }] = await Promise.all(['game.js', 'cell.js', 'chem.js', 'parts.js'].map(load));
 const starts = args.length ? args : STARTS.map(s => s.id);
 const unknown = starts.filter(id => !STARTS.some(s => s.id === id));
 if (unknown.length) { console.error(`No start called ${unknown.join(', ')}. The starts are: ${STARTS.map(s => s.id).join(', ')}.`); process.exit(1); }
@@ -26,7 +26,7 @@ if (unknown.length) { console.error(`No start called ${unknown.join(', ')}. The 
 function value(w, c, x, y) {
   const ph = c.sp.ph; let v = 2.6 * comfort(ph, w.T(x, y), w.pH(x, y));
   for (const i of ph.use) { if (i === IX.co2) continue; const q = w.conc(i, x, y), short = Math.max(0, 1 - c.st[i] / ph.caps[i]); v += 1.5 * short * q / (q + 0.18); }
-  if (ph.enz.some(e => e.p.source === 'light')) v += 1.6 * w.light(x, y);
+  if (ph.enz.some(e => byLight(e.p))) v += 1.6 * w.light(x, y);
   return v;
 }
 // The best of twelve directions, 8 and 20 um out, a little against going far: swim there flat out if it beats staying, or else stay and feed

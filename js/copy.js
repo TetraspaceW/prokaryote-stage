@@ -16,11 +16,11 @@ export const PLACES = {
   soda: 'Soda lake', // 30 °C, pH 10.2, bright. Carbon dioxide, ammonia
 };
 
-// Starting organisms whose old text (kept here as it was) no longer matches the world
+// Starting organisms. Where a blurb and the comment above it disagree, the comment is right
 export const START_TEXT = {
-  // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It no longer ferments.
-  // No flagellum and no wall: a bare membrane. A peptidoglycan wall can be grown for 40 mutation points from the first generation. It no longer brings any mutation points
-  protobiont: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
+  // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It does not ferment.
+  // No flagellum and no wall: a bare membrane. A peptidoglycan wall can be grown for 40 mutation points from the first generation. It brings no mutation points
+  acetogen: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight and water, then performs respiration.' },
   // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
@@ -34,7 +34,7 @@ export const START_TEXT = {
 };
 
 export const HINTS = {
-  // New, about 45 s in: a region is about 1.2 mm across, which takes a little over a generation of straight swimming with one flagellum. The map is in the editor
+  // About 45 s in: a region is about 1.2 mm across, which takes a little over a generation of straight swimming with one flagellum. The map is in the editor
   region: 'If the current environment doesn\'t suit you, swimming in one direction for long enough will take you to a different region.',
   // Heat past what complexes like unfolds them and harms the cell. Shown as that starts, when heat does more of it than pH
   hot: 'Too hot here; your enzymes are denaturing. Find somewhere cooler.',

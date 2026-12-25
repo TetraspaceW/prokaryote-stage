@@ -36,7 +36,7 @@
 // back. Once life has rusted the last of the sea's iron, faster than volcanoes add more, oxygen builds up everywhere the air reaches:
 // the Great Oxygenation, after which the iron left in each biome is what its own rock gives it. Rock gives ever less of what burns
 // oxygen as hydrogen escapes to space and oxidizes the crust (CRUST) and volcanism moves onto land (LAND), which brings it on.
-// Food (sugar, amino acids, fatty acids, nucleotides, acetate and lactate) comes only from life and the rock at vents: every cell that
+// Food (sugar, amino acids, fatty acids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried, some of the dead as they die
 // (LIFE). Life out of sight takes what it takes in proportion to how much of it its water has, as cells do (Life). Most of a biome's sugar, amino acids and
@@ -69,7 +69,7 @@ const KX = 1 / 60, AIR = 1; // gases to and from the air, in open water; how muc
 export const IRON = { start: 0.1, volc: perSecond(IX.fe2, 7e11) / 4 };
 const RUST = 0.2; // how fast ferrous iron burns oxygen in water, while there is plenty of it (PLENTY) and the water is not acid, each second
 const PLENTY = 0.1, FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4, H2 = IX.h2, H2S = IX.h2s, N2 = IX.n2, N2O = IX.n2o, PHO = IX.pho;
-const GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace, LAC = IX.lac, NUC = IX.nuc;
+const GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace, NUC = IX.nuc;
 // Ferrous iron rusts in proportion to the hydroxide in the water squared, a hundredfold for each step of pH, so slowly in acid
 const rustsAt = pH => clamp(100 ** (pH - 7));
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
@@ -155,7 +155,7 @@ export const LIFE = { buried: 0.1 };
 const RAINED = MEMORY.filter(i => !CHEM[i].gas), RAIN = 4;
 // What only life and the chemistry here make, which rock never gives: food. What of it reaches the sea uneaten is buried there, as
 // fast as water mixes, and some of the dead in each biome (LIFE).
-const MADE = new Set([GLC, AA, FA, ACE, LAC, NUC]);
+const MADE = new Set([GLC, AA, FA, ACE, NUC]);
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = 2.5, CLUMPED = [GLC, AA, NUC];
@@ -501,24 +501,15 @@ export class Planet {
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { v: 3, t: Math.round(this.t), told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { t: Math.round(this.t), told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
     if (d.oxic) this.oxic();
-    this.t = d.t || 0; this.next = this.t + SETTLE; this.told = d.told || {};
-    const p = d.climate ? this.climate.load(d.climate) : (this.climate.reset(this.oxicStart ? 'oxic' : 'archean', this.t), undefined); // saves from before the climate start it now
-    this.ground(); if (d.crust !== undefined) this.store = d.crust * STORE(); // saves from before the crust's store start it full
-    const fill = (pool, o) => { for (const k in o || {}) if (IX[k] !== undefined && IX[k] < NF) pool.c[IX[k]] = o[k]; };
-    // saves from before the air held nitrogen of its own start it with what the sea's needs
-    if (d.v >= 2) { fill(this.air, d.air); fill(this.sea, d.sea); if (d.v < 3) this.air.c[N2] = this.x0[N2]; return; }
-    // Saves from before the bulk was transfers and reactions: the air held what life had put there, beyond the era's start, methane
-    // in units of a share of the air of 0.005 each; the sea's iron was red, as oxygen it could burn, half as much before it was real (fe)
-    const a = this.air.c, old = d.air || {};
-    for (const k in old) if (IX[k] !== undefined && IX[k] < NF) a[IX[k]] = Math.max(0, this.x0[IX[k]] + old[k] * (IX[k] === CH4 ? 0.005 / MIX(CH4) : 1));
-    a[CO2] = (p || this.climate.ref.p) / MIX(CO2);
-    const red = d.red === undefined ? IRON.start : d.fe ? d.red : d.red / 2;
-    this.sea.c[FE2] = this.oxicStart ? 0 : 4 * red * AIR / this.sea.depth; this.sea.c[SO4] = SEA * WEATHERED(a[O2]); this.sea.c[O2] = this.even(O2) * a[O2];
+    this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
+    this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
+    const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
+    fill(this.air, d.air); fill(this.sea, d.sea);
   }
 }
 
