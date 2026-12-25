@@ -510,7 +510,7 @@ a { color: var(--series-1); }
     const G = C.glaciations;
     for (const [id, c] of Object.entries(G.confidence)) {
       const g = D.glaciations.find(x => x.id === id);
-      rows.push([g.name, A(g.hi) + "\u2013" + A(g.lo) + " Ga", `${G.episodes && G.episodes[id] ? `${["", "one", "two", "three", "four"][G.episodes[id].count]} separate ${G.durationMyr[id]} Myr stretches, at least ${G.episodes[id].minGapMyr} Myr apart,` : `a ${G.durationMyr[id]} Myr stretch`} below about ${G.ceiling} \u00b0C, confidence ${c.q}`, c.why, eff("glacial-" + id)]);
+      rows.push([g.name, A(g.hi) + "\u2013" + A(g.lo) + " Ga", `${G.episodes && G.episodes[id] ? `${["", "one", "two", "three", "four"][G.episodes[id].count]} separate ${G.durationMyr[id]} Myr stretches, at least ${G.episodes[id].minGapMyr} Myr apart,` : `a ${G.durationMyr[id]} Myr stretch`} below about ${G.ceiling} \u00b0C, confidence ${c.q}` + (G.episodes && G.episodes[id] && G.episodes[id].maybeOneMore ? `; or ${["", "one", "two", "three", "four", "five"][G.episodes[id].count + 1]}, if there was ${G.episodes[id].maybeOneMore.label} (chance ${G.episodes[id].maybeOneMore.p} before the evidence, ${Y.pFourthGlaciationPosterior.toFixed(2)} after)` : ""), c.why + (G.episodes && G.episodes[id] && G.episodes[id].maybeOneMore ? " " + G.episodes[id].maybeOneMore.why : ""), eff("glacial-" + id)]);
     }
     for (const f of C.floors) rows.push([f.label, A(f.hi) + "\u2013" + A(f.lo) + " Ga", `${f.stat === "min" ? "never far" : "not on average"} below ${fmt(f.floor)} \u00b0C, confidence ${f.q}`, f.why, eff(f.id)]);
     const gy = C.gypsum;

@@ -25,7 +25,7 @@ estimate with its source, and the method. `chart.png` is the chart in its defaul
 | 4.2 Ga (LUCA) | 18 °C | −23 to 41 °C | The cold hump has left the 50% range, but there is still a 29% chance of a sub-freezing mean |
 | 3.5 Ga | 20 °C | 5 to 34 °C | The models alone give −1 to 40 °C; proxies cut the cold end, glacial and mineral evidence the warm end |
 | 2.9 Ga (Pongola ice) | 17 °C | 4 to 27 °C | about 2 °C below the models alone; 13% chance that even the coldest 10 Myr of the glacial window was above 20 °C |
-| 2.3 Ga (Huronian ice) | 12 °C | −4 to 24 °C | three separate glaciations (Ramsay Lake, Bruce, Gowganda) each need a cold 10 Myr stretch; the Great Oxidation is given the biggest wobble |
+| 2.3 Ga (Huronian ice) | 12 °C | −4 to 24 °C | three separate glaciations (Ramsay Lake, Bruce, Gowganda) each need a cold 10 Myr stretch, and maybe a fourth (a separate Makganyene: 40% before the evidence, 38% after); the Great Oxidation is given the biggest wobble |
 | 1.75 Ga (LECA) | 12 °C | 1 to 23 °C | Today: 14 °C |
 
 A hot Archean ocean (global mean above 50 °C at 3.4 Ga) comes out at about 0.2%. Outside the Hadean, no single
@@ -36,7 +36,8 @@ Each model history carries a smooth structural offset over about 0.4 Gyr and a r
 shows: about 0.9 °C between moments 1 Myr apart, 2 °C at 10 Myr and 5 °C at 100 Myr, stretched on the cold side
 (ice feeds a cooling), half as big again across the Great Oxidation and smaller after 2.1 Ga. Glaciations are scored
 on the coldest 10 Myr inside their dated windows, since deposits show ice at some time in the window, not throughout
-it; the Huronian needs three such stretches, in order and at least 20 Myr apart.
+it; the Huronian needs three such stretches, in order and at least 20 Myr apart, or four if the
+Makganyene was a separate glaciation (judged 40% likely; the two are mixed by that probability).
 
 ## Files
 

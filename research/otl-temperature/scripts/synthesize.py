@@ -144,24 +144,35 @@ class Synthesis:
         wt = np.ones(k); wt[[0, -1]] = 0.5; wt /= wt.sum()
         return np.lib.stride_tricks.sliding_window_view(Tw, k, axis=1) @ wt
 
-    def glac_p(self, gid):
+    def glac_p(self, gid, count=None):
         """Chance, under the soft ceiling, that the history was glacial when the deposits say: for one glaciation the
         best stretch in the window; for several (the Huronian's three) the best set of that many stretches, in order,
-        not overlapping and at least minGapMyr apart."""
+        not overlapping and at least minGapMyr apart; where one more glaciation may have happened (a separate
+        Makganyene), a mixture of the two counts weighted by its probability."""
         G, g = self.cfg["glaciations"], self.glac[gid]
         myr = G["durationMyr"][gid]
         R = self.running(self.cols(g["lo"], g["hi"]), myr)
         p = ndtr((G["ceiling"] - R) / G["softness"])
         ep = G.get("episodes", {}).get(gid)
         if not ep: return p.max(axis=1)
+        if count is None and "maybeOneMore" in ep:
+            m = ep["maybeOneMore"]["p"]
+            return (1 - m) * self.glac_p(gid, ep["count"]) + m * self.glac_p(gid, ep["count"] + 1)
+        count = count or ep["count"]
         step = int(round((myr + ep["minGapMyr"]) / 1000 / (self.ages[1] - self.ages[0])))
-        f = p.copy()  # f[:, t] = best product for the episodes so far, the last one ending by stretch t
-        f = np.maximum.accumulate(f, axis=1)
-        for _ in range(ep["count"] - 1):
+        f = np.maximum.accumulate(p, axis=1)  # best product for the episodes so far, the last one ending by stretch t
+        for _ in range(count - 1):
             nxt = np.zeros_like(p)
             nxt[:, step:] = f[:, :-step] * p[:, step:]
             f = np.maximum.accumulate(nxt, axis=1)
         return f[:, -1]
+
+    def p_extra_glaciation(self, w, gid):
+        """Posterior chance of the possible extra glaciation, given that the deposits are glacial."""
+        ep = self.cfg["glaciations"]["episodes"][gid]
+        m = ep["maybeOneMore"]["p"]
+        p3, p4 = self.glac_p(gid, ep["count"]), self.glac_p(gid, ep["count"] + 1)
+        return float(w @ (m * p4 / np.maximum((1 - m) * p3 + m * p4, 1e-300)))
 
     def glac_stat(self, gid):
         """The temperature the soft ceiling effectively sees (for reporting the chance it was above the ceiling)."""
@@ -362,6 +373,8 @@ def main():
         "pAbove50At3_4Prior": round(float(wp @ (S.T[:, j34] > 50)), 4),
         "pBelow0At4_3": round(float(w @ (S.T[:, j43] < 0)), 3),
         "pImpactPosterior": round(float(w @ S.impact), 3),
+        "pFourthGlaciationPrior": S.cfg["glaciations"]["episodes"]["huronian"]["maybeOneMore"]["p"],
+        "pFourthGlaciationPosterior": round(S.p_extra_glaciation(w, "huronian"), 3),
         "pAboveCeiling": {gid: round(float(w @ (S.glac_stat(gid) > S.cfg["glaciations"]["ceiling"])), 3)
                           for gid in S.cfg["glaciations"]["confidence"]},
         "pMethanePosterior": round(float(w @ (S.scen == "methane")), 3),
@@ -376,6 +389,7 @@ def main():
         print(f"{a:4}  {show(summary['priorKeyAges'][f'{a:g}']):38} {show(summary['keyAges'][f'{a:g}'])}")
     print("P(>50 °C at 3.4 Ga): prior", summary["pAbove50At3_4Prior"], "posterior", summary["pAbove50At3_4"])
     print("P(coldest glacial stretch above ceiling):", summary["pAboveCeiling"])
+    print("P(separate Makganyene glaciation): prior", summary["pFourthGlaciationPrior"], "posterior", summary["pFourthGlaciationPosterior"])
     print("P(<0 °C at 4.3 Ga):", summary["pBelow0At4_3"], " impact share", summary["pImpactPosterior"],
           " methane share", summary["pMethanePosterior"])
     for i in sorted(influence, key=lambda d: -abs(d["largestShift"])):

@@ -175,11 +175,16 @@
       "late-archean": 10,
       "huronian": 10
     },
-    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation is scored on the coldest 10 Myr stretch inside its window. The Huronian Supergroup holds three glacial formations (Ramsay Lake, Bruce, Gowganda, in that order, separated by non-glacial beds) between 2.45 and 2.22 Ga, so it needs three such stretches, in order and at least 20 Myr apart; the Makganyene glaciation is either one of them (if 2.43 Ga) or a fourth (if 2.22 Ga).",
+    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation is scored on the coldest 10 Myr stretch inside its window. The Huronian Supergroup holds three glacial formations (Ramsay Lake, Bruce, Gowganda, in that order, separated by non-glacial beds) between 2.45 and 2.22 Ga, so it needs three such stretches, in order and at least 20 Myr apart; the Makganyene glaciation may be one of them or a fourth, so the histories are scored on a mixture: three stretches with probability 0.6, four with probability 0.4.",
     "episodes": {
       "huronian": {
         "count": 3,
-        "minGapMyr": 20
+        "minGapMyr": 20,
+        "maybeOneMore": {
+          "p": 0.4,
+          "label": "a separate Makganyene glaciation",
+          "why": "The Makganyene diamictite in South Africa lies just below the 2426 Ma Ongeluk lavas (Gumsley et al. 2017), so it may be the same event as one of the three Huronian glaciations, most likely the Ramsay Lake, or a fourth glaciation of its own. The correlation is open; a fourth is judged a little less likely than not."
+        }
       }
     }
   },
