@@ -7,10 +7,12 @@ import { fit, brownian, LAG, AA, NUC, COPY_ATP, laid, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
 
-// How long a loose virus lasts. Out of sunlight, in water it likes, about one generation of the cells it fits, the short end of
-// what is seen at sea, where viruses lose 1 to 3% of their infectivity an hour and their hosts divide about once a day.
+// How long a loose virus lasts, in seconds, out of sunlight, in water it likes: fitted, so that viruses hold the species they fit at
+// about as many cells as food would (Planet's deaths), a hundred or so to a window full, rather than a few. That is about a tenth of a
+// generation of the cells it fits, where at sea viruses last about one (they lose 1 to 3% of their infectivity an hour, and their
+// hosts divide about once a day): each kind here stands for the many that between them prey on a species' many strains.
 // Sunlight breaks them up some 25 times as fast, but its ultraviolet is gone within the top few metres, so this goes as light cubed
-const HALFLIFE = 200, SUN = 24;
+const HALFLIFE = 20, SUN = 24;
 // Viruses stick to grains of clay and silt and are lost with them, so muddy water clears them faster, by this much at the muddiest
 const SILT = 8;
 const DOCKING = 1.5; // seconds from touching a cell to being inside
