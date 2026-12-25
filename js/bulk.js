@@ -182,7 +182,7 @@ export class System {
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c;
       for (let i = 0; i < NF; i++) {
-        const v = c[i], d = 1e-7 * Math.abs(v) + 1e-13, col = k * NF + i; c[i] = v + d;
+        const v = c[i], d = 1e-7 * Math.abs(v) + 1e-30, col = k * NF + i; c[i] = v + d;
         for (const j of this.by[k]) {
           const was = this.got[j], m = this.run(j, 1); for (const q of was.keys()) if (!m.has(q)) m.set(q, new Float64Array(NF)); // one that stops when tried
           for (const [q, a] of m) { const b = was.get(q); for (let n = 0; n < NF; n++) { const dv = a[n] - (b ? b[n] : 0); if (dv) J[(q * NF + n) * N + col] -= h * dv / d / H[q * NF + n]; } }
@@ -195,11 +195,11 @@ export class System {
     const { order, N, c0, H, F } = this;
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, fresh = false;
+    let n = 0, was = Infinity;
     for (let e; n < 16 && (e = this.residual(h)) > 1; n++) {
-      if (!fresh && (h !== this.h || e > 0.03 * was)) { this.jacobian(h); this.factor(); this.h = h; fresh = true; } else fresh = false;
-      was = e; const dx = this.solve();
-      for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) c[i] += dx[k * NF + i]; }
+      if (h !== this.h || e > 0.03 * was) { this.jacobian(h); this.factor(); this.h = h; }
+      was = e; const dx = this.solve(); // but never below a thousandth of what something has: it closes in on nothing that way instead
+      for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]); }
     }
     if (n === 16) this.misses++;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
