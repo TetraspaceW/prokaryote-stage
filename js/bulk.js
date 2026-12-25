@@ -81,6 +81,14 @@ export class Transfer {
     for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; p.add(i, m); b.add(i, -m * this.share); if (p === a) moved[i] = m; }
     return moved;
   }
+  // How fast it would change compound i's concentration in a, each second, with a's concentrations ca and b's cb
+  pace(i, ca = this.a.c, cb = this.b.c) {
+    const a = this.a;
+    if (this.mineral) return this.mineral.reduce((v, [j, n, p = a]) => v + (j === i && p === a ? n * this.flux() / HOLDS[i] / a.holds(i) : 0), 0);
+    if (this.of && !this.of.includes(i)) return 0;
+    if (this.flux) return this.flux(i) / a.holds(i);
+    const k = rateOf(this.k, i); return k > 0 ? k * ((this.eq ? this.eq(i, cb[i]) : cb[i]) - ca[i]) : 0;
+  }
 }
 // How fast an equilibrium moves with b's concentration
 function slope(eq, i, v) {
@@ -103,6 +111,8 @@ export class Reaction {
     for (const [i, n] of this.rx.prL) p.add(i, n * x * p.depth / HOLDS[i]);
     return (this.ran = x);
   }
+  // How fast it would change compound i's concentration in its pool, each second, with the pool's concentrations c
+  pace(i, c = this.pool.c) { const h = 1e-6, p = this.pool; return this.of(i) * this.rate(c, h, p) / h * p.depth / HOLDS[i] / p.holds(i); }
   // How much of compound i one run takes (negative) or makes
   of(i) { for (const [j, n] of this.rx.reL) if (j === i) return -n; for (const [j, n] of this.rx.prL) if (j === i) return n; return 0; }
 }
