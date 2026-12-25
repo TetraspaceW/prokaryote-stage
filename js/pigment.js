@@ -134,6 +134,13 @@ export function rustTint(n, area) {
   const f = Math.round(50 * MOST * (1 - Math.exp(-RUST * n / area))) / 50; if (f <= 0) return null; // in steps of 2%, to keep few
   let v = rusts.get(f); if (!v) rusts.set(f, v = hexOf(through(fill(RUST_A, f)))); return v;
 }
+// Sulfur globules, which scatter light and so cloud a cell white rather than colouring it. The game has no elemental sulfur, so they go by
+// the sulfate a cell holds beyond what its water gives it: what it has made itself, faster than it can let out, which only a cell busy
+// oxidising sulfide does, as Beggiatoa and the purple sulfur bacteria fill with sulfur on the way to sulfate. n: that excess, area: um2.
+// Returns how much of the light it scatters, to blend the cell towards white by.
+const MILK = 3, MILKIEST = 0.75;
+export const sulfurMilk = (n, area) => (n > 0 ? MILKIEST * (1 - Math.exp(-MILK * n / area)) : 0);
+export const SULFUR = '#f7f6ef';
 // Cytoplasm itself: near colourless, the grey of protein seen through water. Pigment (tintOf) is all that colours a cell.
 export const CYTO = '#e6e4dc';
 // The colour of a cell's inside, cytoplasm seen through its pigment: for what spills out when it bursts. sh: its shape (cell.js)

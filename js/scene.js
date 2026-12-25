@@ -5,7 +5,7 @@ import { AGENTS, TYPES } from './parts.js';
 import { REGION } from './biomes.js';
 
 import { bodySprite, draftSprite, drawTails, shade, virionR, drawVirion, capsule } from './draw.js';
-import { rustTint } from './pigment.js';
+import { rustTint, sulfurMilk, SULFUR } from './pigment.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
@@ -118,8 +118,10 @@ export class Scene {
     if (q.sunk) c.globalAlpha = 1 - q.sunk * 0.6;
     c.save(); c.scale(p, p); drawTails(c, s, q.phase, q.thrust || 0); c.restore();
     const iw = s.cv.width / s.res * p, ih = s.cv.height / s.res * p; c.drawImage(s.cv, -iw / 2, -ih / 2, iw, ih);
-    const rust = q.st && rustTint(q.st[IX.fe3], Math.PI * s.sh.r ** 2 + 2 * s.sh.r * s.sh.l); // the rust it holds now, seen through it
-    if (rust) { c.save(); c.scale(p, p); capsule(c, s.sh, -0.03); c.globalCompositeOperation = 'multiply'; c.fillStyle = rust; c.fill(); c.restore(); }
+    if (q.st) { // what it holds now: rust seen through it, and sulfur globules clouding it (pigment.js)
+      const A = Math.PI * s.sh.r ** 2 + 2 * s.sh.r * s.sh.l, rust = rustTint(q.st[IX.fe3], A), milk = w && w.conc ? sulfurMilk(q.st[IX.so4] - w.conc(IX.so4, q.x, q.y) * q.sp.ph.cap, A) : 0;
+      if (rust || milk) { c.save(); c.scale(p, p); capsule(c, s.sh, -0.03); if (rust) { c.globalCompositeOperation = 'multiply'; c.fillStyle = rust; c.fill(); c.globalCompositeOperation = 'source-over'; } if (milk) { c.globalAlpha *= milk; c.fillStyle = SULFUR; c.fill(); } c.restore(); }
+    }
     if (q.load) this.brood(q.load, s.sh, p);
     if (o.mark && (me || q.sp.id === 'draft')) for (const t of s.spots) if (o.mark.has(t.i)) { // the complexes behind the chosen reaction
       c.beginPath(); c.arc(t.q.x * p, t.q.y * p, (t.w / 2 + 0.07) * p, 0, TAU); for (const [cl, lw] of [['#0b2630', 0.11], ['#ffe26b', 0.055]]) { c.strokeStyle = cl; c.lineWidth = lw * clamp(p, 36, 80); c.stroke(); }
