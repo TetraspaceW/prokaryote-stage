@@ -148,9 +148,7 @@
     ]
   },
   "glaciations": {
-    "ceiling": 20,
-    "softness": 2.5,
-    "why": "Since about 34 Ma, polar ice has meant a global mean below about 20 °C (Catling & Zahnle 2020, who give 25 °C as a conservative bound). Each history's coldest 10 Myr in a glacial window (three of them for the Huronian) is held under a soft ceiling at 20 °C that puts 25 °C two standard deviations out, weighted by how sure the glacial origin is.",
+    "why": "A glaciation caps the global mean, and the cap depends on how close to the equator the ice reached sea level: about 20 °C for polar ice, 15 °C for ice reaching the sea near 45°, 0 °C for tropical ice. Where the latitude is uncertain, the ceilings are mixed by how likely each latitude is. Each is a soft ceiling, weighted by how sure the glacial origin is.",
     "confidence": {
       "barberton": {
         "q": 0.3,
@@ -175,17 +173,83 @@
       "late-archean": 10,
       "huronian": 10
     },
-    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation is scored on the coldest 10 Myr stretch inside its window. The Huronian Supergroup holds three glacial formations (Ramsay Lake, Bruce, Gowganda, in that order, separated by non-glacial beds) between 2.45 and 2.22 Ga, so it needs three such stretches, in order and at least 20 Myr apart; the Makganyene glaciation may be one of them or a fourth, so the histories are scored on a mixture: three stretches with probability 0.6, four with probability 0.4.",
+    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation needs a 10 Myr stretch inside its window below the ceiling its latitude implies; the Huronian needs one stretch per glaciation, in order and at least 20 Myr apart.",
     "episodes": {
       "huronian": {
-        "count": 3,
         "minGapMyr": 20,
-        "maybeOneMore": {
-          "p": 0.4,
-          "label": "a separate Makganyene glaciation",
-          "why": "The Makganyene diamictite in South Africa lies just below the 2426 Ma Ongeluk lavas (Gumsley et al. 2017), so it may be the same event as one of the three Huronian glaciations, most likely the Ramsay Lake, or a fourth glaciation of its own. The correlation is open; a fourth is judged a little less likely than not."
+        "formations": [
+          {
+            "name": "Ramsay Lake",
+            "latitude": {
+              "polar": 1
+            }
+          },
+          {
+            "name": "Bruce",
+            "latitude": {
+              "polar": 1
+            }
+          },
+          {
+            "name": "Gowganda",
+            "latitude": {
+              "low": 0.3,
+              "polar": 0.7
+            }
+          }
+        ],
+        "formationsWhy": "Palaeomagnetism of the Gowganda and Lorrain formations put the Gowganda ice within about 11° of the equator (Williams & Schmidt 1997), but a fold test found that magnetisation postdates deposition (Isaac et al. 2005): a 30% chance of tropical ice. The Ramsay Lake and Bruce have no palaeolatitude.",
+        "makganyene": {
+          "latitude": {
+            "low": 0.9,
+            "polar": 0.1
+          },
+          "pSeparate": 0.4,
+          "sameAs": 0,
+          "ifSeparate": {
+            "first": 0.5,
+            "last": 0.5
+          },
+          "why": "The Makganyene diamictite lies beneath the Ongeluk lavas, whose palaeomagnetism puts them at 11 ± 5° latitude (Evans et al. 1997): tropical ice, with a 10% allowance for a magnetisation that is not original. The Ongeluk is dated 2426 ± 3 Ma (Gumsley et al. 2017), though a 2222 Ma age has also been reported. So the Makganyene may be the same event as the Ramsay Lake (then that glaciation reached the tropics), or a fourth glaciation of its own (judged 40% likely), before the Ramsay Lake or after the Gowganda, equally likely."
         }
       }
+    },
+    "ceilings": {
+      "polar": {
+        "value": 20,
+        "softness": 2.5,
+        "label": "ice at least near a pole",
+        "why": "Since about 34 Ma, ice-capped poles have meant a global mean below about 20 °C; Catling & Zahnle (2020) give 25 °C as a conservative bound, here two standard deviations out. Used where the latitude of the ice is unknown."
+      },
+      "mid": {
+        "value": 15,
+        "softness": 2.5,
+        "label": "ice reaching the sea near 45°",
+        "why": "Today, at 14 °C, glaciers reach the sea at 46–50° S in Patagonia; at the Last Glacial Maximum, about 8 °C, ice sheets reached 40° N. Glacial-marine deposits near 45° fit a world about as cold as today or colder."
+      },
+      "low": {
+        "value": 0,
+        "softness": 4,
+        "label": "ice at sea level near the equator",
+        "why": "Sea-level ice within about 20° of the equator needs a waterbelt or snowball state; the Last Glacial Maximum, at about 8 °C, came nowhere close. Held below about 0 °C, with 8 °C two standard deviations out; a full snowball would be tens of degrees colder still."
+      }
+    },
+    "latitude": {
+      "barberton": {
+        "polar": 1
+      },
+      "pongola": {
+        "mid": 0.85,
+        "low": 0.15
+      },
+      "late-archean": {
+        "polar": 1
+      }
+    },
+    "latitudeWhy": {
+      "barberton": "Latitude unknown.",
+      "late-archean": "Latitude unknown.",
+      "pongola": "Some authors argue for a palaeolatitude below 30°, given a 15% chance here of near-tropical ice."
     }
   },
   "floors": [

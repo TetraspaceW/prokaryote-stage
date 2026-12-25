@@ -1,97 +1,97 @@
 {
  "n": 64000,
- "ess": 31393,
+ "ess": 19139,
  "keyAges": {
   "4.3": {
-   "lo": -29.4,
-   "hi": 42.7,
+   "lo": -30.4,
+   "hi": 40.5,
    "med": [
     -16.9,
-    18.7
+    15.8
    ]
   },
   "4": {
-   "lo": -10.3,
-   "hi": 41.5,
+   "lo": -12.8,
+   "hi": 40.5,
    "med": [
-    19.2
+    16.7
    ]
   },
   "3.8": {
-   "lo": 2.1,
-   "hi": 35.8,
+   "lo": -0.5,
+   "hi": 34.8,
    "med": [
-    19.3
+    17.3
    ]
   },
   "3.5": {
-   "lo": 5.2,
-   "hi": 33.4,
+   "lo": 2.1,
+   "hi": 32.5,
    "med": [
-    20.1
+    18.2
    ]
   },
   "3.4": {
-   "lo": 6.2,
-   "hi": 32.8,
+   "lo": 2.9,
+   "hi": 31.8,
    "med": [
-    20.2
+    18.4
    ]
   },
   "3.2": {
-   "lo": 6.7,
-   "hi": 32.5,
+   "lo": 3.0,
+   "hi": 31.3,
    "med": [
-    20.9
+    18.7
    ]
   },
   "2.9": {
-   "lo": 3.5,
-   "hi": 26.7,
-   "med": [
-    17.2
-   ]
-  },
-  "2.7": {
-   "lo": 1.5,
-   "hi": 27.1,
-   "med": [
-    15.5
-   ]
-  },
-  "2.5": {
-   "lo": -1.4,
-   "hi": 25.7,
+   "lo": -1.6,
+   "hi": 24.1,
    "med": [
     13.1
    ]
   },
-  "2.3": {
-   "lo": -3.9,
-   "hi": 23.6,
+  "2.7": {
+   "lo": -3.1,
+   "hi": 24.0,
    "med": [
-    11.8
+    11.4
+   ]
+  },
+  "2.5": {
+   "lo": -6.2,
+   "hi": 22.3,
+   "med": [
+    8.3
+   ]
+  },
+  "2.3": {
+   "lo": -10.3,
+   "hi": 19.6,
+   "med": [
+    4.7
    ]
   },
   "2": {
-   "lo": 0.1,
-   "hi": 21.9,
+   "lo": -2.5,
+   "hi": 19.6,
    "med": [
-    10.9
+    8.3
    ]
   },
   "1.75": {
-   "lo": 1.1,
-   "hi": 22.6,
+   "lo": -1.1,
+   "hi": 20.5,
    "med": [
-    11.6
+    9.8
    ]
   },
   "1.5": {
-   "lo": 1.6,
-   "hi": 23.9,
+   "lo": -0.1,
+   "hi": 22.4,
    "med": [
-    12.7
+    11.3
    ]
   }
  },
@@ -189,27 +189,27 @@
    ]
   }
  },
- "pAbove50At3_4": 0.0016,
+ "pAbove50At3_4": 0.0022,
  "pAbove50At3_4Prior": 0.0071,
- "pBelow0At4_3": 0.348,
- "pImpactPosterior": 0.485,
+ "pBelow0At4_3": 0.381,
+ "pImpactPosterior": 0.482,
  "pFourthGlaciationPrior": 0.4,
- "pFourthGlaciationPosterior": 0.384,
+ "pFourthGlaciationPosterior": 0.372,
  "pAboveCeiling": {
-  "barberton": 0.376,
-  "pongola": 0.122,
-  "late-archean": 0.16,
-  "huronian": 0.03
+  "barberton": 0.312,
+  "pongola": 0.316,
+  "late-archean": 0.096,
+  "huronian": 0.414
  },
- "pMethanePosterior": 0.501,
+ "pMethanePosterior": 0.456,
  "influence": [
   {
    "id": "chert-d18o",
    "label": "Chert δ18O and δ30Si thermometry",
    "age": 2.92,
-   "shiftAtOwnAge": 0.0,
+   "shiftAtOwnAge": 0.1,
    "largestShift": 0.1,
-   "largestShiftAge": 4.0
+   "largestShiftAge": 4.3
   },
   {
    "id": "mcgunnigle2022",
@@ -217,7 +217,7 @@
    "age": 3.4,
    "shiftAtOwnAge": 0.0,
    "largestShift": 0.0,
-   "largestShiftAge": 3.5
+   "largestShiftAge": 4.0
   },
   {
    "id": "herwartz2021",
@@ -231,17 +231,17 @@
    "id": "hren2009",
    "label": "Paired δD and δ18O of chert (upper bound)",
    "age": 3.42,
-   "shiftAtOwnAge": -0.7,
+   "shiftAtOwnAge": -0.6,
    "largestShift": -0.6,
-   "largestShiftAge": 3.4
+   "largestShiftAge": 4.3
   },
   {
    "id": "blake2010",
    "label": "Phosphate δ18O",
    "age": 3.35,
-   "shiftAtOwnAge": 3.5,
-   "largestShift": 3.4,
-   "largestShiftAge": 3.5
+   "shiftAtOwnAge": 4.8,
+   "largestShift": 4.7,
+   "largestShiftAge": 3.4
   },
   {
    "id": "garcia2017",
@@ -249,70 +249,70 @@
    "age": 2.55,
    "shiftAtOwnAge": 0.1,
    "largestShift": 0.1,
-   "largestShiftAge": 2.9
+   "largestShiftAge": 4.3
   },
   {
    "id": "glacial-barberton",
    "label": "Barberton diamictites",
    "age": 3.45,
-   "shiftAtOwnAge": -1.2,
-   "largestShift": -1.0,
-   "largestShiftAge": 3.4
+   "shiftAtOwnAge": -1.1,
+   "largestShift": -1.1,
+   "largestShiftAge": 3.5
   },
   {
    "id": "glacial-pongola",
    "label": "Pongola glaciation",
    "age": 2.9,
-   "shiftAtOwnAge": -4.0,
-   "largestShift": -4.0,
+   "shiftAtOwnAge": -5.8,
+   "largestShift": -5.8,
    "largestShiftAge": 2.9
   },
   {
    "id": "glacial-late-archean",
    "label": "Late Archean diamictites",
    "age": 2.7,
-   "shiftAtOwnAge": -0.6,
-   "largestShift": -0.6,
+   "shiftAtOwnAge": -0.4,
+   "largestShift": -0.4,
    "largestShiftAge": 2.7
   },
   {
    "id": "glacial-huronian",
    "label": "Huronian and Makganyene glaciations",
    "age": 2.33,
-   "shiftAtOwnAge": -2.0,
-   "largestShift": -2.0,
+   "shiftAtOwnAge": -7.3,
+   "largestShift": -7.2,
    "largestShiftAge": 2.3
   },
   {
    "id": "open-water",
    "label": "Marine sediments and stromatolites, no lasting hard snowball",
    "age": 2.65,
-   "shiftAtOwnAge": 0.2,
-   "largestShift": 0.3,
+   "shiftAtOwnAge": 0.5,
+   "largestShift": 0.6,
    "largestShiftAge": 4.3
   },
   {
    "id": "zircons",
    "label": "Hadean zircons formed with liquid water",
    "age": 4.2,
-   "shiftAtOwnAge": 0.7,
-   "largestShift": 1.0,
+   "shiftAtOwnAge": 0.9,
+   "largestShift": 1.1,
    "largestShiftAge": 4.3
   },
   {
    "id": "no-glacial-gap",
    "label": "No glacial deposits after the Huronian",
    "age": 1.8,
-   "shiftAtOwnAge": 0.4,
-   "largestShift": 0.4,
+   "shiftAtOwnAge": 0.6,
+   "largestShift": 0.5,
    "largestShiftAge": 2.0
   },
   {
    "id": "gypsum",
    "label": "Gypsum in 3.5 Ga evaporites",
    "age": 3.48,
-   "shiftAtOwnAge": -0.3,
-   "largestShift": -0.3,
+   "shiftAtOwnAge": -0.4,
+   "largestShift": -0.4,
    "largestShiftAge": 3.5
   }
  ],
@@ -320,514 +320,514 @@
   {
    "id": "trust-proxies",
    "label": "Trust the isotope proxies (p = 0.8 for every isotope group)",
-   "ess": 20074,
+   "ess": 12687,
    "keyAges": {
     "4.3": {
-     "lo": -28.8,
-     "hi": 46.6,
+     "lo": -30.2,
+     "hi": 46.1,
      "med": [
-      -16.2,
-      20.9
+      -16.5,
+      18.7
      ]
     },
     "4": {
-     "lo": -8.6,
-     "hi": 45.4,
+     "lo": -11.0,
+     "hi": 45.7,
      "med": [
-      21.1
+      19.5
      ]
     },
     "3.8": {
-     "lo": 3.7,
-     "hi": 39.2,
+     "lo": 1.4,
+     "hi": 39.7,
      "med": [
-      20.9
+      19.8
      ]
     },
     "3.5": {
-     "lo": 6.6,
-     "hi": 37.0,
+     "lo": 3.9,
+     "hi": 37.9,
      "med": [
-      21.6
+      20.6
      ]
     },
     "3.4": {
-     "lo": 8.5,
-     "hi": 35.4,
+     "lo": 6.1,
+     "hi": 36.1,
      "med": [
-      21.8
+      20.8
      ]
     },
     "3.2": {
-     "lo": 12.2,
-     "hi": 34.7,
+     "lo": 9.5,
+     "hi": 35.4,
      "med": [
-      23.3
+      21.9
      ]
     },
     "2.9": {
-     "lo": 5.3,
-     "hi": 28.6,
+     "lo": 0.5,
+     "hi": 30.3,
      "med": [
-      18.3
+      14.2
      ]
     },
     "2.7": {
-     "lo": 2.6,
-     "hi": 28.9,
+     "lo": -2.8,
+     "hi": 28.6,
      "med": [
-      16.5
+      12.9
      ]
     },
     "2.5": {
-     "lo": -0.7,
-     "hi": 27.3,
+     "lo": -6.5,
+     "hi": 26.7,
      "med": [
-      14.3
+      9.4
      ]
     },
     "2.3": {
-     "lo": -3.3,
-     "hi": 24.8,
+     "lo": -11.3,
+     "hi": 23.6,
      "med": [
-      12.8
+      5.5
      ]
     },
     "2": {
-     "lo": 0.6,
-     "hi": 23.4,
+     "lo": -2.6,
+     "hi": 22.9,
      "med": [
-      11.8
+      9.2
      ]
     },
     "1.75": {
-     "lo": 1.8,
-     "hi": 24.1,
+     "lo": -0.9,
+     "hi": 23.3,
      "med": [
-      12.4
+      10.6
      ]
     },
     "1.5": {
-     "lo": 2.1,
-     "hi": 25.1,
+     "lo": 0.2,
+     "hi": 24.9,
      "med": [
-      13.3
+      12.0
      ]
     }
    },
    "pAboveCeiling": {
-    "pongola": 0.183,
-    "huronian": 0.05
+    "pongola": 0.417,
+    "huronian": 0.476
    }
   },
   {
    "id": "glacial-certain",
    "label": "Pongola and Huronian certainly glacial (confidence 1)",
-   "ess": 28233,
+   "ess": 14204,
    "keyAges": {
     "4.3": {
-     "lo": -29.4,
-     "hi": 41.9,
+     "lo": -30.5,
+     "hi": 38.8,
      "med": [
-      -16.9,
-      18.3
+      -17.0,
+      14.6
      ]
     },
     "4": {
-     "lo": -10.5,
-     "hi": 40.8,
+     "lo": -13.4,
+     "hi": 39.1,
      "med": [
-      18.9
+      15.8
      ]
     },
     "3.8": {
-     "lo": 2.0,
-     "hi": 35.2,
+     "lo": -0.9,
+     "hi": 33.7,
      "med": [
-      19.0
+      16.5
      ]
     },
     "3.5": {
-     "lo": 5.1,
-     "hi": 32.7,
+     "lo": 1.6,
+     "hi": 31.2,
      "med": [
-      19.8
+      17.5
      ]
     },
     "3.4": {
-     "lo": 6.0,
-     "hi": 32.0,
+     "lo": 2.3,
+     "hi": 30.3,
      "med": [
-      19.8
+      17.7
      ]
     },
     "3.2": {
-     "lo": 6.6,
-     "hi": 31.6,
+     "lo": 2.7,
+     "hi": 29.5,
      "med": [
-      20.5
+      17.9
      ]
     },
     "2.9": {
-     "lo": 4.6,
-     "hi": 25.2,
-     "med": [
-      17.1
-     ]
-    },
-    "2.7": {
-     "lo": 1.6,
-     "hi": 25.9,
-     "med": [
-      15.2
-     ]
-    },
-    "2.5": {
-     "lo": -1.5,
-     "hi": 24.7,
+     "lo": 0.3,
+     "hi": 20.7,
      "med": [
       12.8
      ]
     },
-    "2.3": {
-     "lo": -3.8,
-     "hi": 23.1,
+    "2.7": {
+     "lo": -2.8,
+     "hi": 21.5,
      "med": [
-      11.5
+      10.6
+     ]
+    },
+    "2.5": {
+     "lo": -6.2,
+     "hi": 19.7,
+     "med": [
+      7.4
+     ]
+    },
+    "2.3": {
+     "lo": -10.3,
+     "hi": 16.7,
+     "med": [
+      3.8
      ]
     },
     "2": {
-     "lo": 0.0,
-     "hi": 21.3,
+     "lo": -2.7,
+     "hi": 17.9,
      "med": [
-      10.7
+      7.8
      ]
     },
     "1.75": {
-     "lo": 1.0,
-     "hi": 22.0,
+     "lo": -1.0,
+     "hi": 19.3,
      "med": [
-      11.4
+      9.4
      ]
     },
     "1.5": {
-     "lo": 1.6,
-     "hi": 23.5,
+     "lo": -0.3,
+     "hi": 21.3,
      "med": [
-      12.5
+      10.9
      ]
     }
    },
    "pAboveCeiling": {
-    "pongola": 0.07,
-    "huronian": 0.019
+    "pongola": 0.232,
+    "huronian": 0.351
    }
   },
   {
    "id": "no-impact",
    "label": "No impact-ejecta weathering in the Hadean",
-   "ess": 15828,
+   "ess": 9522,
    "keyAges": {
     "4.3": {
-     "lo": -3.8,
-     "hi": 43.4,
+     "lo": -6.8,
+     "hi": 41.9,
      "med": [
-      20.0
+      17.2
      ]
     },
     "4": {
-     "lo": 1.9,
-     "hi": 38.1,
+     "lo": -1.5,
+     "hi": 36.7,
      "med": [
-      20.1
+      18.0
      ]
     },
     "3.8": {
-     "lo": 3.2,
-     "hi": 35.8,
+     "lo": -0.3,
+     "hi": 34.4,
      "med": [
-      19.9
+      17.8
      ]
     },
     "3.5": {
-     "lo": 5.0,
-     "hi": 33.3,
+     "lo": 1.8,
+     "hi": 32.3,
      "med": [
-      20.1
+      18.3
      ]
     },
     "3.4": {
-     "lo": 6.2,
-     "hi": 32.9,
+     "lo": 2.9,
+     "hi": 32.0,
      "med": [
-      20.1
+      18.5
      ]
     },
     "3.2": {
-     "lo": 6.5,
-     "hi": 32.3,
+     "lo": 2.9,
+     "hi": 31.1,
      "med": [
-      20.8
+      18.8
      ]
     },
     "2.9": {
-     "lo": 3.6,
-     "hi": 26.7,
+     "lo": -1.4,
+     "hi": 24.0,
      "med": [
-      17.4
+      13.1
      ]
     },
     "2.7": {
-     "lo": 1.4,
-     "hi": 26.9,
-     "med": [
-      15.5
-     ]
-    },
-    "2.5": {
-     "lo": -1.3,
-     "hi": 25.7,
-     "med": [
-      12.9
-     ]
-    },
-    "2.3": {
-     "lo": -3.9,
-     "hi": 23.6,
+     "lo": -2.9,
+     "hi": 23.9,
      "med": [
       11.5
      ]
     },
-    "2": {
-     "lo": 0.1,
-     "hi": 21.8,
+    "2.5": {
+     "lo": -6.1,
+     "hi": 22.3,
      "med": [
-      10.9
+      8.2
+     ]
+    },
+    "2.3": {
+     "lo": -10.4,
+     "hi": 19.6,
+     "med": [
+      4.7
+     ]
+    },
+    "2": {
+     "lo": -2.5,
+     "hi": 19.5,
+     "med": [
+      8.3
      ]
     },
     "1.75": {
-     "lo": 1.2,
-     "hi": 22.6,
+     "lo": -1.0,
+     "hi": 20.6,
      "med": [
-      11.7
+      10.0
      ]
     },
     "1.5": {
-     "lo": 1.6,
-     "hi": 23.9,
+     "lo": -0.1,
+     "hi": 22.5,
      "med": [
-      12.8
+      11.3
      ]
     }
    },
    "pAboveCeiling": {
-    "pongola": 0.121,
-    "huronian": 0.03
+    "pongola": 0.315,
+    "huronian": 0.412
    }
   },
   {
    "id": "impact",
    "label": "Impact-ejecta weathering certain",
-   "ess": 15582,
+   "ess": 9652,
    "keyAges": {
     "4.3": {
-     "lo": -36.2,
-     "hi": 41.8,
+     "lo": -37.2,
+     "hi": 38.6,
      "med": [
-      -16.9
+      -17.8
      ]
     },
     "4": {
-     "lo": -19.2,
-     "hi": 42.3,
+     "lo": -22.0,
+     "hi": 41.4,
      "med": [
-      13.4
+      11.4
      ]
     },
     "3.8": {
-     "lo": 1.1,
-     "hi": 35.9,
+     "lo": -1.0,
+     "hi": 35.2,
+     "med": [
+      16.3
+     ]
+    },
+    "3.5": {
+     "lo": 2.2,
+     "hi": 32.7,
+     "med": [
+      18.1
+     ]
+    },
+    "3.4": {
+     "lo": 2.8,
+     "hi": 31.7,
      "med": [
       18.4
      ]
     },
-    "3.5": {
-     "lo": 5.4,
-     "hi": 33.5,
-     "med": [
-      20.1
-     ]
-    },
-    "3.4": {
-     "lo": 6.2,
-     "hi": 32.8,
-     "med": [
-      20.2
-     ]
-    },
     "3.2": {
-     "lo": 6.8,
-     "hi": 32.6,
+     "lo": 3.0,
+     "hi": 31.5,
      "med": [
-      20.9
+      18.5
      ]
     },
     "2.9": {
-     "lo": 3.5,
-     "hi": 26.8,
+     "lo": -1.8,
+     "hi": 24.4,
      "med": [
-      17.1
+      13.1
      ]
     },
     "2.7": {
-     "lo": 1.5,
-     "hi": 27.3,
-     "med": [
-      15.6
-     ]
-    },
-    "2.5": {
-     "lo": -1.6,
-     "hi": 25.7,
-     "med": [
-      13.3
-     ]
-    },
-    "2.3": {
-     "lo": -4.0,
-     "hi": 23.6,
-     "med": [
-      12.0
-     ]
-    },
-    "2": {
-     "lo": 0.1,
-     "hi": 22.1,
-     "med": [
-      10.9
-     ]
-    },
-    "1.75": {
-     "lo": 0.9,
-     "hi": 22.5,
+     "lo": -3.4,
+     "hi": 24.2,
      "med": [
       11.5
      ]
     },
-    "1.5": {
-     "lo": 1.7,
-     "hi": 24.0,
+    "2.5": {
+     "lo": -6.4,
+     "hi": 22.3,
      "med": [
-      12.6
+      8.4
+     ]
+    },
+    "2.3": {
+     "lo": -10.2,
+     "hi": 19.7,
+     "med": [
+      4.6
+     ]
+    },
+    "2": {
+     "lo": -2.6,
+     "hi": 19.7,
+     "med": [
+      8.3
+     ]
+    },
+    "1.75": {
+     "lo": -1.1,
+     "hi": 20.5,
+     "med": [
+      9.6
+     ]
+    },
+    "1.5": {
+     "lo": -0.3,
+     "hi": 22.2,
+     "med": [
+      11.2
      ]
     }
    },
    "pAboveCeiling": {
-    "pongola": 0.124,
-    "huronian": 0.029
+    "pongola": 0.317,
+    "huronian": 0.416
    }
   },
   {
    "id": "co2-only",
    "label": "No Archean methane",
-   "ess": 16027,
+   "ess": 10556,
    "keyAges": {
     "4.3": {
-     "lo": -29.1,
-     "hi": 43.0,
+     "lo": -30.1,
+     "hi": 40.8,
      "med": [
-      -16.3,
-      18.1
+      -16.1,
+      14.7
      ]
     },
     "4": {
-     "lo": -9.6,
-     "hi": 41.4,
+     "lo": -12.2,
+     "hi": 40.3,
      "med": [
-      18.8
+      16.4
      ]
     },
     "3.8": {
-     "lo": 1.5,
-     "hi": 35.7,
+     "lo": -1.2,
+     "hi": 34.6,
      "med": [
-      19.0
+      16.9
      ]
     },
     "3.5": {
-     "lo": 3.8,
-     "hi": 33.0,
+     "lo": 0.4,
+     "hi": 31.8,
      "med": [
-      19.4
+      17.3
      ]
     },
     "3.4": {
-     "lo": 4.7,
-     "hi": 32.4,
+     "lo": 1.1,
+     "hi": 31.2,
      "med": [
-      19.4
+      17.6
      ]
     },
     "3.2": {
-     "lo": 5.0,
-     "hi": 31.9,
+     "lo": 1.1,
+     "hi": 30.5,
      "med": [
-      20.1
+      17.6
      ]
     },
     "2.9": {
-     "lo": 1.9,
-     "hi": 25.7,
+     "lo": -2.7,
+     "hi": 22.2,
      "med": [
-      16.3
+      12.2
      ]
     },
     "2.7": {
-     "lo": -0.4,
-     "hi": 25.5,
+     "lo": -4.6,
+     "hi": 22.0,
      "med": [
-      13.9
+      9.2
      ]
     },
     "2.5": {
-     "lo": -2.5,
-     "hi": 25.0,
+     "lo": -7.3,
+     "hi": 21.1,
      "med": [
-      12.0
+      6.9
      ]
     },
     "2.3": {
-     "lo": -4.2,
-     "hi": 23.7,
+     "lo": -10.7,
+     "hi": 19.2,
      "med": [
-      11.6
+      4.3
      ]
     },
     "2": {
-     "lo": -0.4,
-     "hi": 21.8,
+     "lo": -3.2,
+     "hi": 19.2,
      "med": [
-      10.8
+      7.8
      ]
     },
     "1.75": {
-     "lo": 0.5,
-     "hi": 22.3,
+     "lo": -1.7,
+     "hi": 20.0,
      "med": [
-      11.3
+      9.2
      ]
     },
     "1.5": {
-     "lo": 1.0,
-     "hi": 23.7,
+     "lo": -1.0,
+     "hi": 21.8,
      "med": [
-      12.1
+      10.2
      ]
     }
    },
    "pAboveCeiling": {
-    "pongola": 0.092,
-    "huronian": 0.028
+    "pongola": 0.268,
+    "huronian": 0.396
    }
   }
  ]

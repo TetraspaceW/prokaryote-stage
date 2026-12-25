@@ -120,6 +120,18 @@ a { color: var(--series-1); }
 <script>
 (function () {
   const D = window.OTL;
+  // the ceilings a glaciation's ice implies, by latitude class: those likely enough to draw, and a sentence
+  function ceilingClasses(id) {
+    const G = window.OTL.syn.cfg.glaciations, ep = (G.episodes || {})[id];
+    const mixes = ep ? [...ep.formations.map(f => f.latitude), ep.makganyene.latitude] : [G.latitude[id]];
+    return Object.keys(G.ceilings).filter(k => mixes.some(m => (m[k] || 0) >= 0.5));
+  }
+  function ceilingText(id) {
+    const G = window.OTL.syn.cfg.glaciations, ep = (G.episodes || {})[id], C = G.ceilings;
+    const mix = m => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, p], i) => `${i ? `or ${C[k].value} \u00b0C if ${C[k].label.replace("ice ", "")} (${Math.round(p * 100)}%)` : `${C[k].value} \u00b0C (${C[k].label})`}`).join(", ");
+    if (!ep) return "global mean \u2272 " + mix(G.latitude[id]);
+    return ep.formations.map(f => `${f.name} \u2272 ${mix(f.latitude)}`).join("; ") + `; Makganyene \u2272 ${mix(ep.makganyene.latitude)}`;
+  }
   const $ = s => document.querySelector(s);
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, attrs, parent, text) => {
@@ -203,15 +215,18 @@ a { color: var(--series-1); }
 
     // glacial bands
     const gl = el("g", {}, svg);
+    const GC = D.syn.cfg.glaciations;
     for (const g of D.glaciations) {
       const x = sx(g.hi), w = Math.max(6, sx(g.lo) - sx(g.hi)), cx = x + w / 2;
       const r = el("rect", { x, y: m.t, width: w, height: ph, fill: "var(--glacial)", stroke: "var(--glacial-edge)", "stroke-width": 1,
         "stroke-dasharray": g.contested ? "3 3" : "none" }, gl);
       r.dataset.tip = "glacial:" + g.id;
-      // the ceiling glacial rocks put on the global mean
-      const yc = sy(D.glacialCeiling.value);
-      el("line", { x1: x + 1, x2: x + w - 1, y1: yc, y2: yc, stroke: "var(--text-secondary)", "stroke-width": 2 }, gl);
-      el("path", { d: `M${cx - 4} ${yc + 3} L${cx} ${yc + 9} L${cx + 4} ${yc + 3}`, fill: "none", stroke: "var(--text-secondary)", "stroke-width": 1.5 }, gl);
+      // the ceilings glacial rocks put on the global mean: one per likely latitude of the ice
+      for (const k of ceilingClasses(g.id)) {
+        const yc = sy(GC.ceilings[k].value);
+        el("line", { x1: x + 1, x2: x + w - 1, y1: yc, y2: yc, stroke: "var(--text-secondary)", "stroke-width": 2 }, gl);
+        el("path", { d: `M${cx - 4} ${yc + 3} L${cx} ${yc + 9} L${cx + 4} ${yc + 3}`, fill: "none", stroke: "var(--text-secondary)", "stroke-width": 1.5 }, gl);
+      }
     }
     // grid and y axis
     const grid = el("g", {}, svg);
@@ -312,7 +327,7 @@ a { color: var(--series-1); }
     }
     if (wide && showEv) {
       const ktEnd = D.kt.nominal.find(r => Math.abs(r.age - 1.6) < 0.03) || D.kt.nominal[D.kt.nominal.length - 1];
-      el("text", { x: sx(2.0), y: sy(5), "text-anchor": "middle", class: "lbl" }, curves, "Krissansen-Totton et al. 2018");
+      el("text", { x: sx(1.85), y: sy(5), "text-anchor": "middle", class: "lbl" }, curves, "Krissansen-Totton et al. 2018");
       // right of the orange line where it crosses freezing, clear of the estimate's cold median
       el("text", { x: sx(4.16) + 8, y: sy(-7), "text-anchor": "start", class: "lbl" }, curves, "Kadoya et al. 2020");
     }
@@ -323,8 +338,12 @@ a { color: var(--series-1); }
       if (wide) el("text", { x: cx, y: m.t + ph - 8, "text-anchor": "middle" }, svg, ({ huronian: "Huronian & Makganyene", "late-archean": "Late Archean" })[g.id] || g.name.split(" ")[0]);
     }
     if (wide) {
-      const h = D.glaciations.find(g => g.id === "huronian");
-      el("text", { x: (sx(h.hi) + sx(h.lo)) / 2, y: sy(D.glacialCeiling.value) - 6, "text-anchor": "middle" }, svg, "glacial ceiling \u2248 " + D.glacialCeiling.value + " \u00b0C");
+      const GC = D.syn.cfg.glaciations, h = D.glaciations.find(g => g.id === "huronian"), pg = D.glaciations.find(g => g.id === "pongola");
+      el("text", { x: (sx(h.hi) + sx(h.lo)) / 2, y: sy(GC.ceilings.polar.value) - 6, "text-anchor": "middle" }, svg, "polar ice \u2248 " + GC.ceilings.polar.value + " \u00b0C");
+      el("text", { x: (sx(h.hi) + sx(h.lo)) / 2, y: sy(GC.ceilings.low.value) - 6, "text-anchor": "middle" }, svg, "tropical ice \u2248 " + GC.ceilings.low.value + " \u00b0C");
+      const pcx = (sx(pg.hi) + sx(pg.lo)) / 2;  // above the band, clear of the curves
+      el("text", { x: pcx, y: sy(GC.ceilings.polar.value + 31), "text-anchor": "middle" }, svg, "ice near 45\u00b0");
+      el("text", { x: pcx, y: sy(GC.ceilings.polar.value + 31) + 15, "text-anchor": "middle" }, svg, "\u2248 " + GC.ceilings.mid.value + " \u00b0C");
     }
 
     // events lanes (above plot)
@@ -439,7 +458,7 @@ a { color: var(--series-1); }
         if (!kd && !n) h += `<div class="muted">No published model curve this early.</div>`;
       }
       const gl = D.glaciations.find(g => age <= g.hi + 0.01 && age >= g.lo - 0.01);
-      if (gl) h += `<div style="margin-top:4px">\u2744 ${esc(gl.name)}: global mean \u2272 ${D.glacialCeiling.value} \u00b0C</div>`;
+      if (gl) h += `<div style="margin-top:4px">\u2744 ${esc(gl.name)}: ${ceilingText(gl.id)}</div>`;
       return h + (showEv ? `<div class="muted" style="margin-top:4px">Models: median, with the 95% range in brackets.</div>` : "");
     };
     hit.addEventListener("pointermove", ev => {
@@ -510,7 +529,8 @@ a { color: var(--series-1); }
     const G = C.glaciations;
     for (const [id, c] of Object.entries(G.confidence)) {
       const g = D.glaciations.find(x => x.id === id);
-      rows.push([g.name, A(g.hi) + "\u2013" + A(g.lo) + " Ga", `${G.episodes && G.episodes[id] ? `${["", "one", "two", "three", "four"][G.episodes[id].count]} separate ${G.durationMyr[id]} Myr stretches, at least ${G.episodes[id].minGapMyr} Myr apart,` : `a ${G.durationMyr[id]} Myr stretch`} below about ${G.ceiling} \u00b0C, confidence ${c.q}` + (G.episodes && G.episodes[id] && G.episodes[id].maybeOneMore ? `; or ${["", "one", "two", "three", "four", "five"][G.episodes[id].count + 1]}, if there was ${G.episodes[id].maybeOneMore.label} (chance ${G.episodes[id].maybeOneMore.p} before the evidence, ${Y.pFourthGlaciationPosterior.toFixed(2)} after)` : ""), c.why + (G.episodes && G.episodes[id] && G.episodes[id].maybeOneMore ? " " + G.episodes[id].maybeOneMore.why : ""), eff("glacial-" + id)]);
+      rows.push([g.name, A(g.hi) + "\u2013" + A(g.lo) + " Ga", `${G.episodes && G.episodes[id] ? `one ${G.durationMyr[id]} Myr stretch per glaciation, in order, at least ${G.episodes[id].minGapMyr} Myr apart` : `a ${G.durationMyr[id]} Myr stretch`}: ${ceilingText(id)}; confidence ${c.q}` + (G.episodes && G.episodes[id] ? `. A separate Makganyene: chance ${G.episodes[id].makganyene.pSeparate} before the evidence, ${Y.pFourthGlaciationPosterior.toFixed(2)} after` : ""),
+        c.why + " " + (G.episodes && G.episodes[id] ? G.episodes[id].formationsWhy + " " + G.episodes[id].makganyene.why : (G.latitudeWhy || {})[id] || ""), eff("glacial-" + id)]);
     }
     for (const f of C.floors) rows.push([f.label, A(f.hi) + "\u2013" + A(f.lo) + " Ga", `${f.stat === "min" ? "never far" : "not on average"} below ${fmt(f.floor)} \u00b0C, confidence ${f.q}`, f.why, eff(f.id)]);
     const gy = C.gypsum;
@@ -518,7 +538,7 @@ a { color: var(--series-1); }
     for (const [id, why] of Object.entries(C.notEvidence || {})) rows.push([est(id).study + " (3-D climate model)", est(id).age + " Ga", "shown, not weighted", why, ""]);
     $("#table-weights").innerHTML = `<thead><tr><th>Line of evidence</th><th>When</th><th>How it counts</th><th>Why</th><th>What it did to the median</th></tr></thead><tbody>` +
       rows.map(r => `<tr>${tdW(e(r[0]))}${tdW(e(r[1]), "num")}${tdW(e(r[2]))}${tdW(e(r[3]))}${tdW(e(r[4]), "num")}</tr>`).join("") +
-      `</tbody><caption style="caption-side:bottom;text-align:left;color:var(--text-secondary);padding-top:6px">The glacial ceiling: ${e(G.why)} ${e(G.durationWhy)} \u201cWhat it did\u201d is the median with every line of evidence minus the median with that one left out, at that line\u2019s own age. Effective sample size of the weighting: ${Y.ess.toLocaleString("en")} of ${Y.n.toLocaleString("en")} histories.</caption>`;
+      `</tbody><caption style="caption-side:bottom;text-align:left;color:var(--text-secondary);padding-top:6px">The glacial ceilings: ${e(G.why)} ${Object.values(G.ceilings).map(k => `${k.value} \u00b0C, ${k.label}: ${k.why}`).map(e).join(" ")} ${e(G.durationWhy)} \u201cWhat it did\u201d is the median with every line of evidence minus the median with that one left out, at that line\u2019s own age. Effective sample size of the weighting: ${Y.ess.toLocaleString("en")} of ${Y.n.toLocaleString("en")} histories.</caption>`;
 
     const VA = ["4.3", "3.4", "2.9", "2.3", "1.75"];
     const cellV = q => tdW(`${q.med.map(r0).join(" and ")} <span style="color:var(--text-secondary)">(${r0(q.lo)} to ${r0(q.hi)})</span>`, "num");
