@@ -4,7 +4,7 @@ import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
 import { wallOf, isBare, AGENTS, TYPES, rxOf } from './parts.js';
 import { shape, pack, rim, widthOf, radiusOf, driven, filamentOf } from './cell.js';
-import { pigmentOf, pigmentColor, tintOf, antennaColor, CYTO } from './pigment.js';
+import { pigmentOf, pigmentColor, tintOf, antennaColor, milkOf, SULFUR, CYTO } from './pigment.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
 const memo = new Map();
@@ -116,7 +116,7 @@ function ring(c, x, y, R, k, amp, col, w, ph = 0) {
   c.strokeStyle = shade(col, -0.72); c.lineWidth = w; c.stroke(); c.strokeStyle = col; c.lineWidth = w * 0.52; c.stroke();
 }
 
-export function capsule(c, sh, off) { const r = Math.max(0.01, sh.r + off), h = sh.l / 2; c.beginPath(); c.arc(h, 0, r, -Math.PI / 2, Math.PI / 2); c.arc(-h, 0, r, Math.PI / 2, -Math.PI / 2); c.closePath(); }
+function capsule(c, sh, off) { const r = Math.max(0.01, sh.r + off), h = sh.l / 2; c.beginPath(); c.arc(h, 0, r, -Math.PI / 2, Math.PI / 2); c.arc(-h, 0, r, Math.PI / 2, -Math.PI / 2); c.closePath(); }
 export const wallW = nm => 0.02 + nm * 0.0036;
 
 // The whole body except moving filaments. grow 0..1 shows the copy being built.
@@ -127,7 +127,7 @@ export function drawBody(c, g, hue, grow = 0, o = {}) {
   const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = wallOf(g.wall), seed = 77 + Math.round(hue), done = { sh, k, ww };
   const px = o.px || 0.03, key = '#23454d'; // um per pixel decides how much detail is worth drawing
   if ((!o.only || o.only === 'wall') && !isBare(g.wall)) drawWall(c, g, sh, ww, W, Rng(seed + 500), px < 0.02);
-  if (!o.only || o.only === 'inside') drawInside(c, sh, k, Rng(seed), px < 0.02, key, tintOf(g, area(sh)), antennaColor(g));
+  if (!o.only || o.only === 'inside') drawInside(c, sh, k, Rng(seed), px < 0.02, key, tintOf(g, area(sh)), antennaColor(g), milkOf(g, area(sh)));
   if (o.only && o.only !== 'rim') return done;
   for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }
   if (grow > 0.8) { // the septum closes in from both sides
@@ -156,7 +156,7 @@ function drawWall(c, g, sh, ww, W, rng, fine) {
 // The body seen side on, um2: what light crosses to reach the pigments
 const area = sh => Math.PI * sh.r ** 2 + 2 * sh.r * sh.l;
 // Cytoplasm is near colourless: pigment (tintOf) is all that colours a cell
-function drawInside(c, sh, k, rng, fine, key, tint, tone) {
+function drawInside(c, sh, k, rng, fine, key, tint, tone, milk) {
   capsule(c, sh, 0); c.fillStyle = CYTO; c.fill();
   c.save(); capsule(c, sh, -0.03); c.clip();
   const lobes = k.lobes;
@@ -177,6 +177,8 @@ function drawInside(c, sh, k, rng, fine, key, tint, tone) {
   for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p, tone); c.restore(); }
   // pigment: everything inside the membrane seen through it, multiplied as a filter (pigment.js)
   if (tint) { c.save(); capsule(c, sh, 0); c.clip(); c.globalCompositeOperation = 'multiply'; c.fillStyle = tint; c.fillRect(-sh.l / 2 - sh.r - 1, -sh.r - 1, sh.l + 2 * sh.r + 2, 2 * sh.r + 2); c.restore(); }
+  // sulfur: clouded white, over the pigment, since globules scatter what the pigment would colour
+  if (milk) { c.save(); capsule(c, sh, 0); c.clip(); c.globalAlpha = milk; c.fillStyle = SULFUR; c.fillRect(-sh.l / 2 - sh.r - 1, -sh.r - 1, sh.l + 2 * sh.r + 2, 2 * sh.r + 2); c.restore(); }
   // membrane: two leaflets of lipid
   const lip = '#f3e3b0';
   capsule(c, sh, 0); c.strokeStyle = key; c.lineWidth = 0.115; c.stroke(); c.strokeStyle = shade(lip, -0.28); c.lineWidth = 0.085; c.stroke();
@@ -226,7 +228,7 @@ export function draftSprite(sp, ppu) {
     c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
   };
   layer('wall', ww, [...base, g.wall.type, g.wall.nm].join());
-  layer('inside', 0, [...base, sh.shown, tintOf(g, area(sh)), antennaColor(g), ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
+  layer('inside', 0, [...base, sh.shown, tintOf(g, area(sh)), antennaColor(g), milkOf(g, area(sh)), ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
   return bench.s = sprite(cv, ppu, sp.ph, drawBody(centred(cv, ppu), g, sp.hue, 0, { px, only: 'rim' }));
 }
 

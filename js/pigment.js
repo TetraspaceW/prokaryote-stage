@@ -103,12 +103,18 @@ export function antennaColor(g) { const w = served(g.items.map(it => it.p)); ret
 // Light-harvesting pigment counts as how much of it the cell holds, and the share of white light it takes out goes as all of it over
 // the body's area, so a cell crowded with antennae is deeply coloured and one with a single small reaction centre only faintly tinged.
 // Cytochromes add their haem, in the iron of the complexes that move electrons (ironOf), which gives cells that breathe hard the pink to
-// red-brown of a dense culture of Paracoccus. DEPTH and HAEM set the scales.
-const DEPTH = 0.2, HAEM = 0.08, MOST = 0.85;
+// red-brown of a dense culture of Paracoccus, and complexes that make rust their ferrihydrite. DEPTH, HAEM and RUST set the scales.
+const DEPTH = 0.2, HAEM = 0.08, RUST = 0.3, MOST = 0.85;
 const HAEM_A = spectrum([['haem', 1]]);
+// Rust, as ferrihydrite: it absorbs most in the violet and less and less towards the red, with a band at 485 nm, which leaves it orange-brown
+const RUST_A = NM.map(l => Math.exp(-(l - 380) / 85) + 0.45 * lobe(l, 485, 32, 32));
+// Complexes that make rust or sulfate are taken to hold what they make, as though they were organelles of it, as Gallionella crusts
+// itself with rust and Beggiatoa fills with sulfur on the way to sulfate. How much: the rate they make it at, as antennae count their catch
+const makes = (p, id) => p.type === 'enzyme' && has(rxOf(p).prL, id);
+const making = (g, id) => g.items.reduce((s, it) => s + (makes(it.p, id) ? it.p.rate : 0), 0);
 const memo = new WeakMap();
 export function tintOf(g, area) {
-  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || p.fe).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
+  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || p.fe || makes(p, 'fe3')).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
   const m = memo.get(g); if (m && m.k === k) return m.v;
   const L = NM.map(() => 0); let all = 0;
   const hold = (S, n) => { all += n; for (let i = 0; i < L.length; i++) L[i] += n * S[i]; };
@@ -120,26 +126,15 @@ export function tintOf(g, area) {
   const ants = ps.filter(p => p.type === 'antenna');
   if (ants.length) { const w = served(ps), n = ants.reduce((s, p) => s + p.ant, 0); for (const q in w) hold(SPECTRA[q].antenna, n * w[q]); }
   const fe = ps.reduce((s, p) => s + ironOf(p), 0), part = (A, n, d) => fill(A, n > 0 ? MOST * (1 - Math.exp(-d * n / area)) : 0);
-  const A = part(L, all, DEPTH), H = part(HAEM_A, fe, HAEM);
-  const v = all > 0 || fe > 0 ? hexOf(through(A.map((a, i) => a + H[i]))) : null;
+  const rust = making(g, 'fe3'), A = part(L, all, DEPTH), H = part(HAEM_A, fe, HAEM), R = part(RUST_A, rust, RUST);
+  const v = all > 0 || fe > 0 || rust > 0 ? hexOf(through(A.map((a, i) => a + H[i] + R[i]))) : null;
   memo.set(g, { k, v }); return v;
 }
 
-// Rust a cell holds (its store of Fe(OH)3, as ferrihydrite, which is also what bacterioferritin keeps iron as). It changes as the cell
-// works, so it is laid over each cell as it is drawn rather than baked into its species' sprite. Ferrihydrite absorbs most in the
-// violet and less and less towards the red, with a band at 485 nm, which leaves it orange-brown. n: how much it holds, area: um2.
-const RUST_A = NM.map(l => Math.exp(-(l - 380) / 85) + 0.45 * lobe(l, 485, 32, 32));
-const RUST = 0.25, rusts = new Map();
-export function rustTint(n, area) {
-  const f = Math.round(50 * MOST * (1 - Math.exp(-RUST * n / area))) / 50; if (f <= 0) return null; // in steps of 2%, to keep few
-  let v = rusts.get(f); if (!v) rusts.set(f, v = hexOf(through(fill(RUST_A, f)))); return v;
-}
-// Sulfur globules, which scatter light and so cloud a cell white rather than colouring it. The game has no elemental sulfur, so they go by
-// the sulfate a cell holds beyond what its water gives it: what it has made itself, faster than it can let out, which only a cell busy
-// oxidising sulfide does, as Beggiatoa and the purple sulfur bacteria fill with sulfur on the way to sulfate. n: that excess, area: um2.
-// Returns how much of the light it scatters, to blend the cell towards white by.
-const MILK = 3, MILKIEST = 0.75;
-export const sulfurMilk = (n, area) => (n > 0 ? MILKIEST * (1 - Math.exp(-MILK * n / area)) : 0);
+// Sulfur globules scatter light rather than absorb it, so they cloud a cell white rather than colouring it: this share of light, to blend
+// the cell towards white by, for complexes making sulfate at their rate over the body's area
+const MILK = 0.5, MILKIEST = 0.75;
+export const milkOf = (g, area) => { const n = making(g, 'so4'); return n > 0 ? MILKIEST * (1 - Math.exp(-MILK * n / area)) : 0; };
 export const SULFUR = '#f7f6ef';
 // Cytoplasm itself: near colourless, the grey of protein seen through water. Pigment (tintOf) is all that colours a cell.
 export const CYTO = '#e6e4dc';
