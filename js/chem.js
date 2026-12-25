@@ -108,9 +108,22 @@ const KNOWN = {
   'fe2+h2o+no3>fe3+n2': ['Nitrate-dependent iron oxidase', 'Acidovorax'],
   'fe3+nh3>fe2+h2o+n2': ['Feammox complex', 'Acidimicrobium A6'],
   'ch4+fe3>co2+fe2+h2o': ['Iron-dependent methane oxidase', 'Methanoperedens'],
+  // How the dead's amino acids are used up without oxygen: fermented to acetate and ammonia, as in the Stickland reaction, and broken
+  // down to methane by the consortia that turn sugar to methane too
+  'aa+h2o>ace+nh3': ['Stickland complex', 'Clostridium sporogenes'],
+  'aa+h2o>ch4+co2+nh3': ['Methanogenic consortium chain', 'anaerobic digesters'],
+  // and to acetate, carbon dioxide and hydrogen, as hyperthermophiles do with the peptides they live on
+  'aa+h2o>ace+co2+h2+nh3': ['Peptide-fermenting hydrogenase', 'Pyrococcus furiosus'],
 };
-// Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change]
-const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
+// The rules from which a pathway is known, where that is later than the rest, so that webs grown before still draw as they did
+const KNOWN_SINCE = { 'aa+h2o>ace+nh3': 18, 'aa+h2o>ch4+co2+nh3': 18, 'aa+h2o>ace+co2+h2+nh3': 18 };
+// Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change], and the rules
+// they join from. Fermenting sugar or an amino acid to acetate gives off the hydrogen of what is oxidized, which the search would
+// take for two reactions side by side (rule 1), though in the cell the electrons from one step make the hydrogen of the next.
+const BY_HAND = [
+  [['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]],
+  Object.assign([['aa', -1], ['h2o', -2], ['ace', 1], ['co2', 1], ['nh3', 1], ['h2', 2]], { since: 18 }),
+];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
@@ -230,7 +243,7 @@ function makeReaction(set, q, dir, rules) {
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
-  const known = KNOWN[key];
+  const known = (KNOWN_SINCE[key] || 0) <= rules ? KNOWN[key] : undefined;
   const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the hand rules and the names do
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
@@ -277,8 +290,8 @@ function makeReaction(set, q, dir, rules) {
 }
 
 // The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
-const made = new Map(), once = r => (!r ? null : made.get(r.key) || (made.set(r.key, r), r));
-const byHand = rules => BY_HAND.map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, rules), late: 1 }));
+const made = new Map(), once = r => { if (!r) return null; const k = r.key + (r.who ? '' : '?'); return made.get(k) || (made.set(k, r), r); }; // a pathway known only later is two
+const byHand = rules => BY_HAND.filter(l => (l.since || 0) <= rules).map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, rules), late: 1 }));
 
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
 //   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
@@ -301,10 +314,11 @@ const oneJob = rules => {
   rec(0, []);
   return out.concat(byHand(rules));
 };
-export const REACTIONS = oneJob(17);
+export const REACTIONS = oneJob(18);
 // The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
-// before fatty acids (rules 13), and from before iron (rules 14 to 16), which webs grown then still draw from
-const NO_IRON = oneJob(16), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: NO_IRON, 15: NO_IRON, 16: NO_IRON };
+// before fatty acids (rules 13), from before iron (rules 14 to 16), and from before the dead's amino acids had known ways to be used
+// up without oxygen (rules 17), which webs grown then still draw from
+const NO_IRON = oneJob(16), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: NO_IRON, 15: NO_IRON, 16: NO_IRON, 17: oneJob(17) };
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2 && !CHEM[i].since).concat(IX.h2), n = order.length; // this order decides which web a seed grows
@@ -318,7 +332,7 @@ export const PAST_REACTIONS = (() => {
   rec(0, []);
   return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], NO_IRON, REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], NO_IRON, BEFORE[17], REACTIONS).map(r => [r.key, r]));
 // Glucose that makes one fatty acid, as every cell can for its membrane: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 // The reactions a web grown by these rules draws from; the current ones if none are given
