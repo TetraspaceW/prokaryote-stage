@@ -83,12 +83,22 @@ class Synthesis:
         g = rng.standard_normal((N, nA)) @ (V * np.sqrt(np.clip(w, 0, None))).T
         amp = np.where(rng.random(N) < S["pLarge"], S["sdLarge"], S["sdSmall"])
         growth = 1 + S["growthTo4Ga"] * np.clip((ages - 1.5) / 2.5, 0, None)
-        # and faster wobbles: excursions (glaciations and the like) that a long-term model smooths away
-        def smooth_noise(length):
-            ev, V = np.linalg.eigh(np.exp(-0.5 * (d / length) ** 2))
-            return rng.standard_normal((N, nA)) @ (V * np.sqrt(np.clip(ev, 0, None))).T
-        self.T = (T + amp[:, None] * growth[None, :] * g + S["sdShort"] * smooth_noise(S["lengthShortGa"])
-                  + S["sdWobble"] * smooth_noise(S["lengthWobbleGa"]))
+        # and the wobble a long-term model smooths away: rough (Ornstein-Uhlenbeck) components, bigger or smaller by era,
+        # with cold swings stretched and warm ones shrunk
+        Wb = S["wobble"]
+        dm = np.abs(d) * 1000
+        wob = np.zeros((N, nA))
+        for c in Wb["components"]:
+            ev, V = np.linalg.eigh(np.exp(-dm / c["lengthMyr"]))
+            wob += c["sd"] * (rng.standard_normal((N, nA)) @ (V * np.sqrt(np.clip(ev, 0, None))).T)
+        env = np.ones(nA)
+        for e in Wb["eras"]:
+            b = Wb["eraBlendMyr"] / 1000
+            inside = np.clip((ages - e["to"] + b / 2) / b, 0, 1) * np.clip((e["from"] - ages + b / 2) / b, 0, 1)
+            env *= 1 + (e["scale"] - 1) * inside
+        wob *= env[None, :]
+        wob = np.where(wob < 0, Wb["coldScale"] * wob, Wb["warmScale"] * wob)
+        self.T = T + amp[:, None] * growth[None, :] * g + wob
         self.N = N
 
     def prior_logw(self, p_impact=None, methane_weight=None):
@@ -115,6 +125,17 @@ class Synthesis:
             return ((1 - f) * self.T[:, i] + f * self.T[:, i + 1])[:, None]
         m = (a >= lo - 1e-9) & (a <= hi + 1e-9)
         return self.T[:, m]
+
+    def coldest(self, Tw, myr):
+        """Coldest running mean over myr Myr within a window (N x m), or the window mean if it is shorter."""
+        k = max(1, int(round(myr / 1000 / (self.ages[1] - self.ages[0]))) + 1)
+        if k >= Tw.shape[1]: return Tw.mean(axis=1)
+        c = np.cumsum(np.pad(Tw, ((0, 0), (1, 0))), axis=1)
+        return ((c[:, k:] - c[:, :-k]) / k).min(axis=1)
+
+    def glac_stat(self, gid):
+        g = self.glac[gid]
+        return self.coldest(self.cols(g["lo"], g["hi"]), self.cfg["glaciations"]["durationMyr"][gid])
 
     def proxy_group(self, grp, p=None):
         pc = self.cfg["proxies"]
@@ -149,7 +170,7 @@ class Synthesis:
         for gid, c in G["confidence"].items():
             g = self.glac[gid]
             q = (glacial_q or {}).get(gid, c["q"])
-            Tbar = self.cols(g["lo"], g["hi"]).mean(axis=1)
+            Tbar = self.glac_stat(gid)
             L = (1 - q) + q * ndtr((G["ceiling"] - Tbar) / G["softness"])
             with np.errstate(divide="ignore"):
                 L = np.maximum(L, 1e-300)
@@ -159,7 +180,7 @@ class Synthesis:
             if "except" in f:
                 a = self.ages[(self.ages >= f["lo"] - 1e-9) & (self.ages <= f["hi"] + 1e-9)]
                 Tw = Tw[:, ~((a >= f["except"][0] - 1e-9) & (a <= f["except"][1] + 1e-9))]
-            stat = Tw.min(axis=1) if f["stat"] == "min" else Tw.mean(axis=1)
+            stat = self.coldest(Tw, f.get("runningMyr", 0)) if f["stat"] == "min" else Tw.mean(axis=1)
             L = (1 - f["q"]) + f["q"] * ndtr((stat - f["floor"]) / f["softness"])
             out[f["id"]] = (f["label"], (f["lo"] + f["hi"]) / 2, np.log(L))
         gy = self.cfg["gypsum"]
@@ -290,7 +311,7 @@ def main():
         llv = sum(t[2] for t in S.terms(st.get("proxyP"), st.get("glacialQ")).values()) if ("proxyP" in st or "glacialQ" in st) else ll
         wv = S.normalise(lpv + llv)
         variants.append({"id": v["id"], "label": v["label"], "ess": round(float(1 / np.sum(wv ** 2))),
-                         "keyAges": S.at(wv), "pAboveCeiling": {gid: round(float(wv @ (S.cols(S.glac[gid]["lo"], S.glac[gid]["hi"]).mean(axis=1) > S.cfg["glaciations"]["ceiling"])), 3) for gid in ("pongola", "huronian")}})
+                         "keyAges": S.at(wv), "pAboveCeiling": {gid: round(float(wv @ (S.glac_stat(gid) > S.cfg["glaciations"]["ceiling"])), 3) for gid in ("pongola", "huronian")}})
         vq.append(S.quantiles(wv, (0.05, 0.5, 0.95)))
     with open(os.path.join(HERE, "synthesis_variants.csv"), "w") as f:
         f.write(",".join(["age_Ga"] + [f"{v['id']}_{c}" for v in variants for c in ("p05", "p50", "p95")]) + "\n")
@@ -306,7 +327,7 @@ def main():
         "pAbove50At3_4Prior": round(float(wp @ (S.T[:, j34] > 50)), 4),
         "pBelow0At4_3": round(float(w @ (S.T[:, j43] < 0)), 3),
         "pImpactPosterior": round(float(w @ S.impact), 3),
-        "pAboveCeiling": {gid: round(float(w @ (S.cols(S.glac[gid]["lo"], S.glac[gid]["hi"]).mean(axis=1) > S.cfg["glaciations"]["ceiling"])), 3)
+        "pAboveCeiling": {gid: round(float(w @ (S.glac_stat(gid) > S.cfg["glaciations"]["ceiling"])), 3)
                           for gid in S.cfg["glaciations"]["confidence"]},
         "pMethanePosterior": round(float(w @ (S.scen == "methane")), 3),
         "influence": influence, "variants": variants,
@@ -319,7 +340,7 @@ def main():
     for a in KEY_AGES:
         print(f"{a:4}  {show(summary['priorKeyAges'][f'{a:g}']):38} {show(summary['keyAges'][f'{a:g}'])}")
     print("P(>50 °C at 3.4 Ga): prior", summary["pAbove50At3_4Prior"], "posterior", summary["pAbove50At3_4"])
-    print("P(glacial-interval mean above ceiling):", summary["pAboveCeiling"])
+    print("P(coldest glacial stretch above ceiling):", summary["pAboveCeiling"])
     print("P(<0 °C at 4.3 Ga):", summary["pBelow0At4_3"], " impact share", summary["pImpactPosterior"],
           " methane share", summary["pMethanePosterior"])
     for i in sorted(influence, key=lambda d: -abs(d["largestShift"])):

@@ -21,20 +21,22 @@ estimate with its source, and the method. `chart.png` is the chart in its defaul
 
 | Age | Median | Narrowest 90% range | Note |
 |---|---|---|---|
-| 4.3 Ga | −17 and 18 °C | −28 to 41 °C | Two humps: cold if impact debris drew CO₂ down, temperate if not. The narrowest 50% range is two pieces, −20 to −13 and 6 to 30 °C; 36% chance below freezing |
-| 4.2 Ga (LUCA) | 17 °C | −22 to 40 °C | The cold hump has left the 50% range, but there is still a 30% chance of a sub-freezing mean |
-| 3.5 Ga | 19 °C | 5 to 32 °C | The models alone give 1 to 40 °C; proxies cut the cold end, glacial and mineral evidence the warm end |
-| 2.9 Ga (Pongola ice) | 16 °C | 3 to 25 °C | about 4 °C below the models alone; 16% chance the glacial-interval mean was above 20 °C |
-| 2.3 Ga (Huronian ice) | 11 °C | −1 to 21 °C |  |
-| 1.75 Ga (LECA) | 11 °C | 1 to 22 °C | Today: 14 °C |
+| 4.3 Ga | −17 and 19 °C | −29 to 43 °C | Two humps: cold if impact debris drew CO₂ down, temperate if not. The narrowest 50% range is two pieces, −20 to −14 and 6 to 32 °C; 34% chance below freezing |
+| 4.2 Ga (LUCA) | 18 °C | −23 to 42 °C | The cold hump has left the 50% range, but there is still a 29% chance of a sub-freezing mean |
+| 3.5 Ga | 20 °C | 5 to 34 °C | The models alone give −1 to 40 °C; proxies cut the cold end, glacial and mineral evidence the warm end |
+| 2.9 Ga (Pongola ice) | 17 °C | 4 to 27 °C | about 2 °C below the models alone; 14% chance that even the coldest 10 Myr of the glacial window was above 20 °C |
+| 2.3 Ga (Huronian ice) | 12 °C | −4 to 25 °C | the widest stretch after the Hadean: the Great Oxidation is given the biggest wobble |
+| 1.75 Ga (LECA) | 12 °C | 1 to 23 °C | Today: 14 °C |
 
-A hot Archean ocean (global mean above 50 °C at 3.4 Ga) comes out at about 0.1%. Outside the Hadean, no single
+A hot Archean ocean (global mean above 50 °C at 3.4 Ga) comes out at about 0.3%. Outside the Hadean, no single
 judgment in the sensitivity table moves the median by more than about 3 °C. `synthesis_bands.csv` has the chart's
 bands and medians every 5 Myr, and `synthesis.csv` the plain percentiles.
 
-Each model history carries three kinds of structural error: a smooth offset over about 0.4 Gyr, a 60 Myr wobble of
-about 3 °C and a 10 Myr wobble of about 2 °C. The wobbles are what let a history dip into a glaciation and come back.
-They are independent from history to history, so they average out of the median and only widen the bands a little.
+Each model history carries a smooth structural offset over about 0.4 Gyr and a rough wobble of the size real climate
+shows: about 0.9 °C between moments 1 Myr apart, 2 °C at 10 Myr and 5 °C at 100 Myr, stretched on the cold side
+(ice feeds a cooling), half as big again across the Great Oxidation and smaller after 2.1 Ga. Glaciations are scored
+on the coldest 10 Myr (50 Myr for the Huronian) inside their dated windows, since deposits show ice at some time in
+the window, not throughout it.
 
 ## Files
 

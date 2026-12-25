@@ -29,11 +29,35 @@
       "sdLarge": 8,
       "pLarge": 0.2,
       "growthTo4Ga": 0.5,
-      "why": "A model is not the planet. Each history gets a smooth offset (correlated over about 0.4 Gyr) of typically 3 °C, or 8 °C in one history in five, growing by half going back to 4 Ga; a faster wobble (about 60 Myr, 3 °C) for excursions such as glaciations that a long-term carbon-cycle model smooths away; and a 10 Myr wobble of 2 °C, the size of the few-degree swings over millions of years in the Cenozoic record. This widens the tails so the evidence can pull the curve where the models do not reach, and lets it dip where the rocks record ice.",
-      "lengthShortGa": 0.06,
-      "sdShort": 3,
-      "lengthWobbleGa": 0.01,
-      "sdWobble": 2
+      "wobble": {
+        "components": [
+          {
+            "lengthMyr": 2,
+            "sd": 0.6
+          },
+          {
+            "lengthMyr": 80,
+            "sd": 4.2
+          }
+        ],
+        "eras": [
+          {
+            "from": 2.5,
+            "to": 2.2,
+            "scale": 1.5
+          },
+          {
+            "from": 2.1,
+            "to": 1.5,
+            "scale": 0.7
+          }
+        ],
+        "eraBlendMyr": 30,
+        "coldScale": 1.25,
+        "warmScale": 0.75,
+        "why": "Real climate is rough at every timescale, with swings that grow with the timescale: a best guess for the ice-free Archean and Paleoproterozoic is about 0.9 °C between moments 1 Myr apart, 2.2 °C at 10 Myr and 5 °C at 100 Myr, scaled down from the Phanerozoic (Judd et al. 2024 give 11–36 °C over 485 Myr). Two rough (Ornstein–Uhlenbeck) wobbles of 2 and 80 Myr reproduce that. Cold swings are stretched by a quarter and warm ones shrunk by a quarter, because ice feeds a cooling while faster weathering resists a warming. The wobble is half as big again across the Great Oxidation (2.5–2.2 Ga: methane collapse, three glaciations, the Lomagundi excursion) and 30% smaller after 2.1 Ga, the quietest stretch of the record."
+      },
+      "why": "A model is not the planet. Each history gets a smooth offset (correlated over about 0.4 Gyr) of typically 3 °C, or 8 °C in one history in five, growing by half going back to 4 Ga, which widens the tails so the evidence can pull the curve where the models do not reach; and the wobble below, which a long-term carbon-cycle model smooths away."
     },
     "hadean": {
       "pImpactWeathering": 0.5,
@@ -126,7 +150,7 @@
   "glaciations": {
     "ceiling": 20,
     "softness": 2.5,
-    "why": "Since about 34 Ma, polar ice has meant a global mean below about 20 °C (Catling & Zahnle 2020, who give 25 °C as a conservative bound). Each history's mean across a glacial interval is held under a soft ceiling at 20 °C that puts 25 °C two standard deviations out, weighted by how sure the glacial origin is.",
+    "why": "Since about 34 Ma, polar ice has meant a global mean below about 20 °C (Catling & Zahnle 2020, who give 25 °C as a conservative bound). Each history's coldest stretch in a glacial window is held under a soft ceiling at 20 °C that puts 25 °C two standard deviations out, weighted by how sure the glacial origin is.",
     "confidence": {
       "barberton": {
         "q": 0.3,
@@ -144,7 +168,14 @@
         "q": 0.95,
         "why": "Three glaciations in 230 Myr, the last at low latitude."
       }
-    }
+    },
+    "durationMyr": {
+      "barberton": 10,
+      "pongola": 10,
+      "late-archean": 10,
+      "huronian": 50
+    },
+    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation is scored on the coldest stretch of its likely duration inside the window: 10 Myr for a single glacial unit, 50 Myr for the three Huronian glaciations."
   },
   "floors": [
     {
@@ -160,7 +191,8 @@
       "except": [
         2.22,
         2.45
-      ]
+      ],
+      "runningMyr": 10
     },
     {
       "id": "zircons",
@@ -171,7 +203,8 @@
       "floor": -30,
       "softness": 6,
       "q": 0.3,
-      "why": "Jack Hills zircons as old as 4.4 Ga carry oxygen that met liquid water near the surface. Liquid water under ice or in hydrothermal systems would do too, so this only rules out the very coldest histories."
+      "why": "Jack Hills zircons as old as 4.4 Ga carry oxygen that met liquid water near the surface. Liquid water under ice or in hydrothermal systems would do too, so this only rules out the very coldest histories.",
+      "runningMyr": 10
     },
     {
       "id": "no-glacial-gap",
