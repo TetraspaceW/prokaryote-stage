@@ -2,7 +2,7 @@
 import { clamp, TAU } from './util.js';
 import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf } from './parts.js';
-import { sunlit, heated, lit } from './biomes.js';
+import { lit } from './biomes.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
@@ -23,7 +23,7 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
 export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
-// so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
+// so water never holds those back.
 export const byLight = p => p.source === 'light';
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
 // Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf)
@@ -31,11 +31,10 @@ export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light, energyOf(p)
 export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
 export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light) : 1);
-// The same, as webs judge it while they grow, by each reaction's energy at 25 °C, so that they grow as they always have.
-// hot: as when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) go by.
-export const grown = (p, at, hot) => {
+// The same, as webs judge it while they grow, by each reaction's energy at 25 °C
+export const grown = (p, at) => {
   const r = rxOf(p), d = p.type === 'enzyme' && r.E > 0;
-  return fit(p, at.T, at.pH) * (!d ? 1 : hot ? (p.source === 'heat' ? heated(at.T) : sunlit(at.light)) : byLight(p) ? lit(r, at.light) : 1);
+  return fit(p, at.T, at.pH) * (!d ? 1 : byLight(p) ? lit(r, at.light) : 1);
 };
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
@@ -67,7 +66,7 @@ export const NUC_A = 0.2; // um2, one nucleoid as drawn
 export const CYTO = 0.03; // um2
 
 export function shape(g, grow = 0) {
-  const nuc = nucleoidMin(g), k = 1 + (g.extra || 0) / 4; // k: all the copies, over those the cell needs
+  const nuc = nucleoidMin(g), k = 1 + g.extra / 4; // k: all the copies, over those the cell needs
   let Ai = 0, need = 0;
   for (const it of g.items) { Ai += CYTO * it.p.size; if (onRim(it.p)) need += widthOf(it.p); else { const r = radiusOf(it.p); Ai += Math.PI * r * r; } }
   const r = clamp(0.33 + 0.24 * Math.sqrt(NUC_A + Ai), 0.46, 1.15); // wide enough for a nucleoid beside what else is inside
@@ -155,7 +154,7 @@ export function express(g) {
   const sh = shape(g), { r, l } = sh;
   const V = Math.PI * r * r * l + 4 / 3 * Math.PI * r ** 3, SA = TAU * r * l + 4 * Math.PI * r * r;
   const cap = 12 + 9 * V;
-  const spare = (g.extra || 0) / 4;
+  const spare = g.extra / 4;
   const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
@@ -187,8 +186,7 @@ export function express(g) {
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
-  // In units of body (BUILD): the membrane is fatty acids and the genome nucleotides, each as much body as the glucose and amino acids
-  // they were built from before
+  // In units of body (BUILD): the membrane is fatty acids and the genome nucleotides, each laying down as much body as chem.js says
   ph.cost = { aa: aa + wallQ * w.aa + 2, glc: wallQ * w.glc + size * 0.35, fa: 0.5 * SA, nuc: 0.35 * ph.dna };
   ph.cost.all = ph.cost.aa + ph.cost.glc + ph.cost.fa + ph.cost.nuc;
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
@@ -283,8 +281,8 @@ export const GROWS = 0.3;
 // the electrons that reduce the rest.
 export const LIPO_T = 45;
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
-// they spend only what is left once the cell has grown. They used to stop at a quarter, below it, and held the store where the cell
-// could not grow, making building blocks it had no energy to build with.
+// they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
+// building blocks it has no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !byLight(e.p);
 // What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
