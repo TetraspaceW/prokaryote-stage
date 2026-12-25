@@ -146,9 +146,9 @@ export function facts(p, html = false) {
     const E = energyOf(p), at = ' at ' + p.T + ' °C';
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
     f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
-    const pg = pigmentOf(p); if (pg) f.push(['Pigment', PIGMENTS[pg].name]);
+    const pg = pigmentOf(p); if (pg && !p.rc) f.push(['Pigment', PIGMENTS[pg].name + ', with ' + PIGMENTS[pg].ant[0].toLowerCase() + PIGMENTS[pg].ant.slice(1)]);
     const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
-    if (p.rc) f.push(['Pigment', 'its own catches ' + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
+    if (p.rc) f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
     if (p.fe) f.push(['Iron', ironOf(p).toFixed(2) + ' each copy, in its iron–sulfur clusters and haems']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }

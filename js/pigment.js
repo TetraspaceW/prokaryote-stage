@@ -5,6 +5,7 @@
 import { clamp } from './util.js';
 import { RX, CHEM } from './chem.js';
 import { rxOf, energyOf } from './parts.js';
+import { CORE } from './biomes.js';
 
 // Absorbance bands in a living cell, where proteins shift them: [peak nm, width nm (sigma), height]. Only 380 to 720 nm is seen, so the
 // near-infrared bands of the bacteriochlorophylls count only by the edge of them that reaches the red.
@@ -18,12 +19,15 @@ const BANDS = {
   bchlc: [[460, 22, 0.5], [745, 36, 1], [675, 30, 0.3]], // bacteriochlorophyll c, in chlorosomes, with the shoulder on the near side of its red band
   cbx: [[437, 14, 0.6], [462, 14, 1], [492, 14, 0.8]], // chlorobactene
 };
-// What harvests light for each kind of light-driven complex, after the bacteria that do it that way: [band set, share]
+// What harvests light for each kind of light-driven complex, after the bacteria that do it that way: [band set, share]. core: the pigment
+// held in the reaction centre itself. antenna: what pigment antennae serving it hold. Cyanobacteria keep chlorophyll in their reaction
+// centres and phycocyanin in their phycobilisomes; green sulfur bacteria keep bacteriochlorophyll c in their chlorosomes; purple bacteria
+// hold bacteriochlorophyll a and carotenoids in both, as LH1 round the reaction centre and LH2 beside it.
 export const PIGMENTS = {
-  oxygenic: { name: 'Chlorophyll a and phycocyanin', mix: [['chla', 1], ['pc', 0.9], ['bcar', 0.22]] }, // cyanobacteria: blue-green
-  purple: { name: 'Bacteriochlorophyll a and spirilloxanthin', mix: [['bchla', 1], ['spx', 0.85]] }, // purple sulfur bacteria
-  green: { name: 'Bacteriochlorophyll c and chlorobactene', mix: [['bchlc', 1], ['cbx', 0.25]] }, // green sulfur bacteria
-  brown: { name: 'Bacteriochlorophyll a and spheroidene', mix: [['bchla', 1], ['sph', 0.8]] }, // purple non-sulfur bacteria
+  oxygenic: { name: 'Chlorophyll a', ant: 'Phycocyanin, in a phycobilisome', core: [['chla', 1], ['bcar', 0.3]], antenna: [['pc', 1], ['chla', 0.12]] }, // blue-green
+  purple: { name: 'Bacteriochlorophyll a and spirilloxanthin', ant: 'Bacteriochlorophyll a and spirilloxanthin, in LH2', core: [['bchla', 1], ['spx', 0.85]], antenna: [['bchla', 1], ['spx', 0.85]] },
+  green: { name: 'Bacteriochlorophyll a', ant: 'Bacteriochlorophyll c and chlorobactene, in a chlorosome', core: [['bchla', 1]], antenna: [['bchlc', 1], ['cbx', 0.25]] },
+  brown: { name: 'Bacteriochlorophyll a and spheroidene', ant: 'Bacteriochlorophyll a and spheroidene, in LH2', core: [['bchla', 1], ['sph', 0.8]], antenna: [['bchla', 1], ['sph', 0.8]] },
 };
 // Which a complex uses: those that split water use chlorophyll; those that take electrons from sulfide, bacteriochlorophyll a as purple
 // sulfur bacteria do; from hydrogen, the chlorosomes of green sulfur bacteria; anything else, bacteriochlorophyll a as purple non-sulfur
@@ -49,7 +53,8 @@ const linear = T => { // linear sRGB of white light through a filter passing T a
   return [3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z];
 };
 const WHITE = linear(NM.map(() => 1));
-const SPECTRA = Object.fromEntries(Object.entries(PIGMENTS).map(([k, { mix }]) => [k, NM.map(l => mix.reduce((s, [b, w]) => s + w * BANDS[b].reduce((t, [m, sd, h]) => t + h * lobe(l, m, sd, sd), 0), 0))]));
+const spectrum = mix => NM.map(l => mix.reduce((s, [b, w]) => s + w * BANDS[b].reduce((t, [m, sd, h]) => t + h * lobe(l, m, sd, sd), 0), 0));
+const SPECTRA = Object.fromEntries(Object.entries(PIGMENTS).map(([k, v]) => [k, { core: spectrum(v.core), antenna: spectrum(v.antenna) }]));
 const gamma = v => { v = clamp(v); return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); };
 // A colour past what a screen can show (light through chlorophyll is greener than sRGB's green) is moved towards the grey of the same
 // brightness until it fits, rather than having the channel that went negative cut off, which would push it further from grey
@@ -61,14 +66,15 @@ const hexOf = T => {
 const through = A => A.map(a => 10 ** -a);
 const dim = T => T.reduce((s, t) => s + (1 - t), 0) / T.length; // the share of white light taken out
 
-// How much light each pigment catches in full sun, as a share of what the oxygenic photosystem needs at its rate: a complex's rate,
-// counting only as much of its need as full sun could meet
+// How much pigment a cell holds, as what it catches in full sun, in the units of caught() in biomes.js: a unit catches what a unit of
+// rate of the oxygenic photosystem uses. A reaction centre (p.rc) holds its own small core, CORE of what it could use; its antennae are
+// parts of their own. A complex paid with light from older rules carries its antenna with it, and holds what it can use.
 const OXY = RX['co2+h2o>glc+o2'], FULL = OXY.E / OXY.norm;
-export const catches = p => p.rate * Math.min(1, energyOf(p) / rxOf(p).norm / FULL);
+const uses = p => p.rate * energyOf(p) / rxOf(p).norm / FULL;
 
-// A pigment's own colour, as strong as it is in a cell well stocked with it: for drawing the antenna on its complex
-const OWN = Object.fromEntries(Object.keys(PIGMENTS).map(k => [k, hexOf(through(fill(SPECTRA[k], 0.6)))]));
-export const pigmentColor = k => OWN[k];
+// Light through an absorbance spectrum A, as a colour
+const OWN = {};
+export const pigmentColor = (k, part = 'core') => k && (OWN[k + part] || (OWN[k + part] = hexOf(through(fill(SPECTRA[k][part], 0.6))))); // as in a cell stocked with it
 
 // Scales an absorbance spectrum until it takes out the share f of white light
 function fill(A, f) {
@@ -78,20 +84,34 @@ function fill(A, f) {
   return A.map(a => a * hi);
 }
 
-// The colour light through a cell's body comes out, as a filter to multiply over it, or null if it has no pigment. The share of light
-// it takes out goes as the light it catches over its area, so a cell crowded with antennae is deeply coloured and one with a single
-// small photosystem only faintly tinged. DEPTH sets the scale: the phototroph start takes out about two fifths.
+// What a cell's antennae hold: the antenna pigment of the reaction centres they serve, in the shares those can use. With no reaction
+// centre to serve, phycobilisomes, the commonest
+function served(items) {
+  const w = {}; let all = 0;
+  for (const p of items) { const k = pigmentOf(p); if (k) { const u = uses(p); w[k] = (w[k] || 0) + u; all += u; } }
+  if (!all) return { oxygenic: 1 };
+  for (const k in w) w[k] /= all; return w;
+}
+// The colour of a cell's antennae, as drawn
+export function antennaColor(g) { const w = served(g.items.map(it => it.p)); return hexOf(through(fill(NM.map((_, i) => Object.entries(w).reduce((s, [k, f]) => s + f * SPECTRA[k].antenna[i], 0)), 0.6))); }
+
+// The colour light through a cell's body comes out, as a filter to multiply over it, or null if it has no pigment. Absorbances add,
+// each pigment's as how much of it the cell holds. The share of light it takes out goes as all the pigment over the body's area, so a
+// cell crowded with antennae is deeply coloured and one with a single small reaction centre only faintly tinged. DEPTH sets the scale.
 const DEPTH = 0.2, MOST = 0.85;
 const memo = new WeakMap();
 export function tintOf(g, area) {
-  const k = g.items.map(it => it.p).filter(pigmentOf).map(p => p.seed + ':' + p.rate).join() + '/' + area.toFixed(3);
+  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna').map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
   const m = memo.get(g); if (m && m.k === k) return m.v;
-  const per = {}; let all = 0;
-  for (const it of g.items) { const q = pigmentOf(it.p); if (q) { const c = catches(it.p); per[q] = (per[q] || 0) + c; all += c; } }
-  let v = null;
-  if (all > 0) {
-    const A = NM.map((_, i) => Object.entries(per).reduce((s, [q, c]) => s + c * SPECTRA[q][i], 0)); // absorbances add
-    v = hexOf(through(fill(A, MOST * (1 - Math.exp(-DEPTH * all / area)))));
+  const A = NM.map(() => 0); let all = 0;
+  const hold = (S, n) => { all += n; for (let i = 0; i < A.length; i++) A[i] += n * S[i]; };
+  for (const p of ps) {
+    const q = pigmentOf(p); if (!q) continue;
+    if (p.rc) hold(SPECTRA[q].core, CORE * p.rate);
+    else { const u = uses(p); hold(SPECTRA[q].core, CORE * u); hold(SPECTRA[q].antenna, (1 - CORE) * u); }
   }
+  const ants = ps.filter(p => p.type === 'antenna');
+  if (ants.length) { const w = served(ps), n = ants.reduce((s, p) => s + p.ant, 0); for (const q in w) hold(SPECTRA[q].antenna, n * w[q]); }
+  const v = all > 0 ? hexOf(through(fill(A, MOST * (1 - Math.exp(-DEPTH * all / area))))) : null;
   memo.set(g, { k, v }); return v;
 }
