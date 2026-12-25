@@ -161,8 +161,9 @@ function trend(p, i, cap) {
   const tiny = Math.min(0.04, 0.01 * cap), a = p.came[i], b = p.went[i];
   return a <= tiny && b <= tiny ? '' : a > 1.2 * b ? 'up' : b > 1.2 * a ? 'dn' : 'both';
 }
-// The copy bar's piece for each block, and what to call one and several
+// The copy bar's piece for each block, in the block's own colour, and what to call one and several
 const COPIED = { aa: ['bAa', 'amino acid', 'amino acids'], glc: ['bGlc', 'glucose', 'glucose'], fa: ['bFa', 'fatty acid', 'fatty acids'], nuc: ['bNuc', 'nucleotide', 'nucleotides'] };
+for (const b of BUILD) $(COPIED[b.k][0]).style.background = CHEM[b.i].col;
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
   at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');

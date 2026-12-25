@@ -76,7 +76,7 @@ kbd { font: 13px "Atkinson Hyperlegible", system-ui, sans-serif; opacity: .72; m
 .vital { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 14px; }
 .vital i { height: 12px; border-radius: 6px; } .vital i b { display: block; height: 100%; float: left; }
 .vital.big { grid-column: 1 / -1; font-size: 16px; grid-template-columns: auto minmax(150px, 1fr) minmax(0, auto); } .vital.big i { height: 18px; border-radius: 9px; } .vital.big em { font-size: 14px; line-height: 1.25; }
-#bAtp { background: var(--lemon); } #bHp { background: var(--leaf); } #bAa { background: #d3a4ff; } #bGlc { background: #fbeeb0; } #bFa { background: #f2c46d; } #bNuc { background: #9fd8ff; }
+#bAtp { background: var(--lemon); } #bHp { background: var(--leaf); }
 #acts { display: flex; gap: 8px; justify-content: center; }
 #acts button { flex: 1; background: rgb(16 51 63 / .94); white-space: nowrap; padding: 0 10px; }
 #acts button.go { background: var(--coral); } #acts button.go:disabled { background: rgb(16 51 63 / .94); color: var(--mute); opacity: 1; }
