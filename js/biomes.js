@@ -13,32 +13,36 @@ const EDGE = 130, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, h
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
-// Fatty acids gather where cells pile up and burst, in mud and mats.
+// Fatty acids gather where cells pile up and burst, in mud and mats. Lactate lasts only where fermenters make it faster than others eat
+// it, in mud and a little in mats and seeps; anywhere else it is a trace, well below acetate, as in real sediments. Phosphate is scarce in
+// open water, where life strips it, richer in mud and acid water, where rotting and acid free it, and richest in soda lakes, whose water
+// keeps the calcium that would take it out of solution. Nucleotides, from cells that burst, are a trace everywhere but mud, and the vents
+// that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).
 // silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
 const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
 export const BIOMES = [
-  B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004 },
+  B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, lac: 0.004, pho: 0.03, nuc: 0.02 },
     { food: 0.3, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
-  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004 },
+  B('open', 25, 7.4, 0.26, [0.32, 0.5, 0.45], { co2: 0.36, o2: 0.12, nh3: 0.18, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.03, so4: 0.2, h2: 0.01, no3: 0.12, fa: 0.004, lac: 0.004, pho: 0.02, nuc: 0.02 },
     { food: 0.45, rocks: [1.2, 1.4, 3.4, ['quartz', 'clay', 'pyrite']] }),
-  B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04 },
+  B('mud', 33, 6.9, 0.03, [0.55, 0.2, 0.45], { co2: 0.42, o2: 0.012, nh3: 0.24, glc: 0.06, aa: 0.06, ace: 0.16, ch4: 0.16, h2s: 0.08, so4: 0.1, h2: 0.06, no3: 0.02, fa: 0.04, lac: 0.04, pho: 0.2, nuc: 0.05 },
     { silt: 1, food: 0.38, rocks: [4.5, 2, 6.5, ['rock', 'rock', 'clay', 'clay', 'quartz']] }),
-  B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03 },
+  B('mat', 35, 6.6, 0.12, [0.55, 0.45, 0.72], { co2: 0.4, o2: 0.03, nh3: 0.2, glc: 0.045, aa: 0.045, ace: 0.08, ch4: 0.04, h2s: 0.32, so4: 0.25, h2: 0.03, no3: 0.2, fa: 0.03, lac: 0.02, pho: 0.1, nuc: 0.03 },
     { food: 0.4, silt: 0.45, rocks: [3, 1.6, 4.6, ['pyrite', 'clay', 'rock']] }),
-  B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015 },
+  B('seep', 8, 7.8, 0.01, [0.12, 0.2, 0.45], { co2: 0.3, o2: 0.02, nh3: 0.2, glc: 0.04, aa: 0.045, ace: 0.12, ch4: 0.6, h2s: 0.12, so4: 0.36, h2: 0.04, no3: 0.04, fa: 0.015, lac: 0.012, pho: 0.08, nuc: 0.025 },
     { food: 0.45, silt: 0.3, rocks: [3, 2, 5.5, ['carbonate', 'rock', 'rock']] }),
-  B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003 },
+  B('ice', 4, 8, 0.6, [0.08, 0.8, 0.45], { co2: 0.42, o2: 0.34, nh3: 0.16, glc: 0.04, aa: 0.04, ace: 0.04, ch4: 0.02, h2s: 0.01, so4: 0.28, h2: 0.006, no3: 0.3, fa: 0.003, lac: 0.003, pho: 0.04, nuc: 0.015 },
     { food: 0.3, rocks: [2.4, 2, 6, ['ice', 'ice', 'ice', 'quartz']] }),
-  B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006 },
+  B('alkaline', 58, 8.8, 0.02, [0.85, 0.2, 0.2], { co2: 0.44, o2: 0.01, nh3: 0.4, glc: 0.04, aa: 0.055, ace: 0.24, ch4: 0.34, h2s: 0.05, so4: 0.08, h2: 0.42, no3: 0.015, fa: 0.006, lac: 0.008, pho: 0.05, nuc: 0.04 },
     { food: 0.5, vent: { k: 'alk', p: 0.4, T: 17, pH: 0.7 }, rocks: [2, 1.8, 4.6, ['carbonate', 'carbonate', 'rock']] }),
-  B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004 },
+  B('smoker', 78, 4.6, 0.01, [0.95, 0.15, 0.8], { co2: 0.56, o2: 0.02, nh3: 0.24, glc: 0.04, aa: 0.04, ace: 0.06, ch4: 0.06, h2s: 0.6, so4: 0.16, h2: 0.14, no3: 0.03, fa: 0.004, lac: 0.004, pho: 0.04, nuc: 0.02 },
     { food: 0.6, vent: { k: 'acid', p: 0.4, T: 24, pH: -1 }, rocks: [2.4, 1.8, 5, ['pyrite', 'rock', 'rock']] }),
-  B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008 },
+  B('spring', 56, 7.6, 0.72, [0.88, 0.8, 0.45], { co2: 0.45, o2: 0.12, nh3: 0.2, glc: 0.05, aa: 0.045, ace: 0.08, ch4: 0.03, h2s: 0.12, so4: 0.2, h2: 0.08, no3: 0.08, fa: 0.008, lac: 0.008, pho: 0.06, nuc: 0.02 },
     { food: 0.25, rocks: [2.4, 1.8, 5, ['quartz', 'quartz', 'carbonate']] }),
-  B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004 },
+  B('acid', 38, 2.9, 0.5, [0.6, 0.65, 0.95], { co2: 0.4, o2: 0.14, nh3: 0.22, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.02, h2s: 0.2, so4: 0.8, h2: 0.04, no3: 0.05, fa: 0.004, lac: 0.006, pho: 0.15, nuc: 0.015 },
     { food: 0.28, rocks: [2.4, 1.6, 4.6, ['pyrite', 'clay', 'quartz']] }),
-  B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008 },
+  B('soda', 30, 10.2, 0.65, [0.5, 0.75, 0.05], { co2: 0.55, o2: 0.2, nh3: 0.38, glc: 0.05, aa: 0.05, ace: 0.08, ch4: 0.05, h2s: 0.06, so4: 0.3, h2: 0.015, no3: 0.08, fa: 0.008, lac: 0.008, pho: 0.6, nuc: 0.03 },
     { food: 0.25, rocks: [2, 1.6, 4.4, ['salt', 'salt', 'clay']] }),
 ];
 // Light as a share of the brightest there is, the open shallows
@@ -59,7 +63,7 @@ export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] >
 // What life there has used up, or let build up, against how the water started out
 export const shifted = (b, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - b.c[i]) > 0.04).sort((x, y) => Math.abs(c[y] - b.c[y]) - Math.abs(c[x] - b.c[x])); return { less: l.filter(i => c[i] < b.c[i] * 0.7), more: l.filter(i => c[i] > b.c[i] * 1.4) }; };
 // What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
-const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
+const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32, P: 31 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
 export const findable = b => [...b.c.keys()].filter(i => b.c[i] * WEIGHT[i] > 2);
 
 const ease = t => t * t * (3 - 2 * t);

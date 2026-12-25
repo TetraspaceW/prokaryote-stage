@@ -1,9 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, GLC_PER_FA } from './chem.js';
+import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
-import { express, fit, comfort, AA, GLC, FA, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, FA, BUILD, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -24,10 +24,10 @@ export function appraise(g, at) {
       for (const [i, n] of rx.prL) supply[i] += k * n;
       atp += k * (buy ? -e.price : e.atp);
     }
-    // Fatty acid can stand in for the membrane's glucose but no more: the rest of the glucose must be glucose
-    const sugar = Math.max(0.01, supply[GLC]), fat = Math.max(0, supply[FA]) * GLC_PER_FA;
-    const tGlc = Math.max((ph.cost.glc - ph.cost.lipid) / sugar, ph.cost.glc / (sugar + fat));
-    const t = Math.max(ph.cost.aa / Math.max(0.01, supply[AA]), tGlc, ph.costATP / Math.max(0.004, atp));
+    // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
+    supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
+    let t = ph.costATP / Math.max(0.004, atp);
+    for (const b of BUILD) if (ph.cost[b.k] > 0) t = Math.max(t, ph.cost[b.k] / Math.max(0.01, supply[b.i] * b.per));
     return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that

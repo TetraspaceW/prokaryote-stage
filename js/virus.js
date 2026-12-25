@@ -3,7 +3,8 @@
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp } from './util.js';
-import { fit, brownian, LAG, AA, GLC, COPY_ATP } from './cell.js';
+import { fit, brownian, LAG, AA, NUC, COPY_ATP, laid } from './cell.js';
+import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
 
 // How long a loose virus lasts. Out of sunlight, in water it likes, about one generation of the cells it fits, the short end of
@@ -22,7 +23,7 @@ const STANDS = 5;
 const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, how many of a new kind a window holds when it turns up, and new kinds each generation.
 // A new kind starts as a few: it spreads only where enough cells it fits live close together
 const DRIFT = 0.04; // the chance that a burst is of a changed kind
-const costOf = p => ({ aa: 2.2 * p.size, glc: 0.35 * p.size }); // as for complexes in a cell: see express
+const costOf = p => ({ aa: 2.2 * p.size, nuc: 0.35 * p.size }); // in units of body (BUILD in cell.js): protein as for complexes in a cell, and a genome
 
 const outer = g => g.items.filter(i => socket(i.p));
 const fits = (p, q) => socket(q) === p.on && (p.fit === undefined || q.seed === p.fit); // viruses from old saves know only the kind
@@ -63,19 +64,20 @@ export function countViruses(w) {
   }
 }
 
-// What a cell still has of its own body, and what its viruses hold
-export const bodyLeft = c => { const { aa, glc } = c.sp.ph.cost, q = c.load; return q ? { aa: aa - q.aa, glc: glc - q.glc } : { aa, glc }; };
+// What a cell still has of its own body, once its viruses have taken their share of its genome
+export const bodyLeft = c => { const { aa, glc, fa, nuc } = c.sp.ph.cost, q = c.load; return { aa, glc, fa, nuc: nuc - (q ? q.nuc || 0 : 0) }; };
 
-// The takeover. An infected cell copies the virus instead of itself, as fast as it would have copied itself, paying the same
-// ATP, out of what it has stored, what it was saving to divide, and every copy of its own genome, which the virus breaks down. The rest has
-// to come in as food: a starving cell makes few copies, slowly, and the virus waits inside until it has at least one.
+// The takeover. An infected cell copies the virus instead of itself, as fast as it would have copied itself, paying the same ATP. The
+// virus's protein comes out of the cell's amino acids, stored or laid down for its next body, and its genome out of nucleotides the same
+// way and every copy of the cell's own genome, which the virus breaks down. The rest has to come in as food: a starving cell makes few
+// copies, slowly, and the virus waits inside until it has at least one.
 export function replicate(c, env, dt) {
-  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.glc; q.t += dt;
-  const work = Math.min((ph.cost.aa + ph.cost.glc) / 45 * fit(p, env.T, env.pH) * dt, c.atp / COPY_ATP), f = work / whole; let ok = 1;
-  const pools = i => { const need = f * (i === AA ? one.aa : one.glc), k = i === AA ? 'aa' : 'glc', g = i === AA ? 'gAA' : 'gGlc', body = Math.max(0, (i === AA ? 0.13 : 0.22) * ph.dna - q[k]); return { need, k, g, body, have: c.st[i] + c[g] + body }; };
-  const A = pools(AA), G = pools(GLC); for (const o of [A, G]) if (o.need > 0) ok = Math.min(ok, o.have / o.need);
-  for (const [i, o] of [[AA, A], [GLC, G]]) { let n = o.need * ok; const a = Math.min(n, c.st[i]); c.st[i] -= a; n -= a; const b = Math.min(n, c[o.g]); c[o.g] -= b; q[o.k] += n - b; }
-  q.n += f * ok; c.atp -= work * ok * COPY_ATP; c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
+  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.nuc; q.t += dt; q.nuc = q.nuc || 0;
+  const work = Math.min(ph.cost.all / 45 * fit(p, env.T, env.pH) * dt, c.atp / COPY_ATP), f = work / whole; let ok = 1;
+  const pools = [{ i: AA, per: 1, need: f * one.aa, g: 'gAA', body: 0 }, { i: NUC, per: NUC_UNITS, need: f * one.nuc, g: 'gNuc', body: Math.max(0, ph.cost.nuc - q.nuc) }];
+  for (const o of pools) if (o.need > 0) ok = Math.min(ok, (c.st[o.i] * o.per + c[o.g] + o.body) / o.need);
+  for (const o of pools) { let n = o.need * ok; const a = Math.min(n, c.st[o.i] * o.per); c.st[o.i] -= a / o.per; n -= a; const b = Math.min(n, c[o.g]); c[o.g] -= b; if (o.i === NUC) q.nuc += n - b; }
+  q.n += f * ok; c.atp -= work * ok * COPY_ATP; c.grow = laid(c) / ph.cost.all;
   if (q.t > p.hold && q.n >= 1) { c.hp = -99; c.why = 'burst by a virus'; } // past mending
 }
 
@@ -83,9 +85,9 @@ export function replicate(c, env, dt) {
 export function release(w, c) {
   const left = bodyLeft(c), q = c.load; if (!q) return left;
   const n = Math.floor(q.n), one = costOf(q.s.p); let s = q.s;
-  if (n && c.why === 'burst by a virus' && w.rng() < DRIFT) { const l = w.life.get(s.k); s = { p: changed(w.rng, s.p, c.sp.g, l ? l.list : []), k: s.k, pop: 0 }; if (l) l.strains.push(s); else s = q.s; if (s !== q.s) { const d = costOf(s.p); left.aa += n * (one.aa - d.aa); left.glc += n * (one.glc - d.glc); } }
+  if (n && c.why === 'burst by a virus' && w.rng() < DRIFT) { const l = w.life.get(s.k); s = { p: changed(w.rng, s.p, c.sp.g, l ? l.list : []), k: s.k, pop: 0 }; if (l) l.strains.push(s); else s = q.s; if (s !== q.s) { const d = costOf(s.p); left.aa += n * (one.aa - d.aa); left.nuc += n * (one.nuc - d.nuc); } }
   for (let i = 0; i < n; i++) { const a = w.rng() * TAU, d = w.rng() * 0.6 + 0.2; add(w, s, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d); }
-  left.aa += (q.n - n) * one.aa; left.glc += (q.n - n) * one.glc; c.load = null;
+  left.aa += (q.n - n) * one.aa; left.nuc += (q.n - n) * one.nuc; c.load = null;
   return left;
 }
 
@@ -99,7 +101,7 @@ export function stepViruses(w, dt) {
   const [X, Y, W, H] = w.window(), keep = [], norm = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
   const hold = Math.exp(-dt / LAG), kick = Math.sqrt(1 - hold * hold), spin = Math.sqrt(SPIN / LAG) * kick; // pushed smoothly, as cells are (World.jiggle)
   const stop = (v, nx, ny) => { const d = v.bx * nx + v.by * ny; if (d < 0) { v.bx -= d * nx; v.by -= d * ny; } }; // no longer pushed into what it hit
-  const crumble = (v, k) => { const one = costOf(v.s.p); w.add(AA, v.x, v.y, one.aa * k / STANDS); w.add(GLC, v.x, v.y, one.glc * k / STANDS); }; // k of the real ones it stands for
+  const crumble = (v, k) => { const one = costOf(v.s.p); w.add(AA, v.x, v.y, one.aa * k / STANDS); w.add(NUC, v.x, v.y, one.nuc / NUC_UNITS * k / STANDS); }; // k of the real ones it stands for
   for (const v of w.virions) {
     const p = v.s.p;
     if (v.c) { // on its way in
@@ -107,7 +109,7 @@ export function stepViruses(w, dt) {
       else {
         const cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.x = c.x + q[0] * cs - q[1] * sn; v.y = c.y + q[0] * sn + q[1] * cs; v.a = q[2] + c.dir; v.t += dt;
         if (v.t < DOCKING) { keep.push(v); continue; }
-        if (!c.load) { c.load = { s: v.s, n: v.n / STANDS, t: 0, aa: 0, glc: 0 }; if (c === w.player) w.say('caught', c.x, c.y); continue; }
+        if (!c.load) { c.load = { s: v.s, n: v.n / STANDS, t: 0, nuc: 0 }; if (c === w.player) w.say('caught', c.x, c.y); continue; }
         v.c = null;
       }
     }

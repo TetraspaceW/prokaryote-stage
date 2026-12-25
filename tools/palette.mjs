@@ -3,14 +3,16 @@
 //   node tools/palette.mjs --write   puts its choice into js/chem.js
 //
 // Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
-// pale, or else its atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow.
+// pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
+// atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.
 // Each compound may stray up to STRAY (distance in CIELAB) from its look.
 // Compounds are drawn on dark water, so a look too dark to read there is first lifted to the darkest readable lightness, keeping its hue
 // and as much of its saturation as a screen can show, as molecule viewers draw carbon grey on a dark background. It strays from there.
 // Lifting keeps hue in OKLab, where a lighter blue stays blue; in CIELAB it turns violet.
 // Within that, compounds are pushed apart the more often they share a cell. A player needs to tell apart what is in their own cell's
-// store list and reactions, and hardly ever compares two compounds that no cell has together. How often two share a cell is measured
-// on plausible cells: wild species made in every biome, and each start with a few complexes from near it on its web.
+// store list and reactions, and never needs to tell apart two compounds that no cell has together: such a pair puts no limit on either
+// colour, and a compound that no cell has at all keeps its look, so adding one moves no other colour. How often two share a cell is
+// measured on plausible cells: wild species made in every biome, and each start with a few complexes from near it on its web.
 // Telling apart is judged at the size compounds are drawn, small: store dots, bars and text. On small marks blue–yellow differences fade
 // first and lightness differences last (Stone, Szafir and Setlur, An engineering model for color difference as a function of size, 2014),
 // so pale yellow beside white is no difference at all. Straying from a look is judged by plain distance in CIELAB, which stays meaningful
@@ -19,9 +21,10 @@ import { readFileSync, writeFileSync } from 'fs';
 import { CHEM, RX } from '../js/chem.js';
 import { BIOMES } from '../js/biomes.js';
 import { newSpecies, mutate } from '../js/species.js';
+import { Selection, traits } from '../js/selection.js';
 import { STARTS } from '../js/parts.js';
 import { makeWeb } from '../js/web.js';
-import { BLOCKS } from '../js/cell.js';
+import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
 const NOW = Infinity; // webs grown by the latest rules
@@ -31,19 +34,21 @@ const missing = CHEM.filter(c => !c.look);
 if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
 // ---- How often each pair of compounds shares a cell ----
-// A cell shows the building blocks, everything its complexes' reactions use or make (water too, in its reactions), and what it stores.
+// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make (water too,
+// in its reactions), and what it stores.
 const seen = parts => {
-  const s = new Set(BLOCKS);
+  const s = new Set(BLOCKS).add(ACE);
   for (const p of parts) {
     if (p.type === 'enzyme') for (const [i] of RX[p.rx].re.concat(RX[p.rx].pr)) s.add(i);
     if (p.type === 'micro') s.add(p.res);
   }
   return [...s];
 };
-const cells = [];
+const cells = [], judge = new Selection().judge();
 for (const b of BIOMES) for (let k = 0; k < 30; k++) {
-  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(b.c) }, s = newSpecies(Rng(b.id + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 });
-  for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + '/palette/' + k + '/' + g), at, 3);
+  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(b.c) }, worth = g => judge(traits(g, at, 0, 0)); // as a pool that has learned nothing yet judges them, with no toxins or viruses about
+  const s = newSpecies(Rng(b.id + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
+  for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + '/palette/' + k + '/' + g), at, 3, worth);
   cells.push(seen(s.g.items.map(it => it.p)));
 }
 for (const st of STARTS) for (let k = 0; k < 8; k++) {
@@ -55,8 +60,11 @@ for (const st of STARTS) for (let k = 0; k < 8; k++) {
 }
 const share = Array.from({ length: n }, () => new Array(n).fill(0));
 for (const l of cells) for (const i of l) for (const j of l) share[i][j] += 1 / cells.length;
-// Pairs in at least a quarter of the cells count in full; rarer pairs need less, down to a third as much for pairs that hardly meet
-const weight = (i, j) => 1 / Math.sqrt(Math.max(Math.min(1, share[i][j] / 0.25), 0.1));
+// Pairs in at least a quarter of the cells count in full; rarer pairs need less, down to a third as much for pairs that hardly meet. A pair
+// that no cell has together never needs telling apart, so it puts no limit on either colour
+const weight = (i, j) => (share[i][j] > 0 ? 1 / Math.sqrt(Math.max(Math.min(1, share[i][j] / 0.25), 0.1)) : Infinity);
+// A compound that no cell has at all stays at its look and takes no part in the choosing, so adding one changes no other colour
+const used = ids.map((_, i) => share[i][i] > 0), moving = ids.map((_, i) => i).filter(i => used[i]);
 
 // ---- Colour ----
 const toLab = hex => {
@@ -97,9 +105,9 @@ const hex = (h, s, l) => { // from hue, saturation and lightness, each 0 to 1
 };
 // Colours bright enough to read on the dark water and panels, and no more vivid than the most vivid look, so the palette keeps its style
 const looks = CHEM.map(c => lift(c.look));
-const chroma = c => Math.hypot(L(c)[1], L(c)[2]), VIVID = Math.max(...looks.map(chroma)), GRID = [];
+const chroma = c => Math.hypot(L(c)[1], L(c)[2]), VIVID = Math.max(...looks.filter((_, i) => used[i]).map(chroma)), GRID = [];
 for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ && chroma(c) <= VIVID) GRID.push(c); }
-const cand = looks.map(a => [a, ...GRID.filter(c => stray(c, a) <= STRAY)]);
+const cand = looks.map((a, i) => (used[i] ? [a, ...GRID.filter(c => stray(c, a) <= STRAY)] : [a]));
 
 // ---- Solve ----
 // The aim, in order: the pair that looks most alike for how often it shares a cell should look as unalike as any palette can make it;
@@ -113,8 +121,8 @@ const COARSE = 0.5, RESTARTS = 200, started = Date.now();
 // Each candidate's colour scaled so that distance counts noticeable steps on a small mark
 const P = cand.map(cs => { const a = new Float64Array(cs.length * 3); cs.forEach((c, k) => { const p = L(c); for (let d = 0; d < 3; d++) a[3 * k + d] = p[d] / ND[d]; }); return a; });
 const W = ids.map((_, i) => ids.map((_, j) => weight(i, j)));
-const far = (i, a, j, b) => { const p = P[i], q = P[j], x = p[3 * a] - q[3 * b], y = p[3 * a + 1] - q[3 * b + 1], z = p[3 * a + 2] - q[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z) * W[i][j]; };
-const gap = (col, i, j) => apart(col[i], col[j]) * weight(i, j);
+const far = (i, a, j, b) => { const p = P[i], q = P[j], x = p[3 * a] - q[3 * b], y = p[3 * a + 1] - q[3 * b + 1], z = p[3 * a + 2] - q[3 * b + 2]; return W[i][j] === Infinity ? Infinity : Math.sqrt(x * x + y * y + z * z) * W[i][j]; };
+const gap = (col, i, j) => (weight(i, j) === Infinity ? Infinity : apart(col[i], col[j]) * weight(i, j));
 
 // 1. The thinned grid, nearest the look first, which is also the order the search tries colours in
 const step = (i, a, b) => { const p = P[i], x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z); };
@@ -132,7 +140,7 @@ const wdeg = ids.map(() => new Float64Array(n).fill(1));
 const aliveOf = (D, k) => { const a = new Uint8Array(COUNT[k]); for (const c of D) a[c] = 1; return a; };
 let steps = 0;
 function palette(t) {
-  const x = new Array(n).fill(-1);
+  const x = ids.map((_, i) => (used[i] ? -1 : 0)); // compounds no cell has are coloured from the start
   const revise = (dom, alive, j, k) => { // j's colours that still have a far enough colour in k
     const Dj = dom[j], Dk = dom[k], al = alive[k], r = resid[j][k]; let out = null, m = 0;
     for (let s = 0; s < Dj.length; s++) {
@@ -204,14 +212,14 @@ function descend(x) {
   }
   return { x, v: cur };
 }
-const today = CHEM.map((c, i) => cand[i].indexOf(c.col));
+const today = CHEM.map((c, i) => (used[i] ? cand[i].indexOf(c.col) : 0));
 const starts = [coarse, looks.map(() => 0)].concat(today.every(k => k >= 0) ? [today] : []);
 let won = null;
 for (const s of starts) { const got = descend(s.slice()); if (!won || beats(got.v, won.v)) won = got; }
 const rng = Rng('palette/restarts');
 for (let r = 0; r < RESTARTS; r++) {
   const x = won.x.slice();
-  for (let k = 2 + Math.floor(rng() * 3); k > 0; k--) { const i = Math.floor(rng() * n); x[i] = Math.floor(rng() * COUNT[i]); }
+  for (let k = 2 + Math.floor(rng() * 3); k > 0; k--) { const i = moving[Math.floor(rng() * moving.length)]; x[i] = Math.floor(rng() * COUNT[i]); }
   const got = descend(x);
   if (beats(got.v, won.v)) won = got;
 }
@@ -228,7 +236,7 @@ console.log(`\nExhaustive search on candidates ${COARSE} steps apart (${thin.map
 console.log(`Refined on the full grid: the closest gaps are ${won.v.slice(0, 4).map(v => v.toFixed(3)).join(', ')} (${((Date.now() - started - exhaustive) / 1000).toFixed(1)} s).`);
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
 console.log('Closest pairs for how often they share a cell, solved: ' + closest(col, 5) + '\n');
-CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}`));
+CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', which it keeps: no cell has it'}`));
 
 if (process.argv.includes('--write')) {
   const file = new URL('../js/chem.js', import.meta.url);
