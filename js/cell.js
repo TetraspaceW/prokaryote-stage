@@ -1,13 +1,23 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA } from './chem.js';
+import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf } from './parts.js';
 import { sunlit, heated, lit } from './biomes.js';
 import { replicate } from './virus.js';
 
-export const AA = IX.aa, GLC = IX.glc, FA = IX.fa;
-// What a cell builds from: amino acids, glucose, and fatty acids for its membrane
-export const BLOCKS = new Set([AA, GLC, FA]);
+export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
+// What a cell builds from: amino acids and glucose for its complexes and wall, fatty acids for its membrane and nucleotides for its genome
+export const BLOCKS = new Set([AA, GLC, FA, NUC]);
+// Each block, with what it is called in ph.cost, the share of the body copied so far (on the cell), how much body one unit of it lays down
+// (chem.js), and how much of a full store the cell keeps back for its complexes to work on
+export const BUILD = [
+  { i: AA, k: 'aa', g: 'gAA', per: 1, keep: 0.06 },
+  { i: GLC, k: 'glc', g: 'gGlc', per: 1, keep: 0.1 },
+  { i: FA, k: 'fa', g: 'gFa', per: GLC_PER_FA, keep: 0 },
+  { i: NUC, k: 'nuc', g: 'gNuc', per: NUC_UNITS, keep: 0 },
+];
+export const laid = c => c.gAA + c.gGlc + c.gFa + c.gNuc; // how much of its next body a cell has copied
+export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = c.grow = 0; };
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
@@ -150,7 +160,7 @@ export function express(g) {
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
-  const use = new Set(BLOCKS), makes = new Set();
+  const use = new Set(BLOCKS).add(ACE), makes = new Set(); // acetate for the membrane's fatty acids (live)
   let size = 0, aa = 0;
   const boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
@@ -177,16 +187,16 @@ export function express(g) {
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
-  ph.cost = {
-    aa: aa + 0.13 * ph.dna + wallQ * w.aa + 2,
-    glc: 0.22 * ph.dna + 0.5 * SA + wallQ * w.glc + size * 0.35,
-    lipid: 0.5 * SA, // the membrane: counted in glucose, but fatty acid pays for it when the cell has some
-  };
+  // In units of body (BUILD): the membrane is fatty acids and the genome nucleotides, each as much body as the glucose and amino acids
+  // they were built from before
+  ph.cost = { aa: aa + wallQ * w.aa + 2, glc: wallQ * w.glc + size * 0.35, fa: 0.5 * SA, nuc: 0.35 * ph.dna };
+  ph.cost.all = ph.cost.aa + ph.cost.glc + ph.cost.fa + ph.cost.nuc;
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
   // Free fatty acids are detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
   // only when it can burn them. A complex that works on them, or a lipid body to keep them in, lets it hold more.
-  if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === FA))) ph.caps[FA] = ph.M[FA] + ph.cost.lipid / GLC_PER_FA;
-  ph.costATP = COPY_ATP * (ph.cost.aa + ph.cost.glc);
+  if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === FA))) ph.caps[FA] = ph.M[FA] + ph.cost.fa / GLC_PER_FA;
+  ph.lipo = ph.cost.fa / GLC_PER_FA / LIPO_T; // fatty acids a second it can make from acetate (live)
+  ph.costATP = COPY_ATP * ph.cost.all;
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
   ph.hpMax = 34 + 7 * V + 0.75 * nm;
@@ -260,7 +270,7 @@ export function newCell(sp, x, y, rng = Math.random) {
   const ph = sp.ph, st = new Float64Array(NF);
   st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
-    sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, grow: 0,
+    sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, gFa: 0, gNuc: 0, grow: 0,
     want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), came: new Float64Array(NF), went: new Float64Array(NF),
   };
 }
@@ -268,6 +278,10 @@ export function newCell(sp, x, y, rng = Math.random) {
 const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
 // The share of the ATP store a cell needs before it grows
 export const GROWS = 0.3;
+// Every cell makes the fatty acids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
+// with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each fatty acid, since most of acetate's carbon is burned for
+// the electrons that reduce the rest.
+export const LIPO_T = 45;
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. They used to stop at a quarter, below it, and held the store where the cell
 // could not grow, making building blocks it had no energy to build with.
@@ -334,26 +348,33 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
     c.atp += ext * (buy ? -e.price : e.atp);
   }
+  // fatty acids for the membrane, from acetate. What the reaction would release goes as heat: the real pathway spends ATP to start it
+  const short = Math.min((ph.cost.fa - c.gFa) / GLC_PER_FA, ph.caps[FA]) - st[FA];
+  if (short > 0 && st[ACE] > 0) {
+    const f = Math.min(short, ph.lipo * dt, st[ACE] / ACE_PER_FA); st[ACE] -= f * ACE_PER_FA; st[FA] += f;
+    if (o.trace) { WENT[ACE] += f * ACE_PER_FA; CAME[FA] += f; }
+  }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
-  // replication: biomass is laid down from amino acids and glucose, paid for in ATP. Fatty acid stands in for the glucose that would
-  // have made the membrane's share, at the glucose each one saves; without it, the cell makes its own from glucose, as all cells can.
-  // The membrane grows along with the rest, so fatty acid lays down no more than its share of what glucose lays down beside it.
+  // replication: each part of the body is laid down from its own building block (BUILD), paid for in ATP, and none faster than the whole
+  // cell could grow
   if (c.load) { // a virus has taken over
     const was = o.trace ? Float64Array.from(st) : null;
     replicate(c, env, dt);
     if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
-    const a = Math.min(ph.cost.aa * rate, ph.cost.aa - c.gAA, Math.max(0, st[AA] - ph.cap * 0.06));
-    const want = Math.min(ph.cost.glc * rate, ph.cost.glc - c.gGlc), most = Math.max(0, Math.min(want * ph.cost.lipid / ph.cost.glc, st[FA] * GLC_PER_FA));
-    const sugar = Math.min(want - most, Math.max(0, st[GLC] - ph.cap * 0.1)), fat = sugar > 0 ? most * sugar / (want - most) : 0, g = fat + sugar;
-    st[AA] -= a; st[GLC] -= sugar; st[FA] -= fat / GLC_PER_FA; c.gAA += a; c.gGlc += g; c.atp -= copy = COPY_ATP * (a + g);
-    if (o.trace) { WENT[AA] += a; WENT[GLC] += sugar; WENT[FA] += fat / GLC_PER_FA; }
-    c.grow = (c.gAA + c.gGlc) / (ph.cost.aa + ph.cost.glc);
+    let n = 0;
+    for (const b of BUILD) {
+      const k = Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per));
+      st[b.i] -= k / b.per; c[b.g] += k; n += k;
+      if (o.trace) WENT[b.i] += k / b.per;
+    }
+    c.atp -= copy = COPY_ATP * n;
+    c.grow = laid(c) / ph.cost.all;
     if (c.grow > 0.9995) c.grow = 1;
   }
   let hurt = 0;

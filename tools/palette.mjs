@@ -3,7 +3,8 @@
 //   node tools/palette.mjs --write   puts its choice into js/chem.js
 //
 // Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
-// pale, or else its atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow.
+// pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
+// atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.
 // Each compound may stray up to STRAY (distance in CIELAB) from its look.
 // Compounds are drawn on dark water, so a look too dark to read there is first lifted to the darkest readable lightness, keeping its hue
 // and as much of its saturation as a screen can show, as molecule viewers draw carbon grey on a dark background. It strays from there.
@@ -23,7 +24,7 @@ import { newSpecies, mutate } from '../js/species.js';
 import { Selection, traits } from '../js/selection.js';
 import { STARTS } from '../js/parts.js';
 import { makeWeb } from '../js/web.js';
-import { BLOCKS } from '../js/cell.js';
+import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
 const NOW = Infinity; // webs grown by the latest rules
@@ -33,9 +34,10 @@ const missing = CHEM.filter(c => !c.look);
 if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
 // ---- How often each pair of compounds shares a cell ----
-// A cell shows the building blocks, everything its complexes' reactions use or make (water too, in its reactions), and what it stores.
+// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make (water too,
+// in its reactions), and what it stores.
 const seen = parts => {
-  const s = new Set(BLOCKS);
+  const s = new Set(BLOCKS).add(ACE);
   for (const p of parts) {
     if (p.type === 'enzyme') for (const [i] of RX[p.rx].re.concat(RX[p.rx].pr)) s.add(i);
     if (p.type === 'micro') s.add(p.res);
