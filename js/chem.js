@@ -96,38 +96,48 @@ const KNOWN = {
 const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+const abs = x => (x < 0n ? -x : x);
 
 // Smallest whole-number balance of a set of species, or null if there is not exactly one. Every species must take part, but the one at maybe
-// (or those, given several) may not.
-function balance(set, maybe = -1) {
-  const may = [].concat(maybe);
-  const m = EL.map(e => set.map(i => CHEM[i].a[e] || 0));
+// (or those, given several) may not. It is worked in whole numbers as big as they need to be, so a balance is found exactly however large
+// its numbers come out. Webs grown before rules 16 drew from lists made when the search gave up past GAVE_UP of the free species (the
+// first one fixed by those before it); most: where to give up, for those lists. Each set is solved once and kept, as every list asks again.
+const GAVE_UP = 120, solved = new Map();
+function balance(set, maybe = -1, most = Infinity) {
+  const key = set + '/' + maybe;
+  let b = solved.get(key);
+  if (b === undefined) solved.set(key, b = solve(set, [].concat(maybe)));
+  return b && b.q[b.free] <= most ? b.q.slice() : null;
+}
+function solve(set, may) {
+  const m = EL.map(e => set.map(i => BigInt(CHEM[i].a[e] || 0)));
   const k = set.length, piv = [];
   let row = 0;
   for (let c = 0; c < k && row < EL.length; c++) {
-    let p = -1;
-    for (let r = row; r < EL.length; r++) if (Math.abs(m[r][c]) > 1e-9 && (p < 0 || Math.abs(m[r][c]) > Math.abs(m[p][c]))) p = r;
-    if (p < 0) continue;
+    let p = row;
+    while (p < EL.length && !m[p][c]) p++;
+    if (p === EL.length) continue;
     [m[row], m[p]] = [m[p], m[row]];
-    const d = m[row][c];
-    for (let j = 0; j < k; j++) m[row][j] /= d;
-    for (let r = 0; r < EL.length; r++) if (r !== row) { const f = m[r][c]; if (f) for (let j = 0; j < k; j++) m[r][j] -= f * m[row][j]; }
+    // Clear the column from every other row by scaling, never dividing, then take out what the row's numbers have in common
+    for (let r = 0; r < EL.length; r++) {
+      if (r === row || !m[r][c]) continue;
+      const a = m[row][c], f = m[r][c];
+      m[r] = m[r].map((x, j) => x * a - m[row][j] * f);
+      const g = m[r].reduce((s, x) => gcd(s, abs(x)), 0n);
+      if (g > 1n) m[r] = m[r].map(x => x / g);
+    }
     piv.push(c); row++;
   }
   if (piv.length !== k - 1) return null;
+  // Each row now ties one species to the free one alone: m[r][c] v[c] + m[r][free] v[free] = 0
   const free = [...Array(k).keys()].find(c => !piv.includes(c));
-  const v = Array(k).fill(0);
-  v[free] = 1;
-  piv.forEach((c, r) => { v[c] = -m[r][free]; });
-  if (v.some((x, j) => !may.includes(j) && Math.abs(x) < 1e-9)) return null;
-  for (let s = 1; s <= 120; s++) {
-    const w = v.map(x => x * s);
-    if (w.every(x => Math.abs(x - Math.round(x)) < 1e-6)) {
-      const q = w.map(Math.round), g = q.reduce((a, b) => gcd(Math.abs(a), Math.abs(b)));
-      return q.map(x => x / g);
-    }
-  }
-  return null;
+  const L = piv.reduce((l, c, r) => { const d = abs(m[r][c]); return l / gcd(l, d) * d; }, 1n);
+  const v = Array(k).fill(0n);
+  v[free] = L;
+  piv.forEach((c, r) => { v[c] = -m[r][free] * (L / m[r][c]); });
+  if (v.some((x, j) => !may.includes(j) && !x)) return null;
+  const g = v.reduce((s, x) => gcd(s, abs(x)), 0n);
+  return { q: v.map(x => Number(x / g)), free };
 }
 
 const VALUE = { glc: 9, fa: 8.5, aa: 8, nh3: 5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
@@ -273,7 +283,7 @@ const oneJob = rules => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o && (CHEM[i].since || 0) <= rules), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length) {
-      const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
+      const s = set.concat(IX.h2o), q = balance(s, s.length - 1, rules < 16 ? GAVE_UP : Infinity);
       if (q) for (const d of [1, -1]) { const r = once(makeReaction(s, q, d, rules)); if (r) out.push(r); }
     }
     if (set.length < EL.length) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
@@ -281,16 +291,18 @@ const oneJob = rules => {
   rec(0, []);
   return out.concat(byHand(rules));
 };
-export const REACTIONS = oneJob(14);
-// The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), and from
-// before fatty acids (rules 13), which webs grown then still draw from
-const BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13) };
+export const REACTIONS = oneJob(16);
+// The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
+// before fatty acids (rules 13), and from before a balance could need any numbers at all (rules 14 and 15, which changed only how complexes
+// pay), which webs grown then still draw from
+const BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: oneJob(14) };
+BEFORE[15] = BEFORE[14];
 // The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
 export const PAST_REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2 && !CHEM[i].since).concat(IX.h2), n = order.length; // this order decides which web a seed grows
   const rec = (start, set) => {
     if (set.length >= 2) {
-      const q = balance(set);
+      const q = balance(set, -1, GAVE_UP);
       if (q) for (const d of [1, -1]) { const r = once(makeReaction(set, q, d, 10)); if (r) out.push(r); }
     }
     if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
@@ -298,7 +310,7 @@ export const PAST_REACTIONS = (() => {
   rec(0, []);
   return out.concat(byHand(10));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], BEFORE[14], REACTIONS).map(r => [r.key, r]));
 // Glucose that makes one fatty acid, as every cell can for its membrane: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 // The reactions a web grown by these rules draws from; the current ones if none are given
