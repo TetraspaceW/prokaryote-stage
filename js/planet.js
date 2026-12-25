@@ -40,8 +40,8 @@
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried, some of the dead as they die
 // (LIFE). Life out of sight takes only what its water has, sharing what runs short (flux). Most of a biome's sugar, amino acids and
-// nucleotides is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes, drawn from its biome's water
-// and given back when they leave sight (world.js).
+// nucleotides is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes, as often as its biome's life
+// makes them (world.js). The window is a sample of its biomes, far too little of them to change them.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
@@ -157,9 +157,11 @@ const RAINED = MEMORY.filter(i => !CHEM[i].gas), RAIN = 4;
 // fast as water mixes, and some of the dead in each biome (LIFE).
 const MADE = new Set([GLC, AA, FA, ACE, LAC, NUC]);
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
-// (world.js).
-// Its water holds this many times what is dissolved in it, which is what the window's water settles back to.
-export const CLUMPS = 2.5;
+// (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
+export const CLUMPS = 2.5, CLUMPED = [GLC, AA, NUC];
+// The player's kind lives out of sight too, all over the biome it began in (game.js), and while it lives on in sight it never dies out
+// there: never fewer than this to a window full of it
+export const KIN_FEW = 1;
 // Rock catalyses at vents what life's complexes do faster: in the hydrogen of serpentinizing and black-smoker water, nickel-iron
 // and iron-sulfide minerals turn CO2 into acetate (as Lost City's water carries formate and acetate that no life made), and with
 // ammonia, into amino acids. Each, per second, of the hydrogen in vent water: enough that without life, alkaline vent water would
@@ -232,7 +234,7 @@ export class Planet {
 
   pools() {
     const P = (id, o) => new Pool(id, new Float64Array(NF), o);
-    const room = i => (i === GLC || i === AA || i === NUC ? CLUMPS : 1);
+    const room = i => (CLUMPED.includes(i) ? CLUMPS : 1);
     this.water = Object.fromEntries(BIOMES.map(b => [b.id, new Pool(b.id, this.land.chem[b.id], { depth: DEPTH, room })]));
     this.rock = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); // what each biome's rock gives its water each second (ground)
     this.buries = new Float64Array(NF); // how fast the sea floor buries what rock gives, each second (ground)
@@ -374,10 +376,12 @@ export class Planet {
   nitrous() { return this.air.c[N2O] * MIX(N2O); }
   // Oxygen in the air, of today's
   oxygen() { return this.air.c[O2] / TODAY; }
-  // How much of a biome is out of sight, 0 to 1
-  out(k) { const w = this.world; return 1 - Math.min(1, (w.share && w.share[k]) || 0); }
-  // Every species whose exchange counts: those of biomes not wholly in sight
-  everyone() { const l = []; for (const [k, life] of this.world.life) if (this.out(k) > 0.01) l.push(...life.list); return l; }
+  // The player's kind, once it has a home biome to live in out of sight
+  kin() { const s = this.world.species.find(q => q.kin); return s && s.home && s.home.k in BIOME ? s : null; }
+  // Who lives in a biome, all of it, out of sight: what the window shows is only a sample of it
+  living(k) { const l = this.world.life.get(k), kin = this.kin(); return (l ? l.list : []).concat(kin && kin.home.k === k ? [kin] : []); }
+  // Every species whose exchange counts
+  everyone() { return [...this.world.life.keys()].flatMap(k => this.living(k)); }
   // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
   freshen(s) {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
@@ -395,14 +399,14 @@ export class Planet {
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
   }
 
-  // What a biome's species do to its water out of sight, in concentration per second, over h seconds: what each does as its exchange
+  // What a biome's species do to its water, all of it out of sight, in concentration per second, over h seconds: what each does as its exchange
   // has it, as many dying as are born, each coming apart into what it was built of and the stores its mother gave it, as cells in
   // sight do (World.lyse). Never taking more of anything than there is: where they would take more of something than the water holds
   // and they make of it between them, those that take it share what there is, each slowed as much as the scarcest thing it takes;
   // and should that still be too much, all are slowed alike.
   flux(k, f, h = 0) {
-    f.fill(0); this.dead[k].fill(0); const w = this.world, life = w.life.get(k), out = this.out(k); if (!life || out <= 0) return f;
-    const water = this.water[k], per = out / (DEPTH * w.F[0].length), all = life.list.filter(s => s.ex && s.ex.live && s.pop > 0), dead = this.dead[k];
+    f.fill(0); this.dead[k].fill(0); const all = this.living(k).filter(s => s.ex && s.ex.live && s.pop > 0); if (!all.length) return f;
+    const water = this.water[k], per = 1 / (DEPTH * this.world.F[0].length), dead = this.dead[k];
     const does = all.map(s => { const { q } = s.ex; return Float64Array.from(MEMORY, i => s.pop * (q[i] + q.dead[i]) * per / HOLDS[i]); });
     const has = i => water.c[i] * water.holds(i) / (h * DEPTH), made = new Float64Array(NF), taken = new Float64Array(NF);
     for (const d of does) for (const i of MEMORY) if (d[i] > 0) made[i] += d[i]; else taken[i] -= d[i];
@@ -460,13 +464,15 @@ export class Planet {
     if (k.ice > 0.97) tell('snowball'); else if (k.edge < 60 && !this.told.snowball) tell('ice'); // not as a snowball thaws
     if (this.told.snowball && c.ice < 0.3) { tell('thaw'); delete this.told.snowball; }
     if (this.told.ice && c.edge > 72) delete this.told.ice;
+    const kin = this.kin();
     for (const [k, l] of w.life) {
-      if (w.share && k in w.share) continue;
-      const rate = s => (s.ex ? s.ex.rate : null), seen = l.list.filter(s => rate(s) !== null); // as work last found it
-      const all = l.list.reduce((a, s) => a + s.pop, 0), was = seen.reduce((a, s) => a + s.pop, 0), mean = seen.reduce((a, s) => a + s.pop * rate(s), 0) / (was || 1);
+      const here = this.living(k), rate = s => (s.ex ? s.ex.rate : null), seen = here.filter(s => rate(s) !== null); // as work last found it
+      const all = here.reduce((a, s) => a + s.pop, 0), was = seen.reduce((a, s) => a + s.pop, 0), mean = seen.reduce((a, s) => a + s.pop * rate(s), 0) / (was || 1);
       for (const s of seen) s.pop *= Math.exp(clamp((rate(s) - mean) * h, -6, 3));
-      const now = l.list.reduce((a, s) => a + s.pop, 0); for (const s of l.list) s.pop *= all / (now || 1);
+      const now = here.reduce((a, s) => a + s.pop, 0); for (const s of here) s.pop *= all / (now || 1);
+      if (kin && kin.home.k === k) kin.pop = Math.max(kin.pop, KIN_FEW);
       if (l.list.some(s => s.pop >= 0.5)) l.list = l.list.filter(s => s.pop >= 0.5);
+      if (w.share && k in w.share) continue; // in sight, the window's own evolution has done the rest (World.evolve)
       w.catchUp(l);
       if (split) for (const s of [...l.list]) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) {
         const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s));
