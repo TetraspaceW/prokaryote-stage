@@ -39,7 +39,7 @@
 // Food (sugar, amino acids, fatty acids, nucleotides, acetate and lactate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried, some of the dead as they die
-// (LIFE). Life out of sight takes only what its water has, sharing what runs short (flux). Most of a biome's sugar, amino acids and
+// (LIFE). Life out of sight takes what it takes in proportion to how much of it its water has, as cells do (Life). Most of a biome's sugar, amino acids and
 // nucleotides is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes, as often as its biome's life
 // makes them (world.js). The window is a sample of its biomes, far too little of them to change them.
 import { clamp } from './util.js';
@@ -225,7 +225,7 @@ export class Planet {
     this.world = world; this.land = world.land; this.t = 0; this.due = 0; this.turn = 0; this.next = SETTLE;
     this.told = {}; this.oxicStart = false; // told: the planet's news already told
     const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
-    this.f = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
+    this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); // what each biome's dead come apart into, of food, each second (Life)
     this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
     this.climate.carbon = k => this.land.chem[k][CO2] / this.land.from[k][CO2]; // each biome's pH follows its own carbon
     this.pools(); this.processes(); this.ground();
@@ -245,7 +245,7 @@ export class Planet {
     this.mantle = P('mantle', { endless: true }); this.crust = P('crust', { endless: true });
   }
   processes() {
-    const { air, sea, climate: c } = this, flows = this.flows = [], burns = this.burns = [], catalysed = this.catalysed = {};
+    const { air, sea, climate: c } = this, flows = this.flows = [], burns = this.burns = [], catalysed = this.catalysed = {}, lives = this.lives = {};
     const from = (m, carbon) => m.of.map(([i, n, where]) => (where === 'carbon' ? [i, n, carbon] : [i, n])); // where a mineral's carbon comes from
     for (const b of BIOMES) {
       const k = b.id, w = this.water[k], cover = this.cover[k] || 0, T = () => Math.max(-1.8, b.T + c.at[k].dT), pH = () => b.pH + c.at[k].dpH;
@@ -255,7 +255,7 @@ export class Planet {
         { share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
       flows.push(new Transfer(k + "'s rain", w, air, null, { share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
       flows.push(new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0))); // rust sinking
-      flows.push(new Transfer(k + "'s dead buried", w, this.crust, null, { of: [...MADE], flux: i => -LIFE.buried * Math.max(0, this.dead[k][i]) * DEPTH })); // only what the dead give back: a cell counted over less than a whole life may end with less stored than it began
+      flows.push(lives[k] = new Life(this, k)); // life out of sight, and its dead
       flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * w.c[PHO] * w.c[FE3] / SINKS * w.depth }));
       for (const m of MINERALS) flows.push(new Transfer(k + "'s " + m.name, w, this.crust, null, { mineral: from(m, w), flux: () => m.rate(w.c, pH(), w.c[CO2]) * UNIT * w.depth }));
       // oxygen rusts iron, as far as there is enough of it and the water lets it, and burns what else is reduced
@@ -399,32 +399,10 @@ export class Planet {
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
   }
 
-  // What a biome's species do to its water, all of it out of sight, in concentration per second, over h seconds: what each does as its exchange
-  // has it, as many dying as are born, each coming apart into what it was built of and the stores its mother gave it, as cells in
-  // sight do (World.lyse). Never taking more of anything than there is: where they would take more of something than the water holds
-  // and they make of it between them, those that take it share what there is, each slowed as much as the scarcest thing it takes;
-  // and should that still be too much, all are slowed alike.
-  flux(k, f, h = 0) {
-    f.fill(0); this.dead[k].fill(0); const all = this.living(k).filter(s => s.ex && s.ex.live && s.pop > 0); if (!all.length) return f;
-    const water = this.water[k], per = 1 / (DEPTH * this.world.F[0].length), dead = this.dead[k];
-    const does = all.map(s => { const { q } = s.ex; return Float64Array.from(MEMORY, i => s.pop * (q[i] + q.dead[i]) * per / HOLDS[i]); });
-    const has = i => water.c[i] * water.holds(i) / (h * DEPTH), made = new Float64Array(NF), taken = new Float64Array(NF);
-    for (const d of does) for (const i of MEMORY) if (d[i] > 0) made[i] += d[i]; else taken[i] -= d[i];
-    const share = Float64Array.from(MEMORY, i => (taken[i] > 0 ? Math.min(1, (has(i) + made[i]) / taken[i]) : 1));
-    all.forEach((s, j) => {
-      const d = does[j]; let x = 1; for (const i of MEMORY) if (d[i] < 0) x = Math.min(x, share[i]);
-      for (const i of MEMORY) f[i] += x * d[i];
-      for (const i of MADE) dead[i] += x * s.pop * s.ex.q.dead[i] * per / HOLDS[i]; // what its dead come apart into, of food
-    });
-    let x = 1; for (const i of MEMORY) if (f[i] < 0) x = Math.min(x, has(i) / -f[i]);
-    if (x < 1) for (const i of MEMORY) { f[i] *= x; dead[i] *= x; }
-    return f;
-  }
   step(dt) {
     this.due += dt; if (this.due < 0.5) return;
     const h = this.due; this.due = 0; this.t += h;
-    for (const b of BIOMES) { const w = this.water[b.id], f = this.flux(b.id, this.f[b.id], h); for (const i of MEMORY) if (f[i]) w.add(i, f[i] * h * DEPTH); } // life out of sight
-    // Transfers and reactions all at once (System)
+    // Transfers, reactions and life all at once (System)
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
     this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
     this.bulk.step(h);
@@ -516,6 +494,37 @@ const acting = rx => rx.reL.find(([j]) => j !== O2);
 function firstOrder(key, pool, k) {
   const r = new Reaction(key, pool, c => { const [i, n] = acting(r.rx); return c[i] * HOLDS[i] / n * k(c); });
   return r;
+}
+// What a biome's species do to its water, all of it out of sight: each what its exchange has it do (freshen), for as many cells as it
+// has, as many dying as are born, each coming apart into what it was built of and the stores its mother gave it, as cells in sight do
+// (World.lyse), but for what is buried with them (LIFE). A cell draws what it takes in proportion to how much of it there is (cell.js
+// drawRate), against the water it was measured in (World.expect), and the time it spends gathering each adds up, in proportion to how
+// much of all it takes is that (a synthesizing unit, Kooijman 2010): so what it takes most of holds it back most as it runs short,
+// and a trace of something it happens to take hardly at all. What it gives off and builds goes as what it takes.
+class Life {
+  constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; }
+  // Each living species with its exchange, and how fast it goes in the water as it stands: 1 in the water it was measured in
+  *going() {
+    const p = this.pool, c = p.c;
+    for (const s of this.P.living(this.k)) {
+      if (!(s.ex && s.ex.live && s.pop > 0)) continue;
+      const { q, c: was } = s.ex; let all = 0, t = 0;
+      for (let i = 0; i < NF; i++) if (q[i] < 0) { all -= q[i]; t -= q[i] / Math.max(1e-300, Math.max(0, c[i]) * p.holds(i) / p.depth / Math.max(was[i], 1e-12)); }
+      yield [s, all ? all / t : 1];
+    }
+  }
+  flow(add) {
+    const w = this.pool, per = 1 / (DEPTH * this.P.world.F[0].length);
+    for (const [s, x] of this.going()) {
+      const { q } = s.ex, k = x * s.pop * per * DEPTH;
+      if (k) for (let i = 0; i < NF; i++) { const v = q[i] + q.dead[i] * (MADE.has(i) ? 1 - LIFE.buried : 1); if (v) add(w, i, k * v / HOLDS[i]); }
+    }
+  }
+  // What the dead came apart into, of food, each second, in concentration (World.clumps)
+  record() {
+    const per = 1 / (DEPTH * this.P.world.F[0].length); this.dead.fill(0);
+    for (const [s, x] of this.going()) for (const i of MADE) this.dead[i] += x * s.pop * s.ex.q.dead[i] * per / HOLDS[i];
+  }
 }
 // Oxygen burning something reduced in a pool of water, by both concentrations
 function burning(key, w) {

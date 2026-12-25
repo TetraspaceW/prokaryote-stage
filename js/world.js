@@ -315,7 +315,7 @@ export class World {
   // The window's first life, and the clumps its biomes' dead have left, once what they do is known (Planet.work, flux)
   populate(ring) {
     this.ring = ring; this.peopled = true; this.people(); this.settle();
-    const P = this.planet; P.work(1e9); for (const k in this.share) P.flux(k, P.f[k]); this.furnish(this.window(), false);
+    const P = this.planet; P.work(1e9); for (const k in this.share) P.lives[k].record(); this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
