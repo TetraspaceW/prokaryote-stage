@@ -28,8 +28,8 @@ export class Game {
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
     this.world = new World(o.seed + s.id, s.biome, ...(o.at || [])); this.world.rules = this.rules;
     if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rewater(); } // a lineage from after the planet changed
-    // The player's kind lives all over the biome it began in, of which what the window shows is a sample: to begin with, as many to a
-    // window full of it as begin in sight (spawn)
+    // The player's kind lives all over the biome it began in, of which what the window shows is a sample (World.settle, furnish,
+    // trade): to begin with, as many to a window full of it as the first cell and the relatives beside it (spawn)
     const home = this.world.land.site(0, 0);
     this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: home.x, y: home.y, T: s.parts[0].T, pH: s.parts[0].pH, k: home.b.id }, pop: 1 + COMPANY, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
@@ -57,7 +57,8 @@ export class Game {
       w.pour({ i: GLC, x: x + 9, y: y - 3, r: 6 }, 90); w.pour({ i: AA, x: x - 6, y: y + 6, r: 6 }, 90); w.pour({ i: NUC, x: x + 3, y: y + 9, r: 5 }, 20);
       for (const o of w.cells) if (Math.hypot(o.x - x, o.y - y) < 12) { const p = w.spotFor(o.sp, true); if (p) { o.x = p[0]; o.y = p[1]; } }
       if (c.sp.ph.M[IX.no3]) c.st[IX.no3] = c.sp.ph.caps[IX.no3] * 0.8;
-      for (let k = 0; k < COMPANY; k++) { const q = newCell(this.sp, x - 4 + k * 9, y - 4 + k * 7); w.cells.push(q); }
+      const near = this.kin.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)); // its relatives in sight, the nearest beside it
+      for (let k = 0; k < COMPANY; k++) { const q = near[k] || newCell(this.sp, 0, 0); q.x = x - 4 + k * 9; q.y = y - 4 + k * 7; if (!near[k]) w.cells.push(q); }
     }
     return c;
   }
@@ -67,13 +68,13 @@ export class Game {
   get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
   // Losing the wall, or growing the first one, can be done from the start; the other walls once the wall is open
   canWall(t) { return t === 'bare' || t === FIRST_WALL || (this.wallOpen && !!WALLS[t]); }
-  get kin() { return this.world.cells.concat(this.world.away).filter(c => c.sp === this.sp && !c.dead); }
+  get kin() { return this.world.cells.filter(c => c.sp === this.sp && !c.dead); } // in sight: the rest are its population (sp.pop)
 
   // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
   rebirth() {
     const w = this.world, p = w.player, k = this.kin.sort((a, b) => !!a.load - !!b.load || Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     this.deaths++;
-    if (k) { for (const l of ['cells', 'away']) w[l] = w[l].filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
+    if (k) { w.cells = w.cells.filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
     this.spawn(this.lastBirth || this.startSpot()); return 'spore';
   }
 

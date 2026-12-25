@@ -113,7 +113,7 @@ export class World {
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid(); this.Hg = grid().fill(1);
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
-    this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.away = []; this.species = []; this.fx = [];
+    this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.species = []; this.fx = [];
     this.life = new Map(); // what lives in each biome: those the window has been to, and those the planet has settled since (planet.js)
     this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
@@ -135,19 +135,15 @@ export class World {
   inside(x, y, m = 0) { return x > this.ox - m && y > this.oy - m && x < this.ox + W + m && y < this.oy + H + m; }
   // Relatives left behind stay where they are, asleep, until the window comes back; everyone else is let go
   cull() {
-    const gone = c => !c.held && !this.inside(c.x, c.y, 2), here = c => this.inside(c.x, c.y, -2), kin = this.away.some(here) ? this.away.filter(here) : NONE;
-    if (this.cells.some(gone)) {
-      for (const c of this.cells) if (gone(c)) { c.hold = null; if (c.sp.kin) this.away.push(c); }
-      this.cells = this.cells.filter(c => !gone(c));
-    }
-    if (kin.length) { this.away = this.away.filter(c => !kin.includes(c)); this.cells.push(...kin); }
+    const gone = c => !c.held && !this.inside(c.x, c.y, 2); // back among the rest of their kind, whom the window does not show
+    if (this.cells.some(gone)) this.cells = this.cells.filter(c => !gone(c));
   }
-  // The water goes on past the window, so for wild cells that swim out others swim in: as many as left if their kind is as
-  // common out there as in here, more if it is commoner. They come in across from where one left, or wherever their biome is.
+  // The water goes on past the window, so for cells that swim out others swim in: as many as left if their kind is as common out
+  // there as in here, more if it is commoner. They come in across from where one left, or wherever their biome is.
   trade() {
     let n = null; const r = this.rng;
     for (const c of this.cells.slice()) {
-      if (c.sp.kin || c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
+      if (c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
       n = n || this.census(); const s = c.sp, k = s.pop * this.presence(s) / n[s.id];
       for (let i = Math.floor(k + r()); i > 0; i--) {
         const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
@@ -184,7 +180,7 @@ export class World {
     const r = this.rng, part = w * h / (W * H), some = n => Math.floor(n * part + r()), c = this.clumps(x + w / 2, y + h / 2);
     for (let i = some(sum(c.well) / WELL_SIZE * WELL_AGE); i > 0; i--) this.spawnWell(true, r.range(x, x + w), r.range(y, y + h));
     for (let i = some(sum(c.flake) / FLAKE_SIZE * FLAKE_AGE); i > 0; i--) this.debris(r.range(x, x + w), r.range(y, y + h));
-    if (this.peopled && cells) { this.people(); for (const s of this.wild()) for (let i = some(s.pop * this.presence(s)); i > 0; i--) this.addCell(s, [x, y, w, h]); furnishViruses(this, [x, y, w, h], part); }
+    if (this.peopled && cells) { this.people(); for (const s of this.species) for (let i = some(s.pop * this.presence(s)); i > 0; i--) this.addCell(s, [x, y, w, h]); furnishViruses(this, [x, y, w, h], part); }
   }
 
   cellIx(x, y) { return clamp(Math.floor((y - this.oy) / GS), 0, GY - 1) * GX + clamp(Math.floor((x - this.ox) / GS), 0, GX - 1); }
@@ -362,7 +358,7 @@ export class World {
     const p = this.spotFor(s, true, box); if (!p) return false;
     const c = newCell(s, p[0], p[1], this.rng); for (const b of BUILD) c[b.g] = s.ph.cost[b.k] * this.rng() * 0.7; this.cells.push(c); return true;
   }
-  settle() { for (const s of this.wild()) for (let i = Math.round(s.pop * this.presence(s)); i > 0; i--) this.addCell(s); furnishViruses(this, this.window(), 1); }
+  settle() { for (const s of this.species) for (let i = Math.round(s.pop * this.presence(s)); i > 0; i--) this.addCell(s); furnishViruses(this, this.window(), 1); }
   window() { return [this.ox, this.oy, W, H]; }
   census() { const n = {}; for (const c of this.cells) n[c.sp.id] = (n[c.sp.id] || 0) + 1; return n; }
 
