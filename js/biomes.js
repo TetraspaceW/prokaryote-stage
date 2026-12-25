@@ -33,8 +33,9 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // full of dissolved ferrous iron, which oxygen has since rusted out of all but acid, buried and vent water; the rust settled, and
 // grains of it hang in water wherever iron meets oxygen, as at iron springs and in mats.
 const ARCHEAN = { o2: 0.03, so4: 0.02, no3: 0.02 }; // what is left of each compound then, of c
+const UNLISTED = { n2: 0.42 }; // what water holds of what a biome does not list: dissolved nitrogen, the same everywhere
 const B = (id, T, pH, light, like, c, o) => {
-  const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) };
+  const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || UNLISTED[CHEM[i].id] || 0) };
   b.start = b.c.map((v, i) => (o && o.then && o.then[CHEM[i].id]) ?? v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1)); return b;
 };
 export const BIOMES = [
