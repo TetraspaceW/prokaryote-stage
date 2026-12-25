@@ -16,10 +16,7 @@ export const BUILD = [
   { i: FA, k: 'fa', g: 'gFa', per: GLC_PER_FA, keep: 0 },
   { i: NUC, k: 'nuc', g: 'gNuc', per: NUC_UNITS, keep: 0 },
 ];
-// The blocks only growth spends, unless a complex works on them or a store holds them: slime and toxins are made of the other two
-const GROWN = new Set([FA, NUC]);
 export const laid = c => c.gAA + c.gGlc + c.gFa + c.gNuc; // how much of its next body a cell has copied
-const still = (c, b) => Math.max(0, c.sp.ph.cost[b.k] - c[b.g]) / b.per; // how much of a block its next body still needs, in units of it
 export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = c.grow = 0; };
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
@@ -185,15 +182,8 @@ export function express(g) {
   });
   ph.mpBonus = Math.round(ph.mpBonus);
   ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
-  // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for.
-  // A block that nothing but growth takes is wanted only while the next body still needs some (live): grown holds its entry in BUILD.
-  // firm: wanted however much of it the next body still needs
-  const takes = (i, e) => ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i));
-  ph.grown = []; for (const b of BUILD) if (GROWN.has(b.i) && !takes(b.i)) ph.grown[b.i] = b;
-  for (const e of ph.enz) {
-    e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || takes(i, e));
-    e.firm = e.rx.prL.some(([i]) => (BLOCKS.has(i) && !ph.grown[i]) || takes(i, e));
-  }
+  // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
+  for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
@@ -285,7 +275,7 @@ export function newCell(sp, x, y, rng = Math.random) {
   };
 }
 
-const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => (cap > 0 ? clamp((1 - v / cap) * 4) : 0);
+const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
 // The share of the ATP store a cell needs before it grows
 export const GROWS = 0.3;
 // Every cell makes the fatty acids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
@@ -303,16 +293,14 @@ const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
-// want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i, and for most, what
-// it is run for most, whether the cell wants more of it (use)
-function watch(c, e, j, q, short, thrift, most, use, ext, a, dt) {
+// want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
+function watch(c, e, j, q, short, thrift, ext, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
-  if (most >= 0) q['+' + most] = Math.min(q['+' + most], use);
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * (buys(e) ? -e.price : e.atp) }, r = run.enz[j];
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
@@ -345,23 +333,15 @@ export function live(c, env, dt, o = {}) {
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
-    // Room in the stores the cell keeps of what it makes, and how much it still wants of them (use: of most, the one it wants most). A block
-    // only growth takes is wanted until its store holds what the next body still needs
-    let block = 1, builds = false, use = 0, most = -1;
-    for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) {
-      builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i]));
-      const u = ph.grown[i] ? roomFor(st[i], still(c, ph.grown[i])) : 1; if (most < 0 || u > use) { use = u; most = i; }
-    }
-    // What builds runs while what it makes is wanted. What does not runs for ATP, less as the store of it fills, and so does what builds
-    // once nothing wants what it makes, if it earns any: a cell that lives on one is not starved for having grown enough
-    const slack = 1 - Math.pow(atpFull, 5) * 0.96;
-    let idle = !builds ? slack : e.atp > 0 ? Math.max(use, slack) : use;
-    if (buy) idle = e.firm ? 1 : use; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
+    let block = 1, builds = false;
+    for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
+    let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
+    if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
     const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
     if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
-    if (o.trace) watch(c, e, j, buy ? { like, push, want: e.wanted ? 1 : 0 } : builds ? { like, push } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, most, idle, ext, ease, dt);
+    if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
     if (ext <= 0) continue;
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
