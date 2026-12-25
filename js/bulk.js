@@ -12,6 +12,9 @@
 //   comes out, so the rate law is all an instance has of its own.
 // The third kind of change, reactions that cells' complexes run, is cell.js's, and out of sight it reaches a biome's water through
 // its species' exchange (planet.js).
+// The planet's pools change by every transfer and reaction at once, in one implicit step (System), so that what is far faster than
+// the step, as water mixing and gases crossing into the air are on the planet's clock, settles at its balance within it, and what is
+// slower goes at its own pace. Transfers and reactions say how fast they move each compound as the pools stand (flow) for that.
 // A pool holds each compound as a concentration, as the window's water does, and a unit of concentration is the same number of
 // molecules in every pool, water or air: HOLDS of them for each unit of depth. Depth is how much water or air stands over each patch
 // of the pool, against a biome's water. A transfer counts what it moves per patch of the pool it is seen from (a), so a's
@@ -20,6 +23,8 @@ import { clamp } from './util.js';
 import { NF, HOLDS, RX } from './chem.js';
 
 const NONE = new Float64Array(NF);
+// A reaction slows to nothing as anything it takes runs out, below about this concentration, so that no step can take more than there is
+const GUARD = 1e-12;
 
 export class Pool {
   // c: each compound's concentration, an array that others may share. o.depth: how much stands over each patch, against a biome's
@@ -44,7 +49,7 @@ const rateOf = (k, i) => (typeof k === 'function' ? k(i) : typeof k === 'number'
 export class Transfer {
   // a, b: the pools. k: how fast a evens out with b, as a share of the gap each second, seen from a. o.share: how much of b's area a
   // covers, 1 if the same. o.eq(i, v): a's concentration that is even with v in b (v if not given). o.gone: compounds that vanish
-  // instead of reaching b when they flow from a to b. o.flux(i): a source instead, which moves this much from b into a each second,
+  // instead of reaching b when they flow from a to b. o.reads: pools its rates look at beside a and b. o.flux(i): a source instead, which moves this much from b into a each second,
   // per patch of a (from a into b if negative), whatever either holds. o.of: which compounds a source moves (all with a rate if not).
   // o.mineral: a mineral instead, [compound, how many of it into a for each one that forms (out of a if negative), and where it comes
   // from if not a], and o.flux() how many form each second, per patch of a, in molecules as HOLDS counts them. It never takes more of
@@ -52,6 +57,7 @@ export class Transfer {
   constructor(id, a, b, k, o = {}) {
     this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null; this.gone = o.gone || null;
     this.flux = o.flux || null; this.of = o.of || null; this.mineral = o.mineral || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
+    this.reads = [a, b, ...(o.reads || [])]; // the pools its rates look at: o.reads, any beside its own
   }
   // Over h seconds. Returns what it moved, into a.
   run(h) {
@@ -81,6 +87,26 @@ export class Transfer {
     for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; p.add(i, m); b.add(i, -m * this.share); if (p === a) moved[i] = m; }
     return moved;
   }
+  // How fast it moves each compound as the pools stand, per second: add(pool, i, amount per patch of that pool). A source that takes
+  // out of a takes in proportion to what a has, against what it had as the step began (c0), so that it never takes more than there is.
+  flow(add) {
+    const { a, b } = this;
+    if (this.mineral) {
+      const x = this.flux(); if (!(x > 0)) return;
+      for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; add(p, i, m); add(b, i, -m * this.share); }
+      return;
+    }
+    for (let i = 0; i < NF; i++) {
+      if (this.of && !this.of.includes(i)) continue;
+      let m;
+      if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
+      else { const k = rateOf(this.k, i); if (!(k > 0)) continue; m = k * ((this.eq ? this.eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
+      if (!m) continue;
+      add(a, i, m); if (!(m < 0 && this.gone && this.gone.has(i))) add(b, i, -m * this.share);
+    }
+  }
+  // What it moved into a over a step of h, as the step ended
+  record(into, h) { for (let i = 0; i < NF; i++) this.moved[i] = into ? into[i] * h : 0; }
   // How fast it would change compound i's concentration in a, each second, with a's concentrations ca and b's cb
   pace(i, ca = this.a.c, cb = this.b.c) {
     const a = this.a;
@@ -97,24 +123,134 @@ function slope(eq, i, v) {
 }
 
 export class Reaction {
-  // key: the reaction, as chem.js writes it ('ch4+o2>co2+h2o'). pool: where it runs. rate(c, h, pool): how many times it runs over h
-  // seconds, in molecules per unit of concentration, by the instance's rate law. It never uses more of anything than there is.
-  constructor(key, pool, rate) {
+  // key: the reaction, as chem.js writes it ('ch4+o2>co2+h2o'). pool: where it runs. rate(c, pool): how many times it runs each second,
+  // in molecules per unit of concentration, by the instance's rate law. o.reads: other pools its rate law looks at.
+  constructor(key, pool, rate, o = {}) {
     const rx = RX[key]; if (!rx) throw new Error('no reaction ' + key);
-    this.rx = rx; this.key = key; this.pool = pool; this.rate = rate; this.ran = 0; // how many times it ran, the last time
+    this.rx = rx; this.key = key; this.pool = pool; this.rate = rate; this.reads = [pool, ...(o.reads || [])]; this.now = 0; this.ran = 0; // how many times it ran, the last step
   }
-  run(h) {
-    const p = this.pool, c = p.c; let x = this.rate(c, h, p); this.ran = 0; if (!(x > 0)) return 0;
-    for (const [i, n] of this.rx.reL) x = Math.min(x, c[i] * HOLDS[i] * p.holds(i) / p.depth / n);
-    if (!(x > 0)) return 0;
-    for (const [i, n] of this.rx.reL) p.add(i, -n * x * p.depth / HOLDS[i]);
-    for (const [i, n] of this.rx.prL) p.add(i, n * x * p.depth / HOLDS[i]);
-    return (this.ran = x);
+  // How fast it moves each compound as its pool stands (Transfer.flow), slowing to nothing as anything it takes runs out
+  flow(add) {
+    const p = this.pool, c = p.c; let x = this.rate(c, p);
+    for (const [i] of this.rx.reL) { const v = Math.max(0, c[i]); x *= v / (v + GUARD); }
+    this.now = x; if (!x) return;
+    for (const [i, n] of this.rx.reL) add(p, i, -n * x * p.depth / HOLDS[i]);
+    for (const [i, n] of this.rx.prL) add(p, i, n * x * p.depth / HOLDS[i]);
   }
+  record(into, h) { this.ran = this.now * h; }
   // How fast it would change compound i's concentration in its pool, each second, with the pool's concentrations c
-  pace(i, c = this.pool.c) { const h = 1e-6, p = this.pool; return this.of(i) * this.rate(c, h, p) / h * p.depth / HOLDS[i] / p.holds(i); }
+  pace(i, c = this.pool.c) { const p = this.pool; return this.of(i) * this.rate(c, p) * p.depth / HOLDS[i] / p.holds(i); }
   // How much of compound i one run takes (negative) or makes
   of(i) { for (const [j, n] of this.rx.reL) if (j === i) return -n; for (const [j, n] of this.rx.prL) if (j === i) return n; return 0; }
+}
+
+// One implicit step for pools and the processes between them (backward Euler): over a step h, each pool's concentrations c become those
+// for which c - c0 = h R(c) / holds, where c0 is what it held as the step began and R what every process moves into it each second at
+// c, found by Newton's method. Each Newton step keeps every element's total as it was, whatever it lands on, as each process moves
+// what it moves from one pool to another; only what crosses into a pool not solved for (rock, the mantle, space) leaves or arrives.
+// How each process's flow changes with each concentration is found by trying it a little different, in only the processes that read
+// that pool. leaves: pools each touching only core pools, as each biome's water touches the sea and air; each is solved on its own and
+// folded into the core's equations (block elimination). procs: anything with flow(add), reads (the pools its rates look at) and
+// record(into, h), told what it moved into its first pool once the step is done.
+export class System {
+  constructor(leaves, core, procs) {
+    const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
+    this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
+    this.by = order.map(p => procs.map((q, j) => (q.reads.includes(p) ? j : -1)).filter(j => j >= 0)); // which processes read each pool
+    this.got = procs.map(() => new Map()); this.try = procs.map(() => new Map()); // what each moves into each pool solved for, as found, and as tried
+    this.adds = procs.map((_, j) => [this.adder(this.got[j]), this.adder(this.try[j])]);
+    this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
+    this.misses = 0; // steps that ended before Newton's method had settled
+  }
+  adder(into) { const at = this.at; return (pool, i, v) => { const k = at.get(pool); if (k === undefined) return; let a = into.get(k); if (!a) into.set(k, (a = new Float64Array(NF))); a[i] += v; }; }
+  run(j, which) { const m = which ? this.try[j] : this.got[j]; for (const a of m.values()) a.fill(0); this.procs[j].flow(this.adds[j][which]); return m; }
+  // R, and F = c - c0 - h R / holds, at the concentrations as they stand
+  residual(h) {
+    const { order, R, F, c0, H } = this; R.fill(0);
+    for (let j = 0; j < this.procs.length; j++) for (const [k, a] of this.run(j, 0)) for (let i = 0; i < NF; i++) R[k * NF + i] += a[i];
+    let worst = 0;
+    for (let k = 0; k < order.length; k++) {
+      const c = order[k].c;
+      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / (1e-9 * Math.max(Math.abs(c[i]), c0[r]) + 1e-15)); }
+    }
+    return worst; // at most 1 once settled
+  }
+  // dF/dc, trying each concentration of each pool a little different in the processes that read it
+  jacobian(h) {
+    const { order, J, N, H } = this; J.fill(0);
+    for (let r = 0; r < N; r++) J[r * N + r] = 1;
+    for (let k = 0; k < order.length; k++) {
+      const c = order[k].c;
+      for (let i = 0; i < NF; i++) {
+        const v = c[i], d = 1e-7 * Math.abs(v) + 1e-200, col = k * NF + i; c[i] = v + d;
+        for (const j of this.by[k]) {
+          const was = this.got[j], m = this.run(j, 1); for (const q of was.keys()) if (!m.has(q)) m.set(q, new Float64Array(NF)); // one that stops when tried
+          for (const [q, a] of m) { const b = was.get(q); for (let n = 0; n < NF; n++) { const dv = a[n] - (b ? b[n] : 0); if (dv) J[(q * NF + n) * N + col] -= h * dv / d / H[q * NF + n]; } }
+        }
+        c[i] = v;
+      }
+    }
+  }
+  step(h) {
+    const { order, N, c0, H, F } = this;
+    for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
+    // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
+    let n = 0, was = Infinity;
+    for (let e; n < 16 && (e = this.residual(h)) > 1; n++) {
+      if (h !== this.h || e > 0.03 * was) { this.jacobian(h); this.factor(); this.h = h; }
+      was = e; const dx = this.solve(); // but never below a thousandth of what something has: it closes in on nothing that way instead
+      for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]); }
+    }
+    if (n === 16) this.misses++;
+    for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
+    for (let j = 0; j < this.procs.length; j++) this.procs[j].record(this.got[j].get(this.at.get(this.procs[j].a || this.procs[j].pool)), h);
+    return F;
+  }
+  // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are
+  // folded in, S = D - Σ C A⁻¹B (C, how the core feels the leaf)
+  factor() {
+    const { J, N, nl, nc } = this, L = nl * NF, S = new Float64Array(nc * nc);
+    for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) S[a * nc + b] = J[(L + a) * N + L + b];
+    this.leaf = [];
+    for (let l = 0; l < nl; l++) {
+      const o = l * NF, A = new Float64Array(NF * NF), Y = new Float64Array(NF * nc), C = new Float64Array(nc * NF);
+      for (let r = 0; r < NF; r++) { for (let q = 0; q < NF; q++) A[r * NF + q] = J[(o + r) * N + o + q]; for (let b = 0; b < nc; b++) Y[r * nc + b] = J[(o + r) * N + L + b]; }
+      for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) C[a * NF + r] = J[(L + a) * N + o + r];
+      const piv = lu(A, NF); luSolve(A, piv, NF, Y, nc);
+      for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) { const Ca = C[a * NF + r]; if (Ca) for (let b = 0; b < nc; b++) S[a * nc + b] -= Ca * Y[r * nc + b]; }
+      this.leaf.push({ A, piv, Y, C });
+    }
+    this.S = S; this.Sp = lu(S, nc);
+  }
+  // Solve J dx = -F with them: each leaf on its own, then the core with what the leaves leave it, then the leaves again
+  solve() {
+    const { F, N, nl, nc } = this, L = nl * NF, g = new Float64Array(nc), dx = new Float64Array(N), ys = [];
+    for (let a = 0; a < nc; a++) g[a] = F[L + a];
+    this.leaf.forEach(({ A, piv, C }, l) => {
+      const y = F.slice(l * NF, l * NF + NF); luSolve(A, piv, NF, y, 1); ys.push(y);
+      for (let a = 0; a < nc; a++) { let s = 0; for (let r = 0; r < NF; r++) s += C[a * NF + r] * y[r]; g[a] -= s; }
+    });
+    for (let a = 0; a < nc; a++) g[a] = -g[a]; luSolve(this.S, this.Sp, nc, g, 1);
+    for (let a = 0; a < nc; a++) dx[L + a] = g[a];
+    this.leaf.forEach(({ Y }, l) => { const y = ys[l]; for (let r = 0; r < NF; r++) { let s = y[r]; for (let b = 0; b < nc; b++) s += Y[r * nc + b] * g[b]; dx[l * NF + r] = -s; } });
+    return dx;
+  }
+}
+// LU factors of the n by n matrix A, in place, with partial pivoting; and solving with them for the m columns of B, in place
+function lu(A, n) {
+  const piv = new Int32Array(n);
+  for (let k = 0; k < n; k++) {
+    let p = k, m = Math.abs(A[k * n + k]); for (let r = k + 1; r < n; r++) { const v = Math.abs(A[r * n + k]); if (v > m) { m = v; p = r; } }
+    piv[k] = p; if (p !== k) for (let q = 0; q < n; q++) { const t = A[k * n + q]; A[k * n + q] = A[p * n + q]; A[p * n + q] = t; }
+    const d = A[k * n + k]; if (!d) continue;
+    for (let r = k + 1; r < n; r++) { const f = (A[r * n + k] /= d); if (f) for (let q = k + 1; q < n; q++) A[r * n + q] -= f * A[k * n + q]; }
+  }
+  return piv;
+}
+function luSolve(A, piv, n, B, m) {
+  for (let k = 0; k < n; k++) { const p = piv[k]; if (p !== k) for (let q = 0; q < m; q++) { const t = B[k * m + q]; B[k * m + q] = B[p * m + q]; B[p * m + q] = t; } }
+  for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) { const f = A[r * n + k]; if (f) for (let q = 0; q < m; q++) B[r * m + q] -= f * B[k * m + q]; }
+  for (let k = n - 1; k >= 0; k--) { const d = A[k * n + k]; for (let q = 0; q < m; q++) { let v = B[k * m + q]; for (let r = k + 1; r < n; r++) v -= A[k * n + r] * B[r * m + q]; B[k * m + q] = d ? v / d : 0; } }
 }
 
 // A pool of many patches side by side, each with its own concentrations, as the window's water is, square by square (world.js):

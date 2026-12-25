@@ -27,7 +27,6 @@ import { makeWeb } from '../js/web.js';
 import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
-const NOW = Infinity; // webs grown by the latest rules
 const n = CHEM.length, ids = CHEM.map(c => c.id);
 const STRAY = 32; // 8 is slight, 16 noticeable, 32 loose but still in the family: 32 from white is a pastel
 const missing = CHEM.filter(c => !c.look);
@@ -48,12 +47,12 @@ const cells = [];
 // Wild species in every biome, in the water it had in the Archean, where games start, and in today's, each as the fittest of what it
 // could be: the one that would copy itself soonest there
 for (const b of BIOMES) for (const [then, c] of [['', b.c], ['/archean', b.start]]) for (let k = 0; k < 30; k++) {
-  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(c), food: b.food, rules: NOW }, worth = g => -appraise(g, at).t, s = newSpecies(Rng(b.id + then + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
+  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(c), food: b.food }, worth = g => -appraise(g, at).t, s = newSpecies(Rng(b.id + then + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
   for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + then + '/palette/' + k + '/' + g), at, 3, worth);
   cells.push(seen(s.g.items.map(it => it.p)));
 }
 for (const st of STARTS) for (let k = 0; k < 8; k++) {
-  const w = makeWeb('palette/' + k + st.id, st, NOW), rng = Rng('palette/pick/' + k + st.id), near = [];
+  const w = makeWeb('palette/' + k + st.id, st), rng = Rng('palette/pick/' + k + st.id), near = [];
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (Math.abs(q) + Math.abs(r) + Math.abs(q + r) <= 6) {
     const p = w.tile(q + ',' + r).part; if (p.type === 'enzyme' || p.type === 'micro') near.push(p);
   }

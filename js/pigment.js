@@ -3,7 +3,7 @@
 // through the eye's colour matching functions. Pigments mix subtractively, so a cell with two of them goes darker and duller, as a
 // purple bacterium full of carotenoids goes brown.
 import { clamp } from './util.js';
-import { RX, CHEM } from './chem.js';
+import { RX, CHEM, neutralAt } from './chem.js';
 import { rxOf, energyOf, ironOf } from './parts.js';
 import { CORE } from './biomes.js';
 
@@ -38,7 +38,7 @@ export const PIGMENTS = {
 const has = (l, id) => l.some(([i]) => CHEM[i].id === id);
 export const splitsWater = r => has(r.re, 'h2o') && has(r.pr, 'o2'); // re and pr count water; reL and prL leave it out
 export const pigmentOf = p => {
-  if (p.type !== 'enzyme' || p.source !== 'light' || energyOf(p) <= 0) return null;
+  if (p.type !== 'enzyme' || p.source !== 'light' || neutralAt(rxOf(p), p.T) || energyOf(p) <= 0) return null; // paid with light, as byLight in cell.js
   const r = rxOf(p);
   return splitsWater(r) ? 'oxygenic' : has(r.reL, 'h2s') ? 'purple' : has(r.reL, 'h2') ? 'green' : 'brown';
 };
@@ -71,8 +71,8 @@ const through = A => A.map(a => 10 ** -a);
 const dim = T => T.reduce((s, t) => s + (1 - t), 0) / T.length; // the share of white light taken out
 
 // How much pigment a cell holds, as what it catches in full sun, in the units of caught() in biomes.js: a unit catches what a unit of
-// rate of the oxygenic photosystem uses. A reaction centre (p.rc) holds its own small core, CORE of what it could use; its antennae are
-// parts of their own. A complex paid with light from older rules carries its antenna with it, and holds what it can use.
+// rate of the oxygenic photosystem uses. A reaction centre (centre in parts.js) holds its own small core, CORE of its rate; its antennae
+// are parts of their own.
 const OXY = RX['co2+h2o>glc+o2'], FULL = OXY.E / OXY.norm;
 const uses = p => p.rate * energyOf(p) / rxOf(p).norm / FULL;
 
@@ -114,14 +114,13 @@ const makes = (p, id) => p.type === 'enzyme' && has(rxOf(p).prL, id);
 const making = (g, id) => g.items.reduce((s, it) => s + (makes(it.p, id) ? it.p.rate : 0), 0);
 const memo = new WeakMap();
 export function tintOf(g, area) {
-  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || p.fe || makes(p, 'fe3')).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
+  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || ironOf(p) || makes(p, 'fe3')).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
   const m = memo.get(g); if (m && m.k === k) return m.v;
   const L = NM.map(() => 0); let all = 0;
   const hold = (S, n) => { all += n; for (let i = 0; i < L.length; i++) L[i] += n * S[i]; };
   for (const p of ps) {
     const q = pigmentOf(p); if (!q) continue;
-    if (p.rc) hold(SPECTRA[q].core, CORE * p.rate);
-    else { const u = uses(p); hold(SPECTRA[q].core, CORE * u); hold(SPECTRA[q].antenna, (1 - CORE) * u); }
+    hold(SPECTRA[q].core, CORE * p.rate); // every complex paid with light is a bare reaction centre: its own core, as share() in cell.js
   }
   const ants = ps.filter(p => p.type === 'antenna');
   if (ants.length) { const w = served(ps), n = ants.reduce((s, p) => s + p.ant, 0); for (const q in w) hold(SPECTRA[q].antenna, n * w[q]); }

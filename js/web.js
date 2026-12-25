@@ -10,8 +10,7 @@ export const hexDist = (q, r) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) /
 export const kid = (q, r) => q + ',' + r;
 const SPOTS = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]]; // where the starting organism's own complexes go
 const PATCH = 4.4; // how far apart patches of one kind are
-const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08 }, KINDS = Object.keys(SHARE);
-const LIT = { ...SHARE, antenna: 0.07 }, LIT_KINDS = Object.keys(LIT); // from rules 18, when complexes paid with light need pigment antennae
+const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08, antenna: 0.07 }, KINDS = Object.keys(SHARE);
 const HEAT = 15, ACID = 1.6; // °C and pH that matter about equally to a complex: one unit of difference between waters
 const KEEP = 0.85, STEP = 0.17; // how much of its neighbours' direction the drift keeps, and the size of its random steps, in those units
 const LIMIT = f => [Math.min(...BIOMES.map(f)), Math.max(...BIOMES.map(f))], [T0, T1] = LIMIT(b => b.T), [P0, P1] = LIMIT(b => b.pH);
@@ -25,11 +24,8 @@ function livable(x, y) {
 const phagoOdds = ring => Math.min(0.1, 0.002 * Math.max(0, ring - 3) ** 2);
 
 class Web {
-  constructor(seed, start, rules) {
-    this.endless = true; this.seed = seed; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
-    this.hot = rules < 10; // grown when heat drove complexes (rules 9), and so grown the same way still
-    this.rules = rules; // its complexes are drawn from the reactions these rules allowed
-    [this.share, this.kinds] = rules >= 18 ? [LIT, LIT_KINDS] : [SHARE, KINDS];
+  constructor(seed, start) {
+    this.seed = seed; this.memo = new Map(); this.patches = new Map(); this.done = false; // done: phagocytosis has been unlocked, so no more of it turns up
     this.steps = new Map([['0,0', { x: start.parts[0].T / HEAT, y: start.parts[0].pH / ACID, vx: 0, vy: 0 }]]);
     this.unlocked = {}; start.parts.forEach((p, i) => { const [q, r] = SPOTS[i], id = kid(q, r); this.memo.set(id, { q, r, ring: hexDist(q, r), part: { ...p, id } }); this.unlocked[id] = 1; });
   }
@@ -43,7 +39,7 @@ class Web {
     const x = Math.sqrt(3) * (q + r / 2) / PATCH, y = 1.5 * r / PATCH; let best = null, bd = 1e9;
     for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) {
       const k = kid(i, j); let p = this.patches.get(k);
-      if (!p) { const g = Rng(hashStr(this.seed + '/patch/' + k)); p = { x: i + 0.1 + g() * 0.8, y: j + 0.1 + g() * 0.8, g, type: g.weighted(this.kinds, t => this.share[t]) }; this.patches.set(k, p); }
+      if (!p) { const g = Rng(hashStr(this.seed + '/patch/' + k)); p = { x: i + 0.1 + g() * 0.8, y: j + 0.1 + g() * 0.8, g, type: g.weighted(KINDS, t => SHARE[t]) }; this.patches.set(k, p); }
       const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; }
     }
     if (!best.lead) { const r = Math.round(best.y * PATCH / 1.5), q = Math.round(best.x * PATCH / Math.sqrt(3) - r / 2); best.lead = makePart(best.type, this.climate(q, r), best.g); }
@@ -56,11 +52,11 @@ class Web {
     const x = mean('x'), y = mean('y'), [X, Y] = livable(x + mean('vx') * KEEP + g.norm() * STEP, y + mean('vy') * KEEP + g.norm() * STEP); s = { x: X, y: Y, vx: X - x, vy: Y - y };
     this.steps.set(id, s); return s;
   }
-  climate(q, r) { const s = this.step(q, r), T = s.x * HEAT, pH = s.y * ACID; return { ring: hexDist(q, r), T, pH, water: waters(T, pH), hot: this.hot, rules: this.rules }; }
+  climate(q, r) { const s = this.step(q, r), T = s.x * HEAT, pH = s.y * ACID; return { ring: hexDist(q, r), T, pH, water: waters(T, pH) }; }
   tile(id) {
     let t = this.memo.get(id);
     if (!t) {
-      const [q, r] = id.split(',').map(Number), ring = hexDist(q, r), g = Rng(hashStr(this.seed + '/' + id)), o = this.climate(q, r), p = this.patch(q, r), type = g() < 0.2 ? g.weighted(this.kinds, t => this.share[t]) : p.type;
+      const [q, r] = id.split(',').map(Number), ring = hexDist(q, r), g = Rng(hashStr(this.seed + '/' + id)), o = this.climate(q, r), p = this.patch(q, r), type = g() < 0.2 ? g.weighted(KINDS, t => SHARE[t]) : p.type;
       if (type === p.type) { o.kin = p.lead; if (type === 'enzyme') o.near = [RX[p.lead.rx]]; }
       t = { q, r, ring, part: { ...makePart(type, o, g), id } };
       if (g() < phagoOdds(ring)) t.goal = { id, type: 'phago', name: 'Phagocytosis', size: 4, seed: 1, T: Math.round(o.T), Tw: 20, pH: 7, pHw: 2, cx: 8 };
@@ -70,35 +66,33 @@ class Web {
   }
 }
 
-// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes.
-// There to find in the water the game starts with: the Archean's (rules 18 on), unless the lineage begins after the planet changed.
-// Webs chosen before that looked in today's water, and still do. Tiles judge their complexes in today's water either way, so that
-// what oxygen is good for is there to unlock once the planet has some.
-function usable(start, hot, rules) {
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, rules >= 18 && start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
-  return p => grown(p, home, hot) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
+// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes: there to
+// find in the water the game starts with, the Archean's, unless the lineage begins after the planet changed
+function usable(start) {
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  return p => grown(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
-export function makeWeb(seedStr, start, rules) {
+export function makeWeb(seedStr, start) {
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
-  const past = rules < 2, old = rules < 3, near = [], fits = old ? () => true : usable(start, rules < 10, rules), pays = r => r.atp / (past ? r.past : r).norm; let best = null, bestScore = -1;
+  const near = [], fits = usable(start), pays = r => r.atp / r.norm; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
-  const well = old ? 2.5 : Math.min(2.5, Math.max(...start.parts.filter(p => p.type === 'enzyme').map(p => pays(rxOf(p)))) - 1e-9); // ATP that counts as a living: where there is little to be had, as much as the cell starts with
+  const well = Math.min(2.5, Math.max(...start.parts.filter(p => p.type === 'enzyme').map(p => pays(rxOf(p)))) - 1e-9); // ATP that counts as a living: where there is little to be had, as much as the cell starts with
   for (let i = 0; i < 60; i++) {
-    const seed = hashStr(seedStr + '/' + i), w = old ? tryWeb(seed, start, past) : new Web(seed, start, rules);
+    const seed = hashStr(seedStr + '/' + i), w = new Web(seed, start);
     const close = near.filter(id => !w.unlocked[id]).map(id => w.tile(id).part).filter(fits);
     const n = t => close.filter(p => p.type === t).length;
     const power = close.filter(p => p.type === 'enzyme' && pays(rxOf(p)) > well).length;
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;
-    if (!old) s += w.variety(10);
+    s += w.variety(10);
     if (s > bestScore) { best = w; bestScore = s; }
-    if (s >= (old ? 6.99 : 7.99)) break;
+    if (s >= 7.99) break;
   }
   return best;
 }
 
-export const neighbours = (web, id) => { const [q, r] = id.split(',').map(Number); return DIRS.map(d => web.tile(kid(q + d[0], r + d[1]))).filter(Boolean); };
+export const neighbours = (web, id) => { const [q, r] = id.split(',').map(Number); return DIRS.map(d => web.tile(kid(q + d[0], r + d[1]))); };
 export const openNeighbours = (web, id) => { const [q, r] = id.split(',').map(Number); return DIRS.filter(d => web.unlocked[kid(q + d[0], r + d[1])]).length; };
 
 // Costs climb with distance and with every neighbour already unlocked, so reaching out beats filling in.
@@ -107,47 +101,4 @@ export function unlockCost(web, id) {
   if (!n || web.unlocked[id]) return Infinity;
   const base = t.part.type === 'phago' ? 240 : 28 + t.ring * 9;
   return Math.round(base * (1 + 0.35 * (n - 1)));
-}
-
-// ---- The finite webs of older saves (rules 1 and 2), with phagocytosis in one place 7 rings out ----
-const WEB_R = 8;
-const EXT = { movement: 1, secretion: 1, attachment: 1 };
-const BASE = { enzyme: 1, movement: 0.3, secretion: 0.34, attachment: 0.28, micro: 0.36, plasmid: 0.2 };
-
-function rollType(rng, near) {
-  return rng.weighted(Object.keys(BASE), t => {
-    let w = BASE[t];
-    for (const n of near) { if (n === t) w += 3; else if (EXT[n] && EXT[t]) w += 0.85; }
-    return w;
-  });
-}
-
-function tryWeb(seed, start, past) {
-  const rng = Rng(seed), tiles = {};
-  const put = (q, r, part) => { tiles[kid(q, r)] = { q, r, ring: hexDist(q, r), part }; };
-  // The starting organism's own complexes are the heart of the web.
-  const spots = SPOTS;
-  start.parts.forEach((p, i) => put(spots[i][0], spots[i][1], { ...p, id: kid(...spots[i]) }));
-  const ga = rng.int(0, 5), gs = rng.int(1, 6), D = DIRS[ga], D2 = DIRS[(ga + 2) % 6];
-  const goal = [D[0] * 7 + D2[0] * gs, D[1] * 7 + D2[1] * gs];
-  const order = [];
-  for (let q = -WEB_R; q <= WEB_R; q++) for (let r = -WEB_R; r <= WEB_R; r++) if (hexDist(q, r) <= WEB_R) order.push([q, r, hexDist(q, r) + rng() * 0.9]);
-  order.sort((a, b) => a[2] - b[2]);
-  for (const [q, r] of order) {
-    const k = kid(q, r);
-    if (tiles[k]) continue;
-    const ring = hexDist(q, r);
-    const near = DIRS.map(d => tiles[kid(q + d[0], r + d[1])]).filter(t => t && t.part.type !== 'phago');
-    const avg = f => (near.length ? near.reduce((s, t) => s + f(t.part), 0) / near.length : f(start.parts[0]));
-    if (q === goal[0] && r === goal[1]) {
-      put(q, r, { id: k, type: 'phago', name: 'Phagocytosis', size: 4, seed: 1, T: Math.round(avg(p => p.T)), Tw: 20, pH: 7, pHw: 2, cx: 8 });
-      continue;
-    }
-    const type = rollType(rng, near.map(t => t.part.type));
-    const same = near.filter(t => t.part.type === type).map(t => t.part);
-    const o = { past, hot: true, rules: 2, ring, T: avg(p => p.T) + rng.norm() * 6.5, pH: avg(p => p.pH) + rng.norm() * 0.55, kin: same[0] };
-    if (type === 'enzyme') o.near = same.map(p => RX[p.rx]);
-    put(q, r, { ...makePart(type, o, rng), id: k });
-  }
-  return { tiles, tile: id => tiles[id], goal: kid(...goal), seed, unlocked: Object.fromEntries(start.parts.map((_, i) => [kid(...spots[i]), 1])) };
 }

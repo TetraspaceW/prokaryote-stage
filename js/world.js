@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, NUC, BUILD, laid, unlaid, rim } from './cell.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
@@ -195,14 +195,13 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  // rules: the game's, which decide what wild species' complexes are like
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c), rules: this.rules }; }
+  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c) }; }
   // What to expect of a place that may be out of sight: its water as life and rock have left it, with the food in its clumps
   expect(x, y) { const at = this.climate(x, y); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))), rules: this.rules };
+    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {
@@ -266,7 +265,7 @@ export class World {
   }
   // Water of these make-ups, as saved
   restore(chem) {
-    for (const k in chem) if (k in BIOME) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
+    for (const k in chem) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is
@@ -316,7 +315,7 @@ export class World {
   // The window's first life, and the clumps its biomes' dead have left, once what they do is known (Planet.work, flux)
   populate(ring) {
     this.ring = ring; this.peopled = true; this.people(); this.settle();
-    const P = this.planet; P.work(1e9); for (const k in this.share) P.flux(k, P.f[k]); this.furnish(this.window(), false);
+    const P = this.planet; P.work(1e9); for (const k in this.share) P.lives[k].record(); this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
@@ -389,7 +388,7 @@ export class World {
     const there = this.land.regionAt(x, y).b.id, k = this.life.has(there) && there in this.share ? there : sp.home.k, l = this.life.get(k);
     const d = branch(sp, this.rng, at, this.ring, { k, x, y }, this.species.map(s => s.name), this.worth(l, at, sp));
     for (const c of half) c.sp = d;
-    const part = half.length / own.length; d.pop = sp.pop * part; sp.pop -= d.pop; l.list.push(d); return d;
+    this.planet.part(sp, d, half.length / own.length); l.list.push(d); return d;
   }
 
   // The player's kind lives where the player divides. Moved into another biome, it leaves those back home to go their own way, as a
@@ -397,9 +396,10 @@ export class World {
   // the relatives around the player, for as much of the window as that biome is.
   rehome(sp, k) {
     const old = sp.home, l = this.life.get(old.k), at = this.expect(old.x, old.y), p = this.player, of = b => c => c.sp === sp && this.land.regionAt(c.x, c.y).b.id === b;
-    const d = branch(sp, this.rng, at, this.ring, old, this.species.map(s => s.name), this.worth(l, at, sp)); d.pop = sp.pop; l.list.push(d);
+    const d = branch(sp, this.rng, at, this.ring, old, this.species.map(s => s.name), this.worth(l, at, sp)); this.planet.part(sp, d, 1); l.list.push(d);
     for (const c of this.cells.filter(of(old.k))) c.sp = d;
     sp.home = { x: p.x, y: p.y, T: this.T(p.x, p.y), pH: this.pH(p.x, p.y), k }; sp.pop = Math.max(KIN_FEW, (1 + this.cells.filter(of(k)).length) / this.presence(sp));
+    sp.mass = null; if (sp.ex) this.planet.found(sp); // its relatives here, as any species found there
     this.gather(); return d;
   }
 
@@ -411,7 +411,7 @@ export class World {
     countViruses(this);
     for (const k in this.share) {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
-      const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); first.push(...gone.map(s => item(s, 'went extinct')));
+      const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); for (const s of gone) this.planet.lose(s); first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = mutate(s, r, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
       if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); came.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
@@ -466,10 +466,7 @@ export class World {
     // genome as nucleotides; the other half of its protein and sugar is left in flakes
     const body = release(this, c);
     for (const b of BUILD) this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, (c[b.g] + body[b.k] * (1 - flaked(b.i))) / b.per);
-    if (c.sp.ph.cost.fe) { // its iron, as it took it in: rust it laid down comes back as rust
-      const fe = c.sp.ph.cost.fe * (1 + c.grow), r = c.st[IX.fe2] + c.st[IX.fe3] > 0 ? c.st[IX.fe3] / (c.st[IX.fe2] + c.st[IX.fe3]) : 0;
-      this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, fe * (1 - r)); this.pour({ i: IX.fe3, x: c.x, y: c.y, r: 3.5 }, fe * r);
-    }
+    if (c.sp.ph.cost.fe) { const [fe2, fe3] = ironIn(c); this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, fe2); this.pour({ i: IX.fe3, x: c.x, y: c.y, r: 3.5 }, fe3); } // its iron (cell.js)
     Object.entries(FLAKE).forEach(([k, i], n) => this.spawnFlake(c.x + n, c.y + 0.6 * n, k, body[CHEM[i].id] * FLAKED));
     this.say('lyse', c.x, c.y, { col: bodyColor(c.sp.g, c.sp.ph.sh), r: c.sp.ph.L });
   }
@@ -567,7 +564,7 @@ export class World {
     const T = w.T(c.x, c.y), pH = w.pH(c.x, c.y);
     let v = 2.6 * comfort(ph, T, pH);
     for (const i of ph.use) { const q = w.conc(i, c.x, c.y), hungry = 1 - c.st[i] / ph.caps[i]; v += 1.5 * hungry * q / (q + 0.18); } // whatever it takes in, by how short of it it is
-    if (ph.enz.some(e => e.p.source === 'light')) v += 1.6 * w.light(c.x, c.y);
+    if (ph.enz.some(e => byLight(e.p))) v += 1.6 * w.light(c.x, c.y);
     c.mem = c.mem === undefined ? v : c.mem + (v - c.mem) * (1 - Math.exp(-dt / 1.4));
     const better = v - c.mem;
     // Motors run on spare energy, as real ones slow when the cell's charge runs down: not at all at the store that
@@ -647,7 +644,7 @@ export class World {
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
     for (let i = 0; i < NF; i++) { c.st[i] *= 0.5; d.st[i] = c.st[i]; }
     c.atp *= 0.5; d.atp = c.atp; d.hp = c.hp; unlaid(c);
-    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] = (q[k] || 0) * 0.5; d.load = { ...q }; }
+    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] *= 0.5; d.load = { ...q }; }
     this.say('split', c.x, c.y);
     return d;
   }

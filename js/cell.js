@@ -1,8 +1,8 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, LIPOGENESIS } from './chem.js';
-import { wallOf, TYPES, rxOf, energyOf, ironOf } from './parts.js';
-import { sunlit, heated, lit, caught, CORE } from './biomes.js';
+import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, LIPOGENESIS, neutralAt } from './chem.js';
+import { wallOf, TYPES, rxOf, energyOf, ironOf, centre } from './parts.js';
+import { sunlit, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
@@ -18,7 +18,7 @@ export const BUILD = [
 ];
 export const laid = c => c.gAA + c.gGlc + c.gFa + c.gNuc; // how much of its next body a cell has copied
 export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = c.grow = 0; };
-// Iron, from rules 18, for the complexes that need it (ironOf, parts.js), which a cell takes in as ferrous iron, or more slowly from
+// Iron, for the complexes that need it (ironOf, parts.js), which a cell takes in as ferrous iron, or more slowly from
 // rust. So iron is plentiful while the sea is full of it, and scarce in water that oxygen has rusted, as it is in the open ocean today.
 export const FE2 = IX.fe2, FE3 = IX.fe3;
 // Rust is solid: a cell takes in only what its surface can dissolve, this share of what it would of a dissolved compound, unless a
@@ -30,20 +30,21 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
 export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
-// so water never holds those back. Complexes that were heat-driven, in older saves, pay with ATP now.
-export const byLight = p => p.source === 'light';
+// so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
+// cannot pay a complex less than it needs to bank.
+export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
-// Reaction centres (complexes paid with light from rules 18, p.rc) share what the cell's pigment catches: their own small cores and its
+// Reaction centres (complexes paid with light, centre in parts.js) share what the cell's pigment catches: their own small cores and its
 // antennae. Each gets the same share of what it could use, so none runs faster than its own rate. In water at (its T and pH; without
 // it, as each complex likes best), cold slows reaction centres and so cuts what they can use (fit), but catching light is not chemistry:
-// only heat and pH, unfolding the pigment's proteins, cut what it catches (intact). Complexes paid with light from before carry
-// antennae of their own, and draw on the water alone (lit). extra: a reaction centre not in the cell, shared out as though one were added.
+// only heat and pH, unfolding the pigment's proteins, cut what it catches (intact). extra: a reaction centre not in the cell, shared out
+// as though one were added.
 export const share = (ph, light, at, extra) => {
   const like = p => (at ? fit(p, at.T, at.pH) : 1), whole = p => (at ? intact(p, at.T, at.pH) : 1);
   let need = 0, ant = 0;
   const add = (p, rate, E, norm) => { need += rate * like(p) * E / norm; ant += CORE * rate * whole(p); };
-  for (const e of ph.enz) if (e.p.rc && e.E > 0 && byLight(e.p)) add(e.p, e.rate, e.E, e.rx.norm);
-  if (extra && extra.rc && !ph.enz.some(e => e.p === extra)) add(extra, extra.rate * ph.boost, energyOf(extra), rxOf(extra).norm);
+  for (const e of ph.enz) if (e.E > 0 && byLight(e.p)) add(e.p, e.rate, e.E, e.rx.norm);
+  if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) add(extra, extra.rate * ph.boost, energyOf(extra), rxOf(extra).norm);
   for (const a of ph.ants) ant += a.ant * whole(a.p);
   return need > 0 ? clamp(caught(light, ant) / need) : 1;
 };
@@ -51,7 +52,6 @@ export const share = (ph, light, at, extra) => {
 // ph: the cell, whose pigment a reaction centre shares, in water at as for share; without it, a reaction centre has only its own core.
 export const drive = (p, light, ph, at) => {
   if (!byLight(p)) return 1;
-  if (!p.rc) return lit(rxOf(p), light, energyOf(p));
   return ph ? share(ph, light, at, p) : lit(rxOf(p), light, energyOf(p)) * CORE;
 };
 export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
@@ -60,11 +60,10 @@ export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, 
 // How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
 // dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
 export const pigmented = (p, at) => Math.min(fit(p, at.T, at.pH), sunlit(at.light) * intact(p, at.T, at.pH));
-// The same, as webs judge it while they grow, by each reaction's energy at 25 °C, so that they grow as they always have.
-// hot: as when heat drove complexes and light was not yet a budget, which webs grown then (rules up to 9) go by.
-export const grown = (p, at, hot) => {
+// The same, as webs judge it while they grow, by each reaction's energy at 25 °C
+export const grown = (p, at) => {
   const r = rxOf(p), d = p.type === 'enzyme' && r.E > 0;
-  return fit(p, at.T, at.pH) * (!d ? 1 : hot ? (p.source === 'heat' ? heated(at.T) : sunlit(at.light)) : byLight(p) ? lit(r, at.light) : 1);
+  return fit(p, at.T, at.pH) * (!d ? 1 : byLight(p) ? lit(r, at.light) : 1);
 };
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
@@ -96,7 +95,7 @@ export const NUC_A = 0.2; // um2, one nucleoid as drawn
 export const CYTO = 0.03; // um2
 
 export function shape(g, grow = 0) {
-  const nuc = nucleoidMin(g), k = 1 + (g.extra || 0) / 4; // k: all the copies, over those the cell needs
+  const nuc = nucleoidMin(g), k = 1 + g.extra / 4; // k: all the copies, over those the cell needs
   let Ai = 0, need = 0;
   for (const it of g.items) { Ai += CYTO * it.p.size; if (onRim(it.p)) need += widthOf(it.p); else { const r = radiusOf(it.p); Ai += Math.PI * r * r; } }
   const r = clamp(0.33 + 0.24 * Math.sqrt(NUC_A + Ai), 0.46, 1.15); // wide enough for a nucleoid beside what else is inside
@@ -184,7 +183,7 @@ export function express(g) {
   const sh = shape(g), { r, l } = sh;
   const V = Math.PI * r * r * l + 4 / 3 * Math.PI * r ** 3, SA = TAU * r * l + 4 * Math.PI * r * r;
   const cap = 12 + 9 * V;
-  const spare = (g.extra || 0) / 4;
+  const spare = g.extra / 4;
   const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
@@ -219,8 +218,8 @@ export function express(g) {
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
-  // In units of body (BUILD): the membrane is fatty acids and the genome nucleotides, each as much body as the glucose and amino acids
-  // they were built from before; fe is iron, laid down along with the rest
+  // In units of body (BUILD): the membrane is fatty acids and the genome nucleotides, each laying down as much body as chem.js says;
+  // fe is iron, laid down along with the rest
   ph.cost = { aa: aa + wallQ * w.aa + 2, glc: wallQ * w.glc + size * 0.35, fa: 0.5 * SA, nuc: 0.35 * ph.dna, fe };
   ph.cost.all = ph.cost.aa + ph.cost.glc + ph.cost.fa + ph.cost.nuc;
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
@@ -318,8 +317,8 @@ export const GROWS = 0.3;
 export const LIPO_T = 45;
 const FA_MADE = LIPOGENESIS.prL.find(x => x[0] === FA)[1]; // fatty acids for each time the reaction runs
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
-// they spend only what is left once the cell has grown. They used to stop at a quarter, below it, and held the store where the cell
-// could not grow, making building blocks it had no energy to build with.
+// they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
+// building blocks it has no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !byLight(e.p);
 // What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
@@ -365,7 +364,7 @@ export function live(c, env, dt, o = {}) {
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   const pool = share(ph, env.light, env);
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : e.p.rc ? pool : lit(rx, env.light, e.E);
+    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : pool;
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
@@ -454,15 +453,29 @@ export function forecast(g, at) {
 
 // What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its life: it grows,
 // copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
-// does nothing to it. This is how a biome's life changes its water out of sight (planet.js). It counts one whole life, from one division
-// to the next, so that the cell begins and ends with the stores a daughter is born with, and lives on nothing it was not given; or, if it
-// copies itself too slowly for that, 40 s of its life, once it has settled in. rate: how often it copies itself, each second. dead: what as
-// many dying as are born give back, each second: all that went into the bodies it laid down, the stores it gave its daughters, and what it
-// stored beside, so that with what it takes and gives off, nothing comes or goes but by its chemistry.
+// does nothing to it, and died says how many seconds it lasted. This is how a biome's life changes its water out of sight (planet.js).
+// It counts one whole life, from one division to the next, or, if it copies itself too slowly for that, 40 s of its life, once it has
+// settled in; and gives what it saw as it would go on for good, every copy one more cell like the first, so that with what it takes and
+// gives off, nothing comes or goes but by its chemistry. rate: how often it copies itself, each second. body: what one of its cells comes
+// apart into, as it is born (or as it died). upkeep: what keeping going costs it, in copies of itself each second: a cell short of food
+// pays its upkeep first (Pirt 1965).
+// What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
+// membrane as fatty acids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
+export function contents(c) {
+  const o = Float64Array.from(c.st), cost = c.sp.ph.cost, [fe2, fe3] = ironIn(c);
+  for (const b of BUILD) o[b.i] += (c[b.g] + cost[b.k]) / b.per;
+  o[FE2] += fe2; o[FE3] += fe3;
+  return o;
+}
+// A dead cell's iron, ferrous and rust: rust it laid down comes back as rust
+export function ironIn(c) {
+  const fe = (c.sp.ph.cost.fe || 0) * (1 + c.grow), s = c.st[FE2] + c.st[FE3], r = s > 0 ? c.st[FE3] / s : 0;
+  return [fe * (1 - r), fe * r];
+}
 export function exchange(g, at) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  let copies = 0, g0 = 0, st0 = null, t0 = 0, end = 120, whole = false; const dead = new Float64Array(NF); // what went into its bodies and its daughters' stores, and what it held as the count began
-  const count = t => { env.count = true; t0 = t; g0 = c.grow; st0 = Float64Array.from(c.st); };
+  let copies = 0, g0 = 0, st0 = null, t0 = 0, end = 120, whole = false, born = null; const dead = new Float64Array(NF); // what went into its bodies and its daughters' stores, and what it held as the count began
+  const count = t => { env.count = true; t0 = t; g0 = c.grow; st0 = Float64Array.from(c.st); born = contents(c); };
   for (let t = 0; t < end; t += dt) {
     if (c.grow >= 1) { // divides
       for (let i = 0; i < NF; i++) { if (env.count) dead[i] += c.st[i] * 0.5; c.st[i] *= 0.5; } c.atp *= 0.5; unlaid(c);
@@ -470,8 +483,11 @@ export function exchange(g, at) {
     }
     if (!env.count && t >= 30) { count(t); end = t + 40; }
     live(c, env, dt, { work, lay: env.count ? dead : null }); env.settle();
-    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF) });
+    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF), died: t + dt, body: contents(c) }); // and how long it lasted
   }
-  const span = end - t0; for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
-  return Object.assign(env.gave.map(a => a / span), { rate: (copies + c.grow - g0) / span, dead });
+  // As it would go on for good: each copy one more cell like the first, so what its stores gained or lost while it was watched came from
+  // the water or went back to it instead
+  const span = end - t0, rate = (copies + c.grow - g0) / span;
+  for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
+  return Object.assign(env.gave.map((a, i) => a / span - (rate * born[i] - dead[i])), { rate, body: born, upkeep: (ph.keepUp + work) / (COPY_ATP * ph.cost.all) });
 }

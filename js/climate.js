@@ -11,8 +11,9 @@
 //   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws. The CO2 is the air's
 //   (planet.js), where volcanoes and weathering move it as transfers (bulk.js), at the rates worked out here, and life's breathing
 //   moves it too; the sea's carbonate takes up most of any change (store).
-// Geology keeps its own clock (GEO): a second of play is a quarter of a million years, so that a game starting in the late
-// Archean reaches the Great Oxygenation about when Earth did, 2.4 billion years ago.
+// Geology keeps its own clock (GEO): a second of play is a million years. The first cells to keep their genes in DNA begin near the
+// last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago (Moody et al. 2024), half an hour
+// of play before the Great Oxygenation, 2.43 billion years ago; lineages from later begin later.
 // The game starts each era at 10 °C, with ice on the polar seas, which its sea-ice biome (biomes.js) stands for, as the glacial
 // deposits of 2.9 billion years ago (the Pongola glaciation) show the Archean could have; and with the CO2 the faint Sun needs for that;
 // what changes after that is what each biome feels (at).
@@ -20,7 +21,7 @@ import { clamp } from './util.js';
 import { BIOMES } from './biomes.js';
 import { HOLDS } from './chem.js';
 
-export const GEO = { myr: 0.25, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
+export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
 export const luminosity = ago => 1 / (1 + 0.4 * ago / 4570); // the Sun's brightness, of today's (Gough 1981)
 const S0 = 1361, START = 283.15; // sunlight today, W m-2; how warm each era starts out, K
 
@@ -111,7 +112,7 @@ const FEEL = {
   spring: { lat: 30, T: 0.4, pH: 0.3, sky: 1 }, acid: { lat: 30, T: 0.5, pH: 0, sky: 1 }, soda: { lat: 25, T: 1, pH: 0.5, sky: 1 },
 };
 // What methane there is at each era's start without life: about 10 ppm from impacts and rock before oxygen (Kasting 2005), 1 ppm after
-export const BACKGROUND = { archean: 1e-5, oxic: 1e-6 };
+export const BACKGROUND = { hadean: 1e-5, archean: 1e-5, oxic: 1e-6 };
 
 // Each era's starting climate: the CO2 that warms the Sun of then to 10 °C, worked out once
 const REFS = {};
@@ -154,6 +155,5 @@ export class Climate {
     }
   }
   save() { return { era: this.era, t0: Math.round(this.t0), T: Array.from(this.T, v => +v.toFixed(2)) }; }
-  // Returns the CO2 the save kept, if it is from when the climate kept its own (the air has it now)
-  load(d) { this.reset(d.era || 'archean', d.t0 || 0); if (d.T && d.T.length === N) this.T.set(d.T); if (d.p) this.p = d.p; this.feel(); return d.p; }
+  load(d) { this.reset(d.era, d.t0); this.T.set(d.T); this.feel(); }
 }
