@@ -2,14 +2,14 @@
 import { World, biota } from './world.js';
 import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, startFor } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
-import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX } from './cell.js';
+import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
 import { dress, setNextId } from './species.js';
 import { IX } from './chem.js';
 import { BIOME, REGION } from './biomes.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
-export const RULES = 17; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before webs were chosen to suit the Archean water a game starts with and then heeded only heat, pH and light. 16 from before complexes paid with light were bare reaction centres, needing pigment antennae, and before iron. 3 to 8 were only tried out on the way to 9
+export const RULES = 18; // which rules a web was grown by: 1 is from before hydrogen was a resource, 2 from before the web was endless, 9 from when heat drove complexes, 10 from before reactions had to be one complex's job, 11 from before radicals counted, 12 from before ATP could keep them away, 13 from before fatty acids, 14 from before light and ATP were as likely as each other to pay for an uphill complex, wherever it likes to be, 15 from before lactate, 16 from before phosphate, 17 from before webs were chosen to suit the Archean water a game starts with and then heeded only heat, pH and light, complexes paid with light were bare reaction centres needing pigment antennae, and iron. 3 to 8 were only tried out on the way to 9
 const DNA = 2; // what g.extra counts: 1 was spare genome units, 2 is spare copies
 const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 had regions closer together
 const SPACED = { 2: 1000 }; // um between regions, on maps since gone
@@ -50,7 +50,7 @@ export class Game {
     const w = this.world, [x, y] = this.settle(at), c = newCell(this.sp, x, y);
     w.player = c; c.dir = c.want = 0; c.thrust = 0;
     if (fresh) { // something to eat within sight
-      w.pour({ i: GLC, x: x + 9, y: y - 3, r: 6 }, 90); w.pour({ i: AA, x: x - 6, y: y + 6, r: 6 }, 90);
+      w.pour({ i: GLC, x: x + 9, y: y - 3, r: 6 }, 90); w.pour({ i: AA, x: x - 6, y: y + 6, r: 6 }, 90); w.pour({ i: NUC, x: x + 3, y: y + 9, r: 5 }, 20);
       for (const o of w.cells) if (Math.hypot(o.x - x, o.y - y) < 12) { const p = w.spotFor(o.sp, true); if (p) { o.x = p[0]; o.y = p[1]; } }
       if (c.sp.ph.M[IX.no3]) c.st[IX.no3] = c.sp.ph.caps[IX.no3] * 0.8;
       for (let k = 0; k < 2; k++) { const q = newCell(this.sp, x - 4 + k * 9, y - 4 + k * 7); w.cells.push(q); }
@@ -88,8 +88,8 @@ export class Game {
   closeEditor() {
     this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
-    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); p.gAA = p.gGlc = p.grow = 0; p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
-    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); c.gAA = Math.min(c.gAA, ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, ph.cost.glc * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
+    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); unlaid(p); p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
+    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
     for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
   }
 
@@ -134,14 +134,14 @@ export class Game {
     return {
       v: 1, rules: this.rules, map: MAP, dna: DNA, seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
-      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
+      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(),
       chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
     };
   }
   static load(d) {
-    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== 16 && d.rules !== RULES)) return null;
+    if (!d || d.v !== 1 || (d.rules > 2 && d.rules !== 9 && d.rules !== 10 && d.rules !== 11 && d.rules !== 12 && d.rules !== 13 && d.rules !== 14 && d.rules !== 15 && d.rules !== 16 && d.rules !== 17 && d.rules !== RULES)) return null;
     const G = g => ({ wall: g.w, extra: d.dna === DNA ? g.e || 0 : Math.min(SPARE_MAX, Math.round((g.e || 0) / 10)), items: g.i }); // spare DNA used to be counted in genome units
     const was = d.map === MAP ? REGION : SPACED[d.map], old = !was, k = old ? 1 : REGION / was, at = !old && d.p ? [d.p.x * k, d.p.y * k] : null; // a lineage from the old pool keeps its genome and wakes up where its kind lives
     const home = h => ({ ...h, x: h.x * k, y: h.y * k }); // on a map whose regions have moved apart, the same spot in the same region
@@ -159,7 +159,12 @@ export class Game {
     if (d.chem) w.restore(d.chem);
     w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten || 0;
     const c = m.spawn(at || m.startSpot(), true);
-    if (d.p) { if (at && k === 1) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.gAA = d.p.gAA; c.gGlc = d.p.gGlc; c.load = d.p.load || null; }
+    if (d.p) {
+      if (at && k === 1) [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load || null;
+      if (d.p.gFa !== undefined) for (const b of BUILD) c[b.g] = d.p[b.g];
+      else { const f = Math.min(1, (d.p.gAA + d.p.gGlc) / c.sp.ph.cost.all); for (const b of BUILD) c[b.g] = c.sp.ph.cost[b.k] * f; } // from before the membrane and genome had blocks of their own: every part as far along as the whole was
+      c.grow = laid(c) / c.sp.ph.cost.all;
+    }
     m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;
     return m;
   }

@@ -47,9 +47,9 @@ const EARLY = PAST_REACTIONS.filter(r => !r.late);
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
 // How far a reaction could go in the biomes with water like this: by their light (or, as webs grown when heat drove complexes judged it, hot),
-// and for webs grown before rules 16 by what their water holds too. From rules 16 a web heeds only heat, pH and light once it is chosen,
+// and for webs grown before rules 18 by what their water holds too. From rules 18 a web heeds only heat, pH and light once it is chosen,
 // as compounds change over a game (planet.js): what its start can find is checked once, when the web is chosen (usable, web.js).
-const runs = (r, b, hot, rules) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); if (rules < 16) for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+const runs = (r, b, hot, rules) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); if (rules < 18) for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -96,13 +96,13 @@ export function makePart(type, o, rng) {
     if (o.source) p.source = o.source;
     else if (r.E > 0) p.source = (o.rules < 15 ? p.T > 62 || rng() < 0.2 : rng() < 0.5) ? (o.hot ? 'heat' : 'atp') : 'light';
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
-    // From rules 17 a complex paid with light is a bare reaction centre: its own core of pigment catches a little light, and pigment
+    // From rules 18 a complex paid with light is a bare reaction centre: its own core of pigment catches a little light, and pigment
     // antennae catch the rest. Before, each one came with an antenna of its own, as complexes in older webs and saves still do.
-    if (p.source === 'light' && o.rules >= 17) p.rc = 1;
-    if (o.rules >= 17 && movesElectrons(r)) p.fe = 1; // needs iron to build (ironOf)
+    if (p.source === 'light' && o.rules >= 18) p.rc = 1;
+    if (o.rules >= 18 && movesElectrons(r)) p.fe = 1; // needs iron to build (ironOf)
     p.name = r.name;
   } else if (type === 'micro') {
-    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => ((CHEM[i].since || 0) > (o.rules ?? 16) ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
+    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => ((CHEM[i].since || 0) > (o.rules ?? 17) ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
   } else if (type === 'antenna') { // pigment-holding proteins, like a cyanobacterium's phycobilisomes or a green sulfur bacterium's chlorosome
@@ -130,7 +130,7 @@ export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name +
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
-// Iron, from rules 17: the iron–sulfur clusters and haems of nearly every complex that moves electrons from one compound to another
+// Iron, from rules 18: the iron–sulfur clusters and haems of nearly every complex that moves electrons from one compound to another
 // (p.fe). Units of iron a copy of one needs, by its size. One that moves no electrons, as one that only ferments sugar to acetate, needs
 // none, as lactic acid bacteria need none. Complexes from before keep without.
 export const FE_PER = 0.6;
@@ -194,11 +194,11 @@ export const STARTS = [
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],
   },
 ];
-// A start as games under these rules begin it. From rules 17, its complexes that move electrons need iron, and those paid with light
+// A start as games under these rules begin it. From rules 18, its complexes that move electrons need iron, and those paid with light
 // are bare reaction centres, given pigment antennae to run as they did; webs and saves from before keep the start as it was.
 const LATER = { phototroph: [part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q'), 2] }, later = new Map();
 export function startFor(s, rules) {
-  if (!(rules >= 17)) return s;
+  if (!(rules >= 18)) return s;
   if (!later.has(s.id)) {
     const [antenna, n] = LATER[s.id] || [null, 0], k = s.parts.length;
     const parts = s.parts.map(p => (p.type !== 'enzyme' ? p : { ...p, ...(p.source === 'light' && { rc: 1 }), ...(movesElectrons(RX[p.rx]) && { fe: 1 }) }));

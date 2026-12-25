@@ -1,8 +1,8 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, FA, BLOCKS, rim } from './cell.js';
+import { CHEM, IX, NF, HOLDS } from './chem.js';
+import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, AA, GLC, NUC, BLOCKS, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
@@ -15,14 +15,14 @@ export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
-const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3], WELL_ODDS = [8.5, 5, 1.3, 0.8, 0.7]; // what patches of food well up with, and how often
+const WELL_OF = [GLC, AA, IX.nh3, IX.ace, IX.no3, NUC], WELL_ODDS = [8.5, 5, 1.3, 0.8, 0.7, 1.2]; // what patches of food well up with, and how often
 const KINDS = 8, WELLS = 24, FLAKES = 46; // species to a biome to begin with, and what a window of water holds
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
-// Share of the water swapped with the open water around it each second. Glucose and amino acids mix slowly, since patches well up to
-// keep them standing (upwell); fatty acids have none, so they come back as fast as the rest.
-const mixing = i => (i === GLC || i === AA ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
+// Share of the water swapped with the open water around it each second. Glucose, amino acids and nucleotides mix slowly, since patches
+// well up to keep them standing (upwell); fatty acids have none, so they come back as fast as the rest.
+const PATCHY = [GLC, AA, NUC], mixing = i => (PATCHY.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
 
 // Beside what cells take up and give off, the window's water changes by three transfers (bulk.js), square by square:
 // Each square evens out with the four beside it, gases faster.
@@ -147,7 +147,7 @@ export class World {
       if (c.sp.kin || c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
       n = n || this.census(); const s = c.sp, k = s.pop * this.presence(s) / n[s.id];
       for (let i = Math.floor(k + r()); i > 0; i--) {
-        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
+        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
         q.x = c.x < this.ox ? this.ox + W - 1 : c.x > this.ox + W ? this.ox + 1 : c.x; q.y = c.y < this.oy ? this.oy + H - 1 : c.y > this.oy + H ? this.oy + 1 : c.y;
         for (let t = 0; t < 12 && !this.opens(q); t++) { const side = r.int(0, 3), u = r(); q.x = this.ox + (side === 0 ? 1 : side === 1 ? W - 1 : u * W); q.y = this.oy + (side === 2 ? 1 : side === 3 ? H - 1 : u * H); q.dir = q.want = [0, Math.PI, Math.PI / 2, -Math.PI / 2][side] + r.range(-1, 1); }
         if (this.opens(q)) this.cells.push(q);
@@ -200,7 +200,7 @@ export class World {
   // What to expect of a place that may be out of sight: its resting water, with as much food as water here holds after all that drifts and wells up
   expect(x, y) {
     const at = this.climate(x, y), eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 }, k = this.land.regionAt(x, y).b.food / this.land.regionAt(eye.x, eye.y).b.food;
-    for (const i of [GLC, AA]) { let s = 0, n = 0; for (let q = 0; q < GX * GY; q += 7) { s += this.F[i][q]; n++; } at.c[i] = s / n * k; }
+    for (const i of PATCHY) { let s = 0, n = 0; for (let q = 0; q < GX * GY; q += 7) { s += this.F[i][q]; n++; } at.c[i] = s / n * k; }
     return at;
   }
   // What a group of cells is living in now, on average: this is what wild species evolve for
@@ -212,7 +212,7 @@ export class World {
   around(x, y) {
     const at = this.felt([{ x, y }]), near = [{ x, y }];
     for (let a = 0; a < 12; a++) for (const d of [12, 24, 36]) { const p = { x: x + Math.cos(a * TAU / 12) * d, y: y + Math.sin(a * TAU / 12) * d }; if (this.inside(p.x, p.y)) near.push(p); }
-    const f = this.felt(near); at.c[GLC] = f.c[GLC]; at.c[AA] = f.c[AA];
+    const f = this.felt(near); for (const i of PATCHY) at.c[i] = f.c[i];
     return at;
   }
   add(i, x, y, amt) { this.spill.add(i, x, y, amt); }
@@ -349,7 +349,7 @@ export class World {
   }
   addCell(s, box) {
     const p = this.spotFor(s, true, box); if (!p) return false;
-    const c = newCell(s, p[0], p[1], this.rng); c.gAA = s.ph.cost.aa * this.rng() * 0.7; c.gGlc = s.ph.cost.glc * this.rng() * 0.7; this.cells.push(c); return true;
+    const c = newCell(s, p[0], p[1], this.rng); for (const b of BUILD) c[b.g] = s.ph.cost[b.k] * this.rng() * 0.7; this.cells.push(c); return true;
   }
   settle() { for (const s of this.wild()) for (let i = Math.round(s.pop * this.presence(s)); i > 0; i--) this.addCell(s); furnishViruses(this, this.window(), 1); }
   window() { return [this.ox, this.oy, W, H]; }
@@ -402,7 +402,7 @@ export class World {
     this.gather(); for (const s of came) for (let i = Math.max(1, Math.round(s.pop * this.presence(s))); i > 0; i--) this.addCell(s); // even into full water, or they could never arrive
     LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
-    for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); c.gAA = Math.min(c.gAA, c.sp.ph.cost.aa * 0.9); c.gGlc = Math.min(c.gGlc, c.sp.ph.cost.glc * 0.9); c.grow = 0; }
+    for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], c.sp.ph.cost[b.k] * 0.9); c.grow = 0; }
     news.unshift(...this.planet.evolve([SPLIT_MIN, SPLIT_ODDS]));
     return this.log = news;
   }
@@ -444,11 +444,12 @@ export class World {
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
-    const { aa, glc } = release(this, c), lipid = Math.min(c.sp.ph.cost.lipid, glc); // the membrane comes out as fatty acids
-    this.pour({ i: AA, x: c.x, y: c.y, r: 3.5 }, c.gAA + aa * 0.5); this.pour({ i: GLC, x: c.x, y: c.y, r: 3.5 }, c.gGlc + (glc - lipid) * 0.5);
-    this.pour({ i: FA, x: c.x, y: c.y, r: 3.5 }, lipid * 0.5 / GLC_PER_FA);
+    // Half its body and all it was laying down for the next come out as what they were built from, the membrane as fatty acids and the
+    // genome as nucleotides; the other half of its protein and sugar is left in flakes
+    const body = release(this, c);
+    for (const b of BUILD) this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, (c[b.g] + body[b.k] * 0.5) / b.per);
     if (c.sp.ph.cost.fe) this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, c.sp.ph.cost.fe * (0.5 + c.grow)); // its iron, as dead cells release it
-    this.spawnFlake(c.x, c.y, 'protein', aa * 0.5); this.spawnFlake(c.x + 1, c.y + 0.6, 'sugar', glc * 0.5);
+    this.spawnFlake(c.x, c.y, 'protein', body.aa * 0.5); this.spawnFlake(c.x + 1, c.y + 0.6, 'sugar', body.glc * 0.5);
     this.say('lyse', c.x, c.y, { hue: c.sp.hue, r: c.sp.ph.L });
   }
 
@@ -480,7 +481,7 @@ export class World {
     if (m.t >= 1) {
       const co = release(this, o); this.record(this.lifeOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
       for (let i = 0; i < NF; i++) { // everything it was made of and carried; what does not fit spills out
-        const got = o.st[i] + (i === AA ? co.aa + o.gAA : i === GLC ? co.glc + o.gGlc : i === IX.fe2 ? o.sp.ph.cost.fe * (0.5 + o.grow) : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
+        const b = BUILD.find(b => b.i === i), got = o.st[i] + (b ? (co[b.k] + o[b.g]) / b.per : i === IX.fe2 ? o.sp.ph.cost.fe * (0.5 + o.grow) : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
         c.st[i] += take; if (got > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, got - take);
       }
       this.say('gulp', c.x, c.y);
@@ -624,8 +625,8 @@ export class World {
     const d = newCell(sp, c.x - Math.cos(a) * L, c.y - Math.sin(a) * L); d.dir = a + Math.PI; d.want = d.dir;
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
     for (let i = 0; i < NF; i++) { c.st[i] *= 0.5; d.st[i] = c.st[i]; }
-    c.atp *= 0.5; d.atp = c.atp; d.hp = c.hp; c.gAA = c.gGlc = c.grow = 0;
-    if (c.load) { const q = c.load; for (const k of ['n', 'aa', 'glc']) q[k] *= 0.5; d.load = { ...q }; }
+    c.atp *= 0.5; d.atp = c.atp; d.hp = c.hp; unlaid(c);
+    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] = (q[k] || 0) * 0.5; d.load = { ...q }; }
     this.say('split', c.x, c.y);
     return d;
   }
@@ -644,9 +645,9 @@ export class World {
       if (c.dead || c.rest) continue;
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt;
       if (c.tick > 0.2) {
-        const l = this.lifeOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = c.gAA + c.gGlc, full = c.grow >= 1;
+        const l = this.lifeOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = laid(c), full = c.grow >= 1;
         live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
-        did.t += min; if (full) l.waited += min; else { did.tg += min; did.up += (c.gAA + c.gGlc - had) / (c.sp.ph.cost.aa + c.sp.ph.cost.glc); }
+        did.t += min; if (full) l.waited += min; else { did.tg += min; did.up += (laid(c) - had) / c.sp.ph.cost.all; }
         this.think(c, c.tick); c.tick = 0;
         if (c.grow >= 1) { kids.push(this.divide(c)); l.births++; c.sp.born = (c.sp.born || 0) + 1; }
       }
