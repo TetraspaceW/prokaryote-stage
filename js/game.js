@@ -3,7 +3,7 @@ import { World, biota } from './world.js';
 import { STARTS, PAST_STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, startFor } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
-import { dress, setNextId } from './species.js';
+import { dress, setNextId, cloneG } from './species.js';
 import { IX } from './chem.js';
 import { BIOME, REGION } from './biomes.js';
 
@@ -15,7 +15,6 @@ const MAP = 3; // which map positions belong to: 1 was a single small pool, 2 ha
 const SPACED = { 2: 1000 }; // um between regions, on maps since gone
 const COMPANY = 2; // relatives the first cell begins beside
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
-const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
 
 export class Game {
   constructor(o) {

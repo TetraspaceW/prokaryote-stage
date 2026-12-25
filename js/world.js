@@ -8,7 +8,7 @@ import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
 import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
-import { Planet, CLUMPS, CLUMPED, DEPTH } from './planet.js';
+import { Planet, CLUMPS, CLUMPED, DEPTH, KIN_FEW } from './planet.js';
 import { Transfer, Grid } from './bulk.js';
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
@@ -391,9 +391,22 @@ export class World {
     const part = half.length / own.length; d.pop = sp.pop * part; sp.pop -= d.pop; l.list.push(d); return d;
   }
 
+  // The player's kind lives where the player divides. Moved into another biome, it leaves those back home to go their own way, as a
+  // species split off as any does: as many as there were, and with the relatives still in sight there. Its own numbers there are
+  // the relatives around the player, for as much of the window as that biome is.
+  rehome(sp, k) {
+    const old = sp.home, l = this.life.get(old.k), at = this.expect(old.x, old.y), p = this.player, of = b => c => c.sp === sp && this.land.regionAt(c.x, c.y).b.id === b;
+    const d = branch(sp, this.rng, at, this.ring, old, this.species.map(s => s.name), this.worth(l, at, sp)); d.pop = sp.pop; l.list.push(d);
+    for (const c of this.cells.filter(of(old.k))) c.sp = d;
+    sp.home = { x: p.x, y: p.y, T: this.T(p.x, p.y), pH: this.pH(p.x, p.y), k }; sp.pop = Math.max(KIN_FEW, (1 + this.cells.filter(of(k)).length) / this.presence(sp));
+    this.gather(); return d;
+  }
+
   // Between generations everyone else evolves too, each biome by itself.
   evolve(ring) {
     const r = this.rng, news = [], first = [], came = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
+    const kin = this.species.find(s => s.kin), p = this.player, at = p && !p.dead && this.land.regionAt(p.x, p.y).b.id;
+    if (kin && at && at !== kin.home.k && at in this.share && this.life.has(at)) { const was = BIOME[kin.home.k].name.toLowerCase(), d = this.rehome(kin, at); first.push(item(d, `split off from ${kin.name}, staying in the ${was}`)); }
     countViruses(this);
     for (const k in this.share) {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
@@ -401,8 +414,8 @@ export class World {
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = mutate(s, r, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
       if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); came.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
-    const all = this.cells.reduce((a, c) => a + !c.sp.kin, 0);
-    for (const s of this.wild()) if (n[s.id] >= Math.max(2, SPLIT_MIN * all) && r() < n[s.id] / all / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + BIOME[d.home.k].name.toLowerCase() : ''))); }
+    const all = this.cells.length; // the player's kind splits as any does, and the half without the player goes its own way
+    for (const s of this.species) if (n[s.id] >= Math.max(2, SPLIT_MIN * all) && r() < n[s.id] / all / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + BIOME[d.home.k].name.toLowerCase() : ''))); }
     this.gather(); for (const s of came) for (let i = Math.max(1, Math.round(s.pop * this.presence(s))); i > 0; i--) this.addCell(s); // even into full water, or they could never arrive
     LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome

@@ -123,11 +123,14 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
   return how;
 }
 
+// A copy of a genome that can change without changing the one it was copied from
+export const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
+
 // A daughter species: kin in name, colour and genome, a few steps of selection towards its own home.
 export function branch(sp, rng, at, ring, home, taken, worth) {
   const genus = sp.name.split(' ')[0]; let name = sp.name;
   for (let i = 0; i < 99 && taken.includes(name); i++) name = genus + ' ' + speciesName(rng).split(' ')[1];
-  const d = { id: nextId++, name, g: sp.g, hue: (sp.hue + rng.pick([-1, 1]) * rng.int(20, 50) + 360) % 360, home: { ...home, T: at.T, pH: at.pH }, nerve: clamp(sp.nerve + rng.norm() * 0.15), born: 0, deaths: 0, kills: 0 };
+  const d = { id: nextId++, name, g: cloneG(sp.g), hue: (sp.hue + rng.pick([-1, 1]) * rng.int(20, 50) + 360) % 360, home: { ...home, T: at.T, pH: at.pH }, nerve: clamp(sp.nerve + rng.norm() * 0.15), born: 0, deaths: 0, kills: 0 };
   for (let i = 0; i < 4; i++) mutate(d, rng, at, ring, worth);
   return dress(d, rng);
 }

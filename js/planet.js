@@ -474,7 +474,7 @@ export class Planet {
       if (l.list.some(s => s.pop >= 0.5)) l.list = l.list.filter(s => s.pop >= 0.5);
       if (w.share && k in w.share) continue; // in sight, the window's own evolution has done the rest (World.evolve)
       w.catchUp(l);
-      if (split) for (const s of [...l.list]) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) {
+      if (split) for (const s of here) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's
         const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s));
         d.pop = s.pop / 2; s.pop -= d.pop; l.list.push(d);
       }
