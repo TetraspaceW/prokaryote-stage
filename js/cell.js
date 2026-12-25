@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA } from './chem.js';
+import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, LIPOGENESIS } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, ironOf } from './parts.js';
 import { sunlit, heated, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
@@ -316,6 +316,7 @@ export const GROWS = 0.3;
 // with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each fatty acid, since most of acetate's carbon is burned for
 // the electrons that reduce the rest.
 export const LIPO_T = 45;
+const FA_MADE = LIPOGENESIS.prL.find(x => x[0] === FA)[1]; // fatty acids for each time the reaction runs
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. They used to stop at a quarter, below it, and held the store where the cell
 // could not grow, making building blocks it had no energy to build with.
@@ -383,11 +384,13 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
     c.atp += ext * (buy ? -e.price : e.atp);
   }
-  // fatty acids for the membrane, from acetate. What the reaction would release goes as heat: the real pathway spends ATP to start it
+  // fatty acids for the membrane, from acetate, giving off the CO2 left over. What energy the reaction would release goes as heat: the
+  // real pathway spends ATP to start it
   const short = Math.min((ph.cost.fa - c.gFa) / GLC_PER_FA, ph.caps[FA]) - st[FA];
   if (short > 0 && st[ACE] > 0) {
-    const f = Math.min(short, ph.lipo * dt, st[ACE] / ACE_PER_FA); st[ACE] -= f * ACE_PER_FA; st[FA] += f;
-    if (o.trace) { WENT[ACE] += f * ACE_PER_FA; CAME[FA] += f; }
+    const f = Math.min(short, ph.lipo * dt, st[ACE] / ACE_PER_FA); st[ACE] -= f * ACE_PER_FA;
+    for (const [i, n] of LIPOGENESIS.prL) if (i < NF) { st[i] += f * n / FA_MADE; if (o.trace) CAME[i] += f * n / FA_MADE; }
+    if (o.trace) WENT[ACE] += f * ACE_PER_FA;
   }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
@@ -408,9 +411,10 @@ export function live(c, env, dt, o = {}) {
       const need = ph.cost.fe * n / ph.cost.all, have = st[FE2] + st[FE3]; f = need > have ? have / need : 1;
       const two = Math.min(st[FE2], need * f), three = need * f - two; st[FE2] -= two; st[FE3] -= three;
       if (o.trace) { WENT[FE2] += two; WENT[FE3] += three; }
+      if (o.lay) { o.lay[FE2] += two; o.lay[FE3] += three; }
       n *= f;
     }
-    BUILD.forEach((b, i) => { const k = ks[i] * f; st[b.i] -= k / b.per; c[b.g] += k; if (o.trace) WENT[b.i] += k / b.per; });
+    BUILD.forEach((b, i) => { const k = ks[i] * f; st[b.i] -= k / b.per; c[b.g] += k; if (o.trace) WENT[b.i] += k / b.per; if (o.lay) o.lay[b.i] += k / b.per; });
     c.atp -= copy = COPY_ATP * n;
     c.grow = laid(c) / ph.cost.all;
     if (c.grow > 0.9995) c.grow = 1;
@@ -448,16 +452,26 @@ export function forecast(g, at) {
   return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };
 }
 
-// What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its lives: it grows,
+// What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its life: it grows,
 // copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
-// does nothing to it. This is how a biome's life changes its water out of sight (planet.js). rate: how often it copied itself, each second.
+// does nothing to it. This is how a biome's life changes its water out of sight (planet.js). It counts one whole life, from one division
+// to the next, so that the cell begins and ends with the stores a daughter is born with, and lives on nothing it was not given; or, if it
+// copies itself too slowly for that, 40 s of its life, once it has settled in. rate: how often it copies itself, each second. dead: what as
+// many dying as are born give back, each second: all that went into the bodies it laid down, the stores it gave its daughters, and what it
+// stored beside, so that with what it takes and gives off, nothing comes or goes but by its chemistry.
 export function exchange(g, at) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  let copies = 0; const shed = new Float64Array(NF); // what each daughter is given of its mother's stores
-  for (let t = 0; t < 50; t += dt) {
-    if (c.grow >= 1) { for (let i = 0; i < NF; i++) { if (env.count) shed[i] += c.st[i] * 0.5; c.st[i] *= 0.5; } c.atp *= 0.5; unlaid(c); if (env.count) copies++; } // divides
-    env.count = t >= 10; live(c, env, dt, { work }); env.settle(); // the first 10 s settle it in
-    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0 });
+  let copies = 0, g0 = 0, st0 = null, t0 = 0, end = 120, whole = false; const dead = new Float64Array(NF); // what went into its bodies and its daughters' stores, and what it held as the count began
+  const count = t => { env.count = true; t0 = t; g0 = c.grow; st0 = Float64Array.from(c.st); };
+  for (let t = 0; t < end; t += dt) {
+    if (c.grow >= 1) { // divides
+      for (let i = 0; i < NF; i++) { if (env.count) dead[i] += c.st[i] * 0.5; c.st[i] *= 0.5; } c.atp *= 0.5; unlaid(c);
+      if (env.count) { copies++; if (whole) { end = t; break; } } else if (t >= 5) { count(t); whole = true; }
+    }
+    if (!env.count && t >= 30) { count(t); end = t + 40; }
+    live(c, env, dt, { work, lay: env.count ? dead : null }); env.settle();
+    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF) });
   }
-  return Object.assign(env.gave.map(a => a / 40), { rate: (copies + c.grow) / 40, shed: copies ? shed.map(v => v / copies) : null });
+  const span = end - t0; for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
+  return Object.assign(env.gave.map(a => a / span), { rate: (copies + c.grow - g0) / span, dead });
 }
