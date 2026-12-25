@@ -1,0 +1,137 @@
+{
+  "about": "Published estimates of Earth's surface temperature from about 4.4 to 1.5 billion years ago (Ga), and the dated events and glaciations drawn with them. Ages in Ga before present; temperatures in degrees C. 'lo'/'hi' are the published range (95% where the paper gives one). 'bound': 'upper' means the study gives only a ceiling. 'scope' says what the number is the temperature of: a global mean, an ocean (often a basin or bottom water), or the habitat of an ancestral organism. 'via' marks a number read from a secondary source, not the paper itself.",
+  "estimates": [
+    {
+      "id": "charnay2017", "kind": "model", "study": "Charnay et al. 2017",
+      "method": "3-D climate model coupled to a carbon cycle, with land and seafloor basalt weathering and impact-ejecta weathering",
+      "age": 3.8, "ageLo": 3.8, "ageHi": 3.8, "lo": 8, "hi": 30, "scope": "global mean surface",
+      "note": "Favours cold or temperate climates with 0.1-0.36 bar CO2 for the late Hadean and early Archean. Hot (60-80 C) climates would need about 1 bar CO2, a small land fraction and cloud feedbacks, and would not be stable against basalt weathering.",
+      "cite": "Charnay, Le Hir, Fluteau, Forget & Catling (2017) Earth Planet. Sci. Lett. 474, 97", "url": "https://arxiv.org/abs/1706.06842"
+    },
+    {
+      "id": "knauth2003", "kind": "isotope", "study": "Knauth & Lowe 2003",
+      "method": "Oxygen isotopes (d18O) of cherts, Swaziland Supergroup (Barberton), assuming seawater d18O like today's",
+      "age": 3.35, "ageLo": 3.2, "ageHi": 3.5, "lo": 55, "hi": 85, "scope": "ocean (chert formation)",
+      "note": "The classic hot-ocean reading: 70 +/- 15 C. It rests on seawater having had today's d18O; if Archean seawater was 18O-poorer, or the cherts were altered later, the same data mean a cooler ocean.",
+      "cite": "Knauth & Lowe (2003) GSA Bulletin 115, 566-580; range as summarised by Krissansen-Totton et al. (2018) and Catling & Zahnle (2020)", "url": "https://doi.org/10.1130/0016-7606(2003)115%3C0566:HACTIF%3E2.0.CO;2", "via": "Krissansen-Totton et al. 2018; Catling & Zahnle 2020"
+    },
+    {
+      "id": "robert2006", "kind": "isotope", "study": "Robert & Chaussidon 2006",
+      "method": "Silicon and oxygen isotopes (d30Si, d18O) of cherts, with a model of the Precambrian silicon cycle",
+      "age": 3.5, "ageLo": 3.5, "ageHi": 3.5, "lo": 60, "hi": 80, "scope": "ocean (chert formation)",
+      "note": "About 70 C at 3.5 Ga, falling to about 20 C by 0.8 Ga, most of the cooling between 2.0 and 1.0 Ga in the authors' reading. Shields & Kasting (2007) replied that the trend could be a change in seawater composition instead.",
+      "cite": "Robert & Chaussidon (2006) Nature 443, 969-972", "url": "https://doi.org/10.1038/nature05239", "via": "Krissansen-Totton et al. 2018 (60-80 C)"
+    },
+    {
+      "id": "mcgunnigle2022", "kind": "isotope", "study": "McGunnigle et al. 2022",
+      "method": "Triple oxygen isotopes (d18O and D'17O) of Barberton cherts, with seawater d18O fixed by Archean eclogites",
+      "age": 3.4, "ageLo": 3.3, "ageHi": 3.5, "lo": 67, "hi": 100, "scope": "ocean surface",
+      "note": "All the cherts are altered to some degree; the least altered give about 77 C, approaching 100 C if alteration was minimal, and 67 C if seawater was 2 permil lighter than today.",
+      "cite": "McGunnigle, Cano, Sharp, Muehlenbachs, Cole, Hardman, Stachel & Pearson (2022) Geology", "url": "https://doi.org/10.1130/G50230.1"
+    },
+    {
+      "id": "tartese2017a", "kind": "isotope", "study": "Tartese et al. 2017",
+      "method": "Oxygen isotopes of kerogen (organic matter) in cherts, showing seawater d18O stayed at 0 +/- 5 permil; combined with the chert d18O record",
+      "age": 3.5, "ageLo": 3.5, "ageHi": 3.5, "lo": 50, "hi": 60, "scope": "ocean (bottom water)",
+      "note": "Since seawater d18O stayed near today's, the chert record means Archean bottom water was about 50-60 C warmer than today. Some of the warmth may be hot hydrothermal fluid mixed with seawater.",
+      "cite": "Tartese, Chaussidon, Gurenko, Delarue & Robert (2017) Geochem. Persp. Lett. 3, 55-65", "url": "https://doi.org/10.7185/geochemlet.1706"
+    },
+    {
+      "id": "hren2009", "kind": "isotope", "study": "Hren et al. 2009", "bound": "upper",
+      "method": "Paired oxygen and hydrogen isotopes (d18O, dD) of the Buck Reef Chert, which do not need seawater d18O to be assumed",
+      "age": 3.42, "ageLo": 3.42, "ageHi": 3.42, "lo": null, "hi": 40, "scope": "ocean (chert formation)",
+      "note": "The most 18O-rich cherts formed in water below about 40 C, from an ocean 18O- and D-poorer than today's ice-free ocean.",
+      "cite": "Hren, Tice & Chamberlain (2009) Nature 462, 205-208", "url": "https://doi.org/10.1038/nature08518"
+    },
+    {
+      "id": "blake2010", "kind": "isotope", "study": "Blake et al. 2010",
+      "method": "Oxygen isotopes of phosphate (d18O of apatite) in Barberton sediments",
+      "age": 3.35, "ageLo": 3.2, "ageHi": 3.5, "lo": 26, "hi": 35, "scope": "ocean",
+      "note": "A temperate ocean with a working phosphorus cycle and biological activity. Phosphate and chert seem to have formed by different processes on the sea floor.",
+      "cite": "Blake, Chang & Lepland (2010) Nature 464, 1029-1032", "url": "https://doi.org/10.1038/nature08952"
+    },
+    {
+      "id": "herwartz2021", "kind": "isotope", "study": "Herwartz et al. 2021", "approx": true,
+      "method": "Model of seawater d18O: carbonatisation and silicification of ocean crust under a CO2 greenhouse made seawater about -5 permil at 3.2 Ga, rising to about -2 permil by 2.6 Ga; applied to the chert record",
+      "age": 3.2, "ageLo": 3.2, "ageHi": 3.2, "lo": 40, "hi": 40, "scope": "ocean",
+      "note": "With seawater that light, the chert record gives temperatures closer to 40 C than 70 C (the first author's figure in the University of Cologne release).",
+      "cite": "Herwartz, Pack & Nagel (2021) PNAS 118, e2023617118", "url": "https://doi.org/10.1073/pnas.2023617118", "via": "University of Cologne press release (2021)"
+    },
+    {
+      "id": "tartese2017b", "kind": "isotope", "study": "Tartese et al. 2017",
+      "method": "As above, for Paleoproterozoic cherts",
+      "age": 2.35, "ageLo": 2.2, "ageHi": 2.5, "lo": 35, "hi": 50, "scope": "ocean (chert formation)",
+      "note": "The authors note that 35-50 C at 2.2-2.5 Ga conflicts with the Huronian glaciations, and that undated cherts averaged over 50 Myr bins may not be coeval with a glacial period.",
+      "cite": "Tartese, Chaussidon, Gurenko, Delarue & Robert (2017) Geochem. Persp. Lett. 3, 55-65", "url": "https://doi.org/10.7185/geochemlet.1706"
+    },
+    {
+      "id": "marincarbonne2012", "kind": "isotope", "study": "Marin-Carbonne et al. 2012", "bound": "upper",
+      "method": "In situ (micrometre-scale) oxygen and silicon isotopes of cherts, keeping only those that pass five preservation tests",
+      "age": 1.88, "ageLo": 1.88, "ageHi": 1.88, "lo": null, "hi": 52, "scope": "ocean (chert formation)",
+      "note": "Of cherts from 3.5 to 1.88 Ga, only the 1.88 Ga Gunflint chert passed every test; it gives seawater up to 52 C.",
+      "cite": "Marin-Carbonne, Chaussidon & Robert (2012) Geochim. Cosmochim. Acta 92, 129-147", "url": "https://arxiv.org/abs/1504.00401", "via": "Schwartzman (2015, arXiv:1504.00401)"
+    },
+    {
+      "id": "garcia2017a", "kind": "protein", "study": "Garcia et al. 2017",
+      "method": "Thermal stability of resurrected nucleoside diphosphate kinase from the common ancestor of cyanobacteria",
+      "age": 2.9, "ageLo": 2.9, "ageHi": 2.9, "lo": 64, "hi": 82, "scope": "habitat of an ancestral photosynthesiser",
+      "note": "The temperature the ancestor's protein was suited to, read as photic-zone temperature. It need not be a global mean: hot springs and mats run warm.",
+      "cite": "Garcia, Schopf, Yokobori, Akanuma & Yamagishi (2017) PNAS 114, 4619-4624, Table 1", "url": "https://doi.org/10.1073/pnas.1702729114"
+    },
+    {
+      "id": "garcia2017b", "kind": "protein", "study": "Garcia et al. 2017",
+      "method": "As above, from the common ancestor of Nostocales (heterocystous cyanobacteria)",
+      "age": 2.2, "ageLo": 2.2, "ageHi": 2.2, "lo": 36, "hi": 56, "scope": "habitat of an ancestral photosynthesiser",
+      "note": "The authors read the series as cooling from about 75 C in the Archean to about 35 C in the Devonian.",
+      "cite": "Garcia, Schopf, Yokobori, Akanuma & Yamagishi (2017) PNAS 114, 4619-4624, Table 1", "url": "https://doi.org/10.1073/pnas.1702729114"
+    }
+  ],
+  "glaciations": [
+    {
+      "id": "barberton", "name": "Barberton diamictites", "lo": 3.43, "hi": 3.47, "contested": true,
+      "note": "Diamictites and dropstone-like clasts, varved sediments and gypsum (which forms below about 18 C in salt-saturated brine) in 3.47-3.43 Ga rocks; read as a cold ocean with hydrothermal hot spots. Contested.",
+      "cite": "de Wit & Furnes (2016) Science Advances 2, e1500368", "url": "https://doi.org/10.1126/sciadv.1500368"
+    },
+    {
+      "id": "pongola", "name": "Pongola glaciation", "lo": 2.87, "hi": 2.93,
+      "note": "Striated clasts and dropstones in the Mozaan Group, South Africa, at 43-48 degrees palaeolatitude. Triple oxygen isotopes of its shales show cooling up to glacial conditions at about 2.90 Ga, with meltwater-like weathering water (d18O about -20 permil).",
+      "cite": "Young et al. (1998) J. Geol. 106, 523-538; Hofmann & Bindeman (2023) Geochem. Persp. Lett. 26, 20-24", "url": "https://doi.org/10.7185/geochemlet.2319"
+    },
+    {
+      "id": "late-archean", "name": "Late Archean diamictites", "lo": 2.68, "hi": 2.72, "contested": true,
+      "note": "Diamictites with dropstones in India and Montana, about 2.7 Ga.",
+      "cite": "As compiled by Catling & Zahnle (2020) Science Advances 6, eaax1420", "url": "https://doi.org/10.1126/sciadv.aax1420"
+    },
+    {
+      "id": "huronian", "name": "Huronian and Makganyene glaciations", "lo": 2.22, "hi": 2.45,
+      "note": "Three to four glaciations during the Great Oxidation Event (Huronian Ramsay Lake, Bruce and Gowganda formations; Makganyene in South Africa). The Makganyene was laid down near the equator, just before the 2426 +/- 3 Ma Ongeluk lavas: a candidate snowball Earth, whose global mean would have been far below 0 C.",
+      "cite": "Gumsley et al. (2017) PNAS 114, 1811-1816; Poulton et al. (2021) Nature 592, 232-236", "url": "https://doi.org/10.1073/pnas.1608824114"
+    }
+  ],
+  "glacialCeiling": {
+    "value": 20, "conservative": 25,
+    "note": "Glacial rocks imply a global mean below about 20 C, since ice-capped poles have needed that since 34 Ma; 25 C is a conservative ceiling allowing for other land layouts and no plants.",
+    "cite": "Catling & Zahnle (2020) Science Advances 6, eaax1420, Fig. 5B", "url": "https://doi.org/10.1126/sciadv.aax1420"
+  },
+  "events": [
+    { "id": "luca", "name": "LUCA", "lo": 4.09, "hi": 4.33, "mid": 4.2, "note": "Last universal common ancestor: an anaerobic acetogen, about 4.2 Ga (95%: 4.09-4.33).", "cite": "Moody et al. (2024) Nat. Ecol. Evol. 8, 1654-1666", "url": "https://doi.org/10.1038/s41559-024-02461-1" },
+    { "id": "nfeca", "name": "Asgard host lineage splits (nFECA)", "lo": 2.79, "hi": 3.05, "note": "The archaeal stem of eukaryotes branches from Heimdallarchaeia: the start of eukaryogenesis.", "cite": "Kay et al. (2025) Nature 650, 129-140", "url": "https://doi.org/10.1038/s41586-025-09808-z" },
+    { "id": "goe", "name": "Great Oxidation Event", "lo": 2.22, "hi": 2.43, "note": "Oxygen first rises above 1e-5 of today's at about 2.43 Ga, swings across that level for about 200 Myr, and stays from about 2.22 Ga.", "cite": "Poulton et al. (2021) Nature 592, 232-236", "url": "https://doi.org/10.1038/s41586-021-03393-7" },
+    { "id": "mfeca", "name": "Mitochondrial lineage splits (mFECA)", "lo": 2.13, "hi": 2.37, "note": "The mitochondrial ancestor branches from the Alphaproteobacteria, after the archaeal host had grown complex.", "cite": "Kay et al. (2025) Nature 650, 129-140", "url": "https://doi.org/10.1038/s41586-025-09808-z" },
+    { "id": "leca", "name": "LECA", "lo": 1.67, "hi": 1.80, "note": "Last eukaryotic common ancestor: the end of eukaryogenesis. Earlier molecular clocks span 2.39-0.95 Ga.", "cite": "Kay et al. (2025) Nature 650, 129-140", "url": "https://doi.org/10.1038/s41586-025-09808-z" },
+    { "id": "fossils", "name": "Oldest eukaryote fossils", "lo": 1.635, "hi": 1.65, "mid": 1.65, "note": "Unambiguous eukaryotic microfossils from about 1.65 Ga in North China and northern Australia; multicellular Qingshania at about 1.635 Ga.", "cite": "Miao et al. (2024) Science Advances 10, eadk3208", "url": "https://doi.org/10.1126/sciadv.adk3208" }
+  ],
+  "eras": [
+    { "name": "Hadean", "lo": 4.031, "hi": 4.567 },
+    { "name": "Eoarchean", "lo": 3.6, "hi": 4.031 },
+    { "name": "Paleoarchean", "lo": 3.2, "hi": 3.6 },
+    { "name": "Mesoarchean", "lo": 2.8, "hi": 3.2 },
+    { "name": "Neoarchean", "lo": 2.5, "hi": 2.8 },
+    { "name": "Paleoproterozoic", "lo": 1.6, "hi": 2.5 },
+    { "name": "Mesoproterozoic", "lo": 1.0, "hi": 1.6 }
+  ],
+  "references": {
+    "today": { "value": 14, "note": "Pre-industrial global mean, about 14 C." },
+    "freezing": { "value": 0 }
+  }
+}

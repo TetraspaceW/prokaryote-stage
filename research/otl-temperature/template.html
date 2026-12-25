@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earth's temperature from the first cells to the first eukaryotes</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --neutral-mark: #666666;
+  --wash-1: rgba(37,125,224,0.13); --wash-2: rgba(244,114,48,0.14);
+  --glacial: rgba(120,140,160,0.16); --glacial-edge: rgba(120,140,160,0.45); --era-a: #f1f1f1; --era-b: #e7e7e7;
+  --est: #191919; --est-50: rgba(25,25,25,0.16); --est-90: rgba(25,25,25,0.07);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --neutral-mark: #9c9c9c;
+    --wash-1: rgba(51,140,237,0.18); --wash-2: rgba(231,102,36,0.18);
+    --glacial: rgba(150,170,190,0.13); --glacial-edge: rgba(150,170,190,0.40); --era-a: #222222; --era-b: #2b2b2b;
+    --est: #efefef; --est-50: rgba(239,239,239,0.17); --est-90: rgba(239,239,239,0.075);
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --neutral-mark: #9c9c9c;
+  --wash-1: rgba(51,140,237,0.18); --wash-2: rgba(231,102,36,0.18);
+  --glacial: rgba(150,170,190,0.13); --glacial-edge: rgba(150,170,190,0.40); --era-a: #222222; --era-b: #2b2b2b;
+  --est: #efefef; --est-50: rgba(239,239,239,0.17); --est-90: rgba(239,239,239,0.075);
+}
+html, body { margin: 0; }
+body { background: #f9f9f9; }
+@media (prefers-color-scheme: dark) { body { background: #0b0b0b; } }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 20px 16px 40px; min-height: 100vh; box-sizing: border-box; }
+.wrap { max-width: 1240px; margin: 0 auto; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 20px 20px 12px; }
+h1 { font-size: 20px; line-height: 1.3; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 16px; margin: 28px 0 8px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin: 0 0 14px; max-width: 80ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 8px; padding: 0; list-style: none; color: var(--text-secondary); font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend svg { flex: none; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--text-secondary); font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
+.chart .lbl { fill: var(--text-primary); }
+.chart .tick { font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12); padding: 8px 10px; font-size: 12.5px; max-width: 320px; opacity: 0; transition: opacity .08s; z-index: 2; }
+.tip b { font-weight: 600; }
+.tip .muted { color: var(--text-secondary); }
+.tip .row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.tip .key { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.notes { color: var(--text-secondary); font-size: 12.5px; margin: 8px 0 0; }
+.findings { margin: 0; padding-left: 18px; max-width: 90ch; }
+.findings li { margin: 4px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 600; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+a { color: var(--series-1); }
+.dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.foot { color: var(--text-secondary); font-size: 12.5px; max-width: 90ch; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin: 0 0 12px; }
+.seg button { font: inherit; font-size: 13px; padding: 5px 12px; background: transparent; color: var(--text-secondary); border: 0; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--era-b); color: var(--text-primary); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--series-1); outline-offset: -2px; }
+.chart .lbl-strong { fill: var(--text-primary); font-weight: 600; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <div class="card" id="chart-card">
+    <h1>Earth's surface temperature from the first cells to the first eukaryotes</h1>
+    <p class="sub" id="subtitle"></p>
+    <div class="seg" role="group" aria-label="What to show">
+      <button type="button" data-mode="both" aria-pressed="true">Estimate and evidence</button>
+      <button type="button" data-mode="estimate" aria-pressed="false">Estimate only</button>
+      <button type="button" data-mode="evidence" aria-pressed="false">Published evidence only</button>
+    </div>
+    <ul class="legend" id="legend" aria-label="Legend"></ul>
+    <div class="chart" id="chart"><div class="tip" id="tip" role="status"></div></div>
+    <p class="notes" id="chart-notes"></p>
+  </div>
+
+  <h2 id="findings-h">What the estimate says</h2>
+  <ul class="findings" id="findings"></ul>
+
+  <h2 id="weights-h">How the estimate weighs each line of evidence</h2>
+  <div class="tablewrap"><table id="table-weights"></table></div>
+
+  <h2 id="variants-h">If you would judge differently</h2>
+  <div class="tablewrap"><table id="table-variants"></table></div>
+
+  <h2 id="table-h">Every estimate on the chart</h2>
+  <div class="tablewrap"><table id="table-estimates"></table></div>
+
+  <h2 id="curves-h">The estimate and the model curves, age by age</h2>
+  <div class="tablewrap"><table id="table-curves"></table></div>
+
+  <h2 id="context-h">Glaciations and dated events</h2>
+  <div class="tablewrap"><table id="table-context"></table></div>
+
+  <h2 id="method-h">How the estimate and the curves were made</h2>
+  <div class="foot" id="method"></div>
+</div>
+</div>
+<script>
+/*DATA*/
+</script>
+<script>
+(function () {
+  const D = window.OTL;
+  const $ = s => document.querySelector(s);
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent, text) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (text != null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const fmt = v => (v == null ? "" : (Math.round(v) === v ? String(v) : v.toFixed(1)).replace("-", "\u2212"));
+  const fmtT = v => fmt(Math.round(v)) + " \u00b0C";
+  const ga = v => (+v).toFixed(2).replace(/0$/, "") + " Ga";
+  const KIND = {
+    isotope: { name: "Isotope paleothermometer", color: "var(--series-3)", shape: "square" },
+    model: { name: "Climate model", color: "var(--neutral-mark)", shape: "circle" },
+    protein: { name: "Ancestral-protein thermometer", color: "var(--neutral-mark)", shape: "diamond" }
+  };
+  // Where each study's name sits, as an offset from its marker in data units (Ga, C), for the wide layout;
+  // estimates that share an age are drawn a hair apart (dodge, in Ga) and keep their true age in the tooltip and table.
+  const LAYOUT = {
+    charnay2017: { lx: 3.77, ly: 27, anchor: "start" },
+    knauth2003: { dodge: 0.02, lx: 3.335, ly: 78, anchor: "start" },
+    robert2006: { dodge: 0.03, lx: 3.57, ly: 72, anchor: "end" },
+    mcgunnigle2022: { lx: 3.48, ly: 92, anchor: "end" },
+    tartese2017a: { dodge: -0.03, lx: 3.52, ly: 54, anchor: "end" },
+    hren2009: { lx: 3.39, ly: 45, anchor: "start" },
+    blake2010: { dodge: -0.02, lx: 3.29, ly: 29, anchor: "start" },
+    herwartz2021: { lx: 3.17, ly: 39, anchor: "start" },
+    tartese2017b: { lx: 2.52, ly: 46, anchor: "end" },
+    marincarbonne2012: { lx: 1.85, ly: 51, anchor: "start" },
+    garcia2017a: { lx: 2.855, ly: 72, anchor: "start" },
+    garcia2017b: { lx: 2.17, ly: 37, anchor: "start" }
+  };
+  const X0 = 4.4, X1 = 1.5, Y0 = -40;
+  let Y1 = 100;
+
+  // subtitle
+  $("#subtitle").textContent = "Claude\u2019s all-evidence estimate of the global mean, " + X0 + " to " + X1 + " billion years ago, while the Sun shone at " +
+    Math.round(D.sun.at4_4 * 100) + "\u2013" + Math.round(D.sun.at1_5 * 100) + "% of today\u2019s brightness, drawn over the published models and measurements it weighs. Models give a global mean; isotope proxies give the temperature of nearby water; ancestral proteins give the habitat of one lineage.";
+  const params = new URLSearchParams(location.search);
+  let MODE = ["both", "estimate", "evidence"].includes(params.get("view")) ? params.get("view") : "both";
+
+  // legend (HTML)
+  const legend = $("#legend");
+  const key = (svg, text) => { const li = document.createElement("li"); li.innerHTML = svg; li.appendChild(document.createTextNode(text)); legend.appendChild(li); };
+  const modelKey = (c, w, band) => `<svg width="26" height="12">${band ? `<rect x="0" y="1" width="26" height="10" rx="2" fill="${w}"/>` : ""}<line x1="0" y1="6" x2="26" y2="6" stroke="${c}" stroke-width="2"/></svg>`;
+  function buildLegend() {
+    legend.innerHTML = "";
+    const bands = MODE === "evidence";
+    if (MODE !== "evidence") key('<svg width="26" height="16"><rect x="0" y="0" width="26" height="16" rx="2" fill="var(--est-90)"/><rect x="0" y="4" width="26" height="8" fill="var(--est-50)"/><line x1="0" y1="8" x2="26" y2="8" stroke="var(--est)" stroke-width="3"/></svg>', "Claude\u2019s all-evidence estimate of the global mean: median, 50% and 90% ranges");
+    if (MODE === "estimate") key('<svg width="26" height="12"><line x1="0" y1="6" x2="26" y2="6" stroke="var(--est)" stroke-width="1.5" stroke-dasharray="2 3"/></svg>', "Hadean branches: with and without impact-debris weathering (medians)");
+    if (MODE !== "estimate") {
+      key(modelKey("var(--series-1)", "var(--wash-1)", bands), "Krissansen-Totton et al. 2018 carbon-cycle model, median" + (bands ? " and 95%" : ""));
+      key('<svg width="26" height="12"><line x1="0" y1="6" x2="26" y2="6" stroke="var(--series-1)" stroke-width="2" stroke-dasharray="5 3"/></svg>', "the same with Archean methane (median)");
+      key(modelKey("var(--series-2)", "var(--wash-2)", bands), "Kadoya et al. 2020 model with impact weathering, median" + (bands ? " and 95%" : ""));
+      key('<svg width="14" height="14"><rect x="3" y="3" width="8" height="8" fill="var(--series-3)"/></svg>', "Isotope paleothermometers (nearby water)");
+      key('<svg width="14" height="14"><circle cx="7" cy="7" r="4" fill="var(--neutral-mark)"/></svg>', "Other climate model");
+      key('<svg width="14" height="14"><path d="M7 1.5 L12.5 7 L7 12.5 L1.5 7 Z" fill="var(--neutral-mark)"/></svg>', "Ancestral-protein thermometers (habitat)");
+    }
+    key('<svg width="22" height="12"><rect x="0" y="0" width="22" height="12" fill="var(--glacial)" stroke="var(--glacial-edge)"/></svg>', "Glacial deposits");
+  }
+  buildLegend();
+
+  function draw() {
+    const host = $("#chart");
+    const old = host.querySelector("svg"); if (old) old.remove();
+    const W = Math.max(320, host.clientWidth);
+    Y1 = MODE === "estimate" ? 60 : 100;
+    const wide = W >= 760;
+    const m = { l: wide ? 52 : 40, r: wide ? 112 : 12, t: wide ? 74 : 70, b: 58 };
+    const ph = Math.round(Math.min(620, Math.max(300, W * 0.46)));
+    const H = m.t + ph + m.b;
+    const pw = W - m.l - m.r;
+    const sx = a => m.l + (X0 - a) / (X0 - X1) * pw;
+    const sy = t => m.t + (Y1 - t) / (Y1 - Y0) * ph;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img",
+      "aria-label": "Chart of Claude's all-evidence estimate and published estimates of Earth's surface temperature from 4.4 to 1.5 billion years ago" });
+    const showEst = MODE !== "evidence", showEv = MODE !== "estimate";
+    host.insertBefore(svg, host.firstChild);
+    const clipId = "plotclip";
+    el("rect", { x: m.l, y: m.t, width: pw, height: ph }, el("clipPath", { id: clipId }, el("defs", {}, svg)));
+
+    // glacial bands
+    const gl = el("g", {}, svg);
+    for (const g of D.glaciations) {
+      const x = sx(g.hi), w = Math.max(6, sx(g.lo) - sx(g.hi)), cx = x + w / 2;
+      const r = el("rect", { x, y: m.t, width: w, height: ph, fill: "var(--glacial)", stroke: "var(--glacial-edge)", "stroke-width": 1,
+        "stroke-dasharray": g.contested ? "3 3" : "none" }, gl);
+      r.dataset.tip = "glacial:" + g.id;
+      // the ceiling glacial rocks put on the global mean
+      const yc = sy(D.glacialCeiling.value);
+      el("line", { x1: x + 1, x2: x + w - 1, y1: yc, y2: yc, stroke: "var(--text-secondary)", "stroke-width": 2 }, gl);
+      el("path", { d: `M${cx - 4} ${yc + 3} L${cx} ${yc + 9} L${cx + 4} ${yc + 3}`, fill: "none", stroke: "var(--text-secondary)", "stroke-width": 1.5 }, gl);
+    }
+    // grid and y axis
+    const grid = el("g", {}, svg);
+    for (let t = Y0; t <= Y1; t += 20) {
+      el("line", { x1: m.l, x2: m.l + pw, y1: sy(t), y2: sy(t), stroke: "var(--grid)", "stroke-width": 1 }, grid);
+      el("text", { x: m.l - 8, y: sy(t) + 4, "text-anchor": "end", class: "tick" }, grid, fmt(t));
+    }
+    el("text", { x: 0, y: 0, transform: `translate(${wide ? 14 : 10},${m.t + ph / 2}) rotate(-90)`, "text-anchor": "middle" }, grid, "Surface temperature (\u00b0C)");
+    // x axis
+    const ax = el("g", {}, svg);
+    el("line", { x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph, stroke: "var(--axis)", "stroke-width": 1 }, ax);
+    const step = wide ? 0.2 : 0.4;
+    for (let a = 4.4; a >= X1 - 1e-9; a -= step) {
+      const x = sx(a);
+      el("line", { x1: x, x2: x, y1: m.t + ph, y2: m.t + ph + 4, stroke: "var(--axis)" }, ax);
+      el("text", { x, y: m.t + ph + 17, "text-anchor": "middle", class: "tick" }, ax, a.toFixed(1));
+    }
+    // era strip
+    const ey = m.t + ph + 24, eh = 18;
+    D.eras.forEach((e, i) => {
+      const a = Math.min(e.hi, X0), b = Math.max(e.lo, X1); if (a <= b) return;
+      const x = sx(a), w = sx(b) - sx(a);
+      el("rect", { x, y: ey, width: w, height: eh, fill: i % 2 ? "var(--era-b)" : "var(--era-a)" }, ax);
+      const name = w > e.name.length * 6.6 + 8 ? e.name : (w > 46 ? e.name.replace(/archean$/, "arch.").replace(/proterozoic$/, "prot.") : "");
+      if (name) el("text", { x: x + w / 2, y: ey + 13, "text-anchor": "middle" }, ax, name);
+    });
+    el("text", { x: m.l + pw / 2, y: H - 4, "text-anchor": "middle" }, ax, "Billion years ago (Ga)");
+
+    // reference lines: freezing, today
+    const refs = el("g", {}, svg);
+    for (const [v, name] of [[D.references.freezing.value, "Freezing"], [D.references.today.value, "Today"]]) {
+      el("line", { x1: m.l, x2: m.l + pw, y1: sy(v), y2: sy(v), stroke: "var(--text-secondary)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }, refs);
+      if (wide) el("text", { x: m.l + pw + 6, y: sy(v) + 4 }, refs, name + " " + fmt(v) + " \u00b0C");
+    }
+
+    // model bands and lines
+    const curves = el("g", { "clip-path": `url(#${clipId})` }, svg);
+    const area = (rows, lo, hi) => "M" + rows.map(r => `${sx(r.age)},${sy(r[hi])}`).join("L") + "L" + rows.slice().reverse().map(r => `${sx(r.age)},${sy(r[lo])}`).join("L") + "Z";
+    const line = (rows, k) => "M" + rows.map(r => `${sx(r.age)},${sy(r[k])}`).join("L");
+    const SR = D.syn.rows;
+    if (MODE === "evidence") {
+      el("path", { d: area(D.kt.nominal, "lo", "hi"), fill: "var(--wash-1)" }, curves);
+      el("path", { d: area(D.kadoya, "lo", "hi"), fill: "var(--wash-2)" }, curves);
+    }
+    if (showEst) {
+      el("path", { d: area(SR, "p05", "p95"), fill: "var(--est-90)" }, curves);
+      el("path", { d: area(SR, "p25", "p75"), fill: "var(--est-50)" }, curves);
+    }
+    if (showEv) {
+      const lw = MODE === "evidence" ? 2 : 1.5;
+      el("path", { d: line(D.kt.nominal, "med"), fill: "none", stroke: "var(--series-1)", "stroke-width": lw, "stroke-linejoin": "round" }, curves);
+      el("path", { d: line(D.kt.methane, "med"), fill: "none", stroke: "var(--series-1)", "stroke-width": lw, "stroke-dasharray": "6 4" }, curves);
+      el("path", { d: line(D.kadoya, "med"), fill: "none", stroke: "var(--series-2)", "stroke-width": lw, "stroke-linejoin": "round" }, curves);
+    }
+    if (showEst) {
+      el("path", { d: line(SR, "med"), fill: "none", stroke: "var(--est)", "stroke-width": 3, "stroke-linejoin": "round" }, curves);
+      if (MODE === "estimate") {
+        const br = D.syn.variants.filter(r => r.age_Ga >= 3.6 - 1e-9);
+        for (const [id, dy, text] of [["no-impact", -7, "without impact-debris weathering"], ["impact", 16, "with impact-debris weathering"]]) {
+          const rows = br.map(r => ({ age: r.age_Ga, v: r[id + "_p50"] }));
+          el("path", { d: line(rows, "v"), fill: "none", stroke: "var(--est)", "stroke-width": 1.5, "stroke-dasharray": "2 3" }, curves);
+          if (wide) el("text", { x: sx(4.38), y: sy(rows[0].v) + dy, "text-anchor": "start", class: "lbl" }, curves, text);
+        }
+      }
+      if (wide) {
+        const r = SR.reduce((b, q) => Math.abs(q.age - 1.75) < Math.abs(b.age - 1.75) ? q : b);
+        el("text", { x: sx(r.age), y: sy(r.p95) - 22, "text-anchor": "middle", class: "lbl-strong" }, curves, "Claude\u2019s estimate");
+        el("text", { x: sx(r.age), y: sy(r.p95) - 8, "text-anchor": "middle" }, curves, "median, 50% and 90% ranges");
+      }
+    }
+    if (wide && showEv) {
+      const ktEnd = D.kt.nominal.find(r => Math.abs(r.age - 1.6) < 0.03) || D.kt.nominal[D.kt.nominal.length - 1];
+      const kd = D.kadoya.find(r => Math.abs(r.age - 4.3) < 0.01);
+      el("text", { x: sx(2.0), y: sy(5), "text-anchor": "middle", class: "lbl" }, curves, "Krissansen-Totton et al. 2018");
+      el("text", { x: sx(kd.age) + 6, y: sy(kd.med) + 18, "text-anchor": "start", class: "lbl" }, curves, "Kadoya et al. 2020");
+    }
+
+    // glacial labels (top of plot)
+    for (const g of D.glaciations) {
+      const cx = (sx(g.hi) + sx(g.lo)) / 2;
+      if (wide) el("text", { x: cx, y: m.t + ph - 8, "text-anchor": "middle" }, svg, ({ huronian: "Huronian & Makganyene", "late-archean": "Late Archean" })[g.id] || g.name.split(" ")[0]);
+    }
+    if (wide) {
+      const h = D.glaciations.find(g => g.id === "huronian");
+      el("text", { x: (sx(h.hi) + sx(h.lo)) / 2, y: sy(D.glacialCeiling.value) - 6, "text-anchor": "middle" }, svg, "glacial ceiling \u2248 " + D.glacialCeiling.value + " \u00b0C");
+    }
+
+    // events lanes (above plot)
+    const lanes = { luca: 0, nfeca: 0, goe: 0, leca: 0, mfeca: 1, fossils: 1 };
+    const evg = el("g", {}, svg);
+    const laneY = i => m.t - 46 + i * 20;
+    // eukaryogenesis bracket
+    const nf = D.events.find(e => e.id === "nfeca"), lc = D.events.find(e => e.id === "leca");
+    const bx1 = sx((nf.lo + nf.hi) / 2), bx2 = sx((lc.lo + lc.hi) / 2), by = m.t - 60;
+    el("path", { d: `M${bx1} ${by + 6} V${by} H${bx2} V${by + 6}`, fill: "none", stroke: "var(--text-secondary)", "stroke-width": 1 }, evg);
+    el("text", { x: (bx1 + bx2) / 2, y: by - 4, "text-anchor": "middle" }, evg, wide ? "Eukaryogenesis: the archaeal host lineage to LECA" : "Eukaryogenesis");
+    for (const e of D.events) {
+      const y = laneY(lanes[e.id]);
+      const x1 = sx(e.hi), x2 = sx(e.lo);
+      const r = el("rect", { x: x1, y: y - 4, width: Math.max(4, x2 - x1), height: 8, rx: 2, fill: "var(--text-secondary)", opacity: 0.55 }, evg);
+      r.dataset.tip = "event:" + e.id;
+      const short = { luca: "LUCA", nfeca: "Host lineage", goe: "Great Oxidation", mfeca: "Mitochondrial lineage", leca: "LECA", fossils: "First eukaryote fossils" }[e.id];
+      const leftSide = e.id === "fossils" || e.id === "leca";
+      el("text", { x: leftSide ? x2 + 5 : x2 + 5, y: y + 4, "text-anchor": "start", class: "lbl" }, evg, wide || e.id === "luca" || e.id === "leca" ? short : "");
+    }
+
+    // point estimates
+    const pts = el("g", {}, svg);
+    const marks = [];
+    for (const e of showEv ? D.estimates : []) {
+      const k = KIND[e.kind], L = LAYOUT[e.id] || {};
+      const a = e.age + (L.dodge || 0), x = sx(a);
+      const g = el("g", {}, pts);
+      if (e.ageHi > e.ageLo) el("line", { x1: sx(e.ageHi), x2: sx(e.ageLo), y1: sy(e.bound === "upper" ? e.hi : (e.lo + e.hi) / 2), y2: sy(e.bound === "upper" ? e.hi : (e.lo + e.hi) / 2), stroke: k.color, "stroke-width": 1.5, opacity: 0.8 }, g);
+      let my;
+      if (e.bound === "upper") {
+        my = sy(e.hi);
+        el("line", { x1: x - 6, x2: x + 6, y1: my, y2: my, stroke: k.color, "stroke-width": 2 }, g);
+        el("line", { x1: x, x2: x, y1: my, y2: my + 22, stroke: k.color, "stroke-width": 2 }, g);
+        el("path", { d: `M${x - 5} ${my + 16} L${x} ${my + 24} L${x + 5} ${my + 16}`, fill: "none", stroke: k.color, "stroke-width": 2, "stroke-linejoin": "round" }, g);
+      } else {
+        if (e.hi > e.lo) {
+          el("line", { x1: x, x2: x, y1: sy(e.hi), y2: sy(e.lo), stroke: k.color, "stroke-width": 2 }, g);
+          for (const t of [e.lo, e.hi]) el("line", { x1: x - 4, x2: x + 4, y1: sy(t), y2: sy(t), stroke: k.color, "stroke-width": 2 }, g);
+        }
+        my = sy((e.lo + e.hi) / 2);
+        const s = 4.5, ring = "var(--surface-1)";
+        const shape = k.shape === "square" ? el("rect", { x: x - s, y: my - s, width: 2 * s, height: 2 * s }, g)
+          : k.shape === "circle" ? el("circle", { cx: x, cy: my, r: s }, g)
+          : el("path", { d: `M${x} ${my - s - 1.5} L${x + s + 1.5} ${my} L${x} ${my + s + 1.5} L${x - s - 1.5} ${my} Z` }, g);
+        shape.setAttribute("fill", e.approx ? "var(--surface-1)" : k.color);
+        shape.setAttribute("stroke", e.approx ? k.color : ring);
+        shape.setAttribute("stroke-width", 2);
+      }
+      if (wide) {
+        const tx = L.lx != null ? sx(L.lx) : x + 8;
+        const ty = (L.ly != null ? sy(L.ly) : my) + 4;
+        const name = e.study + (e.approx ? " (\u2248)" : "");
+        el("text", { x: tx, y: ty, "text-anchor": L.anchor || "start", class: "lbl" }, g, name);
+        if (Math.hypot(tx - x, ty - 4 - my) > 34) el("line", { x1: L.anchor === "end" ? tx + 3 : tx - 3, y1: ty - 4, x2: x + (L.anchor === "end" ? -6 : 6), y2: my, stroke: "var(--axis)", "stroke-width": 1 }, g);
+      }
+      marks.push({ x, y: my, e });
+    }
+
+    // hover layer
+    const tip = $("#tip");
+    const cross = el("line", { y1: m.t, y2: m.t + ph, stroke: "var(--text-secondary)", "stroke-width": 1, opacity: 0 }, svg);
+    const hit = el("rect", { x: m.l, y: m.t - 70, width: pw, height: ph + 70, fill: "transparent" }, svg);
+    const at = (rows, age, keys = ["lo", "med", "hi"], ak = "age") => {
+      if (!rows.length || age > rows[0][ak] + 1e-6 || age < rows[rows.length - 1][ak] - 1e-6) return null;
+      for (let i = 1; i < rows.length; i++) if (rows[i][ak] <= age) {
+        const p = rows[i - 1], q = rows[i], f = (p[ak] - age) / (p[ak] - q[ak]);
+        const o = {}; for (const k of keys) o[k] = p[k] + (q[k] - p[k]) * f; return o;
+      }
+      return null;
+    };
+    const show = (html, px, py) => {
+      tip.innerHTML = html; tip.style.opacity = 1;
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let left = px + 14, top = py - th - 10;
+      if (left + tw > W) left = px - tw - 14;
+      if (left < 0) left = 4;
+      if (top < 0) top = py + 16;
+      tip.style.left = left + "px"; tip.style.top = top + "px";
+    };
+    const hide = () => { tip.style.opacity = 0; cross.setAttribute("opacity", 0); };
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const tipEstimate = e => {
+      const k = KIND[e.kind];
+      const val = e.bound === "upper" ? "below " + fmtT(e.hi) : e.lo === e.hi ? "\u2248 " + fmtT(e.hi) : fmt(e.lo) + "\u2013" + fmtT(e.hi);
+      const age = e.ageHi > e.ageLo ? e.ageHi + "\u2013" + ga(e.ageLo) : ga(e.age);
+      return `<b>${esc(e.study)}</b> <span class="muted">\u00b7 ${esc(k.name)}</span><div class="row" style="margin:4px 0"><span>${esc(age)}</span><span>\u00b7</span><b>${esc(val)}</b></div>` +
+        `<div class="muted">${esc(e.scope)}. ${esc(e.method)}.</div><div style="margin-top:4px">${esc(e.note)}</div>`;
+    };
+    const tipCurves = age => {
+      const n = at(D.kt.nominal, age), c = at(D.kt.methane, age), kd = at(D.kadoya, age);
+      const era = D.eras.find(e => age <= e.hi && age > e.lo);
+      let h = `<b>${ga(Math.round(age * 100) / 100)}</b> <span class="muted">${era ? era.name : ""}</span>`;
+      const row = (color, name, o, band) => `<div class="row"><span class="key" style="background:${color}"></span><span>${name}</span><b style="margin-left:auto;padding-left:10px">${fmtT(o.med)}</b>${band ? `<span class="muted">&nbsp;(${fmt(Math.round(o.lo))} to ${fmt(Math.round(o.hi))})</span>` : ""}</div>`;
+      const r0 = v => fmt(Math.round(v));
+      if (showEst) {
+        const s = at(D.syn.rows, age, ["p05", "p25", "med", "p75", "p95", "pBelow0"]);
+        if (s) {
+          h += `<div class="row" style="margin-top:4px"><span class="key" style="background:var(--est)"></span><b>Claude\u2019s estimate</b><b style="margin-left:auto;padding-left:10px">${fmtT(s.med)}</b></div>` +
+            `<div class="muted" style="margin-left:16px">50%: ${r0(s.p25)} to ${r0(s.p75)} \u00b7 90%: ${r0(s.p05)} to ${r0(s.p95)} \u00b0C</div>`;
+          if (age > 3.9) {
+            const v = at(D.syn.variants, age, ["impact_p50", "no-impact_p50"], "age_Ga");
+            h += `<div class="muted" style="margin-left:16px">${Math.round(s.pBelow0 * 100)}% chance below freezing; with impact weathering ${fmtT(v.impact_p50)}, without ${fmtT(v["no-impact_p50"])}</div>`;
+          }
+        }
+      }
+      if (showEv) {
+        if (kd) h += row("var(--series-2)", "Kadoya 2020", kd, true);
+        if (n) h += row("var(--series-1)", "Krissansen-Totton 2018", n, true);
+        if (c) h += row("var(--series-1)", "\u2026 with methane", c, false);
+        if (!kd && !n) h += `<div class="muted">No published model curve this early.</div>`;
+      }
+      const gl = D.glaciations.find(g => age <= g.hi + 0.01 && age >= g.lo - 0.01);
+      if (gl) h += `<div style="margin-top:4px">\u2744 ${esc(gl.name)}: global mean \u2272 ${D.glacialCeiling.value} \u00b0C</div>`;
+      return h + (showEv ? `<div class="muted" style="margin-top:4px">Models: median, with the 95% range in brackets.</div>` : "");
+    };
+    hit.addEventListener("pointermove", ev => {
+      const r = svg.getBoundingClientRect(), k = W / r.width;
+      const px = (ev.clientX - r.left) * k, py = (ev.clientY - r.top) * k;
+      // nearest point estimate within 16px wins; then events; else the curves at that age
+      let best = null, bd = 16 * 16;
+      for (const mk of marks) { const d = (mk.x - px) ** 2 + (mk.y - py) ** 2; if (d < bd) { bd = d; best = mk; } }
+      const scale = r.width / W;
+      if (best) { cross.setAttribute("opacity", 0); show(tipEstimate(best.e), px * scale, py * scale); return; }
+      if (py < m.t) {
+        const age = X0 - (px - m.l) / pw * (X0 - X1);
+        const lane = Math.round((py - (m.t - 46)) / 20);
+        const ev2 = D.events.find(e => lanes[e.id] === lane && age <= e.hi + 0.02 && age >= e.lo - 0.02);
+        if (ev2) { cross.setAttribute("opacity", 0); show(`<b>${esc(ev2.name)}</b><div class="row" style="margin:4px 0">${ev2.hi}\u2013${ga(ev2.lo)}</div><div>${esc(ev2.note)}</div><div class="muted" style="margin-top:4px">${esc(ev2.cite)}</div>`, px * scale, py * scale); return; }
+        hide(); return;
+      }
+      const age = X0 - (px - m.l) / pw * (X0 - X1);
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", 0.6);
+      show(tipCurves(age), px * scale, py * scale);
+    });
+    hit.addEventListener("pointerleave", hide);
+  }
+
+  // findings, computed from the synthesis outputs
+  const r0 = v => fmt(Math.round(v));
+  const Y = D.syn.summary;
+  const SA = a => D.syn.rows.reduce((b, r) => Math.abs(r.age - a) < Math.abs(b.age - a) ? r : b);
+  const inf = id => Y.influence.find(i => i.id === id);
+  const sh = id => { const v = inf(id).shiftAtOwnAge; return (v > 0 ? "+" : "\u2212") + Math.abs(v).toFixed(1); };
+  const vk = (id, a) => Y.variants.find(v => v.id === id).keyAges[String(a)];
+  const band90 = r => `${r0(r.p05)} to ${r0(r.p95)} \u00b0C`;
+  const nonHadean = ["3.8", "3.5", "3.4", "3.2", "2.9", "2.7", "2.5", "2.3", "2", "1.75", "1.5"];
+  const maxMove = Math.max(...Y.variants.flatMap(v => nonHadean.map(a => Math.abs(v.keyAges[a][1] - Y.keyAges[a][1]))));
+  const pct = p => p < 0.01 ? (p * 100).toFixed(1) + "%" : Math.round(p * 100) + "%";
+  const F = [
+    `<b>Claude\u2019s estimate: a temperate early Earth, about ${Math.round(SA(3.5).med) - 14} \u00b0C warmer than today in the Paleoarchean and about ${14 - Math.round(SA(1.74).med)} \u00b0C cooler by the time of LECA.</b> The median global mean is ${r0(SA(3.5).med)} \u00b0C at 3.5 Ga (90% range ${band90(SA(3.5))}), ${r0(SA(2.9).med)} \u00b0C at the Pongola glaciation (2.9 Ga), ${r0(SA(2.3).med)} \u00b0C during the Huronian glaciations and ${r0(SA(1.74).med)} \u00b0C at LECA (1.75 Ga), against 14 \u00b0C today. It weighs ${Y.n.toLocaleString("en")} model histories against every line of evidence below.`,
+    `<b>The Hadean, when the first cells appeared, is the least certain stretch, and it splits in two.</b> If impact debris drew CO\u2082 down as Kadoya et al. (2020) model, the surface at 4.3 Ga was near ${r0(vk("impact", 4.3)[1])} \u00b0C; if not, near ${r0(vk("no-impact", 4.3)[1])} \u00b0C. Taking the two as equally likely gives a median of ${r0(SA(4.3).med)} \u00b0C, which falls between two likelier states, a 90% range of ${band90(SA(4.3))}, and a ${pct(Y.pBelow0At4_3)} chance that the global mean was below freezing. At LUCA (4.2 Ga) the median is ${r0(SA(4.2).med)} \u00b0C (${band90(SA(4.2))}). No rock yet tells the two apart.`,
+    `<b>The evidence mostly narrows the Paleoarchean and cools the late Archean.</b> At 3.4 Ga the model histories alone give ${r0(Y.priorKeyAges["3.4"][1])} \u00b0C (90%: ${r0(Y.priorKeyAges["3.4"][0])} to ${r0(Y.priorKeyAges["3.4"][2])}); with the evidence, ${r0(Y.keyAges["3.4"][1])} \u00b0C (${r0(Y.keyAges["3.4"][0])} to ${r0(Y.keyAges["3.4"][2])}). Phosphate oxygen isotopes (26\u201335 \u00b0C) and the lighter-seawater reading of cherts cut the cold end (worth ${sh("blake2010")} and ${sh("herwartz2021")} \u00b0C on the median), while glacial deposits, paired oxygen\u2013hydrogen isotopes and gypsum cut the warm end. The Pongola ice moves 2.9 Ga by ${sh("glacial-pongola")} \u00b0C and the Huronian ice moves 2.3 Ga by ${sh("glacial-huronian")} \u00b0C, ${((d1, d2) => d1 === d2 ? `leaving both about ${d1} \u00b0C` : `leaving them ${d1} and ${d2} \u00b0C`)(r0(Y.priorKeyAges["2.9"][1] - Y.keyAges["2.9"][1]), r0(Y.priorKeyAges["2.3"][1] - Y.keyAges["2.3"][1]))} below the models alone.`,
+    `<b>A hot Archean ocean gets a ${pct(Y.pAbove50At3_4)} chance at 3.4 Ga (global mean above 50 \u00b0C).</b> Chert oxygen and silicon isotopes, triple-oxygen isotopes and resurrected proteins read hot, but phosphates, paired oxygen\u2013hydrogen isotopes, gypsum and the glacial record from the same era read temperate, and the hot readings would all fail together if seawater was lighter or the cherts were altered. Even trusting every isotope group (p = 0.8), the 3.4 Ga median is only ${r0(vk("trust-proxies", 3.4)[1])} \u00b0C: the cool proxies are isotope groups too.`,
+    `<b>The judgment calls matter less than you might fear.</b> Dropping Archean methane moves 2.9 Ga from ${r0(Y.keyAges["2.9"][1])} to ${r0(vk("co2-only", 2.9)[1])} \u00b0C; trusting the isotope proxies moves 3.4 Ga from ${r0(Y.keyAges["3.4"][1])} to ${r0(vk("trust-proxies", 3.4)[1])} \u00b0C. Outside the Hadean no single choice in the table below moves the median by more than ${maxMove.toFixed(1)} \u00b0C, while the impact-weathering question alone moves 4.3 Ga by ${r0(vk("no-impact", 4.3)[1] - vk("impact", 4.3)[1])} \u00b0C.`,
+    `<b>Eukaryogenesis happened in a cooling, mostly temperate world.</b> Across Kay et al.\u2019s (2025) window, from the archaeal host lineage (3.05\u20132.79 Ga) to LECA (1.80\u20131.67 Ga), the median falls from about ${r0(SA(2.92).med)} to ${r0(SA(1.74).med)} \u00b0C, through both Archean ice ages and the Great Oxidation Event, and ends in the long ice-free stretch after 2.2 Ga.`
+  ];
+  $("#findings").innerHTML = F.map(s => `<li>${s}</li>`).join("");
+
+  // how each line of evidence is weighted, and what other judgments would give
+  {
+    const tdW = (t, cls) => `<td${cls ? ` class="${cls}"` : ""}>${t}</td>`;
+    const e = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const C = D.syn.cfg, est = id => D.estimates.find(x => x.id === id);
+    const A = v => Number.isInteger(v) ? v.toFixed(1) : String(v);
+    const eff = id => { const i = Y.influence.find(x => x.id === id); if (!i) return ""; const v = i.shiftAtOwnAge;
+      return Math.abs(v) < 0.05 ? "none" : `${v > 0 ? "+" : "\u2212"}${Math.abs(v).toFixed(1)} \u00b0C at ${i.age.toFixed(2)} Ga`; };
+    const rows = [];
+    const P = C.prior;
+    rows.push(["Carbon-cycle model histories (Krissansen-Totton et al. 2018, without and with Archean methane)", "4.0\u20131.5 Ga", "prior: " + P.scenarios.map(x => Math.round(x.weight * 100) + "% " + (x.id === "nominal" ? "CO\u2082 only" : "with methane")).join(", "), P.scenarios.map(x => x.why).join(" "), "the starting point"]);
+    rows.push(["Hadean continuation (Kadoya et al. 2020, or no impact weathering)", "4.4\u20134.0 Ga", `prior: ${Math.round(P.hadean.pImpactWeathering * 100)}% impact weathering`, P.hadean.why, ""]);
+    rows.push(["Structural error", "all ages", `prior: smooth offset of ${P.structural.sdSmall} \u00b0C, or ${P.structural.sdLarge} \u00b0C in ${Math.round(P.structural.pLarge * 100)}% of histories, plus a ${P.structural.sdShort} \u00b0C fast wobble`, P.structural.why, ""]);
+    for (const g of C.proxies.groups) {
+      const ms = g.members.map(est);
+      const ages = ms.map(x => x.age); const lo = Math.min(...ages), hi = Math.max(...ages);
+      rows.push([`${g.label} (${[...new Set(ms.map(x => x.study))].join(", ")})`, lo === hi ? A(lo) + " Ga" : A(hi) + "\u2013" + A(lo) + " Ga",
+        `a thermometer with probability ${g.p}; its water ${g.offset >= 0 ? "+" : "\u2212"}${Math.abs(g.offset)} \u00b1 ${g.offsetSd} \u00b0C from the global mean`, g.why, eff(g.id)]);
+    }
+    const G = C.glaciations;
+    for (const [id, c] of Object.entries(G.confidence)) {
+      const g = D.glaciations.find(x => x.id === id);
+      rows.push([g.name, A(g.hi) + "\u2013" + A(g.lo) + " Ga", `mean below about ${G.ceiling} \u00b0C, confidence ${c.q}`, c.why, eff("glacial-" + id)]);
+    }
+    for (const f of C.floors) rows.push([f.label, A(f.hi) + "\u2013" + A(f.lo) + " Ga", `${f.stat === "min" ? "never far" : "not on average"} below ${fmt(f.floor)} \u00b0C, confidence ${f.q}`, f.why, eff(f.id)]);
+    const gy = C.gypsum;
+    rows.push([gy.label, "3.5 Ga", `brine below 18 \u00b0C (if halite-saturated) or 58 \u00b0C, confidence ${gy.q}`, gy.why, eff("gypsum")]);
+    for (const [id, why] of Object.entries(C.notEvidence || {})) rows.push([est(id).study + " (3-D climate model)", est(id).age + " Ga", "shown, not weighted", why, ""]);
+    $("#table-weights").innerHTML = `<thead><tr><th>Line of evidence</th><th>When</th><th>How it counts</th><th>Why</th><th>What it did to the median</th></tr></thead><tbody>` +
+      rows.map(r => `<tr>${tdW(e(r[0]))}${tdW(e(r[1]), "num")}${tdW(e(r[2]))}${tdW(e(r[3]))}${tdW(e(r[4]), "num")}</tr>`).join("") +
+      `</tbody><caption style="caption-side:bottom;text-align:left;color:var(--text-secondary);padding-top:6px">The glacial ceiling: ${e(G.why)} \u201cWhat it did\u201d is the median with every line of evidence minus the median with that one left out, at that line\u2019s own age. Effective sample size of the weighting: ${Y.ess.toLocaleString("en")} of ${Y.n.toLocaleString("en")} histories.</caption>`;
+
+    const VA = ["4.3", "3.4", "2.9", "2.3", "1.75"];
+    const cellV = q => tdW(`${r0(q[1])} <span style="color:var(--text-secondary)">(${r0(q[0])} to ${r0(q[2])})</span>`, "num");
+    $("#table-variants").innerHTML = `<thead><tr><th>Judgment</th>${VA.map(a => `<th>${a} Ga</th>`).join("")}</tr></thead><tbody>` +
+      `<tr>${tdW("<b>As judged here</b>")}${VA.map(a => cellV(Y.keyAges[a])).join("")}</tr>` +
+      Y.variants.map(v => `<tr>${tdW(e(v.label))}${VA.map(a => cellV(v.keyAges[a])).join("")}</tr>`).join("") +
+      `<tr>${tdW("The model histories alone, before any evidence")}${VA.map(a => cellV(Y.priorKeyAges[a])).join("")}</tr>` +
+      `</tbody><caption style="caption-side:bottom;text-align:left;color:var(--text-secondary);padding-top:6px">Median global mean in \u00b0C, with the 90% range in brackets. Every number in the weighting is in synthesis.json; change one and rerun scripts/synthesize.py.</caption>`;
+  }
+
+  // estimates table
+  const td = (t, cls) => `<td${cls ? ` class="${cls}"` : ""}>${t}</td>`;
+  const escH = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const swatch = k => k.shape === "square" ? `<svg class="dot" width="10" height="10"><rect width="10" height="10" fill="${k.color}"/></svg>`
+    : k.shape === "circle" ? `<svg class="dot" width="10" height="10"><circle cx="5" cy="5" r="5" fill="${k.color}"/></svg>`
+    : `<svg class="dot" width="10" height="10"><path d="M5 0L10 5L5 10L0 5Z" fill="${k.color}"/></svg>`;
+  $("#table-estimates").innerHTML = `<thead><tr><th>Study</th><th>Kind</th><th>Age</th><th>Temperature</th><th>Of what</th><th>Method</th><th>Source</th></tr></thead><tbody>` +
+    D.estimates.slice().sort((a, b) => b.age - a.age).map(e => {
+      const k = KIND[e.kind];
+      const val = e.bound === "upper" ? "below " + fmtT(e.hi) : e.lo === e.hi ? "\u2248 " + fmtT(e.hi) : fmt(e.lo) + " to " + fmtT(e.hi);
+      const age = e.ageHi > e.ageLo ? e.ageHi + "\u2013" + ga(e.ageLo) : ga(e.age);
+      return `<tr>${td(escH(e.study))}${td(swatch(k) + escH(k.name))}${td(escH(age), "num")}${td(escH(val), "num")}${td(escH(e.scope))}${td(escH(e.method) + ". " + escH(e.note))}${td(`<a href="${escH(e.url)}">${escH(e.cite)}</a>` + (e.via ? ` <span style="color:var(--text-secondary)">(number via ${escH(e.via)})</span>` : ""))}</tr>`;
+    }).join("") + "</tbody>";
+
+  // curves table
+  const ages = [4.35, 4.3, 4.2, 4.1, 4.0, 3.9, 3.8, 3.6, 3.4, 3.2, 3.0, 2.8, 2.6, 2.4, 2.2, 2.0, 1.8, 1.6];
+  const pick = (rows, a) => { const r = rows.reduce((b, r) => Math.abs(r.age - a) < Math.abs(b.age - a) ? r : b); return Math.abs(r.age - a) < 0.03 ? r : null; };
+  const cell = r => r ? td(`${r0(r.med)} <span style="color:var(--text-secondary)">(${r0(r.lo)} to ${r0(r.hi)})</span>`, "num") : td("", "num");
+  const cellE = r => r ? td(`<b>${r0(r.med)}</b> <span style="color:var(--text-secondary)">(${r0(r.p05)} to ${r0(r.p95)})</span>`, "num") : td("", "num");
+  $("#table-curves").innerHTML = `<thead><tr><th>Age</th><th>Claude\u2019s estimate, \u00b0C</th><th>Kadoya et al. 2020, \u00b0C</th><th>Krissansen-Totton et al. 2018, \u00b0C</th><th>\u2026 with Archean methane, \u00b0C</th></tr></thead><tbody>` +
+    ages.map(a => `<tr>${td(ga(a), "num")}${cellE(pick(D.syn.rows, a))}${cell(pick(D.kadoya, a))}${cell(pick(D.kt.nominal, a))}${cell(pick(D.kt.methane, a))}</tr>`).join("") +
+    `</tbody><caption style="caption-side:bottom;text-align:left;color:var(--text-secondary);padding-top:6px">Median, with the 90% range (estimate) or the 95% range (models) in brackets. The estimate every 20 million years is in synthesis.csv.</caption>`;
+
+  // context table
+  $("#table-context").innerHTML = `<thead><tr><th>What</th><th>When</th><th>Notes</th><th>Source</th></tr></thead><tbody>` +
+    D.glaciations.map(g => `<tr>${td("\u2744 " + escH(g.name) + (g.contested ? " (contested)" : ""))}${td(g.hi + "\u2013" + ga(g.lo), "num")}${td(escH(g.note))}${td(`<a href="${escH(g.url)}">${escH(g.cite)}</a>`)}</tr>`).join("") +
+    D.events.map(e => `<tr>${td(escH(e.name))}${td(e.hi + "\u2013" + ga(e.lo), "num")}${td(escH(e.note))}${td(`<a href="${escH(e.url)}">${escH(e.cite)}</a>`)}</tr>`).join("") +
+    `<tr>${td("Glacial ceiling")}${td("", "num")}${td(escH(D.glacialCeiling.note))}${td(`<a href="${escH(D.glacialCeiling.url)}">${escH(D.glacialCeiling.cite)}</a>`)}</tr></tbody>`;
+
+  const setNotes = () => $("#chart-notes").textContent = "Point the cursor at the chart for values. " +
+    (MODE !== "evidence" ? "Before 4.0 Ga the estimate mixes a cold world (if impact debris drew CO\u2082 down) with a temperate one, so its median falls between two likelier states" + (MODE === "estimate" ? ", drawn dotted. " : "; \u201cEstimate only\u201d draws both. ") : "") +
+    (MODE !== "estimate" ? "Estimates that share an age are nudged a few million years apart to stay readable; the table gives their true ages. " : "") +
+    "Dashed glacial bands are contested deposits.";
+  setNotes();
+  document.querySelectorAll(".seg button").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.mode === MODE));
+    b.addEventListener("click", () => {
+      MODE = b.dataset.mode;
+      document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      buildLegend(); setNotes(); draw();
+    });
+  });
+  $("#method").innerHTML = D.methodHtml;
+
+  draw();
+  let rt, lastW = $("#chart").clientWidth;
+  new ResizeObserver(() => {
+    const w = $("#chart").clientWidth; if (w === lastW) return; lastW = w;
+    clearTimeout(rt); rt = setTimeout(draw, 60);
+  }).observe($("#chart"));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,239 @@
+{
+  "about": "Judgment parameters for the all-evidence synthesis (scripts/synthesize.py). Each number here is a choice, with the reason next to it. Change one and rerun the script to see how the curve answers.",
+  "seed": 20261225,
+  "grid": {
+    "from": 1.5,
+    "to": 4.4,
+    "step": 0.02
+  },
+  "prior": {
+    "about": "The prior is a set of whole temperature histories: carbon-cycle model runs, extended into the Hadean, each given a smooth random error for what the models leave out.",
+    "scenarios": [
+      {
+        "id": "nominal",
+        "key": "T_nominal_dK",
+        "weight": 0.5,
+        "why": "Krissansen-Totton et al. 2018 with CO2 as the only greenhouse gas."
+      },
+      {
+        "id": "methane",
+        "key": "T_methane_dK",
+        "weight": 0.5,
+        "why": "The same model with 1% methane in the Archean and 100 ppm in the Proterozoic. Methanogens are at least 3.5 Gyr old, so some methane greenhouse is likely; equal weight because its size is unknown."
+      }
+    ],
+    "drawsPerTrajectory": 8,
+    "structural": {
+      "lengthGa": 0.4,
+      "sdSmall": 3,
+      "sdLarge": 8,
+      "pLarge": 0.2,
+      "growthTo4Ga": 0.5,
+      "why": "A model is not the planet. Each history gets a smooth offset (correlated over about 0.4 Gyr) of typically 3 °C, or 8 °C in one history in five, growing by half going back to 4 Ga, plus a faster wobble (about 60 Myr, 3 °C) for excursions such as glaciations that a long-term carbon-cycle model smooths away. This widens the tails so the evidence can pull the curve where the models do not reach, and lets it dip where the rocks record ice.",
+      "lengthShortGa": 0.06,
+      "sdShort": 3
+    },
+    "hadean": {
+      "pImpactWeathering": 0.5,
+      "rankCorrelation": 0.5,
+      "blendFrom": 3.5,
+      "noImpactDriftSd": 12,
+      "why": "Before 4.0 Ga the only published ensemble is Kadoya et al. 2020, whose cold Hadean comes from weathering of impact ejecta. Whether that process dominated is open, so half of the histories follow Kadoya et al. (at a percentile partly tied, with correlation 0.5, to the history's own percentile at 3.5 Ga) and half continue the no-impact model back from 4.0 Ga with a random drift that grows to 12 °C at 4.4 Ga, wide enough to include the warmer Hadean of models without ejecta weathering."
+    }
+  },
+  "proxies": {
+    "about": "Each group below is one witness. With probability p its numbers are a thermometer for nearby water, which ran warmer than the global mean by the offset; otherwise they carry no temperature information. Studies that would all fail for the same reason share one p. The offset's spread is wide because the latitude and depth of the Barberton sites are unknown.",
+    "rangeAs": 0.9,
+    "uninformativeSpan": 130,
+    "upperBoundSlack": 60,
+    "groups": [
+      {
+        "id": "chert-d18o",
+        "label": "Chert δ18O and δ30Si thermometry",
+        "members": [
+          "knauth2003",
+          "robert2006",
+          "tartese2017a",
+          "tartese2017b",
+          "marincarbonne2012"
+        ],
+        "p": 0.25,
+        "offset": 5,
+        "offsetSd": 8,
+        "why": "All five estimates turn chert isotopes into temperature assuming seawater δ18O near today's and cherts that kept their original oxygen. If seawater was lighter or burial reset the cherts, all five fail together. Glaciations at 2.9 and 2.4 Ga sit in the middle of the cooling trend this record implies."
+      },
+      {
+        "id": "mcgunnigle2022",
+        "label": "Triple-oxygen chert thermometry (hot)",
+        "members": [
+          "mcgunnigle2022"
+        ],
+        "p": 0.3,
+        "offset": 5,
+        "offsetSd": 8,
+        "why": "Triple-oxygen isotopes remove the seawater unknown in principle, but still need the chert to be unaltered, and the answer moves with the seawater value the authors adopt."
+      },
+      {
+        "id": "herwartz2021",
+        "label": "Seawater-δ18O model applied to cherts",
+        "members": [
+          "herwartz2021"
+        ],
+        "p": 0.3,
+        "offset": 5,
+        "offsetSd": 8,
+        "approxSd": 6,
+        "why": "A model of lighter Archean seawater; the about-40 °C figure is from a press release, so it is given a wide spread."
+      },
+      {
+        "id": "hren2009",
+        "label": "Paired δD and δ18O of chert (upper bound)",
+        "members": [
+          "hren2009"
+        ],
+        "p": 0.5,
+        "offset": 5,
+        "offsetSd": 8,
+        "why": "Hydrogen and oxygen together avoid assuming seawater δ18O; it gives a maximum, not a value."
+      },
+      {
+        "id": "blake2010",
+        "label": "Phosphate δ18O",
+        "members": [
+          "blake2010"
+        ],
+        "p": 0.5,
+        "offset": 5,
+        "offsetSd": 8,
+        "why": "Phosphate oxygen resists resetting much better than chert, but this is one area of one greenstone belt."
+      },
+      {
+        "id": "garcia2017",
+        "label": "Resurrected ancestral proteins",
+        "members": [
+          "garcia2017a",
+          "garcia2017b"
+        ],
+        "p": 0.15,
+        "offset": 15,
+        "offsetSd": 12,
+        "why": "A protein's stability records the habitat of one lineage, which may be a hot spring or a warm mat, not the global ocean. The 2.9 Ga value of 64 to 82 °C coincides with the Pongola glaciation."
+      }
+    ]
+  },
+  "glaciations": {
+    "ceiling": 20,
+    "softness": 2.5,
+    "why": "Since about 34 Ma, polar ice has meant a global mean below about 20 °C (Catling & Zahnle 2020, who give 25 °C as a conservative bound). Each history's mean across a glacial interval is held under a soft ceiling at 20 °C that puts 25 °C two standard deviations out, weighted by how sure the glacial origin is.",
+    "confidence": {
+      "barberton": {
+        "q": 0.3,
+        "why": "Diamictite at 3.45 Ga whose glacial origin is disputed."
+      },
+      "pongola": {
+        "q": 0.9,
+        "why": "Striated clasts, dropstones and diamictite at 43 to 48° latitude, with isotopically light meltwater; widely accepted as glacial."
+      },
+      "late-archean": {
+        "q": 0.3,
+        "why": "Scattered 2.7 Ga diamictites of uncertain origin."
+      },
+      "huronian": {
+        "q": 0.95,
+        "why": "Three glaciations in 230 Myr, the last at low latitude."
+      }
+    }
+  },
+  "floors": [
+    {
+      "id": "open-water",
+      "label": "Marine sediments and stromatolites, no lasting hard snowball",
+      "lo": 1.5,
+      "hi": 3.8,
+      "stat": "min",
+      "floor": -15,
+      "softness": 5,
+      "q": 0.7,
+      "why": "From 3.8 Ga the rock record is of open seas: pillow lavas, shallow-water sediments, stromatolites from 3.48 Ga. A global mean far below freezing for long would mean a snowball. The Huronian interval is left out, because the Makganyene glaciation may have been one.",
+      "except": [
+        2.22,
+        2.45
+      ]
+    },
+    {
+      "id": "zircons",
+      "label": "Hadean zircons formed with liquid water",
+      "lo": 4.0,
+      "hi": 4.4,
+      "stat": "min",
+      "floor": -30,
+      "softness": 6,
+      "q": 0.3,
+      "why": "Jack Hills zircons as old as 4.4 Ga carry oxygen that met liquid water near the surface. Liquid water under ice or in hydrothermal systems would do too, so this only rules out the very coldest histories."
+    },
+    {
+      "id": "no-glacial-gap",
+      "label": "No glacial deposits after the Huronian",
+      "lo": 1.5,
+      "hi": 2.1,
+      "stat": "mean",
+      "floor": 5,
+      "softness": 4,
+      "q": 0.3,
+      "why": "No glacial deposits are known from about 2.1 Ga until 0.8 Ga. Ice on polar seas leaves no deposits, so this weighs only lightly against a cold mean."
+    }
+  ],
+  "gypsum": {
+    "label": "Gypsum in 3.5 Ga evaporites",
+    "lo": 3.46,
+    "hi": 3.5,
+    "q": 0.5,
+    "pHaliteSaturated": 0.3,
+    "offset": 5,
+    "offsetSd": 8,
+    "why": "Barite pseudomorphs after gypsum in the Dresser Formation: gypsum, not anhydrite, crystallises below about 18 °C in halite-saturated brine and below about 58 °C in fresh water (Hardie 1967, cited by Catling & Zahnle 2020 for the brine limit). Whether the crystals were gypsum or primary hydrothermal barite is itself disputed."
+  },
+  "variants": [
+    {
+      "id": "trust-proxies",
+      "label": "Trust the isotope proxies (p = 0.8 for every isotope group)",
+      "set": {
+        "proxyP": 0.8
+      }
+    },
+    {
+      "id": "glacial-certain",
+      "label": "Pongola and Huronian certainly glacial (confidence 1)",
+      "set": {
+        "glacialQ": {
+          "pongola": 1.0,
+          "huronian": 1.0
+        }
+      }
+    },
+    {
+      "id": "no-impact",
+      "label": "No impact-ejecta weathering in the Hadean",
+      "set": {
+        "pImpactWeathering": 0.0
+      }
+    },
+    {
+      "id": "impact",
+      "label": "Impact-ejecta weathering certain",
+      "set": {
+        "pImpactWeathering": 1.0
+      }
+    },
+    {
+      "id": "co2-only",
+      "label": "No Archean methane",
+      "set": {
+        "methaneWeight": 0.0
+      }
+    }
+  ],
+  "notEvidence": {
+    "charnay2017": "Charnay et al. 2017 is a climate model, not a measurement. Multiplying two models' forecasts together would narrow the curve without new information, so it is shown on the chart as a cross-check and left out of the weighting."
+  }
+}
