@@ -13,7 +13,8 @@ Method (the reasons for each number are in synthesis.json):
      at each age give the curve. Leave-one-out reweighting shows what each line of evidence did.
 
 usage: python scripts/synthesize.py      (needs numpy and scipy; reads and writes files beside it)
-writes synthesis.csv, synthesis_variants.csv and synthesis_summary.json
+writes synthesis.csv (percentiles), synthesis_bands.csv (the chart's narrowest ranges and band medians),
+synthesis_variants.csv and synthesis_summary.json
 """
 import json, os
 import numpy as np
@@ -82,10 +83,12 @@ class Synthesis:
         g = rng.standard_normal((N, nA)) @ (V * np.sqrt(np.clip(w, 0, None))).T
         amp = np.where(rng.random(N) < S["pLarge"], S["sdLarge"], S["sdSmall"])
         growth = 1 + S["growthTo4Ga"] * np.clip((ages - 1.5) / 2.5, 0, None)
-        # and a fast wobble: excursions (glaciations and the like) that a long-term model smooths away
-        w2, V2 = np.linalg.eigh(np.exp(-0.5 * (d / S["lengthShortGa"]) ** 2))
-        g2 = rng.standard_normal((N, nA)) @ (V2 * np.sqrt(np.clip(w2, 0, None))).T
-        self.T = T + amp[:, None] * growth[None, :] * g + S["sdShort"] * g2
+        # and faster wobbles: excursions (glaciations and the like) that a long-term model smooths away
+        def smooth_noise(length):
+            ev, V = np.linalg.eigh(np.exp(-0.5 * (d / length) ** 2))
+            return rng.standard_normal((N, nA)) @ (V * np.sqrt(np.clip(ev, 0, None))).T
+        self.T = (T + amp[:, None] * growth[None, :] * g + S["sdShort"] * smooth_noise(S["lengthShortGa"])
+                  + S["sdWobble"] * smooth_noise(S["lengthWobbleGa"]))
         self.N = N
 
     def prior_logw(self, p_impact=None, methane_weight=None):
@@ -183,10 +186,45 @@ class Synthesis:
             out[:, k] = self.T[o, j][np.minimum(np.searchsorted(cw, qs), len(o) - 1)]
         return out
 
-    def at(self, w, qs=(0.05, 0.5, 0.95)):
-        idx = [int(np.argmin(abs(self.ages - a))) for a in KEY_AGES]
-        q = self.quantiles(w, qs, idx)
-        return {f"{a:g}": [round(float(v), 1) for v in q[:, k]] for k, a in enumerate(KEY_AGES)}
+    def bands(self, w, j, levels=(0.5, 0.9), step=0.1):
+        """Narrowest ranges (highest-density regions) holding each level of probability at age index j,
+        from a weighted kernel density, as lists of (lo, hi) pieces; and the median of the probability
+        inside each piece of the narrowest 50% range, so there is one middle line per band."""
+        T = self.T[:, j]
+        edges = np.arange(np.floor(T.min()) - 10, np.ceil(T.max()) + 10 + step, step)
+        h = np.histogram(T, edges, weights=w)[0]
+        o = np.argsort(T); cw = np.cumsum(w[o])
+        q25, q75 = T[o][np.searchsorted(cw, [0.25, 0.75])]
+        sd = np.sqrt(w @ (T - w @ T) ** 2)
+        bw = max(0.75, 0.9 * min(sd, (q75 - q25) / 1.34) * (1 / np.sum(w ** 2)) ** -0.2)
+        x = np.arange(-4 * bw, 4 * bw + step, step)
+        dens = np.convolve(h, np.exp(-0.5 * (x / bw) ** 2), "same")
+        dens /= dens.sum()
+        out = {}
+        for lev in levels:
+            srt = np.sort(dens)[::-1]
+            thr = srt[min(np.searchsorted(np.cumsum(srt), lev), len(srt) - 1)]
+            m = dens >= thr
+            idx = np.flatnonzero(np.diff(np.concatenate([[0], m.astype(int), [0]])))
+            runs = [[a, b] for a, b in zip(idx[::2], idx[1::2]) if dens[a:b].sum() >= 0.01]  # drop specks
+            merged = [runs[0]]
+            for r in runs[1:]:
+                if (r[0] - merged[-1][1]) * step < 1.0: merged[-1][1] = r[1]  # close hairline gaps
+                else: merged.append(r)
+            out[lev] = [(float(edges[a]), float(edges[b])) for a, b in merged]
+        meds = []
+        for lo, hi in out[levels[0]]:
+            sel = (T >= lo) & (T < hi)
+            tt, ww = T[sel], w[sel]; oo = np.argsort(tt)
+            meds.append(float(tt[oo][np.searchsorted(np.cumsum(ww[oo]) / ww.sum(), 0.5)]))
+        return out, meds
+
+    def at(self, w):
+        out = {}
+        for a in KEY_AGES:
+            b, meds = self.bands(w, int(np.argmin(abs(self.ages - a))))
+            out[f"{a:g}"] = {"lo": round(b[0.9][0][0], 1), "hi": round(b[0.9][-1][1], 1), "med": [round(m, 1) for m in meds]}
+        return out
 
 
 def main():
@@ -206,8 +244,30 @@ def main():
     with open(os.path.join(HERE, "synthesis.csv"), "w") as f:
         f.write("age_Ga,p05,p17,p25,p50,p75,p83,p95,mean,prior_p05,prior_p50,prior_p95,P_below_0C,P_above_40C\n")
         for j, a in enumerate(S.ages):
-            f.write(",".join([f"{a:.2f}"] + [f"{v:.1f}" for v in q[:, j]] + [f"{mean[j]:.1f}"] +
+            f.write(",".join([f"{a:.3f}"] + [f"{v:.1f}" for v in q[:, j]] + [f"{mean[j]:.1f}"] +
                              [f"{v:.1f}" for v in qp[:, j]] + [f"{pb0[j]:.3f}", f"{pa40[j]:.3f}"]) + "\n")
+
+    # the chart's bands: narrowest 50% and 90% ranges, and the median inside each 50% band
+    # Each age is estimated separately from the same weighted histories, and the wobbles make neighbouring ages
+    # share less, so the edges carry sampling noise over 10-30 Myr. A Gaussian smoothing (sigma 10 Myr) removes it,
+    # within each stretch where the number of bands stays the same; real features here (glacial windows of 40 Myr
+    # and more) are wider than that.
+    B = [S.bands(w, j) for j in range(len(S.ages))]
+    shape = [(len(B[k][0][0.5]), len(B[k][0][0.9])) for k in range(len(B))]
+    sig = 0.010 / S.cfg["grid"]["step"]
+    def smooth(get, k):
+        lo = hi = k
+        while lo > 0 and shape[lo - 1] == shape[k] and k - lo < 3 * sig: lo -= 1
+        while hi < len(B) - 1 and shape[hi + 1] == shape[k] and hi - k < 3 * sig: hi += 1
+        ks = np.arange(lo, hi + 1); wt = np.exp(-0.5 * ((ks - k) / sig) ** 2)
+        return sum(wi * get(i) for wi, i in zip(wt, ks)) / wt.sum()
+    fmtp = lambda ps: "|".join(f"{lo:.1f}..{hi:.1f}" for lo, hi in ps)
+    with open(os.path.join(HERE, "synthesis_bands.csv"), "w") as f:
+        f.write("age_Ga,band50,band90,median\n")
+        for k, a in enumerate(S.ages):
+            b = {lev: [tuple(smooth(lambda i: np.array(B[i][0][lev][n]), k)) for n in range(len(B[k][0][lev]))] for lev in (0.5, 0.9)}
+            meds = [float(smooth(lambda i: B[i][1][n], k)) for n in range(len(B[k][1]))]
+            f.write(f"{a:.3f},{fmtp(b[0.5])},{fmtp(b[0.9])},{'|'.join(f'{m:.1f}' for m in meds)}\n")
 
     # what each line of evidence did: median with everything, minus median with that line left out
     idx = [int(np.argmin(abs(S.ages - a))) for a in KEY_AGES]
@@ -235,7 +295,7 @@ def main():
     with open(os.path.join(HERE, "synthesis_variants.csv"), "w") as f:
         f.write(",".join(["age_Ga"] + [f"{v['id']}_{c}" for v in variants for c in ("p05", "p50", "p95")]) + "\n")
         for j, a in enumerate(S.ages):
-            f.write(",".join([f"{a:.2f}"] + [f"{x[k, j]:.1f}" for x in vq for k in range(3)]) + "\n")
+            f.write(",".join([f"{a:.3f}"] + [f"{x[k, j]:.1f}" for x in vq for k in range(3)]) + "\n")
 
     j34 = int(np.argmin(abs(S.ages - 3.4)))
     j43 = int(np.argmin(abs(S.ages - 4.3)))
@@ -254,9 +314,10 @@ def main():
     json.dump(summary, open(os.path.join(HERE, "synthesis_summary.json"), "w"), indent=1, ensure_ascii=False)
 
     print(f"{S.N} histories, effective sample size {ess:.0f}")
-    print("age   prior 5/50/95        posterior 5/50/95")
+    show = lambda q: f"{q['med']} ({q['lo']} to {q['hi']})"
+    print("age   prior: band median(s) (narrowest 90%)      posterior")
     for a in KEY_AGES:
-        print(f"{a:4}  {summary['priorKeyAges'][f'{a:g}']}   {summary['keyAges'][f'{a:g}']}")
+        print(f"{a:4}  {show(summary['priorKeyAges'][f'{a:g}']):38} {show(summary['keyAges'][f'{a:g}'])}")
     print("P(>50 °C at 3.4 Ga): prior", summary["pAbove50At3_4Prior"], "posterior", summary["pAbove50At3_4"])
     print("P(glacial-interval mean above ceiling):", summary["pAboveCeiling"])
     print("P(<0 °C at 4.3 Ga):", summary["pBelow0At4_3"], " impact share", summary["pImpactPosterior"],
@@ -264,7 +325,7 @@ def main():
     for i in sorted(influence, key=lambda d: -abs(d["largestShift"])):
         print(f"  {i['label'][:55]:55} own {i['shiftAtOwnAge']:+5.1f}  max {i['largestShift']:+5.1f} at {i['largestShiftAge']}")
     for v in variants:
-        print(" ", v["label"], "ess", v["ess"], v["pAboveCeiling"], {k: v["keyAges"][k] for k in ("4.3", "3.4", "2.9", "2.3", "1.75")})
+        print(" ", v["label"], "ess", v["ess"], v["pAboveCeiling"], {k: show(v["keyAges"][k]) for k in ("4.3", "3.4", "2.9", "2.3", "1.75")})
 
 
 if __name__ == "__main__":

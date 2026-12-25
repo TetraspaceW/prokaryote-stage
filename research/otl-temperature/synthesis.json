@@ -4,7 +4,7 @@
   "grid": {
     "from": 1.5,
     "to": 4.4,
-    "step": 0.02
+    "step": 0.005
   },
   "prior": {
     "about": "The prior is a set of whole temperature histories: carbon-cycle model runs, extended into the Hadean, each given a smooth random error for what the models leave out.",
@@ -29,9 +29,11 @@
       "sdLarge": 8,
       "pLarge": 0.2,
       "growthTo4Ga": 0.5,
-      "why": "A model is not the planet. Each history gets a smooth offset (correlated over about 0.4 Gyr) of typically 3 °C, or 8 °C in one history in five, growing by half going back to 4 Ga, plus a faster wobble (about 60 Myr, 3 °C) for excursions such as glaciations that a long-term carbon-cycle model smooths away. This widens the tails so the evidence can pull the curve where the models do not reach, and lets it dip where the rocks record ice.",
+      "why": "A model is not the planet. Each history gets a smooth offset (correlated over about 0.4 Gyr) of typically 3 °C, or 8 °C in one history in five, growing by half going back to 4 Ga; a faster wobble (about 60 Myr, 3 °C) for excursions such as glaciations that a long-term carbon-cycle model smooths away; and a 10 Myr wobble of 2 °C, the size of the few-degree swings over millions of years in the Cenozoic record. This widens the tails so the evidence can pull the curve where the models do not reach, and lets it dip where the rocks record ice.",
       "lengthShortGa": 0.06,
-      "sdShort": 3
+      "sdShort": 3,
+      "lengthWobbleGa": 0.01,
+      "sdWobble": 2
     },
     "hadean": {
       "pImpactWeathering": 0.5,

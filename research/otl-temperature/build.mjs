@@ -25,10 +25,15 @@ const kadoya = csv('kadoya2020_fig3b.csv').filter(r => r.age_Ga <= 4.35 + 1e-9)
 
 const est = JSON.parse(read('estimates.json'));
 // The all-evidence estimate (scripts/synthesize.py, judgments in synthesis.json)
+// the chart's bands: narrowest 50% and 90% ranges ("lo..hi|lo..hi" where a range splits) and the median inside each 50% band
+const pieces = t => t.split('|').map(p => p.split('..').map(Number));
+const [bhead, ...brows] = read('synthesis_bands.csv').trim().split('\n');
+const bands = Object.fromEntries(brows.map(l => { const [a, b50, b90, med] = l.split(',');
+  return [(+a).toFixed(3), { b50: pieces(b50), b90: pieces(b90), meds: med.split('|').map(Number) }]; }));
 const syn = {
-  rows: csv('synthesis.csv').map(r => ({ age: r.age_Ga, p05: r.p05, p25: r.p25, med: r.p50, p75: r.p75, p95: r.p95,
-    prior: r.prior_p50, pBelow0: r.P_below_0C, pAbove40: r.P_above_40C })).sort((a, b) => b.age - a.age),
-  variants: csv('synthesis_variants.csv').sort((a, b) => b.age_Ga - a.age_Ga),
+  rows: csv('synthesis.csv').map(r => ({ age: r.age_Ga, p50: r.p50, prior: r.prior_p50, pBelow0: r.P_below_0C,
+    ...bands[r.age_Ga.toFixed(3)] })).sort((a, b) => b.age - a.age),
+  variants: csv('synthesis_variants.csv').filter(r => r.age_Ga >= 3.5 - 1e-9).sort((a, b) => b.age_Ga - a.age_Ga),
   summary: JSON.parse(read('synthesis_summary.json')),
   cfg: JSON.parse(read('synthesis.json')),
 };

@@ -7,7 +7,8 @@ estimate with its source, and the method. `chart.png` is the chart in its defaul
 
 ## What is on it
 
-- **Claude's all-evidence estimate** of the global mean surface temperature (black line, 50% and 90% ranges).
+- **Claude's all-evidence estimate** of the global mean surface temperature: the narrowest ranges holding 50% and
+  90% of the probability, and a black line for the median inside each 50% band (two in the Hadean, where it splits).
   It is a judgment, made explicit and reproducible. Carbon-cycle model histories are the prior. Every proxy,
   glaciation and other piece of rock evidence then reweights them, robustly. Every weight and the reason for it
   is in `synthesis.json`.
@@ -18,18 +19,22 @@ estimate with its source, and the method. `chart.png` is the chart in its defaul
   - Four glacial intervals.
   - The dated biological events from LUCA to LECA.
 
-| Age | Median | 90% range | Note |
+| Age | Median | Narrowest 90% range | Note |
 |---|---|---|---|
-| 4.3 Ga | 10 °C | −26 to 44 °C | Two regimes: about −11 °C if impact debris drew CO₂ down, about 19 °C if not; 37% chance below freezing |
-| 4.2 Ga (LUCA) | 12 °C | −21 to 40 °C |  |
+| 4.3 Ga | −17 and 18 °C | −28 to 41 °C | Two humps: cold if impact debris drew CO₂ down, temperate if not. The narrowest 50% range is two pieces, −20 to −13 and 6 to 30 °C; 36% chance below freezing |
+| 4.2 Ga (LUCA) | 17 °C | −22 to 40 °C | The cold hump has left the 50% range, but there is still a 30% chance of a sub-freezing mean |
 | 3.5 Ga | 19 °C | 5 to 32 °C | The models alone give 1 to 40 °C; proxies cut the cold end, glacial and mineral evidence the warm end |
-| 2.9 Ga (Pongola ice) | 15 °C | 4 to 25 °C | about 4 °C below the models alone; 17% chance the glacial-interval mean was above 20 °C |
-| 2.3 Ga (Huronian ice) | 10 °C | −1 to 20 °C |  |
-| 1.75 Ga (LECA) | 11 °C | 2 to 22 °C | Today: 14 °C |
+| 2.9 Ga (Pongola ice) | 16 °C | 3 to 25 °C | about 4 °C below the models alone; 16% chance the glacial-interval mean was above 20 °C |
+| 2.3 Ga (Huronian ice) | 11 °C | −1 to 21 °C |  |
+| 1.75 Ga (LECA) | 11 °C | 1 to 22 °C | Today: 14 °C |
 
 A hot Archean ocean (global mean above 50 °C at 3.4 Ga) comes out at about 0.1%. Outside the Hadean, no single
-judgment in the sensitivity table moves the median by more than about 3 °C. `synthesis.csv` has the curve every
-20 Myr.
+judgment in the sensitivity table moves the median by more than about 3 °C. `synthesis_bands.csv` has the chart's
+bands and medians every 5 Myr, and `synthesis.csv` the plain percentiles.
+
+Each model history carries three kinds of structural error: a smooth offset over about 0.4 Gyr, a 60 Myr wobble of
+about 3 °C and a 10 Myr wobble of about 2 °C. The wobbles are what let a history dip into a glaciation and come back.
+They are independent from history to history, so they average out of the median and only widen the bands a little.
 
 ## Files
 
@@ -37,7 +42,8 @@ judgment in the sensitivity table moves the median by more than about 3 °C. `sy
 |---|---|
 | `estimates.json` | Point estimates, glaciations, events, eras, with sources |
 | `synthesis.json` | The judgment parameters of the estimate, each with its reason |
-| `synthesis.csv`, `synthesis_variants.csv`, `synthesis_summary.json` | The estimate, its sensitivity variants, and the leave-one-out effects of each line of evidence |
+| `synthesis_bands.csv` | The chart's estimate: narrowest 50% and 90% ranges (`lo..hi`, with `\|` between pieces where a range splits) and the median inside each 50% band |
+| `synthesis.csv`, `synthesis_variants.csv`, `synthesis_summary.json` | Plain percentiles of the estimate, its sensitivity variants, and the leave-one-out effects of each line of evidence |
 | `kt2018_nominal.csv`, `kt2018_methane.csv` | Percentiles of the Krissansen-Totton et al. 2018 ensembles (10,000 and 6,000 members) |
 | `kt2018_trajectories.npz` | 4,000 whole histories from each ensemble (0.1 K steps), the prior of the estimate |
 | `kadoya2020_fig3b.csv` | Kadoya et al. 2020 Fig. 3b median and 95% band |
