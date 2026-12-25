@@ -2,9 +2,11 @@
 // air. Pools hold compounds, and two kinds of thing change them, each one class with many instances:
 //   A transfer moves compounds between two pools. Mostly it evens them out: each compound flows from the side with more of it, as
 //   the two sides' equilibrium has it, to the side with less, at a rate; a source moves them one way only, at a rate of its own.
+//   A mineral is a source of several compounds at once, in the proportions of what forms or dissolves: pyrite takes ferrous iron and
+//   sulfide out of water together, and gives back the hydrogen left over.
 //   Diffusion through the window and its drift towards the water behind it, what makes a biome's water new, gases between water and
-//   air, the air's loss to rock and space, volcanoes, weathering, burial, and food welling up or spilling from flakes and dead cells
-//   are all transfers (world.js, planet.js).
+//   air, the air's loss to rock and space, volcanoes, weathering, burial, minerals settling out, and food welling up or spilling from
+//   flakes and dead cells are all transfers (world.js, planet.js).
 //   A reaction is one of chemistry's reactions (chem.js) running in a pool with no cell to drive it, as fast as its rate law says:
 //   oxygen rusting iron and burning sulfide, methane and hydrogen, in water and in air. The reaction says what goes in and what
 //   comes out, so the rate law is all an instance has of its own.
@@ -44,13 +46,16 @@ export class Transfer {
   // covers, 1 if the same. o.eq(i, v): a's concentration that is even with v in b (v if not given). o.gone: compounds that vanish
   // instead of reaching b when they flow from a to b. o.flux(i): a source instead, which moves this much from b into a each second,
   // per patch of a (from a into b if negative), whatever either holds. o.of: which compounds a source moves (all with a rate if not).
+  // o.mineral: a mineral instead, [compound, how many of it into a for each one that forms] (out of a if negative), and o.flux() how
+  // many form each second, per patch of a, in molecules as HOLDS counts them. It never takes more of anything than there is.
   constructor(id, a, b, k, o = {}) {
     this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null; this.gone = o.gone || null;
-    this.flux = o.flux || null; this.of = o.of || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
+    this.flux = o.flux || null; this.of = o.of || null; this.mineral = o.mineral || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
   }
   // Over h seconds. Returns what it moved, into a.
   run(h) {
     const { a, b, moved } = this; moved.fill(0);
+    if (this.mineral) return this.settle(h);
     for (let i = 0; i < NF; i++) {
       if (this.of && !this.of.includes(i)) continue;
       let m; // into a, per patch of a
@@ -66,6 +71,13 @@ export class Transfer {
       a.add(i, m); moved[i] = m;
       if (!(m < 0 && this.gone && this.gone.has(i))) b.add(i, -m * this.share);
     }
+    return moved;
+  }
+  settle(h) {
+    const { a, b, moved } = this; let x = this.flux() * h; if (!(x > 0)) return moved;
+    for (const [i, n] of this.mineral) x = Math.min(x, n < 0 ? a.c[i] * a.holds(i) * HOLDS[i] / -n : b.endless ? Infinity : b.c[i] * b.holds(i) * HOLDS[i] / (n * this.share));
+    if (!(x > 0)) return moved;
+    for (const [i, n] of this.mineral) { const m = n * x / HOLDS[i]; a.add(i, m); b.add(i, -m * this.share); moved[i] = m; }
     return moved;
   }
 }

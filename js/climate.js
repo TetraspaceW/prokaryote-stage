@@ -4,7 +4,7 @@
 //   far enough can freeze over and stay frozen until it warms well past where it froze. The Sun shone fainter in the past
 //   (Gough 1981). Infrared goes by Williams & Kasting's (1997) fit to a radiative-convective model, which carries water vapour's
 //   greenhouse; CO2 and methane add their forcings from line-by-line calculations (Byrne & Goldblatt 2014), methane's net of the
-//   sunlight it absorbs at Archean amounts.
+//   sunlight it absorbs at Archean amounts, and nitrous oxide its forcing as Myhre et al. (1998) fit it.
 //   Carbon: volcanoes breathe out CO2; rain weathers silicate rock, faster the warmer and wetter it is and the more CO2 there is,
 //   and the rivers carry it to the sea, where it settles as limestone; seawater reacting with the hot rock of the sea floor takes
 //   up a little more. So the planet keeps its own temperature (Walker, Hays & Kasting 1981): too cold and CO2 builds up, too warm
@@ -44,6 +44,8 @@ const ch4Forcing = m => {
   const l = Math.log10(m); for (let i = 1; i < CH4F.length; i++) if (l <= CH4F[i][0]) { const [a, fa] = CH4F[i - 1], [b, fb] = CH4F[i]; return fa + (fb - fa) * (l - a) / (b - a); }
   return CH4F[CH4F.length - 1][1];
 };
+// Nitrous oxide's, W m-2, against none, by mixing ratio: Myhre et al.'s (1998) square root, 0.12 for each root of a part per billion
+const n2oForcing = n => 0.12 * Math.sqrt(Math.max(0, n) * 1e9);
 
 // The energy balance model: N bands of equal area, from the equator (x = sin latitude = 0) to the pole; the hemispheres alike.
 const N = 18, X = Float64Array.from({ length: N }, (_, i) => (i + 0.5) / N), P2 = x => (3 * x * x - 1) / 2;
@@ -62,8 +64,8 @@ const E = Float64Array.from({ length: N + 1 }, (_, i) => (i === 0 ? 0 : D * (1 -
 const TA = new Float64Array(N), TB = new Float64Array(N), TC = new Float64Array(N), TR = new Float64Array(N);
 // Settle the bands (K, changed in place) to the climate for this sunlight and air. Heat settles in centuries: no time at all here.
 // Starting from where they were keeps a frozen planet frozen, and a warm one warm.
-function settle(T, L, p, m, most = 400) {
-  const Q = S0 * L / 4, k = 0.3, F = co2Forcing(p) + ch4Forcing(m) - OFFSET;
+function settle(T, L, p, m, most = 400, n = 0) {
+  const Q = S0 * L / 4, k = 0.3, F = co2Forcing(p) + ch4Forcing(m) + n2oForcing(n) - OFFSET;
   for (let it = 0; it < most; it++) {
     for (let i = 0; i < N; i++) {
       const R = Q * SUNX[i] * (1 - albedo(i, T[i], p)) - (wk(T[i], P0) - F);
@@ -125,22 +127,30 @@ function reference(era) {
 
 export class Climate {
   constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, air: 1 }])); this.reset(era, t); }
-  // A fresh start of an era, at planet time t. ref: its start, whose CO2 (ref.p) the air starts with.
-  reset(era, t) { const r = this.ref = reference(era); this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.T = Float64Array.from(r.T); this.feel(); }
+  // A fresh start of an era, at planet time t. ref: its start, whose CO2 (ref.p) the air starts with; at0: what each biome felt then.
+  reset(era, t) {
+    const r = this.ref = reference(era); this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.n = 0; this.T = Float64Array.from(r.T); this.feel(true);
+    this.at0 = Object.fromEntries(Object.entries(this.at).map(([k, v]) => [k, { ...v }])); this.feel();
+  }
   ago(t) { return GEO[this.era] - (t - this.t0) * GEO.myr; } // millions of years ago
   get Tm() { return mean(this.T); }
   get ice() { return iced(this.T); } // the share of the surface under ice
+  get dpH() { return clamp(-0.5 * Math.log10(this.p / this.ref.p), -1.5, 1.5); } // the sea's pH, against the start, as the air's CO2 has it
   get edge() { for (let i = 0; i < N; i++) if (this.T[i] < TICE) return i ? Math.asin(i / N) * 180 / Math.PI : 0; return 90; } // latitude the ice reaches down to
-  // The climate at planet time t, with p of CO2 and m of methane in the air (shares of it)
-  settle(t, p, m) { this.p = p; this.m = m; settle(this.T, luminosity(this.ago(t)), p, m); this.feel(); }
+  // The climate at planet time t, with p of CO2, m of methane and n of nitrous oxide in the air (shares of it)
+  settle(t, p, m, n = 0) { this.p = p; this.m = m; this.n = n; settle(this.T, luminosity(this.ago(t)), p, m, 400, n); this.feel(); }
   // Silicate weathering now, in molecules of CO2 a year: on land, which ice stops, and on the sea floor
   weathering() { const r = this.ref, Tm = this.Tm; return { land: r.wl * (1 - this.ice) * land(Tm, this.p, r), floor: r.wf * floor(deep(Tm), this.p, r) }; }
-  // What each biome feels, against the start
-  feel() {
-    const r = this.ref, dpH = -0.5 * Math.log10(this.p / r.p), dd = deep(this.Tm) - r.Td; // at calcite saturation, pH falls by half a unit for each tenfold CO2
+  // What each biome feels, against the start. Its pH falls by a unit for each tenfold of carbon dissolved in it, as water whose
+  // alkalinity holds still does; at calcite saturation the sea holds carbon as the square root of the air's CO2, so that pH falls half a
+  // unit for each tenfold CO2. carbon(k), if given, is how many times its start's carbon a biome's water holds (planet.js), so that life
+  // that draws its carbon down raises its pH, as photosynthesis does in mats; otherwise, or as the era starts, it is what the air's CO2
+  // leaves it with.
+  feel(start = false) {
+    const r = this.ref, even = Math.sqrt(this.p / r.p), dd = deep(this.Tm) - r.Td;
     for (const b of BIOMES) {
-      const f = FEEL[b.id], o = this.at[b.id], ice = f.sky ? iceOf(band(this.T, f.lat)) : 0;
-      o.dT = f.T * (f.deep ? dd : band(this.T, f.lat) - band(r.T, f.lat)); o.dpH = f.pH * dpH; o.light = 1 - 0.9 * ice; o.air = 1 - 0.95 * ice;
+      const f = FEEL[b.id], o = this.at[b.id], ice = f.sky ? iceOf(band(this.T, f.lat)) : 0, k = this.carbon && !start ? this.carbon(b.id) : even;
+      o.dT = f.T * (f.deep ? dd : band(this.T, f.lat) - band(r.T, f.lat)); o.dpH = f.pH * clamp(-Math.log10(Math.max(k, 1e-9)), -1.5, 1.5); o.light = 1 - 0.9 * ice; o.air = 1 - 0.95 * ice;
     }
   }
   save() { return { era: this.era, t0: Math.round(this.t0), T: Array.from(this.T, v => +v.toFixed(2)) }; }

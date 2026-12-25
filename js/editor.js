@@ -147,9 +147,9 @@ export class Editor {
   }
   // The whole planet: its age, warmth and air, and how far the ice reaches
   planetHtml() {
-    const P = this.m.world.planet, c = P.climate, share = v => (v >= 0.01 ? `${(v * 100).toFixed(v >= 0.1 ? 0 : 1)}%` : v >= 1e-6 ? `${Math.round(v * 1e6)} ppm` : 'next to none');
+    const P = this.m.world.planet, c = P.climate, share = v => (v >= 0.01 ? `${(v * 100).toFixed(v >= 0.1 ? 0 : 1)}%` : v >= 1e-6 ? `${Math.round(v * 1e6)} ppm` : v >= 1e-9 ? `${Math.round(v * 1e9)} ppb` : 'next to none');
     const ice = c.ice > 0.97 ? 'everywhere' : c.edge >= 89 ? 'none' : `poles to ${Math.round(c.edge)}°`;
-    return `<h3>The planet</h3><dl class="facts"><dt>When</dt><dd>${(c.ago(P.t) / 1000).toFixed(2)} billion years ago</dd><dt>Warmth</dt><dd>${Math.round(c.Tm - 273.15)} °C on average</dd><dt>CO₂</dt><dd>${share(c.p)} of the air</dd><dt>Methane</dt><dd>${share(c.m)}</dd><dt>Oxygen</dt><dd>${share(P.oxygen() * 0.21)}</dd><dt>Ice</dt><dd>${ice}</dd></dl>`;
+    return `<h3>The planet</h3><dl class="facts"><dt>When</dt><dd>${(c.ago(P.t) / 1000).toFixed(2)} billion years ago</dd><dt>Warmth</dt><dd>${Math.round(c.Tm - 273.15)} °C on average</dd><dt>CO₂</dt><dd>${share(c.p)} of the air</dd><dt>Methane</dt><dd>${share(c.m)}</dd>${c.n >= 1e-9 ? `<dt>Nitrous oxide</dt><dd>${share(c.n)}</dd>` : ''}<dt>Oxygen</dt><dd>${share(P.oxygen() * 0.21)}</dd><dt>Ice</dt><dd>${ice}</dd></dl>`;
   }
   mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
