@@ -117,7 +117,7 @@ const KNOWN = {
 const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]], [['lac', -2], ['so4', -1], ['ace', 2], ['co2', 2], ['h2s', 1], ['h2o', 2]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
-const abs = x => (x < 0n ? -x : x);
+const abs = x => (x < 0 ? -x : x);
 
 // Smallest whole-number balance of a set of species, or null if there is not exactly one. Every species must take part, but the one at maybe
 // (or those, given several) may not. It is worked in whole numbers as big as they need to be, so a balance is found exactly however large
@@ -130,8 +130,11 @@ function balance(set, maybe = -1, most = Infinity) {
   if (b === undefined) solved.set(key, b = solve(set, [].concat(maybe)));
   return b && b.q[b.free] <= most ? b.q.slice() : null;
 }
-function solve(set, may) {
-  const m = EL.map(e => set.map(i => BigInt(CHEM[i].a[e] || 0)));
+// Ordinary numbers hold whole numbers exactly up to 2^53, and are quick. Should a step ever need more, the set is solved again in BigInt,
+// which holds any whole number, so the answer is exact either way. fits: whether a step's result, or the most it could come to, is held exactly.
+function solve(set, may, big = false) {
+  const N = big ? BigInt : Number, fits = x => big || abs(x) <= Number.MAX_SAFE_INTEGER, top = l => l.reduce((t, x) => (abs(x) > t ? abs(x) : t), N(0));
+  const m = EL.map(e => set.map(i => N(CHEM[i].a[e] || 0)));
   const k = set.length, piv = [];
   let row = 0;
   for (let c = 0; c < k && row < EL.length; c++) {
@@ -143,21 +146,22 @@ function solve(set, may) {
     for (let r = 0; r < EL.length; r++) {
       if (r === row || !m[r][c]) continue;
       const a = m[row][c], f = m[r][c];
+      if (!fits(top(m[r]) * abs(a) + top(m[row]) * abs(f))) return solve(set, may, true);
       m[r] = m[r].map((x, j) => x * a - m[row][j] * f);
-      const g = m[r].reduce((s, x) => gcd(s, abs(x)), 0n);
-      if (g > 1n) m[r] = m[r].map(x => x / g);
+      const g = m[r].reduce((s, x) => gcd(s, abs(x)), N(0));
+      if (g > 1) m[r] = m[r].map(x => x / g);
     }
     piv.push(c); row++;
   }
   if (piv.length !== k - 1) return null;
   // Each row now ties one species to the free one alone: m[r][c] v[c] + m[r][free] v[free] = 0
-  const free = [...Array(k).keys()].find(c => !piv.includes(c));
-  const L = piv.reduce((l, c, r) => { const d = abs(m[r][c]); return l / gcd(l, d) * d; }, 1n);
-  const v = Array(k).fill(0n);
+  const free = [...Array(k).keys()].find(c => !piv.includes(c)), v = Array(k).fill(N(0));
+  let L = N(1);
+  for (const [r, c] of piv.entries()) { const d = abs(m[r][c]); L = L / gcd(L, d) * d; if (!fits(L)) return solve(set, may, true); }
   v[free] = L;
-  piv.forEach((c, r) => { v[c] = -m[r][free] * (L / m[r][c]); });
+  for (const [r, c] of piv.entries()) { v[c] = -m[r][free] * (L / m[r][c]); if (!fits(v[c])) return solve(set, may, true); }
   if (v.some((x, j) => !may.includes(j) && !x)) return null;
-  const g = v.reduce((s, x) => gcd(s, abs(x)), 0n);
+  const g = v.reduce((s, x) => gcd(s, abs(x)), N(0));
   return { q: v.map(x => Number(x / g)), free };
 }
 
