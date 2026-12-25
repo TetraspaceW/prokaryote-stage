@@ -238,7 +238,7 @@ export class World {
   rest(j) { for (let i = 0; i < GX; i++) { const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][j * GX + i] = o.c[q]; } }
   // Water of these make-ups, as saved
   restore(chem) {
-    for (const k in chem) if (k in BIOME) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
+    for (const k in chem) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
     const was = this.B.map(b => b.slice()); for (let j = 0; j < GY; j++) this.rest(j);
     for (let q = 0; q < NF; q++) for (let k = 0; k < GX * GY; k++) this.F[q][k] = Math.max(0, this.F[q][k] + this.B[q][k] - was[q][k]);
   }
@@ -596,7 +596,7 @@ export class World {
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
     for (let i = 0; i < NF; i++) { c.st[i] *= 0.5; d.st[i] = c.st[i]; }
     c.atp *= 0.5; d.atp = c.atp; d.hp = c.hp; unlaid(c);
-    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] = (q[k] || 0) * 0.5; d.load = { ...q }; }
+    if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] *= 0.5; d.load = { ...q }; }
     this.say('split', c.x, c.y);
     return d;
   }

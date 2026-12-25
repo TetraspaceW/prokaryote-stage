@@ -15,7 +15,7 @@ import { Editor, esc, portrait } from './editor.js';
 import { processes, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
-const $ = id => document.getElementById(id), KEY = 'prokaryotic-stage-1';
+const $ = id => document.getElementById(id), KEY = 'prokaryote-stage';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The shader draws off-screen and is copied into the scene: as its own page layer, a flipped WebGL
 // canvas can lose the part mirrored under an opaque panel.
@@ -277,7 +277,7 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListen
 // ---------- start
 document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: $('fonts').href })); // preloaded in the page; added here so a slow font host cannot hold up the game
 app.ed = new Editor(app); resize();
-const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => (app.m && app.mode !== 'title' ? { save: app.m.save() } : {}));
-const boot = data => { toTitle(); if (data && data.save) { try { const m = Game.load(data.save); if (m) begin(m); } catch (e) { console.error(e); } } requestAnimationFrame(t => { prev = t; frame(t); }); };
+const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => (app.m && app.mode !== 'title' ? { game: app.m.save() } : {}));
+const boot = data => { toTitle(); if (data && data.game) { try { const m = Game.load(data.game); if (m) begin(m); } catch (e) { console.error(e); } } requestAnimationFrame(t => { prev = t; frame(t); }); };
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 if (location.hash === '#debug') window.app = app;
