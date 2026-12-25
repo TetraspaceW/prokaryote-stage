@@ -126,7 +126,7 @@ class Synthesis:
         m = (a >= lo - 1e-9) & (a <= hi + 1e-9)
         return self.T[:, m]
 
-    def coldest(self, Tw, myr):
+    def coldest(self, Tw, myr):  # kept for the floors
         """Coldest mean over any myr-Myr stretch within a window (N x m), reading the history as a line between grid
         points (trapezoid weights: k points spanning exactly myr Myr, ends counted half), or the window mean if shorter."""
         k = int(round(myr / 1000 / (self.ages[1] - self.ages[0]))) + 1
@@ -136,9 +136,36 @@ class Synthesis:
         win = np.lib.stride_tricks.sliding_window_view(Tw, k, axis=1)  # N x (m-k+1) x k
         return (win @ wt).min(axis=1)
 
+    def running(self, Tw, myr):
+        """Means over every myr-Myr stretch within a window (trapezoid weights, exact length): N x (m-k+1)."""
+        k = int(round(myr / 1000 / (self.ages[1] - self.ages[0]))) + 1
+        if k <= 1: return Tw
+        if k >= Tw.shape[1]: return Tw.mean(axis=1, keepdims=True)
+        wt = np.ones(k); wt[[0, -1]] = 0.5; wt /= wt.sum()
+        return np.lib.stride_tricks.sliding_window_view(Tw, k, axis=1) @ wt
+
+    def glac_p(self, gid):
+        """Chance, under the soft ceiling, that the history was glacial when the deposits say: for one glaciation the
+        best stretch in the window; for several (the Huronian's three) the best set of that many stretches, in order,
+        not overlapping and at least minGapMyr apart."""
+        G, g = self.cfg["glaciations"], self.glac[gid]
+        myr = G["durationMyr"][gid]
+        R = self.running(self.cols(g["lo"], g["hi"]), myr)
+        p = ndtr((G["ceiling"] - R) / G["softness"])
+        ep = G.get("episodes", {}).get(gid)
+        if not ep: return p.max(axis=1)
+        step = int(round((myr + ep["minGapMyr"]) / 1000 / (self.ages[1] - self.ages[0])))
+        f = p.copy()  # f[:, t] = best product for the episodes so far, the last one ending by stretch t
+        f = np.maximum.accumulate(f, axis=1)
+        for _ in range(ep["count"] - 1):
+            nxt = np.zeros_like(p)
+            nxt[:, step:] = f[:, :-step] * p[:, step:]
+            f = np.maximum.accumulate(nxt, axis=1)
+        return f[:, -1]
+
     def glac_stat(self, gid):
-        g = self.glac[gid]
-        return self.coldest(self.cols(g["lo"], g["hi"]), self.cfg["glaciations"]["durationMyr"][gid])
+        """The temperature the soft ceiling effectively sees (for reporting the chance it was above the ceiling)."""
+        return self.cfg["glaciations"]["ceiling"] - self.cfg["glaciations"]["softness"] * ndtri(np.clip(self.glac_p(gid), 1e-12, 1 - 1e-12))
 
     def proxy_group(self, grp, p=None):
         pc = self.cfg["proxies"]
@@ -173,8 +200,7 @@ class Synthesis:
         for gid, c in G["confidence"].items():
             g = self.glac[gid]
             q = (glacial_q or {}).get(gid, c["q"])
-            Tbar = self.glac_stat(gid)
-            L = (1 - q) + q * ndtr((G["ceiling"] - Tbar) / G["softness"])
+            L = (1 - q) + q * self.glac_p(gid)
             with np.errstate(divide="ignore"):
                 L = np.maximum(L, 1e-300)
             out["glacial-" + gid] = (g["name"], (g["lo"] + g["hi"]) / 2, np.log(L))

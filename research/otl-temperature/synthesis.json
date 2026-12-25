@@ -150,7 +150,7 @@
   "glaciations": {
     "ceiling": 20,
     "softness": 2.5,
-    "why": "Since about 34 Ma, polar ice has meant a global mean below about 20 °C (Catling & Zahnle 2020, who give 25 °C as a conservative bound). Each history's coldest stretch in a glacial window is held under a soft ceiling at 20 °C that puts 25 °C two standard deviations out, weighted by how sure the glacial origin is.",
+    "why": "Since about 34 Ma, polar ice has meant a global mean below about 20 °C (Catling & Zahnle 2020, who give 25 °C as a conservative bound). Each history's coldest 10 Myr in a glacial window (three of them for the Huronian) is held under a soft ceiling at 20 °C that puts 25 °C two standard deviations out, weighted by how sure the glacial origin is.",
     "confidence": {
       "barberton": {
         "q": 0.3,
@@ -166,16 +166,22 @@
       },
       "huronian": {
         "q": 0.95,
-        "why": "Three glaciations in 230 Myr, the last at low latitude."
+        "why": "Three glacial formations in the Huronian Supergroup (Ramsay Lake, Bruce, Gowganda), separated by non-glacial beds, between 2.45 and 2.22 Ga; the Makganyene, near the equator, is one of them or a fourth."
       }
     },
     "durationMyr": {
       "barberton": 10,
       "pongola": 10,
       "late-archean": 10,
-      "huronian": 50
+      "huronian": 10
     },
-    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation is scored on the coldest stretch of its likely duration inside the window: 10 Myr for a single glacial unit, 50 Myr for the three Huronian glaciations."
+    "durationWhy": "Glacial deposits say ice existed at some time in the dated window, not throughout it, so each glaciation is scored on the coldest 10 Myr stretch inside its window. The Huronian Supergroup holds three glacial formations (Ramsay Lake, Bruce, Gowganda, in that order, separated by non-glacial beds) between 2.45 and 2.22 Ga, so it needs three such stretches, in order and at least 20 Myr apart; the Makganyene glaciation is either one of them (if 2.43 Ga) or a fourth (if 2.22 Ga).",
+    "episodes": {
+      "huronian": {
+        "count": 3,
+        "minGapMyr": 20
+      }
+    }
   },
   "floors": [
     {
