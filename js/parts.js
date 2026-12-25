@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, reactionsFor, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt } from './chem.js';
+import { CHEM, IX, NF, reactionsFor, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt, inRules } from './chem.js';
 import { BIOMES, lit } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
@@ -45,8 +45,8 @@ const EARLY = PAST_REACTIONS.filter(r => !r.late);
 // past: grow the web by the rules from before hydrogen was a resource, as older saves need. rules: draw from the reactions those rules allowed, as webs grown by them do.
 const shares = (a, b, past) => { let m = past ? a.past.mask & b.past.mask : a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
-// How far a reaction could go in one biome's water, and which biomes have water like this. hot: as webs grown when heat drove complexes judged it
-const runs = (r, b, hot) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
+// How far a reaction could go in one biome's water, as webs judge it (was), and which biomes have water like this. hot: as webs grown when heat drove complexes judged it
+const runs = (r, b, hot) => { let ok = r.E < 0 ? 1 : hot ? Math.max(b.light, heatDrive(b.T)) : Math.max(lit(r, b.light), BOUGHT); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.was[i]); return ok; };
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -95,7 +95,7 @@ export function makePart(type, o, rng) {
     if (p.source === 'heat') p.T = Math.max(p.T, 58);
     p.name = r.name;
   } else if (type === 'micro') {
-    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => (CHEM[i].since > o.rules ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
+    p.res = o.res !== undefined ? o.res : rng.weighted([...Array(o.past ? IX.h2 : NF).keys()], i => (!inRules(CHEM[i], o.rules) ? 0 : { h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
   } else if (type === 'plasmid') {

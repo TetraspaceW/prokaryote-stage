@@ -13,14 +13,16 @@ const EDGE = 130, JITTER = 0.25, CLIMES = 1.9; // how gradually regions blend, h
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
-// Fatty acids gather where cells pile up and burst, in mud and mats. Lactate lasts only where fermenters make it faster than others eat
-// it, in mud and a little in mats and seeps; anywhere else it is a trace, well below acetate, as in real sediments. Phosphate is scarce in
+// Fatty acids gather where cells pile up and burst, in mud and mats. Lactate lasted only where fermenters made it faster than others ate
+// it, in mud and a little in mats and seeps; anywhere else it was a trace, well below acetate, as in real sediments. Phosphate is scarce in
 // open water, where life strips it, richer in mud and acid water, where rotting and acid free it, and richest in soda lakes, whose water
 // keeps the calcium that would take it out of solution. Nucleotides, from cells that burst, are a trace everywhere but mud, and the vents
 // that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).
 // silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
-const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
+// c: the water now, without the compounds since taken out (until). was: the water with them still in, which webs judge their complexes
+// by, so that webs grown while they were in the game (lactate: rules 16 and 17) grow as they did.
+const B = (id, T, pH, light, like, c, o) => { const was = Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42); return { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: was.map((v, i) => (CHEM[i].until ? 0 : v)), was }; };
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, lac: 0.004, pho: 0.03, nuc: 0.02 },
     { food: 0.3, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
@@ -62,9 +64,9 @@ const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b
 export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
 // What life there has used up, or let build up, against how the water started out
 export const shifted = (b, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - b.c[i]) > 0.04).sort((x, y) => Math.abs(c[y] - b.c[y]) - Math.abs(c[x] - b.c[x])); return { less: l.filter(i => c[i] < b.c[i] * 0.7), more: l.filter(i => c[i] > b.c[i] * 1.4) }; };
-// What a cell could find there, more than a trace of it. By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
+// What a cell could find there, more than a trace of it, as webs judge it (was). By weight, since one glucose goes as far as six CO₂; water holds more hydrogen than its level says
 const ATOM = { H: 1, C: 12, N: 14, O: 16, S: 32, P: 31 }, WEIGHT = CHEM.map(c => Object.keys(c.a).reduce((s, k) => s + ATOM[k] * c.a[k], 0) * (c.rich || 1));
-export const findable = b => [...b.c.keys()].filter(i => b.c[i] * WEIGHT[i] > 2);
+export const findable = b => [...b.was.keys()].filter(i => b.was[i] * WEIGHT[i] > 2);
 
 const ease = t => t * t * (3 - 2 * t);
 // Borders bend; x, y and the answer are in regions
