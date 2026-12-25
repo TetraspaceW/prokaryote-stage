@@ -26,7 +26,7 @@ const DRIFT = 0.04; // the chance that a burst is of a changed kind
 const costOf = p => ({ aa: 2.2 * p.size, nuc: 0.35 * p.size }); // in units of body (BUILD in cell.js): protein as for complexes in a cell, and a genome
 
 const outer = g => g.items.filter(i => socket(i.p));
-const fits = (p, q) => socket(q) === p.on && (p.fit === undefined || q.seed === p.fit); // viruses from old saves know only the kind
+const fits = (p, q) => socket(q) === p.on && q.seed === p.fit;
 export const infects = (p, g) => g.items.some(i => fits(p, i.p));
 const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a thick wall is hard to get through
 
@@ -65,14 +65,14 @@ export function countViruses(w) {
 }
 
 // What a cell still has of its own body, once its viruses have taken their share of its genome
-export const bodyLeft = c => { const { aa, glc, fa, nuc } = c.sp.ph.cost, q = c.load; return { aa, glc, fa, nuc: nuc - (q ? q.nuc || 0 : 0) }; };
+export const bodyLeft = c => { const { aa, glc, fa, nuc } = c.sp.ph.cost, q = c.load; return { aa, glc, fa, nuc: nuc - (q ? q.nuc : 0) }; };
 
 // The takeover. An infected cell copies the virus instead of itself, as fast as it would have copied itself, paying the same ATP. The
 // virus's protein comes out of the cell's amino acids, stored or laid down for its next body, and its genome out of nucleotides the same
 // way and every copy of the cell's own genome, which the virus breaks down. The rest has to come in as food: a starving cell makes few
 // copies, slowly, and the virus waits inside until it has at least one.
 export function replicate(c, env, dt) {
-  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.nuc; q.t += dt; q.nuc = q.nuc || 0;
+  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.nuc; q.t += dt;
   const work = Math.min(ph.cost.all / 45 * fit(p, env.T, env.pH) * dt, c.atp / COPY_ATP), f = work / whole; let ok = 1;
   const pools = [{ i: AA, per: 1, need: f * one.aa, g: 'gAA', body: 0 }, { i: NUC, per: NUC_UNITS, need: f * one.nuc, g: 'gNuc', body: Math.max(0, ph.cost.nuc - q.nuc) }];
   for (const o of pools) if (o.need > 0) ok = Math.min(ok, (c.st[o.i] * o.per + c[o.g] + o.body) / o.need);

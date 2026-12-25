@@ -1,7 +1,6 @@
 // Chemistry. Every energy is a bond (atomization) energy in MJ/mol, as in the design table, so
 //   energy needed by a reaction = sum(reactants) - sum(products)
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
-import { clamp } from './util.js';
 
 export const EL = ['C', 'H', 'N', 'O', 'S', 'P'];
 
@@ -10,8 +9,7 @@ export const EL = ['C', 'H', 'N', 'O', 'S', 'P'];
 // w: width in Å, the narrowest hole the molecule passes through. For small molecules this is the measured kinetic diameter, from how
 // they pass molecular sieves; for the big ones it is the width of a ball of their volume, summed from their atoms, which no channel
 // sorts finely anyway, save the fatty acid, whose chain threads through as an alkane does. rad: a radical, with unpaired electrons, as
-// oxygen has two (see rule 4). since: the rules a compound arrived with; webs grown by earlier rules never see it. until: the last rules
-// that had it; webs grown by later rules never see it, no wild cell evolves a complex for it and no water holds it.
+// oxygen has two (see rule 4).
 // look: the colour a compound starts from; col is where tools/palette.mjs settled it, near its look (run it after adding one).
 export const CHEM = [
   { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: '#000000', col: '#7d9f75' },
@@ -30,28 +28,21 @@ export const CHEM = [
   { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#8ae5f5' },
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, since: 14, look: '#f3e3b0', col: '#d3faa3' }, // the membrane's colour, as cells are drawn
-  // What a fermenter makes when it hands glycolysis's electrons back to pyruvate, and what others live on after it: soured milk, pale
-  // butter yellow to look at. Its bonds are acetate's with a CH(OH) put in: a C-C bond (0.347), a C-H (0.4125), a C-O (0.358) and an
-  // O-H (0.46). Taken out after rules 17: it is glucose and acetate's own atoms, CH2O over again, and within 2% of their energy per
-  // carbon, so every reaction it had, acetate had too with the same partners. It stays only for webs grown by rules 16 and 17.
-  { id: 'lac', name: 'Lactate', short: 'C₃H₆O₃', a: { C: 3, H: 6, O: 3 }, E: 4.79, w: 5.4, gas: 0, since: 16, until: 17, look: '#ffffbf', col: '#ffffbf' },
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, look: '#f3e3b0', col: '#d3faa3' }, // the membrane's colour, as cells are drawn
   // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little.
   // Orange, phosphorus's colour in molecule diagrams (CPK), as oxygen is red and nitrogen blue.
-  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, since: 17, look: '#ffa500', col: '#fcce64' },
+  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, look: '#ffa500', col: '#fcce64' },
   // Adenosine monophosphate stands for all of them, as alanine does for amino acids. Its bonds are phosphate's with one O-H given up to
   // ribose, ribose's (four C-C, five C-O, two O-H, six C-H) and adenine's (three C=N at 0.615, a C=C at 0.614, a C-C, seven C-N at 0.305
   // counting the one to ribose, two N-H and two C-H), 15.58 in all, and about 0.21 for adenine's two aromatic rings (benzene's one gets 0.15).
   // Gold, the colour of the genome's DNA, as cells are drawn.
-  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, since: 17, look: '#ffd84a', col: '#c49031' },
+  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, look: '#ffd84a', col: '#c49031' },
   // Unlimited: the cell sits in it.
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#0bdaa6' },
 ];
-export const NF = 16; // number of limited compounds: these have a field in the world and a store in the cell
+export const NF = 15; // number of limited compounds: these have a field in the world and a store in the cell
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
-// Whether a compound is part of the chemistry of these rules; the latest if none are given
-export const inRules = (c, rules = Infinity) => !(c.since > rules) && !(c.until < rules);
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
 export const QUANTUM = 0.25 / ATP_PER_MJ;
@@ -107,10 +98,6 @@ const KNOWN = {
   'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
   'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
   'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
-  // Lactate's, for webs grown by rules 16 and 17
-  'glc>lac': ['Homolactic fermentase', 'Lactobacillus'],
-  'lac+o2>co2+h2o': ['Lactate oxidase', 'Neisseria'],
-  'lac+so4>ace+co2+h2o+h2s': ['Lactate–sulfate reductase', 'Desulfovibrio'],
   // Ribose from glucose, the rings' carbon from glycine, formate and carbon dioxide, their nitrogen from ammonia by way of glutamine and
   // aspartate: what the whole pathway comes to. The first cells may not have had it, and took nucleotides from the water.
   'co2+glc+nh3+pho>h2o+nuc': ['Purine synthesis pathway', 'Escherichia coli'],
@@ -118,9 +105,7 @@ const KNOWN = {
   'h2o+nuc+o2>co2+nh3+pho': ['Purine oxidation chain', 'Bacillus subtilis'],
 };
 // Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change].
-// Desulfovibrio oxidizes lactate only as far as acetate, which leaves room for lactate to become acetate by itself as well (rules 16 and
-// 17 only, as lactate is)
-const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]], [['lac', -2], ['so4', -1], ['ace', 2], ['co2', 2], ['h2s', 1], ['h2o', 2]]];
+const BY_HAND = [[['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]]];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
@@ -157,8 +142,8 @@ function balance(set, maybe = -1) {
   return null;
 }
 
-const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, lac: 6, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', lac: 'lactate', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
+const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
+const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
 
 // Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3, sulfur -2 and phosphorus
 // +5, as in amines, thiols and phosphate esters, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
@@ -225,42 +210,27 @@ function reached(re, pr) {
   const gap = Math.min(...rad) - SLACK;
   return reductions(re, pr).map(d => ({ ...d, V: potential(d.x, d.y, d.e) })).filter(d => d.V < LOW && Math.max(CHEM[d.x].w, CHEM[d.y].w) > gap);
 }
-// Whether rule 4 rules a reaction out. Rules 12 allowed no reduction a radical could reach at all.
-const exposed = (reach, rules) => reach.some(d => rules === 12 || !holds(d.i));
+// Whether rule 4 rules a reaction out
+const exposed = reach => reach.some(d => !holds(d.i));
 const tollOf = reach => reach.filter(d => holds(d.i)).reduce((t, d) => t + d.n * FARADAY * (LOW - d.V), 0);
 
-// rules: which rules judge the reaction: up to 10 the hand rules from before, 11 the one-job rules (see REACTIONS), 12 and on those and radicals
-function makeReaction(set, q, dir, rules) {
-  const onejob = rules >= 11;
+function makeReaction(set, q, dir) {
   const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
   const re = side(-1), pr = side(1);
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
   const known = KNOWN[key];
-  const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the hand rules and the names do
+  const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the names do
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
-  if (onejob && !known && redox(re, pr) > 2) return null;
+  if (!known && redox(re, pr) > 2) return null;
   const reach = reached(re, pr);
-  if (rules >= 12 && !known && exposed(reach, rules)) return null;
-  if (!onejob && !lim(pr).length && key !== 'h2+o2>h2o') return null;
-  if (!onejob && !lim(re).length && key !== 'h2o>h2+o2') return null;
-  if (!onejob && !known) {
-    // Chemically balanced, but nothing alive would do it: free hydrogen beside oxygen, and similar.
-    if (has(re, 'o2') && (has(pr, 'h2') || has(re, 'h2'))) return null;
-    if (has(pr, 'o2') && (!has(re, 'h2o') || has(re, 'h2') || has(pr, 'h2'))) return null;
-    if (lim(re).length > 3 || lim(pr).length > 3 || re.length > 3 || pr.length > 3) return null;
-    if (Math.max(...lim(re).concat(lim(pr)).map(x => x[1])) > 8) return null;
-    if (lim(re).length + lim(pr).length > 4) return null;
-    if (has(re, 'n2') && has(re, 'o2')) return null;
-    if (has(re, 'no3') && has(pr, 'h2')) return null;
-  }
+  if (!known && exposed(reach)) return null;
   const sum = l => l.reduce((s, [i, n]) => s + CHEM[i].E * n, 0);
   const E = sum(re) - sum(pr);
-  if (Math.abs(E) < (onejob ? QUANTUM : 0.004)) return null;
+  if (Math.abs(E) < QUANTUM) return null;
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
-  if (!onejob && Math.abs(E) / most(lim) > 1.2) return null;
   const mainP = pr[0][0];
   let name = known && known[0];
   if (!name) {
@@ -275,17 +245,12 @@ function makeReaction(set, q, dir, rules) {
     name = name[0].toUpperCase() + name.slice(1);
   }
   // norm: the busiest compound's share, so a rate counts molecules handled. mask: which compounds take part.
-  // past: the same two from when hydrogen was unlimited, which webs grown then still go by.
   // atp: what a downhill run banks. price: what an uphill run costs when ATP pays for it, the same rate of exchange, so no loop of the two gains anything.
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
   // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
-  return { key, name, mask: bits(kept), norm: most(kept), past: { mask: bits(lim), norm: most(lim) }, who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
+  return { key, name, mask: bits(kept), norm: most(kept), who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
 }
-
-// The two lists share each reaction they both have, so that it is the same reaction whichever list it came from
-const made = new Map(), once = r => (!r ? null : made.get(r.key) || (made.set(r.key, r), r));
-const byHand = rules => BY_HAND.filter(l => l.every(([id]) => inRules(CHEM[IX[id]], rules))).map(l => once({ ...makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1, rules), late: 1 }));
 
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
 //   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
@@ -296,41 +261,23 @@ const byHand = rules => BY_HAND.filter(l => l.every(([id]) => inRules(CHEM[IX[id
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.
 //   And it must release or need at least the biological energy quantum.
-const oneJob = rules => {
-  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o && inRules(CHEM[i], rules)), n = order.length; // this order decides which web a seed grows
-  const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play: phosphorus only once phosphate is
+export const REACTIONS = (() => {
+  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
+  const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play
   const rec = (start, set) => {
     if (set.length && EL.every(e => set.filter(i => CHEM[i].a[e]).length !== 1 || e === 'H' || e === 'O')) { // an element in only one compound cannot balance
       const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
-      if (q) for (const d of [1, -1]) { const r = once(makeReaction(s, q, d, rules)); if (r) out.push(r); }
+      if (q) for (const d of [1, -1]) { const r = makeReaction(s, q, d); if (r) out.push(r); }
     }
     if (set.length < most) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
-  return out.concat(byHand(rules));
-};
-export const REACTIONS = oneJob(18);
-// The lists from before radicals counted (rules 11), from when they ruled out every low reduction they could reach (rules 12), from
-// before fatty acids (rules 13), from before lactate (rules 14 and 15, which drew from the same list), from before phosphate (rules 16)
-// and from before lactate was taken out (rules 17), which webs grown then still draw from
-const UNLACTIC = oneJob(15), BEFORE = { 11: oneJob(11), 12: oneJob(12), 13: oneJob(13), 14: UNLACTIC, 15: UNLACTIC, 16: oneJob(16), 17: oneJob(17) };
-// The list from before, by hand rules, which webs grown then (rules up to 10) still draw from
-export const PAST_REACTIONS = (() => {
-  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2 && !CHEM[i].since).concat(IX.h2), n = order.length; // this order decides which web a seed grows
-  const rec = (start, set) => {
-    if (set.length >= 2) {
-      const q = balance(set);
-      if (q) for (const d of [1, -1]) { const r = once(makeReaction(set, q, d, 10)); if (r) out.push(r); }
-    }
-    if (set.length < 5) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
-  };
-  rec(0, []);
-  return out.concat(byHand(10));
+  return out.concat(BY_HAND.map(l => makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1)));
 })();
-export const RX = Object.fromEntries(PAST_REACTIONS.concat(BEFORE[11], BEFORE[12], BEFORE[13], BEFORE[15], BEFORE[16], BEFORE[17], REACTIONS).map(r => [r.key, r]));
+export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
 // What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A fatty acid lays down as much
-// as the glucose that made it when cells made their membranes from glucose: 23 glucose made 6 fatty acids, 42 carbon dioxide and 42 water.
-// A nucleotide lays down as much as the amino acids and glucose that the genome was built from before, 0.13 and 0.22 of each unit, by weight.
+// as the glucose it could be made from: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water. A nucleotide lays down as much as
+// the same weight of amino acids and glucose, mixed 0.13 to 0.22.
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 const weight = i => Object.keys(CHEM[i].a).reduce((m, e) => m + MASS[e] * CHEM[i].a[e], 0);
 export const NUC_UNITS = weight(IX.nuc) / ((0.13 * weight(IX.aa) + 0.22 * weight(IX.glc)) / 0.35);
@@ -338,8 +285,6 @@ export const NUC_UNITS = weight(IX.nuc) / ((0.13 * weight(IX.aa) + 0.22 * weight
 // make 2 fatty acids, burning 14 to carbon dioxide for the electrons to reduce the rest
 export const LIPOGENESIS = RX['ace>co2+fa+h2o'];
 export const ACE_PER_FA = (r => r.reL[0][1] / r.prL.find(x => x[0] === IX.fa)[1])(LIPOGENESIS);
-// The reactions a web grown by these rules draws from; the current ones if none are given
-export const reactionsFor = rules => (rules <= 10 ? PAST_REACTIONS : BEFORE[rules] || REACTIONS);
 
 // A compound's formula. As HTML it says which chemical it is when you point at it.
 export const symbol = (i, html = false) => (html ? `<abbr title="${CHEM[i].name}" style="--c:${CHEM[i].col}">${CHEM[i].short}</abbr>` : CHEM[i].short);
@@ -348,8 +293,5 @@ export function formula(r, html = false) {
   return side(r.re) + ' → ' + side(r.pr);
 }
 
-// Heat no longer pays for uphill reactions. Webs grown when it did (rules up to 9) still pick their complexes by how hard it
-// would have driven them, from ~45 °C up, so that those saves keep the webs they had.
-export const heatDrive = T => clamp((T - 42) / 45);
 // How usable an uphill reaction counts as anywhere, light or not, since ATP can always pay for it
 export const BOUGHT = 0.3;

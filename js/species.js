@@ -95,7 +95,7 @@ export function newSpecies(rng, at, ring, home, worth) {
 export function mutate(sp, rng, at, ring, worth, tries = 14) {
   let best = null, bs = worth(sp.g), how = '';
   for (let i = 0; i < tries; i++) {
-    const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra || 0 };
+    const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra };
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is offered as often as losing one, so genomes grow only where it pays
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5 }[x]));

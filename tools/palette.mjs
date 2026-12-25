@@ -27,7 +27,6 @@ import { makeWeb } from '../js/web.js';
 import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
-const NOW = Infinity; // webs grown by the latest rules
 const n = CHEM.length, ids = CHEM.map(c => c.id);
 const STRAY = 32; // 8 is slight, 16 noticeable, 32 loose but still in the family: 32 from white is a pastel
 const missing = CHEM.filter(c => !c.look);
@@ -52,7 +51,7 @@ for (const b of BIOMES) for (let k = 0; k < 30; k++) {
   cells.push(seen(s.g.items.map(it => it.p)));
 }
 for (const st of STARTS) for (let k = 0; k < 8; k++) {
-  const w = makeWeb('palette/' + k + st.id, st, NOW), rng = Rng('palette/pick/' + k + st.id), near = [];
+  const w = makeWeb('palette/' + k + st.id, st), rng = Rng('palette/pick/' + k + st.id), near = [];
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (Math.abs(q) + Math.abs(r) + Math.abs(q + r) <= 6) {
     const p = w.tile(q + ',' + r).part; if (p.type === 'enzyme' || p.type === 'micro') near.push(p);
   }

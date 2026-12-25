@@ -35,7 +35,7 @@ export class Selection {
   constructor(d) {
     this.grow = new Gradient(TRAITS.map(t => +(t === 'formula')), 0.25); this.die = new Gradient(TRAITS.map(t => (t === 'base' ? 0.07 : 0)), 0.08);
     this.waited = this.births = 0;
-    if (d && d.m[1].length === N) { [this.waited, this.births] = d.w; [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m; }
+    if (d) { [this.waited, this.births] = d.w; [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m; }
   }
   // seen: [{ x: traits, did: { t, tg, up, dead } }], in minutes lived, minutes spent growing, copies made and deaths
   learn(seen, waited, births) {
