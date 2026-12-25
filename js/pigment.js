@@ -125,13 +125,15 @@ export function tintOf(g, area) {
   memo.set(g, { k, v }); return v;
 }
 
-// What a cell leaves where it can be seen, by how fast its complexes can do it. Sulfide oxidisers park sulfur as white globules in the
-// cell, as Beggiatoa and the purple sulfur bacteria do on the way to sulfate; iron oxidisers leave orange rust, ferrihydrite, crusted
-// on their outside, as Gallionella and Leptothrix do.
-const oxidises = (p, from, to) => p.type === 'enzyme' && has(rxOf(p).reL, from) && has(rxOf(p).prL, to);
-export const sulfurOf = g => g.items.reduce((s, it) => s + (oxidises(it.p, 'h2s', 'so4') ? it.p.rate : 0), 0);
-export const rustOf = g => g.items.reduce((s, it) => s + (oxidises(it.p, 'fe2', 'fe3') ? it.p.rate : 0), 0);
-export const SULFUR = '#fbfaf2', RUST = '#b8612a';
+// Rust a cell holds (its store of Fe(OH)3, as ferrihydrite, which is also what bacterioferritin keeps iron as). It changes as the cell
+// works, so it is laid over each cell as it is drawn rather than baked into its species' sprite. Ferrihydrite absorbs most in the
+// violet and less and less towards the red, with a band at 485 nm, which leaves it orange-brown. n: how much it holds, area: um2.
+const RUST_A = NM.map(l => Math.exp(-(l - 380) / 85) + 0.45 * lobe(l, 485, 32, 32));
+const RUST = 0.25, rusts = new Map();
+export function rustTint(n, area) {
+  const f = Math.round(50 * MOST * (1 - Math.exp(-RUST * n / area))) / 50; if (f <= 0) return null; // in steps of 2%, to keep few
+  let v = rusts.get(f); if (!v) rusts.set(f, v = hexOf(through(fill(RUST_A, f)))); return v;
+}
 // Cytoplasm itself: near colourless, the grey of protein seen through water. Pigment (tintOf) is all that colours a cell.
 export const CYTO = '#e6e4dc';
 // The colour of a cell's inside, cytoplasm seen through its pigment: for what spills out when it bursts. sh: its shape (cell.js)
