@@ -46,8 +46,9 @@ export class Transfer {
   // covers, 1 if the same. o.eq(i, v): a's concentration that is even with v in b (v if not given). o.gone: compounds that vanish
   // instead of reaching b when they flow from a to b. o.flux(i): a source instead, which moves this much from b into a each second,
   // per patch of a (from a into b if negative), whatever either holds. o.of: which compounds a source moves (all with a rate if not).
-  // o.mineral: a mineral instead, [compound, how many of it into a for each one that forms] (out of a if negative), and o.flux() how
-  // many form each second, per patch of a, in molecules as HOLDS counts them. It never takes more of anything than there is.
+  // o.mineral: a mineral instead, [compound, how many of it into a for each one that forms (out of a if negative), and where it comes
+  // from if not a], and o.flux() how many form each second, per patch of a, in molecules as HOLDS counts them. It never takes more of
+  // anything than there is.
   constructor(id, a, b, k, o = {}) {
     this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null; this.gone = o.gone || null;
     this.flux = o.flux || null; this.of = o.of || null; this.mineral = o.mineral || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
@@ -75,9 +76,9 @@ export class Transfer {
   }
   settle(h) {
     const { a, b, moved } = this; let x = this.flux() * h; if (!(x > 0)) return moved;
-    for (const [i, n] of this.mineral) x = Math.min(x, n < 0 ? a.c[i] * a.holds(i) * HOLDS[i] / -n : b.endless ? Infinity : b.c[i] * b.holds(i) * HOLDS[i] / (n * this.share));
+    for (const [i, n, p = a] of this.mineral) x = Math.min(x, n < 0 ? (p.endless ? Infinity : p.c[i] * p.holds(i) * HOLDS[i] / -n) : b.endless ? Infinity : b.c[i] * b.holds(i) * HOLDS[i] / (n * this.share));
     if (!(x > 0)) return moved;
-    for (const [i, n] of this.mineral) { const m = n * x / HOLDS[i]; a.add(i, m); b.add(i, -m * this.share); moved[i] = m; }
+    for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; p.add(i, m); b.add(i, -m * this.share); if (p === a) moved[i] = m; }
     return moved;
   }
 }

@@ -18,12 +18,12 @@
 //   which is part of the air's own buffered store (climate.js).
 //   Sinks: hydrogen escapes to space, methane, ammonia and nitrous oxide break up in sunlight, and oxygen weathers rock (AIR_BUF);
 //   rust sinks to the bottom, as banded iron in the sea, carrying phosphate down with it (SCAVENGE); the dead's food that no one eats is
-//   buried in mud; iron and sulfide settle out together as pyrite wherever water holds more of them than it can (PYRITE); gypsum and
-//   siderite settle out of the sea; and its floor buries phosphate and ammonium, the phosphate less well where its water has no oxygen,
-//   which gives it back (KEPT).
+//   buried in mud; ferrous iron settles out wherever water holds more of it than it can with sulfide, as pyrite, with carbonate, as
+//   siderite, and with phosphate, as vivianite, and sulfide turns rust to pyrite (MINERALS); gypsum settles out of the sea; and its floor
+//   buries phosphate and ammonium, the phosphate less well where its water has no oxygen, which gives it back (KEPT).
 //   Reactions: oxygen rusts ferrous iron, fast in alkaline water and hardly at all in acid, so acid water keeps its iron beside oxygen,
 //   as it does today; and burns sulfide, methane and hydrogen, in water and in air. Sunlight rusts a little ferrous iron too, making
-//   hydrogen, and vent rock makes a little acetate, amino acids and fatty acids.
+//   hydrogen, and vent rock makes a little acetate, amino acids, fatty acids, methane and ammonia.
 //   Ozone, which oxygen in the air makes, shades the ultraviolet that breaks up ammonia and nitrous oxide and rusts iron (shade), and
 //   that lets oxygen burn methane in the air (burnsMethane). Each biome's pH follows the carbon dissolved in it (climate.js), so life that draws
 //   it down raises the pH, and with it how fast iron rusts and how much ammonia and sulfide water holds.
@@ -38,7 +38,7 @@
 // nucleotides is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes, drawn from its biome's water
 // and given back when they leave sight (world.js).
 import { clamp } from './util.js';
-import { CHEM, IX, NF, HOLDS } from './chem.js';
+import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
 import { exchange, BUILD } from './cell.js';
@@ -64,18 +64,18 @@ const rustsAt = pH => clamp(100 ** (pH - 7));
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
 export const STEP = { s: 0.025 }; // the longest the bulk's transfers and reactions take turns over, seconds
 const GONE = 0.005, OXIC = 0.02, TODAY = 0.15; // iron as good as gone, as the news tells it; oxygen in the air that counts as the Great Oxygenation; oxygen in today's air
-// The sea at large: its ferrous iron at the start, as much as it holds before iron carbonate and silicate settle out of it (SIDERITE,
-// each second, of what it has beyond that); its sulfate today, which oxygen weathers out of rock as it burns pyrite, and which settles
+// The sea at large: its ferrous iron at the start, as much as it holds before iron carbonate and phosphate settle out of it
+// (MINERALS); its sulfate today, which oxygen weathers out of rock as it burns pyrite, and which settles
 // out as gypsum (BURY, each second: slowly enough that pyrite burns a fifth of the oxygen that today's air loses to rock, as it does);
 // its surface trades gases with the air (SURFACE); its iron rusts like a biome's, but it is never short of iron where oxygen is
 // (SEA_RUST); and its rust settles to the sea floor as banded iron (BANDED).
-const SEA = 0.4, SIDERITE = 1 / 600, BURY = 1e-5, SURFACE = 4, SEA_RUST = 2, BANDED = 1 / 1800;
+const SEA = 0.4, BURY = 1e-5, SURFACE = 4, SEA_RUST = 2, BANDED = 1 / 1800;
 const SINKS = 1800; // seconds for rust grains to sink out of a biome's water
 // What the sea floor buries of what rock gives (ground): phosphate as apatite, and ammonium in clay. Sediments under water with no
 // oxygen give back three quarters of the phosphate they would keep (Ingall & Jahnke 1994), so that more oxygen buries more phosphate
 // and starves the life that makes it (Van Cappellen & Ingall 1996): they keep KEPT of it then, all once the sea has the oxygen of an
 // oxygenated air (OXIC).
-const MINERALS = [IX.pho, IX.nh3], KEPT = 0.25;
+const BURIED = [IX.pho, IX.nh3], KEPT = 0.25;
 // Rust grains carry phosphate down with them as they settle, as much for each as the water's phosphate and their surface hold: about
 // 0.04 for each µM (Bjerrum & Canfield 2002), which, with today's open sea at 0.02 of phosphate here and about 2 µM, is 4 for each unit
 const SCAVENGE = 4;
@@ -114,7 +114,12 @@ export const CLUMPS = 2.5;
 // hold about a tenth of its hydrogen as acetate, and a hundredth as amino acids. Magnetite and iron-nickel alloy string carbon into
 // long chains too, as Fischer and Tropsch's catalysts do, and make fatty acids of them (McCollom, Ritter & Simoneit 1999): a chain
 // grows by each carbon it gains about 0.7 of the time, so that one of sixteen is 0.7^14 as common as one of two (Anderson–Schulz–Flory).
-export const ABIOTIC = { 'co2+h2>ace+h2o': 1.2e-6, 'co2+h2+nh3>aa+h2o': 1.2e-7, 'co2+h2>fa+h2o': 1.2e-6 * 0.7 ** 14 };
+// They make methane, a tenth of the hydrogen, as Lost City's water carries methane that no life made, a tenth as much as its hydrogen
+// (Proskurowski et al. 2008); and iron minerals turn nitrogen into ammonia (Brandes et al. 1998), here as much as amino acids, for
+// want of a measure of how fast at a vent. Rock gives vent water what keeps it as the era began, beside what is made in it (ground).
+export const ABIOTIC = {
+  'co2+h2>ace+h2o': 1.2e-6, 'co2+h2+nh3>aa+h2o': 1.2e-7, 'co2+h2>fa+h2o': 1.2e-6 * 0.7 ** 14, 'co2+h2>ch4+h2o': 1.2e-6, 'h2+n2>nh3': 1.2e-7,
+};
 // How much of gas i water at T °C holds against the air: real water's (sol in chem.js), in the game's units, which put as much oxygen in
 // today's open sea as today's air gives it (biomes.js)
 const SOL = BIOME.open.c[O2] / TODAY / CHEM[O2].sol[0];
@@ -122,19 +127,31 @@ export const solubility = (i, T) => { const [s, k] = CHEM[i].sol; return SOL * s
 // How many times as much of gas i water at pH holds as the gas itself, with its ion (pKa in chem.js). Only the gas itself crosses to the
 // air, so water holds that many times more against the air, and trades with it that many times more slowly.
 export const ions = (i, pH) => { const p = CHEM[i].pKa; return p ? 1 + 10 ** (p[1] * (p[0] - pH)) : 1; };
-// Iron sulfide settles out of water that holds more ferrous iron and bisulfide than it can, which is less the more alkaline it is: an
+// Minerals that settle out of water that holds more of what they are made of than it can, in every biome and the sea, counted in runs
+// as reactions are, by HOLDS[fe2] (UNIT): of: what each takes (and gives) for each one, from the water or, for carbon in the sea, from
+// the air's buffered store that holds the sea's carbonate (climate.js); rate(c, pH, dic): how many form each second, in concentration,
+// with dic the water's dissolved carbon.
+//   Iron sulfide settles out of water that holds more ferrous iron and bisulfide than it can, which is less the more alkaline it is: an
 // acid hot spring or black smoker holds both, and mixing them into the sea makes the smoker's black smoke. The Archean sea at large was
 // saturated with it, its iron holding its sulfide down (FES, at the sea's pH, 7.5). Each second, PYRITE of the iron it holds beyond
 // that, for each unit of sulfide, settles, and turns to pyrite, which takes a second sulfide and gives back hydrogen. Sulfide turns rust
 // to pyrite too, as fast, whatever there is of either, as it does in mud today, where most pyrite is made of iron that rivers bring as
 // rust (Canfield 1989): with less hydrogen left over, the rust having taken its oxygen already.
+//   Siderite, iron carbonate, and vivianite, iron phosphate, settle out more slowly, of what water holds beyond what it can (SALTS): of
+// iron, against its carbonate, which there is more of the more carbon and the more alkaline the water; and of phosphate, against its
+// iron and phosphate ions, which there are more of the more alkaline the water (pK 6.35, 10.33; 2.15, 7.2, 12.35). The Archean sea at
+// large was saturated with both, as iron rich lakes are today (Matano: Crowe et al. 2008), and so held its iron and phosphate down.
 const bisulfide = pH => 1 - 1 / ions(H2S, pH);
-const FES = SEA * BIOME.open.start[H2S] * bisulfide(7.5), PYRITE = 1 / 60;
-const PYRITES = [ // how many form each second, in concentration, by what each takes and gives, for each one
-  [[[FE2, -1], [H2S, -2], [H2, 1]], (c, pH) => PYRITE * Math.max(0, c[FE2] * c[H2S] * bisulfide(pH) - FES * 10 ** (7.5 - pH))],
-  [[[FE3, -1], [H2S, -2], [H2, 0.5]], (c, pH) => PYRITE * c[FE3] * c[H2S] * bisulfide(pH)],
+const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH)), phosphate = pH => 1 / (1 + 10 ** (12.35 - pH) + 10 ** (19.55 - 2 * pH) + 10 ** (21.7 - 3 * pH));
+const S0 = BIOME.open.start, FES = SEA * S0[H2S] * bisulfide(7.5), FECO3 = SEA * S0[CO2] * carbonate(7.5), VIV = SEA ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
+const PYRITE = 1 / 60, SALTS = 1 / 600, UNIT = HOLDS[FE2];
+const MINERALS = [
+  { name: 'pyrite', of: [[FE2, -1], [H2S, -2], [H2, 1]], rate: (c, pH) => PYRITE * Math.max(0, c[FE2] * c[H2S] * bisulfide(pH) - FES * 10 ** (7.5 - pH)) },
+  { name: 'pyrite from rust', of: [[FE3, -1], [H2S, -2], [H2, 0.5]], rate: (c, pH) => PYRITE * c[FE3] * c[H2S] * bisulfide(pH) },
+  { name: 'siderite', of: [[FE2, -1], [CO2, -1, 'carbon']], rate: (c, pH, dic) => SALTS * Math.max(0, c[FE2] - FECO3 / Math.max(1e-30, dic * carbonate(pH))) },
+  { name: 'vivianite', of: [[FE2, -3], [PHO, -2]], rate: (c, pH) => SALTS / 2 * Math.max(0, c[PHO] - Math.sqrt(VIV / Math.max(1e-30, c[FE2] ** 3)) / phosphate(pH)) },
 ];
-const settling = (c, pH, i) => PYRITES.reduce((a, [m, f]) => a - m.reduce((b, [j, n]) => b + (j === i ? n : 0), 0) * f(c, pH), 0); // what pyrite takes of i each second
+const settling = (c, pH, i, dic = c[CO2]) => MINERALS.reduce((a, m) => a - m.of.reduce((b, [j, n]) => b + (j === i ? n : 0), 0) * m.rate(c, pH, dic) * UNIT / HOLDS[i], 0); // what minerals take of i each second
 // Sunlight rusts ferrous iron, splitting off water's hydrogen, as UV did to the Archean sea's iron (Braterman, Cairns-Smith & Sloper
 // 1983): each second, this share of the iron in water in full sun, enough to keep the Archean shallows' rust as it began, before life
 const PHOTO = BIOME.shallows.start[FE3] / SINKS / BIOME.shallows.start[FE2] / sunlit(BIOME.shallows.light);
@@ -175,6 +192,7 @@ export class Planet {
   }
   processes() {
     const { air, sea, climate: c } = this, flows = this.flows = [], burns = this.burns = [];
+    const from = (m, carbon) => m.of.map(([i, n, where]) => (where === 'carbon' ? [i, n, carbon] : [i, n])); // where a mineral's carbon comes from
     for (const b of BIOMES) {
       const k = b.id, w = this.water[k], cover = this.cover[k] || 0, T = () => Math.max(-1.8, b.T + c.at[k].dT), pH = () => b.pH + c.at[k].dpH;
       flows.push(new Transfer(k + ' and the sea', w, sea, i => (i === CO2 ? 0 : 1 / RENEWAL), { share: cover }));
@@ -183,7 +201,7 @@ export class Planet {
         { share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
       flows.push(new Transfer(k + "'s bottom", w, this.crust, i => (MADE.has(i) ? 1 / RENEWAL : i === FE3 ? 1 / SINKS : 0))); // the dead buried, rust sinking
       flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * w.c[PHO] * w.c[FE3] / SINKS * w.depth }));
-      for (const [m, f] of PYRITES) flows.push(new Transfer(k + "'s pyrite", w, this.crust, null, { mineral: m, flux: () => f(w.c, pH()) * HOLDS[FE2] * w.depth }));
+      for (const m of MINERALS) flows.push(new Transfer(k + "'s " + m.name, w, this.crust, null, { mineral: from(m, w), flux: () => m.rate(w.c, pH(), w.c[CO2]) * UNIT * w.depth }));
       // oxygen rusts iron, as far as there is enough of it and the water lets it, and burns what else is reduced
       burns.push(this.rusts(new Reaction('fe2+h2o+o2>fe3', w, (q, h) => q[O2] * HOLDS[O2] * (1 - Math.exp(-RUST * rustsAt(pH()) * Math.min(1, q[FE2] / PLENTY) * h))), cover));
       for (const key of ['h2s+o2>so4', 'ch4+o2>co2+h2o', 'h2+o2>h2o']) burns.push(burning(key, w));
@@ -192,9 +210,8 @@ export class Planet {
     }
     flows.push(new Transfer('the sea and the air', sea, air, i => (CHEM[i].gas && i !== CO2 ? SURFACE / ions(i, this.acidity()) : 0), { eq: (i, v) => this.even(i) * v }));
     flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { of: [FE2], flux: () => 4 * IRON.volc * AIR + this.vents }));
-    flows.push(new Transfer('siderite', sea, this.crust, null, { of: [FE2], flux: () => -SIDERITE * Math.max(0, sea.c[FE2] - SEA) * sea.depth }));
     flows.push(new Transfer('weathered pyrite', sea, this.crust, null, { of: [H2S], flux: () => BURY * SEA * sea.depth * WEATHERED(air.c[O2]) }));
-    for (const [m, f] of PYRITES) flows.push(new Transfer('pyrite', sea, this.crust, null, { mineral: m, flux: () => f(sea.c, this.acidity()) * HOLDS[FE2] * sea.depth }));
+    for (const m of MINERALS) flows.push(new Transfer(m.name, sea, this.crust, null, { mineral: from(m, air), flux: () => m.rate(sea.c, this.acidity(), this.carbonate('open', air.c[CO2])) * UNIT * sea.depth }));
     flows.push(new Transfer('rust and phosphate settling', sea, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * sea.c[PHO] * sea.c[FE3] * BANDED * sea.depth }));
     flows.push(new Transfer('the sea floor', sea, this.crust, i => (i === SO4 ? BURY : i === FE3 ? BANDED : MADE.has(i) ? 1 / RENEWAL : i === PHO ? this.buries[i] * this.kept() : this.buries[i]))); // gypsum, banded iron, the dead, minerals
     flows.push(new Transfer('oxygen weathering rock', air, this.crust, i => (i === O2 ? 1 / AIR_BUF.o2 : 0)));
@@ -220,13 +237,13 @@ export class Planet {
   // The air, sea and rock an era starts with. The sea at large is the open sea's water with the iron and sulfate of its era. The air is
   // without life, as the climate's start has it, and otherwise even with the sea, unless it loses a gas faster than rock could keep the
   // sea's (hydrogen): then the air holds as much as rock keeps there, and the sea is even with that. Each biome's rock gives what keeps its
-  // water as the era began, against the sea it mixes through, the air it loses gases to, and the pyrite and phosphate that settle out
-  // of it, before life: with what its rock does not give it, of oxygen, iron, sulfide and rust, as the sea, the air, sunlight and
-  // settling would leave it (lifeless). What rock gives that the air does not lose ends up in the sea, whose floor buries it again as
-  // minerals (MINERALS), as fast as keeps the sea as the era began, along with what rust takes; iron and sulfate settle out as siderite
-  // and gypsum. Hydrothermal water brings an iron sea all the iron it needs to make pyrite of the sulfide that reaches it, as Archean
-  // vents did, sulfide being scarce beside iron in what they gave off (Kump & Seyfried 2005); what it brings beyond that settles out
-  // as siderite. All as the climate was then (at0).
+  // water as the era began, against the sea it mixes through, the air it loses gases to, the minerals and phosphate that settle out of
+  // it, and what vent rock makes in it (ABIOTIC), before life: with what its rock does not give it, of oxygen, iron, sulfide, rust and
+  // phosphate, as the sea, the air, sunlight and settling would leave it (lifeless). What rock gives that the air does not lose ends up
+  // in the sea, whose floor buries it again (BURIED), as fast as keeps the sea as the era began, along with what rust takes; iron and
+  // sulfate settle out as siderite and gypsum. Hydrothermal water brings an iron sea all the iron it needs to make pyrite of the sulfide
+  // that reaches it, as Archean vents did, sulfide being scarce beside iron in what they gave off (Kump & Seyfried 2005); what it brings
+  // beyond that settles out as siderite. All as the climate was then (at0).
   ground() {
     const ox = this.oxicStart, c = this.climate, at = c.at0, from = this.land.from, x0 = this.x0 = new Float64Array(NF), s = this.sea.c;
     const Ts = Math.max(-1.8, c.ref.Tm - 273.15), even = i => solubility(i, Ts) * ions(i, this.sea.pH); // the sea then
@@ -245,27 +262,30 @@ export class Planet {
     }
     for (const i of GAS) if (i !== CO2) s[i] = even(i) * x0[i];
     this.air.c.set(x0);
-    // what settles out of each biome's water as pyrite and with rust, without life; and what reaches the sea of what the air does not
-    // lose: what biomes with rock that gives it send on, less what settles out of the others' water, which the sea makes up
+    // what settles out of each biome's water as minerals and with rust, and what vent rock makes in it, without life; and what reaches
+    // the sea of what the air does not lose: what biomes with rock that gives it send on, and what the others make, less what settles out
+    // of their water, which the sea makes up
     const was = Object.fromEntries(BIOMES.map(b => [b.id, this.lifeless(b, s, x0, at)]));
     const settles = (b, i) => { const o = was[b.id]; return (i === PHO ? SCAVENGE * o[PHO] * o[FE3] / SINKS : 0) + settling(o, pH(b), i); };
-    const net = i => BIOMES.reduce((a, b) => a + cv(b) * ((b.rock || []).includes(CHEM[i].id) ? sends(b, i) : -settles(b, i)), 0);
+    const made = (b, i) => (b.vent ? Object.keys(ABIOTIC).reduce((a, key) => { const r = RX[key], n = (r.prL.find(([j]) => j === i) || [0, 0])[1] - (r.reL.find(([j]) => j === i) || [0, 0])[1]; return a + n * ABIOTIC[key] * was[b.id][H2] * HOLDS[H2] / HOLDS[i]; }, 0) : 0);
+    const net = i => BIOMES.reduce((a, b) => a + cv(b) * ((b.rock || []).includes(CHEM[i].id) ? sends(b, i) : made(b, i) - settles(b, i)), 0);
     this.vents = s[FE2] > 0 ? Math.max(0, net(H2S)) / 2 : 0;
-    for (const b of BIOMES) { const f = this.rock[b.id].fill(0); for (const id of b.rock || []) f[IX[id]] = Math.max(0, sends(b, IX[id]) + settles(b, IX[id])); }
+    for (const b of BIOMES) { const f = this.rock[b.id].fill(0); for (const id of b.rock || []) f[IX[id]] = Math.max(0, sends(b, IX[id]) + settles(b, IX[id]) - made(b, IX[id])); }
     this.buries.fill(0);
     const taken = { [PHO]: SCAVENGE * s[PHO] * s[FE3] * BANDED }; // what rust takes of the sea's phosphate then
-    for (const i of MINERALS) this.buries[i] = Math.max(0, net(i) - loss(i) * x0[i] - (taken[i] || 0) * this.sea.depth) / (Math.max(s[i], 1e-3) * this.sea.depth * (i === PHO ? this.kept(x0[O2]) : 1));
+    for (const i of BURIED) this.buries[i] = Math.max(0, net(i) - loss(i) * x0[i] - (taken[i] || 0) * this.sea.depth) / (Math.max(s[i], 1e-3) * this.sea.depth * (i === PHO ? this.kept(x0[O2]) : 1));
   }
   // A biome's water at the start as its rock keeps it, with what the rock does not give of oxygen, iron, sulfide, rust and phosphate as the sea,
   // the air, sunlight and settling would leave it without life: oxygen as the air and sea bring it and iron rusts it; ferrous iron and
-  // sulfide as the sea and air bring them and rust and pyrite take them; rust as sunlight and oxygen make it out of the iron there,
-  // and the sea brings it, against its settling; and phosphate as the sea brings it and rust carries it down. Each is even with the others, found by turns. What rock gives does not count what
-  // oxygen rusts or burns of it, so that oxygen rusts no more iron here than the sea brings.
+  // sulfide as the sea and air bring them and rust and minerals take them; rust as sunlight and oxygen make it out of the iron there,
+  // and the sea brings it, against its settling; and phosphate as the sea brings it and rust and vivianite take it down. Each is even
+  // with the others, found by turns. What rock gives does not count what oxygen rusts or burns of it, so that oxygen rusts no more iron
+  // here than the sea brings.
   lifeless(b, s, x0, at) {
     const o = Float64Array.from(this.land.from[b.id]), rock = new Set((b.rock || []).map(id => IX[id])), pH = b.pH + at[b.id].dpH, T = Math.max(-1.8, b.T + at[b.id].dT);
     const k = i => KX * b.air * at[b.id].air / ions(i, pH), e = i => solubility(i, T) * ions(i, pH) * x0[i]; // its air exchange, and what is even with the air
     const R = 1 / RENEWAL, photo = PHOTO * sunlit(b.light * at[b.id].light) * shade(x0[O2]);
-    const per = i => settling(o, pH, i) / Math.max(o[i], 1e-9); // what pyrite takes of each of i, each second
+    const per = i => settling(o, pH, i) / Math.max(o[i], 1e-9); // what minerals take of each of i, each second
     const rusts = () => (rock.has(FE2) ? 0 : RUST * rustsAt(pH) * Math.min(1, o[FE2] / PLENTY)); // of the oxygen there, each second
     const set = (i, v) => { if (!rock.has(i)) o[i] = (o[i] + v) / 2; };
     for (let n = 0; n < 400; n++) {
@@ -273,7 +293,7 @@ export class Planet {
       set(FE2, s[FE2] * R / (R + 4 * o[O2] * rusts() / Math.max(o[FE2], 1e-9) + photo + per(FE2)));
       set(H2S, (s[H2S] * R + k(H2S) * e(H2S)) / (R + k(H2S) + per(H2S)));
       set(FE3, (s[FE3] * R + 4 * o[O2] * rusts() + photo * o[FE2]) / (R + 1 / SINKS + per(FE3)));
-      set(PHO, s[PHO] * R / (R + SCAVENGE * o[FE3] / SINKS));
+      set(PHO, s[PHO] * R / (R + SCAVENGE * o[FE3] / SINKS + per(PHO)));
     }
     return o;
   }
