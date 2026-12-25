@@ -436,11 +436,11 @@ export function forecast(g, at) {
 // does nothing to it. This is how a biome's life changes its water out of sight (planet.js). rate: how often it copied itself, each second.
 export function exchange(g, at) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  let copies = 0;
+  let copies = 0; const shed = new Float64Array(NF); // what each daughter is given of its mother's stores
   for (let t = 0; t < 50; t += dt) {
-    if (c.grow >= 1) { for (let i = 0; i < NF; i++) c.st[i] *= 0.5; c.atp *= 0.5; c.gAA = c.gGlc = c.grow = 0; if (env.count) copies++; } // divides
+    if (c.grow >= 1) { for (let i = 0; i < NF; i++) { if (env.count) shed[i] += c.st[i] * 0.5; c.st[i] *= 0.5; } c.atp *= 0.5; c.gAA = c.gGlc = c.grow = 0; if (env.count) copies++; } // divides
     env.count = t >= 10; live(c, env, dt, { work }); env.settle(); // the first 10 s settle it in
     if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0 });
   }
-  return Object.assign(env.gave.map(a => a / 40), { rate: (copies + c.grow) / 40 });
+  return Object.assign(env.gave.map(a => a / 40), { rate: (copies + c.grow) / 40, shed: copies ? shed.map(v => v / copies) : null });
 }

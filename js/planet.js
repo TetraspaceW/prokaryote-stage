@@ -20,12 +20,16 @@
 // free of it. Rusting by life counts too: iron oxidizers and photoferrotrophs drain the sea as well, and iron reducers give some
 // back. Once life has rusted the last of the sea's iron, faster than volcanoes add more, oxygen builds up everywhere the air reaches:
 // the Great Oxygenation, after which the iron left in each biome is what its own water keeps dissolved (today's, in biomes.js).
-// Sugar, amino acids and fatty acids are left to the window: welling patches and bursting cells keep them up (world.js).
+// Food (sugar, amino acids, fatty acids and acetate) comes only from life and the rock at vents: every cell that dies, in view or
+// not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little acetate and
+// amino acids out of hydrogen (ABIOTIC); and life eats it again, or renewal carries it off into the mud. No spring brings any. Most
+// of a biome's sugar and amino acids is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes,
+// drawn from its biome's water and given back when they leave sight (world.js).
 import { clamp } from './util.js';
-import { CHEM, IX, NF, HOLDS } from './chem.js';
+import { CHEM, IX, NF, HOLDS, GLC_PER_FA } from './chem.js';
 import { BIOMES } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { exchange, BLOCKS } from './cell.js';
+import { exchange } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction } from './bulk.js';
@@ -40,7 +44,7 @@ const KX = 1 / 60, AIR = 1; // gases to and from the air, in open water; how muc
 // has none. Only iron in water that oxygen reaches rusts, and where it runs short, cells breathe what would have rusted it.
 export const IRON = { start: 0.1, volc: 2e-5 };
 const RUST = 0.2; // how fast ferrous iron burns oxygen in water, while there is plenty of it (PLENTY) and the water is not acid, each second
-const PLENTY = 0.1, FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4;
+const PLENTY = 0.1, FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4, GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace;
 // Ferrous iron rusts in proportion to the hydroxide in the water squared, a hundredfold for each step of pH, so slowly in acid
 const rustsAt = pH => clamp(100 ** (pH - 7));
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
@@ -57,9 +61,19 @@ const SEA = 0.4, BURY = 1 / 600, SURFACE = 4, SEA_RUST = 2, BANDED = 1 / 1800;
 // air here burns methane slowly enough that in an air with little oxygen, most of it breaks up in sunlight before it burns.
 export const BURN = { water: 0.02, air: 10 };
 
-export const MEMORY = [...Array(NF).keys()].filter(i => !BLOCKS.has(i));
+export const MEMORY = [...Array(NF).keys()];
 const GAS = MEMORY.filter(i => CHEM[i].gas);
-const KR = Float64Array.from({ length: NF }, (_, i) => (BLOCKS.has(i) ? 0 : 1 / (CHEM[i].renew || RENEWAL)));
+const KR = Float64Array.from({ length: NF }, (_, i) => 1 / (CHEM[i].renew || RENEWAL));
+// What only life and the chemistry here make, which no spring brings: food. Renewal carries it off into the mud for good.
+const MADE = new Set([GLC, AA, FA, ACE]);
+// Most of a biome's sugar and amino acids are in clumps of the dead, coming apart: the patches and flakes the window shows (world.js).
+// Its water holds this many times what is dissolved in it, which is what the window's water settles back to.
+export const CLUMPS = 2.5;
+// Rock catalyses at vents what life's complexes do faster: in the hydrogen of serpentinizing and black-smoker water, nickel-iron
+// and iron-sulfide minerals turn CO2 into acetate (as Lost City's water carries formate and acetate that no life made), and with
+// ammonia, into amino acids. Each, per second, of the hydrogen in vent water: enough that without life, alkaline vent water would
+// hold about a tenth of its hydrogen as acetate, and a hundredth as amino acids.
+export const ABIOTIC = { 'co2+h2>ace+h2o': 1.2e-6, 'co2+h2+nh3>aa+h2o': 1.2e-7 };
 // How much of a biome's renewal comes from the sea at large rather than its own sources: for iron, all that the Archean sea gave it
 // beyond what its own water keeps today; for sulfate, all that weathering gives it beyond what it had then. So a biome's water is made
 // new towards its Archean iron while the sea has its iron, and towards today's sulfate once the sea has today's.
@@ -89,7 +103,8 @@ export class Planet {
 
   pools() {
     const P = (id, o) => new Pool(id, new Float64Array(NF), o);
-    this.water = Object.fromEntries(BIOMES.map(b => [b.id, new Pool(b.id, this.land.chem[b.id], { depth: DEPTH, rest: this.land.from[b.id], most: 1.2 })]));
+    const room = i => (i === GLC || i === AA ? CLUMPS : 1);
+    this.water = Object.fromEntries(BIOMES.map(b => [b.id, new Pool(b.id, this.land.chem[b.id], { depth: DEPTH, rest: this.land.from[b.id], most: 1.2, room })]));
     this.springs = Object.fromEntries(BIOMES.map(b => [b.id, P(b.id + ' springs', { endless: true })])); // each biome's own sources
     this.sea = P('sea', { depth: 4 * IRON.start * AIR / SEA, pH: 7.5 }); // as deep as it takes to hold the Archean's iron
     this.air = P('air', { depth: AIR, room: (i, v) => (i === CO2 ? buffered(v * MIX(CO2)) : 1) });
@@ -106,6 +121,7 @@ export class Planet {
       // oxygen life added rusts iron first, as far as there is enough of it and the water lets it, then burns what else is reduced
       burns.push(this.rusts(new Reaction('fe2+h2o+o2>fe3', w, (q, h, p) => over(q, p, O2) * HOLDS[O2] * (1 - Math.exp(-RUST * rustsAt(b.pH + c.at[k].dpH) * Math.min(1, q[FE2] / PLENTY) * h))), cover));
       for (const key of ['h2s+o2>so4', 'ch4+o2>co2+h2o', 'h2+o2>h2o']) burns.push(burning(key, w));
+      if (b.vent) for (const key in ABIOTIC) burns.push(new Reaction(key, w, (q, h) => ABIOTIC[key] * q[IX.h2] * HOLDS[IX.h2] * h));
     }
     flows.push(new Transfer('the sea and the air', sea, air, i => (i === O2 ? SURFACE : 0)));
     flows.push(new Transfer('the air into rock and space', air, this.space, i => (AIR_BUF[CHEM[i].id] ? 1 / AIR_BUF[CHEM[i].id] : 0)));
@@ -144,7 +160,7 @@ export class Planet {
     const x = this.air.c[CO2] / this.x0[CO2];
     for (const b of BIOMES) {
       const L = this.springs[b.id].c, o = this.land.from[b.id], tide = TIDE[b.id];
-      for (let i = 0; i < NF; i++) L[i] = tide[i] ? (i === FE2 ? b.c[i] : b.start[i]) / (1 - tide[i]) : o[i];
+      for (let i = 0; i < NF; i++) L[i] = MADE.has(i) ? 0 : tide[i] ? (i === FE2 ? b.c[i] : b.start[i]) / (1 - tide[i]) : o[i];
       L[CO2] = o[CO2] * Math.sqrt(Math.max(0, x));
     }
   }
@@ -178,14 +194,21 @@ export class Planet {
   // What a biome's species do to its water out of sight, in concentration per second
   flux(k, f) {
     f.fill(0); const w = this.world, life = w.life.get(k), out = this.out(k); if (!life || out <= 0) return f;
-    for (const s of life.list) if (s.ex && s.ex.live && s.pop > 0) for (const i of MEMORY) f[i] += s.pop * s.ex.q[i];
+    for (const s of life.list) if (s.ex && s.ex.live && s.pop > 0) {
+      for (const i of MEMORY) f[i] += s.pop * s.ex.q[i];
+      // as many die as are born, and each comes apart into what it was built of and the stores its mother gave it, as cells in sight do (World.lyse)
+      const d = s.pop * s.ex.rate, ph = s.ph, c = ph.cost, shed = s.ex.q.shed;
+      if (shed) for (const i of MEMORY) f[i] += d * shed[i];
+      f[AA] += d * c.aa; f[GLC] += d * (c.glc - c.lipid); f[FA] += d * c.lipid / GLC_PER_FA;
+      if (c.fe) { const two = Math.max(0, -s.ex.q[FE2]), three = Math.max(0, -s.ex.q[FE3]), r = two + three ? three / (two + three) : 0; f[FE2] += d * c.fe * (1 - r); f[FE3] += d * c.fe * r; } // its iron, as it took it in
+    }
     const per = out / (DEPTH * w.F[0].length); for (const i of MEMORY) f[i] *= per / HOLDS[i];
     return f;
   }
   step(dt) {
     this.due += dt; if (this.due < 0.5) return;
     const h = this.due; this.due = 0; this.t += h;
-    for (const b of BIOMES) { const c = this.land.chem[b.id], f = this.flux(b.id, this.f[b.id]); for (const i of MEMORY) if (f[i]) c[i] = clamp(c[i] + f[i] * h, 0, 1.2); } // life out of sight
+    for (const b of BIOMES) { const w = this.water[b.id], f = this.flux(b.id, this.f[b.id]); for (const i of MEMORY) if (f[i]) w.add(i, f[i] * h * DEPTH); } // life out of sight
     // Transfers and reactions take turns, in steps short enough that the fast ones (gases in the air, the sea's surface) see each other
     const n = Math.ceil(h / STEP.s - 1e-9), d = h / n, into = this.into = new Float64Array(NF); let rust = 0;
     for (let m = 0; m < n; m++) {
