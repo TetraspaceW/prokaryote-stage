@@ -106,7 +106,7 @@ export class Transfer {
     }
   }
   // What it moved into a over a step of h, as the step ended
-  record(into, h) { for (let i = 0; i < NF; i++) this.moved[i] = into ? into[i] * h : 0; }
+  record(into, h, more) { for (let i = 0; i < NF; i++) this.moved[i] = (more ? this.moved[i] : 0) + (into ? into[i] * h : 0); }
   // How fast it would change compound i's concentration in a, each second, with a's concentrations ca and b's cb
   pace(i, ca = this.a.c, cb = this.b.c) {
     const a = this.a;
@@ -137,7 +137,7 @@ export class Reaction {
     for (const [i, n] of this.rx.reL) add(p, i, -n * x * p.depth / HOLDS[i]);
     for (const [i, n] of this.rx.prL) add(p, i, n * x * p.depth / HOLDS[i]);
   }
-  record(into, h) { this.ran = this.now * h; }
+  record(into, h, more) { this.ran = (more ? this.ran : 0) + this.now * h; }
   // How fast it would change compound i's concentration in its pool, each second, with the pool's concentrations c
   pace(i, c = this.pool.c) { const p = this.pool; return this.of(i) * this.rate(c, p) * p.depth / HOLDS[i] / p.holds(i); }
   // How much of compound i one run takes (negative) or makes
@@ -151,7 +151,10 @@ export class Reaction {
 // How each process's flow changes with each concentration is found by trying it a little different, in only the processes that read
 // that pool. leaves: pools each touching only core pools, as each biome's water touches the sea and air; each is solved on its own and
 // folded into the core's equations (block elimination). procs: anything with flow(add), reads (the pools its rates look at) and
-// record(into, h), told what it moved into its first pool once the step is done.
+// record(into, h, more), told what it moved into its first pool once the step is done (with more, added to what it moved earlier in
+// the step). A step whose Newton's method gets nowhere near settling is undone and taken in two halves, and those likewise, so that
+// it never lands on concentrations that do not solve it; one still unsettled at a 256th of the step is not taken at all.
+const UNSETTLED = 1e6; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
 export class System {
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
@@ -191,19 +194,26 @@ export class System {
       }
     }
   }
-  step(h) {
-    const { order, N, c0, H, F } = this;
+  step(h, more = false, depth = 0) {
+    const { order, c0, H, F } = this;
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity;
-    for (let e; n < 16 && (e = this.residual(h)) > 1; n++) {
+    let n = 0, was = Infinity, e;
+    for (; n < 16 && (e = this.residual(h)) > 1; n++) {
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h); this.factor(); this.h = h; }
       was = e; const dx = this.solve(); // but never below a thousandth of what something has: it closes in on nothing that way instead
       for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]); }
     }
-    if (n === 16) this.misses++;
+    if (n === 16) {
+      this.misses++;
+      if (this.residual(h) > UNSETTLED) { // where it ended, and what each process moves there
+        for (const p of order) p.c.set(p.c0);
+        if (depth < 8) { this.step(h / 2, more, depth + 1); this.step(h / 2, true, depth + 1); } else { this.skipped = (this.skipped || 0) + 1; for (const q of this.procs) q.record(null, 0, more); }
+        return F;
+      }
+    }
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
-    for (let j = 0; j < this.procs.length; j++) this.procs[j].record(this.got[j].get(this.at.get(this.procs[j].a || this.procs[j].pool)), h);
+    for (let j = 0; j < this.procs.length; j++) this.procs[j].record(this.got[j].get(this.at.get(this.procs[j].a || this.procs[j].pool)), h, more);
     return F;
   }
   // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are

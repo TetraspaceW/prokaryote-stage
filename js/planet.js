@@ -61,7 +61,10 @@ export const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is
 // carbon cycle's.
 const YEARS = y => y / (GEO.myr * 1e6); // years, as seconds of play
 export const AIR_BUF = { o2: 3600, h2: YEARS(2.7e4), ch4: YEARS(2.7e4), nh3: 120, n2o: YEARS(0.12) };
-const KX = 1 / 60, AIR = 1; // gases to and from the air, in open water; how much air stands over the planet, against a biome's water
+// Gases to and from the air, in open water (KX). How much air stands over the planet, against a biome's water (AIR), in which life
+// lives as thickly as in the window: the less air, the more what life does in a second of play weighs against what geology does in it,
+// a million years of it (GEO). Fitted with the clock, so that the median world oxygenates about when Earth did (IRON).
+const KX = 1 / 60, AIR = 0.25 / GEO.myr;
 // Iron in the Archean sea, as oxygen it could burn, of the air's concentration; and what hydrothermal vents add each second: 7e11 mol
 // a year, several times today's ridges, as the hotter Archean mantle and a sea too short of sulfate to hold iron back as sulfide would
 // give (Kump & Seyfried 2005), fitted so that the median world oxygenates about when Earth did, 2.43 Ga (Gumsley et al. 2017), once
@@ -79,8 +82,10 @@ const GONE = 0.005, OXIC = 0.02, TODAY = 0.15; // iron as good as gone, as the n
 // (MINERALS); its sulfate today, which oxygen weathers out of rock as it burns pyrite, and which settles
 // out as gypsum (bury, each second: as fast as keeps pyrite burning a fifth of the oxygen that today's air loses to rock, as it does);
 // its surface trades gases with the air (SURFACE); its iron rusts like a biome's, but it is never short of iron where oxygen is
-// (SEA_RUST); and its rust settles to the sea floor as banded iron (BANDED).
-const SEA = 0.4, SURFACE = 4, SEA_RUST = 2, BANDED = 1 / 1800;
+// (SEA_RUST); its rust settles to the sea floor as banded iron (BANDED); and what it holds past saturation settles out of it as
+// minerals DEEP times as fast as out of a biome's water, the sea's seconds being a million years, so that it holds no more iron than
+// it can, as less CO2 lets it hold more, rather than piling up what vents bring.
+const SEA = 0.4, SURFACE = 4, SEA_RUST = 2, BANDED = 1 / 1800, DEEP = 100;
 const SINKS = 1800; // seconds for rust grains to sink out of a biome's water
 // What the sea floor buries of what rock gives (ground): phosphate as apatite, and ammonium in clay. Sediments under water with no
 // oxygen give back three quarters of the phosphate they would keep (Ingall & Jahnke 1994), so that more oxygen buries more phosphate
@@ -269,7 +274,7 @@ export class Planet {
     flows.push(new Transfer('the sea and the air', sea, air, i => (CHEM[i].gas && i !== CO2 ? SURFACE / ions(i, this.acidity()) : 0), { eq: (i, v) => this.even(i) * v }));
     flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { of: [FE2], flux: () => (4 * IRON.volc * AIR + this.vents) * this.k.sea }));
     flows.push(new Transfer('weathered pyrite', sea, this.crust, null, { of: [H2S], reads: [air], flux: () => this.bury * SEA * sea.depth * WEATHERED(air.c[O2]) }));
-    for (const m of MINERALS) flows.push(new Transfer(m.name, sea, this.crust, null, { mineral: from(m, air), reads: [air], flux: () => m.rate(sea.c, this.acidity(), this.carbonate('open', air.c[CO2])) * UNIT * sea.depth }));
+    for (const m of MINERALS) flows.push(new Transfer(m.name, sea, this.crust, null, { mineral: from(m, air), reads: [air], flux: () => m.rate(sea.c, this.acidity(), this.carbonate('open', air.c[CO2])) * UNIT * sea.depth * DEEP }));
     flows.push(new Transfer('rust and phosphate settling', sea, this.crust, null, { of: [PHO], flux: () => -SCAVENGE * sea.c[PHO] * sea.c[FE3] * BANDED * sea.depth }));
     flows.push(new Transfer('the sea floor', sea, this.crust, i => (i === SO4 ? this.bury : i === FE3 ? BANDED : MADE.has(i) ? 1 / RENEWAL : i === PHO ? this.buries[i] * this.kept() : this.buries[i]))); // gypsum, banded iron, the dead, minerals
     // the air's own sinks, which the era's start goes by (ground): what it loses to rock and space, and its chemistry
@@ -325,7 +330,7 @@ export class Planet {
     const into = i => rocks(i).reduce((a, b) => a + cv(b) * Math.max(0, sends(b, i)), 0);
     for (const i of GAS) if (i !== CO2 && i !== CH4 && i !== O2) {
       x0[i] = s[i] / even(i); const r = rocks(i);
-      if (r.length && loss(i) * x0[i] > into(i)) { x0[i] = r.reduce((a, b) => a + cv(b) * k(b, i) * from[b.id][i], 0) / (loss(i) + r.reduce((a, b) => a + cv(b) * k(b, i) * sol(b, i), 0)); }
+      if (r.length && AIR * loss(i) * x0[i] > DEPTH * into(i)) { x0[i] = DEPTH * r.reduce((a, b) => a + cv(b) * k(b, i) * from[b.id][i], 0) / (AIR * loss(i) + DEPTH * r.reduce((a, b) => a + cv(b) * k(b, i) * sol(b, i), 0)); }
     }
     for (const i of GAS) if (i !== CO2) s[i] = even(i) * x0[i];
     this.air.c.set(x0);
@@ -340,7 +345,7 @@ export class Planet {
     for (const b of BIOMES) { const f = this.rock[b.id].fill(0); for (const id of b.rock || []) f[IX[id]] = Math.max(0, sends(b, IX[id]) + settles(b, IX[id]) - made(b, IX[id])); }
     this.buries.fill(0);
     const taken = { [PHO]: SCAVENGE * s[PHO] * s[FE3] * BANDED }; // what rust takes of the sea's phosphate then
-    for (const i of BURIED) this.buries[i] = Math.max(0, net(i) - loss(i) * x0[i] - (taken[i] || 0) * this.sea.depth) / (Math.max(s[i], 1e-3) * this.sea.depth * (i === PHO ? this.kept(x0[O2]) : 1));
+    for (const i of BURIED) this.buries[i] = Math.max(0, DEPTH * net(i) - AIR * loss(i) * x0[i] - (taken[i] || 0) * this.sea.depth) / (Math.max(s[i], 1e-3) * this.sea.depth * (i === PHO ? this.kept(x0[O2]) : 1));
   }
   // A biome's water at the start as its rock keeps it, with what the rock does not give of oxygen, iron, sulfide, rust and phosphate as the sea,
   // the air, sunlight and settling would leave it without life: oxygen as the air and sea bring it and iron rusts it; ferrous iron and
@@ -432,7 +437,7 @@ export class Planet {
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
     this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
     this.deaths(h); this.bulk.step(h);
-    for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * HOLDS[i] * RED[i] / HOLDS[O2]; // the crust's store
+    for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * HOLDS[i] * RED[i] / HOLDS[O2] / AIR; // the crust's store, as concentration of the whole air
     for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
@@ -452,17 +457,18 @@ export class Planet {
     }
   }
   // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, as they
-  // starve, and as they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water, as they do in
-  // sight (virus.js decay). A virus gets into a cell as often as the cell sweeps into one that fits it (sweeps, grip), and the cell
-  // bursts into as many as it would make (burst). So a virus holds the species it fits where it only just keeps up with it, at
-  // m / (beta (b - 1)) cells to a window full, whatever the species eats: of several that fit it, the one that holds it lowest, the rest
-  // dying out; and a species that none hold, or that has not yet grown so many, grows until its food runs short: the kill-the-winner
-  // balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of step with the rest, which
-  // average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it and its virus come to it
-  // as fast as they can, the virus as numerous as kills it as fast as it is born. Cells starve as those in sight do, paying their upkeep
-  // before they grow: with a share x of the food they were measured in (Life), they are born x times as fast, and so many die as the
-  // rest of their food would not keep (exchange's upkeep), so that a species just keeping up with its upkeep neither grows nor shrinks
-  // (Pirt 1965). Numbers are to a window full of the biome, cells and viruses alike. Who is born comes after the step (births).
+  // starve, and as they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water,
+  // as they do in sight (virus.js decay). A virus gets into a cell as often as the cell sweeps into one that fits it (sweeps, grip),
+  // patchy as they are (PATCHY), and the cell bursts into as many as it would make (burst). So a virus holds the species it fits where
+  // it only just keeps up with it, at m / (beta (b - 1)) cells to a window full, whatever the species eats: of several that fit it, the
+  // one that holds it lowest, the rest dying out; and a species that none hold, or that has not yet grown so many, grows until its food
+  // runs short: the kill-the-winner balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of
+  // step with the rest, which average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it
+  // and its virus come to it as fast as they can, the virus as numerous as kills it as fast as it is born. Cells starve as those in
+  // sight do, paying their upkeep before they grow: with a share x of the food they were measured in (Life), they are born x times as
+  // fast, and so many die as the rest of their food would not keep (exchange's upkeep), so that a species just keeping up with its
+  // upkeep neither grows nor shrinks (Pirt 1965). Numbers are to a window full of the biome, cells and viruses alike. Who is born comes
+  // after the step (births).
   deaths(h) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
@@ -596,8 +602,14 @@ class Life {
 // What of the dead goes back to the water: all but the share of what life alone makes that is buried with them (LIFE)
 const kept = i => (MADE.has(i) ? 1 - LIFE.buried : 1);
 // How often a cell of species s, its exchange e, takes in a loose virus of kind p, for each to a window full of the area: as often as it
-// sweeps into one that gets in (virus.js); and how many it bursts into
-const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, s.g) * fit(p, e.at.T, e.at.pH) / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
+// sweeps into one that gets in (virus.js), of those it would meet were they and the cells spread evenly (PATCHY); and how many it
+// bursts into
+const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, s.g) * fit(p, e.at.T, e.at.pH) * PATCHY / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
+// Of the meetings that viruses and cells spread evenly through a biome would have, the share they have: viruses burst out of a cell
+// together and stay near where it was, among the cells it grew up with, which they mostly get into or are lost with, so that few reach
+// cells further off. Fitted, so that viruses hold the species they fit at about as many cells to a window full as the window's own
+// viruses leave, a hundred or so, rather than a few
+const PATCHY = 0.1;
 // How many of a species' cells die each second, of each one: as turnover last found, or until then as many as are born
 const dying = (s, x) => (s.dying ?? s.ex.rate * x);
 // Oxygen burning something reduced in a pool of water, by both concentrations
