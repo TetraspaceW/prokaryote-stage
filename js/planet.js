@@ -23,7 +23,7 @@
 //   which gives it back (KEPT).
 //   Reactions: oxygen rusts ferrous iron, fast in alkaline water and hardly at all in acid, so acid water keeps its iron beside oxygen,
 //   as it does today; and burns sulfide, methane and hydrogen, in water and in air. Sunlight rusts a little ferrous iron too, making
-//   hydrogen, and vent rock makes a little acetate and amino acids.
+//   hydrogen, and vent rock makes a little acetate, amino acids and fatty acids.
 //   Ozone, which oxygen in the air makes, shades the ultraviolet that breaks up ammonia and nitrous oxide and rusts iron (shade), and
 //   that lets oxygen burn methane in the air (burnsMethane). Each biome's pH follows the carbon dissolved in it (climate.js), so life that draws
 //   it down raises the pH, and with it how fast iron rusts and how much ammonia and sulfide water holds.
@@ -34,7 +34,7 @@
 // the Great Oxygenation, after which the iron left in each biome is what its own rock gives it.
 // Food (sugar, amino acids, fatty acids, nucleotides, acetate and lactate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
-// acetate and amino acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried. Most of a biome's sugar, amino acids and
+// acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried. Most of a biome's sugar, amino acids and
 // nucleotides is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes, drawn from its biome's water
 // and given back when they leave sight (world.js).
 import { clamp } from './util.js';
@@ -111,8 +111,10 @@ export const CLUMPS = 2.5;
 // Rock catalyses at vents what life's complexes do faster: in the hydrogen of serpentinizing and black-smoker water, nickel-iron
 // and iron-sulfide minerals turn CO2 into acetate (as Lost City's water carries formate and acetate that no life made), and with
 // ammonia, into amino acids. Each, per second, of the hydrogen in vent water: enough that without life, alkaline vent water would
-// hold about a tenth of its hydrogen as acetate, and a hundredth as amino acids.
-export const ABIOTIC = { 'co2+h2>ace+h2o': 1.2e-6, 'co2+h2+nh3>aa+h2o': 1.2e-7 };
+// hold about a tenth of its hydrogen as acetate, and a hundredth as amino acids. Magnetite and iron-nickel alloy string carbon into
+// long chains too, as Fischer and Tropsch's catalysts do, and make fatty acids of them (McCollom, Ritter & Simoneit 1999): a chain
+// grows by each carbon it gains about 0.7 of the time, so that one of sixteen is 0.7^14 as common as one of two (Anderson–Schulz–Flory).
+export const ABIOTIC = { 'co2+h2>ace+h2o': 1.2e-6, 'co2+h2+nh3>aa+h2o': 1.2e-7, 'co2+h2>fa+h2o': 1.2e-6 * 0.7 ** 14 };
 // How much of gas i water at T °C holds against the air: real water's (sol in chem.js), in the game's units, which put as much oxygen in
 // today's open sea as today's air gives it (biomes.js)
 const SOL = BIOME.open.c[O2] / TODAY / CHEM[O2].sol[0];
