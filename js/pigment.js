@@ -29,28 +29,13 @@ export const PIGMENTS = {
   green: { name: 'Bacteriochlorophyll a', ant: 'Bacteriochlorophyll c and chlorobactene, in a chlorosome', core: [['bchla', 1]], antenna: [['bchlc', 1], ['cbx', 0.25]] },
   brown: { name: 'Bacteriochlorophyll a and spheroidene', ant: 'Bacteriochlorophyll a and spheroidene, in LH2', core: [['bchla', 1], ['sph', 0.8]], antenna: [['bchla', 1], ['sph', 0.8]] },
 };
-// Which a complex uses. Oxygenic photosystems are the ones whose electrons come from water: the reaction uses up water and gives off
-// oxygen, and nothing else in it is oxidised, so all the electrons it moves were taken from water's oxygen. A reaction that frees oxygen
-// from nitrate, sulfate or rust, or makes water, is not splitting water. Those that take electrons from sulfide use bacteriochlorophyll
-// a as purple sulfur bacteria do; from hydrogen, the chlorosomes of green sulfur bacteria; anything else, bacteriochlorophyll a as purple
-// non-sulfur bacteria do, which live on many things
+// Which a complex uses. Oxygenic photosystems are the ones that split water: the reaction uses up water and gives off oxygen, so some of
+// its electrons, if not all, come from water through photosystem II and chlorophyll a, as a cyanobacterium may take some from sulfide as
+// well. One that frees oxygen from nitrate, sulfate or rust without touching water is not splitting it. Those that take electrons from
+// sulfide use bacteriochlorophyll a as purple sulfur bacteria do; from hydrogen, the chlorosomes of green sulfur bacteria; anything else,
+// bacteriochlorophyll a as purple non-sulfur bacteria do, which live on many things
 const has = (l, id) => l.some(([i]) => CHEM[i].id === id);
-// Each element's oxidation state in a compound: hydrogen +1, oxygen -2, phosphorus +5, nitrogen -3 beside carbon (amines), and the
-// one element left over takes what balances it. Elements on their own are 0.
-const STATES = CHEM.map(c => {
-  const a = c.a, els = Object.keys(a), st = {};
-  if (els.length === 1) { st[els[0]] = 0; return st; }
-  let left = 0;
-  const set = (e, v) => { st[e] = v; left -= v * a[e]; };
-  if (a.H) set('H', 1); if (a.O) set('O', -2); if (a.P) set('P', 5); if (a.N && a.C) set('N', -3);
-  const rest = els.filter(e => !(e in st));
-  if (rest.length === 1) st[rest[0]] = left / a[rest[0]];
-  return st;
-});
-// How far a reaction oxidises one element: the sum of its oxidation states over the products, less over the reactants
-const raised = (r, e) => { const side = l => l.reduce((s, [i, n]) => s + n * (CHEM[i].a[e] || 0) * (STATES[i][e] || 0), 0); return side(r.pr) - side(r.re); };
-const ELEMENTS = [...new Set(CHEM.flatMap(c => Object.keys(c.a)))].filter(e => e !== 'O');
-export const splitsWater = r => has(r.re, 'h2o') && has(r.pr, 'o2') && ELEMENTS.every(e => raised(r, e) < 1e-9);
+export const splitsWater = r => has(r.re, 'h2o') && has(r.pr, 'o2'); // re and pr count water; reL and prL leave it out
 export const pigmentOf = p => {
   if (p.type !== 'enzyme' || p.source !== 'light' || energyOf(p) <= 0) return null;
   const r = rxOf(p);
