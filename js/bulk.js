@@ -182,7 +182,7 @@ export class System {
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c;
       for (let i = 0; i < NF; i++) {
-        const v = c[i], d = 1e-7 * Math.abs(v) + 1e-30, col = k * NF + i; c[i] = v + d;
+        const v = c[i], d = 1e-7 * Math.abs(v) + 1e-200, col = k * NF + i; c[i] = v + d;
         for (const j of this.by[k]) {
           const was = this.got[j], m = this.run(j, 1); for (const q of was.keys()) if (!m.has(q)) m.set(q, new Float64Array(NF)); // one that stops when tried
           for (const [q, a] of m) { const b = was.get(q); for (let n = 0; n < NF; n++) { const dv = a[n] - (b ? b[n] : 0); if (dv) J[(q * NF + n) * N + col] -= h * dv / d / H[q * NF + n]; } }
