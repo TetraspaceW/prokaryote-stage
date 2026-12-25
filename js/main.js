@@ -9,6 +9,7 @@ import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
 import { HINTS, GUIDE_PLACES } from './copy.js';
 import { Water } from './water.js';
+import { GEO } from './climate.js';
 import { Scene, paintMap } from './scene.js';
 import { newFrame, unfinished, forgetSprites } from './draw.js';
 import { Editor, esc, portrait } from './editor.js';
@@ -241,13 +242,32 @@ function showcase() {
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
 }
 function rename() { const s = STARTS.find(x => x.id === chosen); $('inName').value = speciesName(Rng(Date.now() + hello++), { light: s.id === 'phototroph', sulfur: s.id === 'sulfur', long: true }); }
+// The starting organisms along a timeline: each era a stretch of the line, labelled with when its games begin, and the
+// Great Oxygenation between them. Time runs left to right, toward today.
+const ERAS = [
+  { id: 'archean', name: 'Neoarchean', note: 'No oxygen in the air or sea' },
+  { id: 'oxic', name: 'Paleoproterozoic', note: '<i>After the Great Oxygenation</i>' },
+];
+const eraOf = s => s.era || 'archean', startBtns = () => [...$('starts').querySelectorAll('button')];
+const ga = era => (GEO[era] / 1000).toFixed(1).replace(/\.0$/, '');
+function pick(b) {
+  chosen = b.dataset.s; for (const x of startBtns()) x.setAttribute('aria-checked', x === b);
+  for (const e of $('starts').querySelectorAll('.era')) e.classList.toggle('on', e.dataset.era === eraOf(STARTS.find(s => s.id === chosen)));
+}
 function cards() {
-  $('starts').innerHTML = STARTS.map(s => `<button role="radio" data-s="${s.id}" aria-checked="${s.id === chosen}"><canvas></canvas><b>${s.title}</b><em>${s.tag}</em><span>${s.blurb}</span></button>`).join('');
-  [...$('starts').children].forEach((b, k) => { const s = STARTS[k]; portrait(b.firstChild, { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: s.parts[i], x: 0.25, y: 0.1 } : { p: s.parts[i], s: f })), wall: s.wall, extra: 0 }, s.hue, 200, 104); });
+  let h = '', col = 1;
+  for (const e of ERAS) {
+    const l = STARTS.filter(s => eraOf(s) === e.id); if (!l.length) continue;
+    h += `<div class="era" data-era="${e.id}" style="grid-column: ${col} / span ${l.length}"><div><b>${ga(e.id)} billion years ago</b><span>${e.name} · ${e.note}</span></div></div>`;
+    h += l.map(s => `<button role="radio" data-s="${s.id}" aria-checked="false" aria-label="${s.title}, ${ga(e.id)} billion years ago" style="grid-column: ${col++}"><canvas></canvas><b>${s.title}</b><em>${s.tag}</em><span>${s.blurb}</span></button>`).join('');
+  }
+  $('starts').innerHTML = h; $('starts').style.setProperty('--n', col - 1);
+  for (const b of startBtns()) { const s = STARTS.find(x => x.id === b.dataset.s); portrait(b.firstChild, { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: s.parts[i], x: 0.25, y: 0.1 } : { p: s.parts[i], s: f })), wall: s.wall, extra: 0 }, s.hue, 200, 104); }
+  pick(startBtns().find(b => b.dataset.s === chosen) || startBtns()[0]);
   if ($('starts').scrollWidth > $('starts').clientWidth) { const b = $('starts').querySelector('[aria-checked=true]'); $('starts').scrollLeft = b.offsetLeft - $('starts').offsetLeft - 60; }
 }
-$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); chosen = b.dataset.s; for (const x of $('starts').children) x.setAttribute('aria-checked', x === b); rename(); });
-$('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = [...$('starts').children], n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); pick(b); rename(); });
+$('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = startBtns(), n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
 function begin(m) { useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); } }
 $('bStart').onclick = () => { sound.wake(); sound.play('split'); document.activeElement.blur(); begin(new Game({ start: chosen, seed: $('inSeed').value.trim() || 'pool', name: $('inName').value.trim() || 'Nameless microbe' })); save(); };
 $('bResume').onclick = () => { sound.wake(); let m = null; try { m = Game.load(stored()); } catch (e) { console.error(e); } if (m) { document.activeElement.blur(); begin(m); } else $('bResume').hidden = true; };

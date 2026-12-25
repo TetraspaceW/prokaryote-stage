@@ -4,7 +4,7 @@ import { CHEM, IX, NF } from './chem.js';
 import { AGENTS, TYPES } from './parts.js';
 import { REGION } from './biomes.js';
 
-import { bodySprite, draftSprite, drawTails, shade, hsl, virionR, drawVirion } from './draw.js';
+import { bodySprite, draftSprite, drawTails, shade, virionR, drawVirion } from './draw.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
@@ -130,7 +130,7 @@ export class Scene {
 
   effect(e, o) {
     const c = this.c, k = clamp(e.t / 1.6);
-    if (e.kind === 'lyse' && k < 1) { const g = Rng(Math.floor(e.x * 100)); c.globalAlpha = 1 - k; for (let i = 0; i < 22; i++) { const a = g() * TAU, d = (0.3 + g() * 2.4) * Math.sqrt(k) * e.r * 0.6, r = 0.05 + g() * 0.1; c.fillStyle = i % 4 ? hsl(e.hue + (i % 3) * 25, 50, 66) : '#ffd84a'; c.beginPath(); c.arc(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, r, 0, TAU); c.fill(); } c.globalAlpha = 1; }
+    if (e.kind === 'lyse' && k < 1) { const g = Rng(Math.floor(e.x * 100)); c.globalAlpha = 1 - k; for (let i = 0; i < 22; i++) { const a = g() * TAU, d = (0.3 + g() * 2.4) * Math.sqrt(k) * e.r * 0.6, r = 0.05 + g() * 0.1; c.fillStyle = i % 4 ? shade(e.col, (i % 3 - 1) * 0.12) : '#ffd84a'; c.beginPath(); c.arc(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, r, 0, TAU); c.fill(); } c.globalAlpha = 1; }
     if (e.kind !== 'lyse' && k < 1) { c.globalAlpha = (1 - k) * 0.8; c.strokeStyle = e.kind === 'conj' ? '#ffe26b' : '#f0f9ee'; c.lineWidth = 0.12 * (1 - k); c.beginPath(); c.arc(e.x, e.y, 0.8 + k * 4, 0, TAU); c.stroke(); c.globalAlpha = 1; }
   }
 
