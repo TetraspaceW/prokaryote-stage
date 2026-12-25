@@ -3,6 +3,7 @@ import { Rng, clamp } from './util.js';
 import { CHEM, IX, NF, reactionsFor, PAST_REACTIONS, RX, formula, symbol, heatDrive, BOUGHT, ATP_PER_MJ, energyAt, movesElectrons } from './chem.js';
 import { BIOMES, lit, CORE, caught, SUN } from './biomes.js';
 import { START_TEXT } from './copy.js';
+import { pigmentOf, PIGMENTS } from './pigment.js';
 
 export const TYPES = {
   movement: { name: 'Movement', cat: 'external', col: '#ff7f5f' },
@@ -145,6 +146,7 @@ export function facts(p, html = false) {
     const E = energyOf(p), at = ' at ' + p.T + ' °C';
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
     f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
+    const pg = pigmentOf(p); if (pg) f.push(['Pigment', PIGMENTS[pg].name]);
     const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     if (p.rc) f.push(['Pigment', 'its own catches ' + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
     if (p.fe) f.push(['Iron', ironOf(p).toFixed(2) + ' each copy, in its iron–sulfur clusters and haems']);

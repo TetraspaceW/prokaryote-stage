@@ -4,6 +4,7 @@ import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
 import { wallOf, isBare, AGENTS, TYPES, rxOf } from './parts.js';
 import { shape, pack, rim, widthOf, radiusOf, driven, filamentOf } from './cell.js';
+import { pigmentOf, pigmentColor, tintOf } from './pigment.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
 const memo = new Map();
@@ -38,7 +39,7 @@ export function drawRimPart(c, p, wall = 0.1, live = false) {
     for (let i = 0; i < 1 + s * 0.6; i++) L.push([-0.15 - r() * 0.05 * s, r.range(-w, w) * 0.6, w * r.range(0.28, 0.44)]);
     clump(c, L, col);
     if (!driven(p)) {} // downhill where it likes to work: nothing to pay
-    else if (p.source === 'light') { const g = '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); }
+    else if (p.source === 'light') { const g = pigmentColor(pigmentOf(p)) || '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); } // the antenna, in its pigment's colour
     else clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#ffc24d', 0.012); // paid with ATP
     c.fillStyle = shade(col, -0.6); c.beginPath(); c.ellipse(-0.02, 0, 0.055, 0.018 + 0.006 * s, 0, 0, TAU); c.fill(); // the channel
   } else if (p.type === 'movement') {
@@ -125,7 +126,7 @@ export function drawBody(c, g, hue, grow = 0, o = {}) {
   const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = wallOf(g.wall), seed = 77 + Math.round(hue), done = { sh, k, ww };
   const px = o.px || 0.03, key = '#23454d'; // um per pixel decides how much detail is worth drawing
   if ((!o.only || o.only === 'wall') && !isBare(g.wall)) drawWall(c, g, sh, ww, W, Rng(seed + 500), px < 0.02);
-  if (!o.only || o.only === 'inside') drawInside(c, hue, sh, k, Rng(seed), px < 0.02, key);
+  if (!o.only || o.only === 'inside') drawInside(c, hue, sh, k, Rng(seed), px < 0.02, key, tintOf(g, area(sh)));
   if (o.only && o.only !== 'rim') return done;
   for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }
   if (grow > 0.8) { // the septum closes in from both sides
@@ -151,7 +152,9 @@ function drawWall(c, g, sh, ww, W, rng, fine) {
     c.stroke();
   }
 }
-function drawInside(c, hue, sh, k, rng, fine, key) {
+// The body seen side on, um2: what light crosses to reach the pigments
+const area = sh => Math.PI * sh.r ** 2 + 2 * sh.r * sh.l;
+function drawInside(c, hue, sh, k, rng, fine, key, tint) {
   const cyt = hsl(hue, 46, 80);
   capsule(c, sh, 0); c.fillStyle = cyt; c.fill();
   c.save(); capsule(c, sh, -0.03); c.clip();
@@ -171,6 +174,8 @@ function drawInside(c, hue, sh, k, rng, fine, key) {
   lobes.forEach((b, i) => { ring(c, b.x, b.y, b.r * 0.52, 7, b.r * 0.4, '#ffd84a', 0.036, i * 1.7); ring(c, b.x, b.y, b.r * 0.46, 5, b.r * 0.32, '#ffc02e', 0.03, i + 1); });
   c.restore();
   for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p); c.restore(); }
+  // pigment: everything inside the membrane seen through it, multiplied as a filter (pigment.js)
+  if (tint) { c.save(); capsule(c, sh, 0); c.clip(); c.globalCompositeOperation = 'multiply'; c.fillStyle = tint; c.fillRect(-sh.l / 2 - sh.r - 1, -sh.r - 1, sh.l + 2 * sh.r + 2, 2 * sh.r + 2); c.restore(); }
   // membrane: two leaflets of lipid
   const lip = '#f3e3b0';
   capsule(c, sh, 0); c.strokeStyle = key; c.lineWidth = 0.115; c.stroke(); c.strokeStyle = shade(lip, -0.28); c.lineWidth = 0.085; c.stroke();
@@ -220,7 +225,7 @@ export function draftSprite(sp, ppu) {
     c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
   };
   layer('wall', ww, [...base, g.wall.type, g.wall.nm].join());
-  layer('inside', 0, [...base, sh.shown, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
+  layer('inside', 0, [...base, sh.shown, tintOf(g, area(sh)), ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
   return bench.s = sprite(cv, ppu, sp.ph, drawBody(centred(cv, ppu), g, sp.hue, 0, { px, only: 'rim' }));
 }
 
