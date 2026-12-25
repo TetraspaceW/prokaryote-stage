@@ -398,6 +398,7 @@ export class World {
     const d = branch(sp, this.rng, at, this.ring, old, this.species.map(s => s.name), this.worth(l, at, sp)); this.planet.part(sp, d, 1); l.list.push(d);
     for (const c of this.cells.filter(of(old.k))) c.sp = d;
     sp.home = { x: p.x, y: p.y, T: this.T(p.x, p.y), pH: this.pH(p.x, p.y), k }; sp.pop = Math.max(KIN_FEW, (1 + this.cells.filter(of(k)).length) / this.presence(sp));
+    sp.mass = null; if (sp.ex) this.planet.found(sp); // its relatives here, as any species found there
     this.gather(); return d;
   }
 

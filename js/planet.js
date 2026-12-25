@@ -54,12 +54,13 @@ import { decay, burst, sweeps, grip, LASTS, drift } from './virus.js';
 
 export const DEPTH = 1, RENEWAL = 14400; // how much water stands behind what is in sight, in windows, and the seconds a biome's water takes to mix through the sea at large
 // Seconds for the air to lose a gas, with no ozone to shade it. Hydrogen escapes to space as fast as the top of the air lets it through,
-// in a tenth of a second of play, 27 thousand years (Goldblatt, Lenton & Watson 2006); methane, which sunlight breaks up into CO2 and
-// hydrogen high above any ozone, goes as fast; ammonia breaks up into nitrogen and hydrogen in two minutes; and nitrous oxide, which
-// lasts 120 years under today's ozone, where sunlight can break it up only high in the air (Prather et al. 2015), in weeks, today's
-// ozone letting through a thousandth of the ultraviolet (shade). Oxygen takes an hour to weather into rock (EARTH). The air's CO2 is
-// the carbon cycle's.
-export const AIR_BUF = { o2: 3600, h2: 0.1, ch4: 0.1, nh3: 120, n2o: 0.12 / (GEO.myr * 1e6) };
+// in 27 thousand years (Goldblatt, Lenton & Watson 2006); methane, which sunlight breaks up into CO2 and hydrogen high above any
+// ozone, goes as fast; ammonia breaks up into nitrogen and hydrogen in two minutes of play; and nitrous oxide, which lasts 120 years
+// under today's ozone, where sunlight can break it up only high in the air (Prather et al. 2015), in weeks, today's ozone letting
+// through a thousandth of the ultraviolet (shade). Oxygen takes an hour of play to weather into rock (EARTH). The air's CO2 is the
+// carbon cycle's.
+const YEARS = y => y / (GEO.myr * 1e6); // years, as seconds of play
+export const AIR_BUF = { o2: 3600, h2: YEARS(2.7e4), ch4: YEARS(2.7e4), nh3: 120, n2o: YEARS(0.12) };
 const KX = 1 / 60, AIR = 1; // gases to and from the air, in open water; how much air stands over the planet, against a biome's water
 // Iron in the Archean sea, as oxygen it could burn, of the air's concentration; and what hydrothermal vents add each second: 7e11 mol
 // a year, several times today's ridges, as the hotter Archean mantle and a sea too short of sulfate to hold iron back as sulfide would
@@ -104,7 +105,7 @@ export const burnsMethane = o2 => { const w = Math.log10(clamp(Math.max(0, o2) /
 // burns methane far faster, within centuries (Zahnle et al. 2006), so that whichever of the two there is more of, two oxygen to each
 // methane, burns up the other; and the air fills with oxygen only once life makes more of it than that. The planet's oxygen turns over
 // on the game's clock, not Earth's: life makes it as fast as cells in the window live, and a biome's water trades it with the air in a
-// minute and mixes through the sea in hours (KX, RENEWAL), where each second here stands for 250 thousand years. At Earth's rates the
+// minute and mixes through the sea in hours (KX, RENEWAL), where each second here stands for a million years. At Earth's rates the
 // air's sinks would take oxygen hundreds of times faster than any of that could bring it, and the air would never fill; so the air
 // weathers oxygen into rock in AIR_BUF, an hour, where Earth's takes 4 million years (EARTH), and burns methane slowly enough that in
 // an air with little oxygen, most of it breaks up in sunlight before it burns.
@@ -124,7 +125,7 @@ const LIGHT = { 'ch4+h2o>co2+h2': false, 'nh3>h2+n2': true, 'n2o>n2+o2': true };
 // about a hundredth of what the CO2-rich early air fixed (Navarro-González, McKay & Nna Mvondo 2001), and in proportion to the CO2.
 // Lightning, which burns oxygen as it fixes nitrogen, goes as many times more slowly than Earth's as oxygen weathers into rock here
 // (EARTH: Earth's air loses 1e13 mol a year of its 3.7e19, Holland 2002), so that it takes as much beside rock as it does on Earth.
-const EARTH = () => 3.7e19 / 1e13 / (GEO.myr * 1e6) / AIR_BUF.o2;
+const EARTH = () => YEARS(3.7e19 / 1e13) / AIR_BUF.o2;
 const LIGHTNING = { 'h2o+n2+o2>no3': [O2, TODAY, 0.5, 5e12 / 14], 'h2o+n2>h2+no3': [CO2, 0.1 / MIX(CO2), 1, 6.7e7] };
 
 export const MEMORY = [...Array(NF).keys()];
@@ -389,13 +390,19 @@ export class Planet {
     if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
     const q = exchange(s.g, at);
     s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph: express(s.g), q, rate: q.rate, live: q.some(v => v !== 0), died: q.died || 0, meets: new Map() };
-    s.mass ||= new Float64Array(NF);
+    if (!s.mass) this.found(s);
     return true;
   }
   // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
-  // (cell.js). It is only ever what they took from their water to build themselves (births), less what their dead gave back (Life), so
-  // nothing comes or goes but by chemistry. A species' first cells, come from elsewhere, are too few to count: it starts with none, and
-  // its numbers and its mass grow together from there.
+  // (cell.js). It is only ever what they took from their water to build themselves (found, births), less what their dead gave back
+  // (Life), so nothing comes or goes but by chemistry.
+  // A species' first cells, there before anyone looked, built from their water, as far as it holds what they are made of
+  found(s) {
+    const p = this.water[s.home.k], n = this.world.F[0].length, b = s.ex.q.body; let f = 1;
+    for (let i = 0; i < NF; i++) if (b[i] > 0) f = Math.min(f, 0.999 * p.c[i] * p.holds(i) * n * HOLDS[i] / (s.pop * b[i]));
+    s.mass = new Float64Array(NF);
+    for (let i = 0; i < NF; i++) { s.mass[i] = s.pop * b[i] * f; p.add(i, -s.mass[i] / (n * HOLDS[i])); }
+  }
   // A share f of species a's cells become species b's, bodies and all: half of them as one splits in two, or those that go elsewhere
   part(a, b, f) {
     b.pop = (b.pop || 0) + a.pop * f; a.pop *= 1 - f;
@@ -518,7 +525,12 @@ export class Planet {
     }
     return news;
   }
-  // The world as it is today, already oxygenated, for lineages that began after the planet changed (and saves from before it did)
+  // The planet as a lineage's era began (GEO): today's, already oxygenated, for those that began after it changed (oxic); otherwise
+  // the climate of then, with rock giving what keeps the water as it was. Its life is built from the water of then.
+  begin(era = 'archean') {
+    if (era === 'oxic') this.oxic(); else if (era !== this.climate.era) { this.climate.reset(era, this.t); this.ground(); } else return;
+    for (const s of this.everyone()) { s.mass = null; if (s.ex) this.found(s); }
+  }
   oxic() {
     for (const b of BIOMES) { this.land.from[b.id] = b.c; this.land.chem[b.id].set(b.c); }
     this.told = { rusted: 1, oxic: 1 }; this.oxicStart = true;

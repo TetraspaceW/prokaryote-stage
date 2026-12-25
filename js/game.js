@@ -22,7 +22,7 @@ export class Game {
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
     this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
-    if (s.era === 'oxic' && !o.bare) { this.world.planet.oxic(); this.world.rewater(); } // a lineage from after the planet changed
+    if (!o.bare) { this.world.planet.begin(s.era); this.world.rewater(); } // as its lineage's era began
     // The player's kind lives all over the biome it began in, of which what the window shows is a sample (World.settle, furnish,
     // trade): to begin with, as many to a window full of it as the first cell and the relatives beside it (spawn)
     const home = this.world.land.site(0, 0);

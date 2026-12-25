@@ -158,7 +158,7 @@ const part = (type, o, seed) => makePart(type, { ring: 0, ...o }, Rng('start' + 
 const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, size, source }, rx);
 export const STARTS = [
   {
-    id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline',
+    id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline', era: 'hadean', // as the last common ancestor lived (GEO)
     hue: 172, mp: 0, wall: { ...BARE_WALL },
     parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
