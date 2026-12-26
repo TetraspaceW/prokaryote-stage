@@ -76,6 +76,28 @@ volcanism around 2.5 Gya was changed in this fit. The latter influences
 the timing of the fall in reducing inputs. The simulated dates are
 conditional on these geological assumptions.
 
+### First independent check
+
+With 650× fixed, [seeds 43–63](goe-persistence-validation.csv)
+gave a median of **2.510 Gya**. This misses the early side of the target
+by 80 Myr. The middle half was 2.3545–2.804 Gya. Fifteen dates were
+early, two within target and four late. The 42 histories together gave
+a median of 2.49325 Gya. None skipped a chemistry step. Replaying the
+three instrumented calibration seeds (01, 03 and 06) with the default
+runner produced byte-identical files.
+
+Early oxygen had a median of 1.31 × 10⁻¹¹ PAL across the independent
+worlds. At 1.7 Gya it was 1.23 × 10⁻⁴ PAL. The median trajectory
+stayed at or above 4.93 × 10⁻⁵ PAL from 2.22 Gya, though only nine
+individual worlds remained above 10⁻⁶ PAL throughout the final 300 Myr.
+This supports a sustained change in the median atmosphere. The timing
+match from the original seeds did not replicate.
+
+To reproduce this check, use a fresh directory and pass
+`--seeds "$(printf 'hadean-%s\n' {43..63} | paste -sd,)"` in Bash.
+These seeds were subsequently used for model comparisons and are no
+longer independent of those decisions.
+
 ### Sensitivity to the multiplier
 
 A [750× comparison](goe-persistence-750.csv) on the same 21 seeds

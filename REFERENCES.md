@@ -36,6 +36,7 @@
 - Ozone shielding — [Kasting1980](https://doi.org/10.1029/jc085ic06p03255), [Segura2003](https://doi.org/10.1089/153110703322736024)
 - Lightning and nitrogen fixation — [Schumann2007](https://doi.org/10.5194/acp-7-3823-2007), [Wong2017](https://doi.org/10.1089/ast.2016.1473), [Ranjan2019](https://doi.org/10.1029/2018gc008082), [NavarroGonzalez2001](https://doi.org/10.1038/35083537)
 - Hydrogen escape and crustal redox capacity — [Catling2001](https://doi.org/10.1126/science.1061976), [Zahnle2013](https://doi.org/10.1016/j.chemgeo.2013.08.004), [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3)
+- Continental exposure from large igneous provinces — [Liebmann2022](https://doi.org/10.1111/ter.12594)
 - Volcanic degassing — [Kump2007](https://doi.org/10.1038/nature06058), [Gaillard2011](https://doi.org/10.1038/nature10460)
 - Reactive iron and ferruginous environments — [Canfield1989](https://doi.org/10.1016/0016-7037(89)90005-7), [Crowe2008](https://doi.org/10.4319/lo.2008.53.1.0319)
 
