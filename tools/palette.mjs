@@ -78,12 +78,10 @@ const hex = (h, s, l) => { // from hue, saturation and lightness, each 0 to 1
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q, t = x => { x = (x + 1) % 1; return x < 1 / 6 ? p + (q - p) * 6 * x : x < 0.5 ? q : x < 2 / 3 ? p + (q - p) * (2 / 3 - x) * 6 : p; };
   return '#' + [t(h + 1 / 3), t(h), t(h - 1 / 3)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
 };
-// Colours bright enough to read on the dark water and panels, and no more vivid than the most vivid look, so the palette keeps its style
-const looks = CHEM.map(c => lift(c.look));
-const chroma = c => Math.hypot(L(c)[1], L(c)[2]), vivid = Math.max(...looks.map(chroma)), grid = [];
-for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ && chroma(c) <= vivid) grid.push(c); }
-// Prepare candidate lists for each distinct look while the workers are
-// sampling. If the most vivid look turns out to be unused, trim again.
+// Colours bright enough to read on the dark water and panels
+const looks = CHEM.map(c => lift(c.look)), grid = [];
+for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ) grid.push(c); }
+// Prepare candidate lists for each distinct look while the workers are sampling.
 const ONLY = (k => (k >= 0 ? process.argv[k + 1].split(',') : null))(process.argv.indexOf('--only'));
 const fixed = i => ONLY && !ONLY.includes(ids[i]);
 const COARSE = 0.5;
@@ -109,12 +107,10 @@ const weight = (i, j) => (share[i][j] > 0 ? 1 / Math.sqrt(Math.max(Math.min(1, s
 // A compound that no cell has at all stays at its look and takes no part in the choosing, so adding one changes no other colour
 const used = ids.map((_, i) => share[i][i] > 0), moving = ids.map((_, i) => i).filter(i => used[i]);
 
-const limit = Math.max(...looks.filter((_, i) => used[i]).map(chroma));
 const prepared = looks.map((a, i) => {
   if (fixed(i)) return prepare([CHEM[i].col]);
   if (!used[i]) return prepare([a]);
-  const row = byLook.get(a);
-  return limit === vivid ? row : prepare(row.cs.filter(c => chroma(c) <= limit));
+  return byLook.get(a);
 });
 const cand = prepared.map(r => r.cs), P = prepared.map(r => r.p), thin = prepared.map(r => r.kept);
 
