@@ -1,6 +1,6 @@
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
-//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--chemistry-step 0.5] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale 1] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
+//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc] [--chemistry-step 0.5] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale 1] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
 import { World } from '../js/world.js';
@@ -12,6 +12,7 @@ import { Rng } from '../js/util.js';
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const out = args[0] && !args[0].startsWith('--') ? args[0] : null;
 const GEN_S = +opt('gen-s', 90), seconds = +opt('seconds', +opt('gens', 40) * GEN_S);
+const ptc = args.includes('--ptc');
 const chemistryStepMyr = +opt('chemistry-step', 0.5);
 if (![0.25, 0.5].includes(chemistryStepMyr)) throw Error('Use --chemistry-step 0.5 or 0.25');
 if (![seconds, GEN_S].every(v => v > 0 && Number.isSafeInteger(v * 2))) throw Error('Use positive multiples of 0.5 seconds');
@@ -27,7 +28,7 @@ const r3 = v => +v.toPrecision(3);
 const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
-  const w = new World(seed, HOME), P = w.planet; P.begin(ERA); w.rewater(); const t0 = performance.now(), rows = [];
+  const w = new World(seed, HOME), P = w.planet; P.bulk.ptc = ptc; P.begin(ERA); w.rewater(); const t0 = performance.now(), rows = [];
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(f).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
   const snap = gen => ({
     t: P.t, gen, waterMol: P.waterMol, crustMol: { ...P.crustMol }, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air.c[i])])), fe2: P.sea.c[IX.fe2], red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0), crust: r3(P.k.crust), sea: r3(P.k.sea),
@@ -61,4 +62,4 @@ for (const seed of SEEDS) {
   const skipped = P.bulk.skipped || 0;
   runs.push({ seed, home: HOME, cover: P.cover, rows, oxygen, skipped });
 }
-if (out) writeFileSync(out, JSON.stringify({ scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, start: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, b.start[i]]))])), runs }));
+if (out) writeFileSync(out, JSON.stringify({ scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, b.start[i]]))])), runs }));

@@ -87,3 +87,23 @@ for (const offset of [0, 1]) test('short steps grow and cover the full interval 
   assert.equal(pool.c[0], 1);
   assert.equal(system.skipped || 0, 0);
 });
+
+test('pseudo-transient continuation only records the original implicit balance', () => {
+  const pool = new Pool('water'), records = [];
+  pool.c[0] = 1;
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -1e12 * pool.c[0] ** 2); },
+    record(into, h) { records.push(into[0] * h); },
+  }]);
+  system.ptc = true;
+  // Exercise the fallback after a failed ordinary Newton solve.
+  system.retry = () => false;
+  system.step(0.5);
+  assert.equal(system.misses, 1);
+  assert.equal(system.rejects, 0);
+  assert.equal(records.length, 1);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + 5e11 * x * x) < 1e-8);
+  assert.ok(Math.abs(x - 1 - records[0]) < 1e-8);
+});

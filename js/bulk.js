@@ -169,6 +169,7 @@ export class System {
     this.got = procs.map(() => new Map()); this.try = procs.map(() => new Map()); // what each moves into each pool solved for, as found, and as tried
     this.adds = procs.map((_, j) => [this.adder(this.got[j]), this.adder(this.try[j])]);
     this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
+    this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
   }
   adder(into) { const at = this.at; return (pool, i, v) => { const k = at.get(pool); if (k === undefined) return; let a = into.get(k); if (!a) into.set(k, (a = new Float64Array(NF))); a[i] += v; }; }
@@ -216,7 +217,9 @@ export class System {
     }
     if (n === 16) {
       this.misses++;
-      if (this.residual(h) > UNSETTLED && !this.retry(h) && !(depth === 8 && this.continueStep(h))) {
+      const settled = this.residual(h) <= UNSETTLED || this.retry(h)
+        || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      if (!settled) {
         for (const p of order) p.c.set(p.c0);
         this.rejects++;
         if (this.rejects >= 128) this.maxStep = h / 2;
@@ -298,6 +301,37 @@ export class System {
       e = next;
     }
     return this.residual(h) <= UNSETTLED;
+  }
+  // Optional pseudo-transient continuation for stiff chemistry. A large
+  // diagonal term initially damps Newton updates. Remove it as the guess
+  // settles. Only the original backward Euler residual can accept a step.
+  stabilize(h) {
+    // Bound the extra work when many subdivisions fail in the same step.
+    if (this.rejects > 16 && this.rejects % 8 !== 0) return false;
+    for (const p of this.order) p.c.set(p.c0);
+    for (let n = 0; n < 72; n++) {
+      const e = this.residual(h);
+      if (e <= 1 || (n === 71 && e <= UNSETTLED)) return true;
+      if (!Number.isFinite(e) || n === 71) return false;
+      this.jacobian(h);
+      const boost = n < 48 ? 2 ** (40 - n) : 0;
+      for (let i = 0; i < this.N; i++) this.J[i * (this.N + 1)] += boost;
+      this.factor();
+      this.h = undefined; // never reuse a regularised factorisation
+      const dx = this.solve();
+      for (let k = 0; k < this.order.length; k++) {
+        const c = this.order[k].c;
+        for (let i = 0; i < NF; i++) {
+          const d = dx[k * NF + i];
+          // Below half the current amount, continue the linear update
+          // with a positive hyperbola matching its value and slope.
+          if (!Number.isFinite(d)) return false;
+          if (d >= -0.5 * c[i]) c[i] += d;
+          else if (c[i] > 0) c[i] = c[i] * 0.5 / (1 + (-d / c[i] - 0.5) * 2);
+        }
+      }
+    }
+    return false;
   }
   // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are
   // folded in, S = D - Σ C A⁻¹B (C, how the core feels the leaf)
