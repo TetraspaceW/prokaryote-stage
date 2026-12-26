@@ -101,6 +101,57 @@ and nitrous oxide energies come from their formation from atoms. The rust
 energy models reduction by hydrogen at 0.34 V at pH 7 with millimolar
 ferrous iron. Only the amount a cell can dissolve is available for uptake.
 
+## Hydrology
+
+The `hydrology` table in [geology.json](geology.json) sets habitat areas
+and circulation independently of the swimming map. The
+[physical rate notes](../tools/physical-rates.md#habitat-areas-and-water-exchange)
+explain the default estimates.
+
+Try [wider-vents](../mods/wider-vents.json) with `?geology=wider-vents`
+or `GEOLOGY_MOD=wider-vents`. The entire patch is
+
+```json
+{
+  "hydrology": {
+    "variables": {
+      "vents": "km2(100)"
+    }
+  }
+}
+```
+
+This doubles the combined vent area from 50 to 100 km². Both vent
+habitats keep half of that area. Open water shrinks by 50 km². With the
+same volume of seawater entrained each year, the exchange rate in each
+vent habitat drops from 720 to 360 pool volumes per year.
+
+### Habitat settings
+
+`hydrology.habitats` has one row per biome in [biomes.js](../js/biomes.js).
+The process definitions use these settings to select sites and calculate
+rates.
+
+| Field | Meaning |
+|---|---|
+| `area` | Positive fraction of the ocean surface. Marine areas must sum to one. Inland areas add to the solvent inventory. |
+| `marine` | Includes this habitat in `@marine` and in the ocean area budget. |
+| `exchangesPerYear` | Annual pool volumes exchanged with the deep sea. Inland waters use zero. The rate input `mixing` converts this to pool volumes per simulation second. |
+| `sky` | Includes this habitat in `@exposed`. The default rain and direct gas exchange processes use exposed habitats. |
+| `exposure` | Multiplier on direct gas transfer before ice cover. A covered vent still exchanges CO₂ through mixing with the buffered ocean. |
+
+The numeric fields and `renewalYears` accept numbers or [expressions](#expressions).
+They can use any field in `ocean`, `oceanArea` (the ocean's area in m²),
+`pi`, and named quantities in `hydrology.variables`. Use `km2(x)` to convert
+square kilometres to a fraction of the ocean surface and `sin(x)` with
+radians. Variables can refer to one another in any order. Cycles and
+unknown names fail at load time.
+
+Change `entrainment` to vary the volume of seawater mixed per volume of
+vent fluid, or edit `plumeMixing` to replace the formula. The default
+`renewalYears` is the reciprocal of `marineMixing`. It supplies the
+`renewal` input to exchange expressions.
+
 ## Reservoirs
 
 Define storage in `reservoirs`. Each route names a pool, a boundary or a
@@ -121,14 +172,6 @@ initialization. Atmospheric CO₂ retains its carbonate buffer. Water is the
 stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
 ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
-
-[Hydrology](../js/hydrology.js) sets habitat areas and circulation
-independently of how often a biome appears on the swimming map. Marine
-waters exchange solutes with the deep sea. Inland waters exchange gases
-with the atmosphere and receive rain. Vents and seeps receive no rain or
-direct atmospheric gas exchange. Their CO₂ still mixes with the buffered
-air–ocean reservoir. The [physical rate notes](../tools/physical-rates.md#habitat-areas-and-water-exchange)
-give the areas and exchange rates.
 
 A stock can hold one `molecule` or count an `element` across compounds.
 With both fields it counts the element in just that molecule. Use

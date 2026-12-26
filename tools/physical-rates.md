@@ -304,7 +304,7 @@ modelled. Bulk inventory serves as a proxy for exposed material.
 
 ## Habitat areas and water exchange
 
-The [hydrology table](../js/hydrology.js) sets planetary areas and
+The [hydrology table](../data/geology.json) sets planetary areas and
 connections. The swimming map still determines which habitats are nearby.
 Each planetary pool represents 50 m of water over its assigned footprint,
 including the water around seafloor habitats. The fixed modern analogues

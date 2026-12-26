@@ -1,7 +1,7 @@
 import { IX, RX, CHEM, NF, abioticReaction } from './chem.js';
 import { catalogue } from './molecules.js';
 import { model as geology, check, fields, record } from './data.js';
-import { WATERS } from './hydrology.js';
+import { compileHydrology, HYDROLOGY } from './hydrology.js';
 import { BIOME } from './biomes.js';
 import { endpoint, stockAt, solvent, validateReservoirs } from './reservoirs.js';
 import { expression } from './expression.js';
@@ -208,13 +208,11 @@ function definition(id, d, model, groups, chem, reactions) {
 }
 
 export function compile(model) {
-  fields(model,'model',['groups','history','ocean','molecules','reservoirs','constants','processes'],['$schema']);
-  const { groups, history, ocean, molecules, reservoirs, constants, processes } = model;
+  fields(model,'model',['groups','history','ocean','hydrology','molecules','reservoirs','constants','processes'],['$schema']);
+  const { groups, history, molecules, reservoirs, constants, processes } = model;
   fields(history,'history',['land','luminosity','crustOxygenMol']);
   check(positive(history.crustOxygenMol),'crustOxygenMol');
-  fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','ventKgYear','gasMetresDay','ferrousStart','sulfateStart']);
-  for (const [k,v] of Object.entries(ocean)) check(k === 'ferrousStart' ? number(v) : positive(v),'ocean.'+k);
-  check(ocean.m3 > ocean.area * ocean.mixedMetres,'ocean depth');
+  const hydrology = model === geology ? HYDROLOGY : compileHydrology(model);
   for (const table of [groups,molecules,reservoirs,constants,processes]) {
     check(record(table),'table');
     for (const id of Object.keys(table)) check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id),id);
@@ -224,14 +222,15 @@ export function compile(model) {
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,...Object.keys(IX)].includes(k),k);
   const biomes = Object.keys(BIOME);
-  const selectors = { ...groups, biomes, marine:biomes.filter(k => WATERS[k].exchangesPerYear),
-    exposed:biomes.filter(k => WATERS[k].sky) };
+  const { waters } = hydrology;
+  const selectors = { ...groups, biomes, marine:biomes.filter(k => waters[k].marine),
+    exposed:biomes.filter(k => waters[k].sky) };
   const chem = catalogue(molecules), reactions = Object.create(null);
   validateReservoirs(reservoirs,chem);
   const definitions = Object.entries(processes).map(([id,d]) => definition(id,d,model,selectors,chem,reactions));
   check(definitions.filter(d => d.type === 'biology').length === 1,'population binding');
   const land = expression(history.land,['ageMa']), sun = expression(history.luminosity,['ageMa']);
-  return { definitions, chem, reactions,
+  return { hydrology, definitions, chem, reactions,
     land(ageMa) { const x = land({ ageMa }); check(x >= 0 && x < 1, 'land fraction'); return x; },
     luminosity(ageMa) { const x = sun({ ageMa }); check(x > 0, 'luminosity'); return x; },
   };

@@ -525,3 +525,79 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
     assert.ok(Math.abs(yieldMolYear / (VENT_FLOW * 0.0002) - 1) < 1e-10);
   `);
 });
+
+test('the wider-vents mod redistributes area and circulation without changing total plume flow', () => {
+  runMod(new URL('../',import.meta.url),'wider-vents',`
+    import { OCEAN, WATERS, VENT_FLOW } from './js/hydrology.js';
+    import { YEARS } from './js/processes.js';
+    let total = 0;
+    for (const k of ['alkaline','smoker']) {
+      assert.equal(p.cover[k],50e6 / OCEAN.area);
+      assert.equal(WATERS[k].exchangesPerYear,360);
+      const t = p.flows.find(t => t.a === p.water[k] && t.b === p.sea);
+      p.water[k].c[IX.fe2] = 0;
+      p.sea.c[IX.fe2] = 1;
+      total += t.pace(IX.fe2) * YEARS(1) * t.share * OCEAN.area * OCEAN.mixedMetres;
+    }
+    assert.ok(Math.abs(total / (100 * VENT_FLOW / 1000) - 1) < 1e-12);
+    assert.equal(p.cover.open,1 - 0.0891 - p.cover.ice - p.cover.seep - 100e6 / OCEAN.area);
+  `);
+});
+
+test('compiling a patch uses its own hydrology and resolves named expressions independently of order', () => {
+  const edited = patch(geology,{hydrology:{
+    variables:{shelf:'coast + coast',coast:0.05,entrainment:80},
+    habitats:{mud:{sky:false},open:{exchangesPerYear:0},seep:{sky:true}},
+  }});
+  const { hydrology, definitions } = compile(edited);
+  assert.equal(hydrology.cover.mat,0.1/3);
+  assert.equal(hydrology.waters.alkaline.exchangesPerYear,576);
+  assert.equal(hydrology.waters.open.exchangesPerYear,0);
+  assert.ok(definitions.find(d => d.id === 'upwelling').sites.includes('open'));
+  const exposed = definitions.find(d => d.id === 'rain').sites;
+  assert.ok(!exposed.includes('mud') && exposed.includes('seep'));
+  assert.equal(compile(geology).hydrology.cover.mat,0.0891/3);
+});
+
+test('habitat connections, gas exchange, rain and inland water follow a single JSON patch', t => {
+  fixture(t,{hydrology:{
+    variables:{lake:'km2(3600)'},
+    habitats:{
+      open:{area:'1 - shelf - polar - seeps - vents - lake',sky:false},
+      soda:{area:'lake',marine:true,exchangesPerYear:12},
+      alkaline:{sky:true,exposure:0.5},
+    },
+  }},`
+    import { OCEAN, INLAND_M3, RAIN_AREA } from './js/hydrology.js';
+    import { KX, YEARS, OCEAN_MOLES } from './js/processes.js';
+    const close = (a,b) => assert.ok(Math.abs(a / b - 1) < 1e-12, a+' vs '+b);
+    const flow = id => p.flows.find(t => t.id === id);
+    close(INLAND_M3,100e6 * OCEAN.mixedMetres);
+    assert.equal(p.waterMol,OCEAN_MOLES + INLAND_M3 * 1000 / 0.01801528);
+    p.water.soda.c[IX.fe2] = 0;
+    p.sea.c[IX.fe2] = 1;
+    close(flow('soda and the sea').pace(IX.fe2) * YEARS(1),12);
+    assert.equal(flow("open's rain"),undefined);
+    assert.ok(flow("alkaline's rain"));
+    p.water.alkaline.c[IX.o2] = p.water.open.c[IX.o2] = 1;
+    p.air.c[IX.o2] = 0;
+    assert.equal(flow('open and the air').pace(IX.o2),0);
+    close(-flow('alkaline and the air').pace(IX.o2),0.5 * KX * p.climate.at.alkaline.air);
+    const rain = p.flows.filter(t => t.id?.endsWith("'s rain"));
+    close(rain.reduce((sum,t) => sum+t.share,0),RAIN_AREA);
+    p.air.c[IX.no3] = 1;
+    close(rain.reduce((sum,t) => sum+t.share*t.pace(IX.no3),0),p.air.depth / YEARS(5 / 365.25));
+  `);
+});
+
+test('hydrology rejects invalid geometry, circulation, exposure and expressions before simulation', () => {
+  for (const hydrology of [
+    {habitats:{open:null}}, {habitats:{bog:{area:1}}},
+    {habitats:{mud:{area:0.2}}}, {habitats:{spring:{area:-1}}},
+    {habitats:{soda:{exchangesPerYear:2}}}, {habitats:{ice:{sky:'true'}}},
+    {habitats:{ice:{marine:1}}}, {habitats:{seep:{exposure:-1}}},
+    {variables:{vents:'unknown'}}, {variables:{vents:'km2(0)'}},
+    {variables:{a:'b',b:'a'}}, {variables:{pi:3}},
+    {variables:{entrainment:-1}}, {renewalYears:'1/0'},
+  ]) assert.throws(() => compile(patch(geology,{hydrology})),/Invalid geology/);
+});

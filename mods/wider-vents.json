@@ -1,0 +1,7 @@
+{
+  "hydrology": {
+    "variables": {
+      "vents": "km2(100)"
+    }
+  }
+}

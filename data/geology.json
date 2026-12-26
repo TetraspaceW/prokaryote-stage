@@ -26,6 +26,31 @@
     "ferrousStart": 0.4,
     "sulfateStart": 0.4
   },
+  "hydrology": {
+    "variables": {
+      "shelf": 0.0891,
+      "polar": "1 - sin(70 * pi / 180)",
+      "seeps": "km2(10000)",
+      "vents": "km2(50)",
+      "marineMixing": "upwellingMetresYear / mixedMetres",
+      "entrainment": 100,
+      "plumeMixing": "entrainment * (ventKgYear / 1000) / (vents * oceanArea * mixedMetres)"
+    },
+    "renewalYears": "1 / marineMixing",
+    "habitats": {
+      "open": {"area": "1 - shelf - polar - seeps - vents", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.7},
+      "ice": {"area": "polar", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.3},
+      "shallows": {"area": "shelf / 3", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 1.0},
+      "mud": {"area": "shelf / 3", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.04},
+      "mat": {"area": "shelf / 3", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.15},
+      "seep": {"area": "seeps", "marine": true, "exchangesPerYear": "marineMixing", "sky": false, "exposure": 0.02},
+      "alkaline": {"area": "vents / 2", "marine": true, "exchangesPerYear": "plumeMixing", "sky": false, "exposure": 0.03},
+      "smoker": {"area": "vents / 2", "marine": true, "exchangesPerYear": "plumeMixing", "sky": false, "exposure": 0.02},
+      "soda": {"area": "km2(3600)", "marine": false, "exchangesPerYear": 0, "sky": true, "exposure": 1.0},
+      "spring": {"area": "km2(50)", "marine": false, "exchangesPerYear": 0, "sky": true, "exposure": 0.9},
+      "acid": {"area": "km2(50)", "marine": false, "exchangesPerYear": 0, "sky": true, "exposure": 0.9}
+    }
+  },
   "reservoirs": {
     "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc"], "capacity": 2.5},
     "sea": {"type": "pool", "depth": "deepDepth", "pH": "deepPH"},

@@ -5,7 +5,7 @@ import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { MIX, GEO, NA, perSecond, deep } from './climate.js';
 import { Transfer, Reaction } from './bulk.js';
 import { clamp } from './util.js';
-import { INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
+import { HYDROLOGY, INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
 import { solvent } from './reservoirs.js';
 import { geology, definitions } from './geology.js';
 
@@ -24,7 +24,7 @@ const days = d => d / 365.25;
 export { OCEAN };
 // François and Gérard (1986), 4 m/year of upwelling. Zeebe & Wolf-Gladrow
 // (2001), 4.2 m/day gas transfer velocity in open water.
-export const RENEWAL = YEARS(1 / WATERS.open.exchangesPerYear);
+export const RENEWAL = YEARS(HYDROLOGY.renewalYears);
 export const KX = 1 / YEARS(OCEAN.mixedMetres / (ocean.gasMetresDay * 365.25));
 const mixed = OCEAN.area * OCEAN.mixedMetres;
 export const OCEAN_MOLES = OCEAN.m3 * 1000 / 0.01801528; // water at 1000 kg/m³
@@ -239,11 +239,11 @@ function exchange(p,d,b,name) {
   const k = b.id, at = p.climate.at[k], pool = p.water[k];
   // Cache only the equilibrium parameters, never a trial concentration.
   const rates = [], ratios = [], dissolved = [], coefficients = [];
-  let lastT, lastPH, lastExposure, lastIce;
+  let lastT, lastPH, lastIce;
   function refresh() {
     const t = Math.max(-1.8,b.T + at.dT), ph = b.pH + at.dpH;
-    if (t === lastT && ph === lastPH && b.air === lastExposure && at.air === lastIce) return;
-    lastExposure = b.air; lastIce = at.air;
+    if (t === lastT && ph === lastPH && at.air === lastIce) return;
+    lastIce = at.air;
     lastT = t; lastPH = ph;
     for (const { i,law } of d.channels) {
       if (law !== 'solubility' && !CHEM[i].gas) continue;
@@ -252,12 +252,12 @@ function exchange(p,d,b,name) {
     }
     for (const { i } of d.channels) coefficients[i] = rates[i]();
   }
-  const { exchangesPerYear, sky } = WATERS[k];
+  const { exchangesPerYear, sky, exposure } = WATERS[k];
   const mixing = exchangesPerYear / YEARS(1);
   const eqs = [];
   for (const { i,law,k: formula } of d.channels) {
     const f = formula.bind({ ...fixed, mixing: () => mixing, sky: () => Number(sky),
-      exposure: () => b.air, iceExposure: () => at.air, dissolved: () => dissolved[i] });
+      exposure: () => exposure, iceExposure: () => at.air, dissolved: () => dissolved[i] });
     rates[i] = () => nonnegative(f(),d.id);
     if (law === 'carbonate') eqs[i] = v => p.carbonate(k,v);
     else if (law === 'solubility') eqs[i] = v => { refresh(); return ratios[i] * v; };

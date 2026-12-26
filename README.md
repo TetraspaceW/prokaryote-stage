@@ -21,6 +21,8 @@ and open [the default game](http://localhost:8000/) or the
 [example mantle mod](http://localhost:8000/?geology=constant-mantle).
 The [metamorphism mod](http://localhost:8000/?geology=metamorphism)
 turns finite buried kerogen into atmospheric methane and carbon dioxide.
+The [wider vents mod](http://localhost:8000/?geology=wider-vents) doubles
+the area of vent habitats while preserving total plume flow.
 
 The [molecule catalogue](data/molecules.json) supplies both cell chemistry and
 [geological processes](data/geology.json). The [modding guide](data/README.md)

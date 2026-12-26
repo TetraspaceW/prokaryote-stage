@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Prokaryotic Stage geology model",
   "type": "object", "additionalProperties": false,
-  "required": ["history","groups","ocean","reservoirs","constants","processes"],
+  "required": ["history","groups","ocean","hydrology","reservoirs","constants","processes"],
   "properties": {
     "$schema": {"type":"string"},
     "history": {
@@ -17,6 +17,20 @@
         "m3":{"$ref":"#/$defs/positive"}, "area":{"$ref":"#/$defs/positive"}, "mixedMetres":{"$ref":"#/$defs/positive"},
         "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "ventKgYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
         "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/positive"}
+      }
+    },
+    "hydrology": {
+      "type":"object","additionalProperties":false,"required":["variables","renewalYears","habitats"],
+      "properties":{
+        "variables":{
+          "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
+          "additionalProperties":{"$ref":"#/$defs/value"}
+        },
+        "renewalYears":{"$ref":"#/$defs/positiveValue"},
+        "habitats":{
+          "type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+          "additionalProperties":{"$ref":"#/$defs/habitat"}
+        }
       }
     },
     "constants": {
@@ -44,6 +58,16 @@
     "list":{"type":"array","items":{"$ref":"#/$defs/text"},"minItems":1,"uniqueItems":true},
     "id":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9_-]*$"},
     "pool":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9_-]*([.][a-zA-Z][a-zA-Z0-9_-]*)?$"},
+    "positiveValue":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},
+    "nonnegativeValue":{"oneOf":[{"$ref":"#/$defs/number"},{"$ref":"#/$defs/expression"}]},
+    "habitat":{
+      "type":"object","additionalProperties":false,"required":["area","marine","exchangesPerYear","sky","exposure"],
+      "properties":{
+        "area":{"$ref":"#/$defs/positiveValue"},"marine":{"type":"boolean"},
+        "exchangesPerYear":{"$ref":"#/$defs/nonnegativeValue"},
+        "sky":{"type":"boolean"},"exposure":{"$ref":"#/$defs/nonnegativeValue"}
+      }
+    },
     "composition":{"type":"object","additionalProperties":{"$ref":"#/$defs/number"}},
     "stock":{
       "type":"object","additionalProperties":false,
