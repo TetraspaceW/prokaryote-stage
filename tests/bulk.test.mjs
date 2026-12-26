@@ -131,3 +131,24 @@ test('independent transfers give the full Jacobian even as fluxes start and stop
     assert.deepEqual(fast, system.J);
   }
 });
+
+test('sparse mineral outputs match dense evaluation across three pools and repeated terms', () => {
+  const a = new Pool('water'), b = new Pool('rock'), c = new Pool('air');
+  const mineral = new Transfer('deposit', a, b, null, {
+    mineral: [[2, -1], [2, -2, c], [7, 1]], reads: [c],
+    flux: () => a.c[2] * c.c[2],
+  });
+  const sparse = new System([], [a, b, c], [mineral]);
+  const dense = new System([], [a, b, c], [{ reads: mineral.reads, flow: add => mineral.flow(add) }]);
+  for (const v of [0, 1, 0, 2]) {
+    a.c[2] = v;
+    c.c[2] = 3;
+    for (const system of [sparse, dense]) {
+      system.H.fill(1);
+      system.residual(1);
+      system.jacobian(1);
+    }
+    assert.deepEqual(sparse.R, dense.R);
+    assert.deepEqual(sparse.J, dense.J);
+  }
+});

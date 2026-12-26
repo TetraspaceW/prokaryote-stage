@@ -4,7 +4,7 @@ import { System } from '../js/bulk.js';
 import { World } from '../js/world.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, NA, MIX } from '../js/climate.js';
-import { AIR, AIR_BUF, ABIOTIC, ROCK_MOL_YR, OCEAN, ions } from '../js/planet.js';
+import { AIR, AIR_BUF, ABIOTIC, ROCK_MOL_YR, OCEAN, ions, solubility } from '../js/planet.js';
 import { BIOME } from '../js/biomes.js';
 
 const years = GEO.myr * 1e6;
@@ -203,5 +203,16 @@ test('planetary rate dependencies reproduce the full chemistry Jacobian', () => 
     system.by = sparse;
     system.jacobian(0.25);
     assert.deepEqual(system.J, expected);
+  }
+});
+
+test('air exchange follows changes in water temperature and pH between solves', () => {
+  const p = planet(), t = flow(p, 'open and the air'), b = BIOME.open, at = p.climate.at.open;
+  for (const [dT, dpH] of [[0, 0], [5, 0], [5, -1], [0, 0]]) {
+    at.dT = dT;
+    at.dpH = dpH;
+    const ratio = solubility(IX.h2s, b.T + dT) * ions(IX.h2s, b.pH + dpH);
+    assert.equal(t.eq(IX.h2s, 0.2), ratio * 0.2);
+    assert.equal(t.eq(IX.h2s, 0.3), ratio * 0.3);
   }
 });

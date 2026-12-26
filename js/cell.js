@@ -353,6 +353,7 @@ function adaptation(ph, env) {
 export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
   const before = o.trace ? Float64Array.from(st) : null, atp0 = c.atp;
+  const uptake = 1 - 0.5 ** (dt * 40); // half of it every 1/40 s, however often it is asked
   if (o.trace) { CAME.fill(0); WENT.fill(0); }
   for (let i = 0; i < NF; i++) {
     const ce = env.conc(i), cap = ph.caps[i];
@@ -361,7 +362,7 @@ export function live(c, env, dt, o = {}) {
       const loose = Math.max(0, st[i] - ph.M[i]);
       d = 1.7 * (CHEM[i].quick || 1) * solid(ph, i) * SA * (ce - loose / ph.cap) * dt;
     } else d = 0.56 * solid(ph, i) * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
-    if (d > 0) d = Math.min(d, env.avail(i) * (1 - 0.5 ** (dt * 40))); else d = Math.max(d, -st[i]); // half of it every 1/40 s, however often it is asked
+    if (d > 0) d = Math.min(d, env.avail(i) * uptake); else d = Math.max(d, -st[i]);
     st[i] += d; env.give(i, -d);
     if (o.trace) { if (d > 0) CAME[i] += d; else WENT[i] -= d; }
   }
@@ -371,7 +372,7 @@ export function live(c, env, dt, o = {}) {
   c.comfort = habitat.comfort; c.intact = habitat.intact;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
-  const pool = habitat.pool;
+  const pool = habitat.pool, throttle = 1 - Math.pow(atpFull, 5) * 0.96;
   for (let j = 0; j < ph.enz.length; j++) {
     const e = ph.enz[j], rx = e.rx, cached = env.enzymes?.[j];
     const buy = cached ? cached.buy : buys(e), like = cached ? cached.like : fit(e.p, env.T, env.pH);
@@ -381,7 +382,7 @@ export function live(c, env, dt, o = {}) {
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
     let block = 1, builds = false;
     for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
-    let idle = builds ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
+    let idle = builds ? 1 : throttle;
     if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
     const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;

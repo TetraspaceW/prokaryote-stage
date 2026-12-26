@@ -23,6 +23,7 @@ import { clamp } from './util.js';
 import { IX, NF, HOLDS, RX } from './chem.js';
 
 const NONE = new Float64Array(NF);
+const ALL = Array.from({ length: NF }, (_, i) => i);
 // A reaction slows to nothing as anything it takes runs out, below about this concentration, so that no step can take more than there is
 const GUARD = 1e-12;
 
@@ -60,6 +61,8 @@ export class Transfer {
     // Opt in only when changing concentration i cannot affect any other
     // compound's flux, including through rate, equilibrium and capacity.
     this.independent = !this.mineral && !!o.independent;
+    this.compounds = this.of ? ALL.filter(i => this.of.includes(i)) : ALL;
+    this.outputs = this.mineral ? this.mineral.map(([i]) => i) : this.compounds;
     // Optional list of concentrations that can affect this transfer in any
     // of its pools. Unspecified rate laws can depend on every compound.
     this.dependsOn = o.dependsOn ?? (this.independent ? this.of : null);
@@ -69,8 +72,9 @@ export class Transfer {
   run(h) {
     const { a, b, moved } = this; moved.fill(0);
     if (this.mineral) return this.settle(h);
-    for (let i = 0; i < NF; i++) {
-      if (this.of && !this.of.includes(i)) continue;
+    const compounds = this.compounds;
+    for (let j = 0; j < compounds.length; j++) {
+      const i = compounds[j];
       let m; // into a, per patch of a
       if (this.flux) { m = this.flux(i) * h; if (m < 0) m = Math.max(m, -a.c[i] * a.holds(i)); else if (!b.endless) m = Math.min(m, b.c[i] * b.holds(i) / this.share); }
       else {
@@ -102,8 +106,9 @@ export class Transfer {
       for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; add(p, i, m); add(b, i, -m * this.share); }
       return;
     }
-    for (let i = 0; i < NF; i++) {
-      if (this.of && !this.of.includes(i)) continue;
+    const compounds = this.compounds;
+    for (let j = 0; j < compounds.length; j++) {
+      const i = compounds[j];
       let m;
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
       else { const k = rateOf(this.k, i); if (!(k > 0)) continue; m = k * ((this.eq ? this.eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
@@ -138,6 +143,7 @@ export class Reaction {
     this.massAction = !!o.massAction;
     const water = side => side.find(([i]) => i === IX.h2o)?.[1] ?? 0;
     this.water = water(rx.pr) - water(rx.re);
+    this.outputs = rx.reL.concat(rx.prL).map(([i]) => i);
     // For rates with declared modifiers, include the reactants as well:
     // even a constant rate can be limited by any missing substrate.
     if (o.modifiers) this.dependsOn = [...rx.reL.map(([i]) => i), ...o.modifiers];
@@ -184,7 +190,13 @@ export class System {
     this.flows = procs.map(proc => {
       const rows = [], destinations = new Map();
       function adder(field) {
+        // Most calls target the same one or two pools. Other destinations
+        // (e.g. carbon supplied by a third pool) still use the map.
+        const first = proc.a || proc.pool, second = proc.b;
+        let a, b;
         return (pool, i, v) => {
+          if (pool === first && a) { a[i] += v; return; }
+          if (pool === second && b) { b[i] += v; return; }
           let row = destinations.get(pool);
           if (!row) {
             const k = at.get(pool);
@@ -193,10 +205,15 @@ export class System {
             destinations.set(pool, row);
             rows.push(row);
           }
+          if (pool === first) a = row[field];
+          if (pool === second) b = row[field];
           row[field][i] += v;
         };
       }
-      return { proc, rows, destinations, base: adder('base'), trial: adder('trial') };
+      // A reaction changes only its substrates and products. Deduplicate
+      // the indices as each row already sums all terms for that compound.
+      const outputs = proc.outputs ? ALL.filter(i => proc.outputs.includes(i)) : ALL;
+      return { proc, rows, destinations, outputs, base: adder('base'), trial: adder('trial') };
     });
     // Trials of an independent transfer can perturb all compounds in the
     // same pool together. Each output sees only its own concentration.
@@ -221,7 +238,7 @@ export class System {
     for (const f of this.flows) {
       for (const row of f.rows) row.base.fill(0);
       f.proc.flow(f.base);
-      for (const { offset, base } of f.rows) for (let i = 0; i < NF; i++) R[offset + i] += base[i];
+      for (const { offset, base } of f.rows) for (const i of f.outputs) R[offset + i] += base[i];
     }
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
@@ -250,13 +267,13 @@ export class System {
           if (this.procs[j].unchanged?.(i)) continue;
           // Apply the precomputed diagonal differences in the original process order.
           const f = this.flows[j], single = f.proc.independent;
-          const first = single ? i : 0, end = single ? i + 1 : NF;
+          const end = single ? 1 : f.outputs.length;
           if (!single) {
             for (const row of f.rows) row.trial.fill(0);
             f.proc.flow(f.trial, true, i);
           }
-          for (const { offset, base, trial } of f.rows) for (let n = first; n < end; n++) {
-            const dv = trial[n] - base[n];
+          for (const { offset, base, trial } of f.rows) for (let r = 0; r < end; r++) {
+            const n = single ? i : f.outputs[r], dv = trial[n] - base[n];
             if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
           }
         }

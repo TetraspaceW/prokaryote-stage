@@ -291,7 +291,8 @@ export class Planet {
 
   pools() {
     const P = (id, o) => new Pool(id, new Float64Array(NF), o);
-    const room = i => (CLUMPED.includes(i) ? CLUMPS : 1);
+    const capacity = MEMORY.map(i => CLUMPED.includes(i) ? CLUMPS : 1);
+    const room = i => capacity[i];
     this.water = Object.fromEntries(BIOMES.map(b => [b.id, new Pool(b.id, this.land.chem[b.id], { depth: DEPTH, room })]));
     this.rock = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); // what each biome's rock gives its water each second (ground)
     this.sea = P('sea', { depth: DEEP_DEPTH, pH: 7.5 });
@@ -326,14 +327,38 @@ export class Planet {
       const rock = new Transfer(k + "'s rock", w, this.crust, null, { independent: true, of: (b.rock || []).map(id => IX[id]), flux: i => this.rock[k][i] * this.gives(b, i) });
       flows.push(rock);
       track(rock, 'ferrous', FE2);
-      flows.push(this.exchange(k, new Transfer(k + ' and the air', w, air, i => (i === CO2 ? KX * b.air * c.at[k].air + 1 / RENEWAL : CHEM[i].gas ? KX * b.air * c.at[k].air / ions(i, pH()) : 0),
-        { independent: true, dependsOn: GAS, share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
+      // Water conditions stay fixed while the solver tries many gas pressures.
+      const ratios = new Float64Array(NF), dissolved = new Float64Array(NF);
+      let lastT, lastPH;
+      const refresh = () => {
+        const t = T(), ph = pH();
+        if (t === lastT && ph === lastPH) return;
+        for (const gas of GAS) if (gas !== CO2) {
+          dissolved[gas] = ions(gas, ph);
+          ratios[gas] = solubility(gas, t) * dissolved[gas];
+        }
+        lastT = t;
+        lastPH = ph;
+      };
+      const rate = i => {
+        const kx = KX * b.air * c.at[k].air;
+        if (i === CO2) return kx + 1 / RENEWAL;
+        refresh();
+        return kx / dissolved[i];
+      };
+      const eq = (i, v) => {
+        if (i === CO2) return this.carbonate(k, v);
+        refresh();
+        return ratios[i] * v;
+      };
+      flows.push(this.exchange(k, new Transfer(k + ' and the air', w, air, rate,
+        { independent: true, of: GAS, share: cover, eq })));
       flows.push(new Transfer(k + "'s rain", w, air, null, { independent: true, share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
-      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0), { independent: true, dependsOn: [FE3] });
+      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0), { independent: true, of: [FE3] });
       flows.push(bottom);
       track(bottom, 'ferric', FE3);
       flows.push(lives[k] = new Life(this, k)); // life out of sight, and its dead
-      flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, i => i === PHO ? SCAVENGE * w.c[FE3] / SINKS : 0, { dependsOn: [FE3, PHO] }));
+      flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, i => i === PHO ? SCAVENGE * w.c[FE3] / SINKS : 0, { of: [PHO], dependsOn: [FE3, PHO] }));
       for (const m of MINERALS) mineral(m, w, w, pH, () => w.c[CO2]);
       // Fast aqueous oxidation and UV-driven iron oxidation.
       burns.push(this.rusts(rusting(w, pH), cover));
@@ -358,7 +383,7 @@ export class Planet {
       return { transfer, stock, oxygen, waterPerOxygen: water / oxygen };
     });
     for (const m of MINERALS) mineral(m, sea, air, () => this.acidity(), () => this.carbonate('open', air.c[CO2]));
-    flows.push(new Transfer('rust and phosphate settling', sea, this.crust, i => i === PHO ? SCAVENGE * sea.c[FE3] * BANDED : 0, { dependsOn: [FE3, PHO] }));
+    flows.push(new Transfer('rust and phosphate settling', sea, this.crust, i => i === PHO ? SCAVENGE * sea.c[FE3] * BANDED : 0, { of: [PHO], dependsOn: [FE3, PHO] }));
     const floor = new Transfer('the sea floor', sea, this.crust, i => {
       if (i === SO4) return GYPSUM;
       if (i === FE3) return BANDED;
@@ -371,7 +396,7 @@ export class Planet {
     for (const i of MADE) track(floor, 'organic', i, CHEM[i].a.C);
     // Atmospheric losses to rock and space, photochemistry and lightning.
     const sinks = this.sinks = [
-      new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0), { independent: true, dependsOn: [H2] }),
+      new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0), { independent: true, of: [H2] }),
       ...Object.keys(BURNS).map(key => firstOrder(key, air, q => BURNS[key] * BURN.air * burnsMethane(q[O2]), true)),
       ...Object.keys(LIGHT).map(key => firstOrder(key, air, q => (LIGHT[key] ? shade(q[O2]) : 1) / AIR_BUF[CHEM[acting(RX[key])[0]].id], true)),
       ...Object.entries(LIGHTNING).map(([key, [ox, at, p, mol]]) => firstOrder(key, air, q => perSecond(N2, mol / 2) * (Math.max(0, q[ox]) / at) ** p / Math.max(q[N2], 1e-9))),
@@ -700,6 +725,8 @@ class Life {
   // only triggers an extra evaluation, never skipping a needed one.
   #limited = 0;
   #active = [];
+  #kept = new Float64Array(NF);
+  #buried;
   maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   // Convert the frozen exchange tuples once per assay. Keep the path
@@ -707,9 +734,18 @@ class Life {
   #prepare(assay) {
     const { q } = assay;
     if (assay.scratch?.q === q) return assay.scratch;
-    const term = ([i, n]) => ({ i, n });
-    const paths = q.paths.map(p => ({ ...p, inputs: p.inputs.map(term), flux: p.flux.map(term), limited: 0, baseRate: 0 }));
-    return assay.scratch = { q, paths, net: new Float64Array(NF), base: new Float64Array(NF),
+    // Pack (compound, amount) pairs in pathway order. Each path starts
+    // at the previous end, with its inputs followed by its full flux.
+    const terms = [];
+    const append = list => {
+      for (const [i, n] of list) terms.push(i, n);
+      return terms.length;
+    };
+    const paths = q.paths.map(p => ({
+      fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
+      atp: p.atp, rate: p.rate, extent: p.extent, limited: 0, baseRate: 0,
+    }));
+    return assay.scratch = { q, paths, terms, net: new Float64Array(NF), base: new Float64Array(NF),
       water: 0, activity: 0, starve: 0, limited: 0 };
   }
   #concentrations() {
@@ -724,24 +760,28 @@ class Life {
   // carrying biomass contribute to births. ATP is net of enzyme and
   // copying costs. The starting ATP reserve is not recurring income.
   #evaluate(s, ex, available, trialBit = 0) {
-    const { q, paths, net } = ex, was = s.ex.c;
+    const { q, paths, terms, net } = ex, was = s.ex.c;
     if (q.died) { ex.starve = 1 / q.died; return 0; }
     net.fill(0);
-    let mask = 0;
+    let mask = 0, start = 0;
     let water = 0, born = 0, turnover = 0, atp = 0;
     for (const path of paths) {
       // A Jacobian trial raises one concentration. Even for a species
       // affected by that change, unrelated pathways retain their base rate.
       let x = path.baseRate;
-      const { inputs, flux } = path;
+      const { fluxStart, end } = path;
       if (!trialBit || (path.limited & trialBit)) {
         let time = 0, limited = 0;
-        for (let k = 0; k < inputs.length; k++) {
-          const { i, n } = inputs[k];
+        for (let k = start; k < fluxStart; k += 2) {
+          const i = terms[k], n = terms[k + 1];
           const needed = Math.max(was[i], 1e-12);
-          if (available[i] < needed) limited |= 1 << i;
-          if (available[i] <= 0) { time = Infinity; break; }
-          time -= n / Math.min(1, available[i] / needed);
+          const have = available[i];
+          if (have >= needed) time -= n;
+          else {
+            limited |= 1 << i;
+            if (have <= 0) { time = Infinity; break; }
+            time -= n / (have / needed);
+          }
         }
         x = time ? path.demand / time : 1;
         if (!trialBit) {
@@ -750,10 +790,8 @@ class Life {
           mask |= limited;
         }
       }
-      for (let k = 0; k < flux.length; k++) {
-        const { i, n } = flux[k];
-        net[i] += x * n;
-      }
+      for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
+      start = end;
       water += x * path.water;
       atp += x * path.atp;
       born += x * path.rate;
@@ -787,9 +825,16 @@ class Life {
   // Keep the residual's flags intact throughout all the trials.
   unchanged(i) { return !(this.#limited & (1 << i)); }
   flow(add, trial, compound) {
-    const w = this.pool, n = this.P.squaresPerPopulation, available = this.#concentrations();
+    const w = this.pool, n = this.P.squaresPerPopulation;
+    const available = trial ? this.#available : this.#concentrations();
+    const original = trial ? available[compound] : 0;
+    if (trial) available[compound] = w.c[compound] * w.holds(compound) / w.depth;
     // Sum in species order before handing each compound to the solver once.
-    const total = this.#flux.fill(0);
+    const total = this.#flux.fill(0), retains = this.#kept;
+    if (this.#buried !== LIFE.buried) {
+      for (let i = 0; i < NF; i++) retains[i] = kept(i);
+      this.#buried = LIFE.buried;
+    }
     // Species and assays are fixed across all trials for a residual.
     const active = this.#active, trialBit = trial ? 1 << compound : 0;
     if (!trial) {
@@ -814,12 +859,13 @@ class Life {
       const d = this.mortality(s, ex.activity, ex.starve);
       for (let i = 0; i < NF; i++) {
         const lost = d * s.mass[i];
-        const v = s.pop * ex.net[i] + (lost ? lost * kept(i) : 0);
+        const v = s.pop * ex.net[i] + (lost ? lost * retains[i] : 0);
         const amount = v ? v / (n * HOLDS[i]) : 0;
         if (!trial) ex.base[i] = amount;
         total[i] += amount;
       }
     }
+    if (trial) available[compound] = original;
     for (let i = 0; i < NF; i++) if (total[i]) add(w, i, total[i]);
   }
   // Only accepted substeps reach record(). Newton trials must never
