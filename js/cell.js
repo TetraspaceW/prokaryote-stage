@@ -635,6 +635,7 @@ export class CellBudget {
     this.net = new Float64Array(NF);
     this.chemistry = new Float64Array(NF);
     this.rate = this.water = this.starve = this.atp = 0;
+    this.supply = new Float64Array(NF);
     this.needs = [];
     for (let i = 0; i < NF; i++) if (q.body[i]) this.needs.push(i);
     // Pack (compound, amount) pairs in pathway order. Each path starts
@@ -702,17 +703,50 @@ export class CellBudget {
     const surplus = atp - q.upkeep;
     this.starve = q.copyATP ? Math.max(0, -surplus / q.copyATP) : 0;
     let rate = q.copyATP ? Math.min(q.limit, Math.max(0, surplus / q.copyATP)) : q.limit;
-    // An output can feed a daughter. A consumed input leaves only the
-    // unused portion of its import capacity. The same rate must fit ALL
-    // components, including those that made no progress in the assay.
-    if (rate && available) for (const i of this.needs) {
-      const have = available[i];
-      const uptake = q.draw ? have * q.draw[i] :
-        have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
-      const supported = Math.max(0, (net[i] + uptake) / q.body[i]);
-      if (supported < rate) {
-        if (q.draw || q.imports[i]) mask |= 1 << i;
-        rate = supported;
+    // Allocate shared imports to chemistry and to the daughter together.
+    // With activity x in [0,1] and birth rate r, every building block
+    // requires r * body[i] <= supply[i] + x * chemistry[i]. ATP requires
+    // r * copyATP + upkeep <= x * atp. For a net consumer, eliminate x
+    // against each producer (including ATP) to bound r, then retain the
+    // greatest activity compatible with that rate. No free iron when
+    // photoferrotrophy and structural iron compete for the same transport.
+    if (rate && available) {
+      const u = this.supply, body = q.body;
+      let compete = false;
+      for (const i of this.needs) {
+        const have = available[i];
+        u[i] = q.draw ? have * q.draw[i] :
+          have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
+        if (net[i] < 0 && q.draw) {
+          compete = true;
+          mask |= 1 << i;
+        } else {
+          const supported = Math.max(0, (net[i] + u[i]) / body[i]);
+          if (supported < rate) {
+            if (q.draw || q.imports[i]) mask |= 1 << i;
+            rate = supported;
+          }
+        }
+      }
+      if (compete && rate) {
+        for (const i of this.needs) {
+          const used = -net[i];
+          if (used <= 0 || u[i] >= used + rate * body[i]) continue;
+          rate = Math.min(rate, u[i] / body[i]);
+          if (q.copyATP) rate = Math.min(rate,
+            Math.max(0, u[i] * atp - used * q.upkeep) / (body[i] * atp + used * q.copyATP));
+          for (const j of this.needs) if (net[j] > 0) {
+            mask |= 1 << j;
+            rate = Math.min(rate, (u[i] * net[j] + used * u[j]) / (body[i] * net[j] + used * body[j]));
+          }
+        }
+        let x = 1;
+        for (const i of this.needs) if (net[i] < 0) x = Math.min(x, Math.max(0, u[i] - rate * body[i]) / -net[i]);
+        if (x < 1) {
+          for (let i = 0; i < NF; i++) this.chemistry[i] = net[i] *= x;
+          water *= x;
+          this.atp *= x;
+        }
       }
     }
     this.rate = rate;

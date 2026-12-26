@@ -425,15 +425,17 @@ test('consumption and growth share one transport budget, with internally made pr
   const c = new Float64Array(NF).fill(1), draw = c.slice();
   draw[IX.glc] = 1.5;
   const q = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
-  close(q.rate, 0.25);
+  // Allocate x glucose to ATP and 2r to daughter material.
+  // 10x = 1 + 2r and x + 2r = 1.5 at maximum growth.
+  close(q.rate, 14 / 22);
   close(q[IX.glc], -1.5);
-  close(q[IX.nuc], -0.25);
+  close(q[IX.nuc], -14 / 22);
   const budget = new CellBudget(q);
   for (const n of [0, 1e-24, 0.1, 1, 10]) {
     const available = c.slice();
     available[IX.nuc] = n;
     budget.evaluate(c, available);
-    assert.equal(budget.rate, Math.min(n, 0.25));
+    close(budget.rate, Math.min(n, 14 / 22));
     assert.ok(budget.atp >= q.upkeep + budget.rate * q.copyATP);
     for (let i = 0; i < NF; i++) {
       close(budget.net[i] + budget.rate * body[i], budget.chemistry[i]);
