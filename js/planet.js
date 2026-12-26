@@ -851,17 +851,19 @@ class Life {
   }
   // Backward Euler would otherwise evaluate hundreds of thousands of
   // years of starvation in water that was initially full of food.
+  // Compare available ATP and actual births. ATP use alone may jump
+  // when different inputs limit copying, even at steady energy supply.
   refine(h, tol) {
     if (!this.#active.length) return false;
     const before = this.#available, w = this.pool, one = 1 / (h * TURNOVER);
     for (let i = 0; i < NF; i++) before[i] = w.c0[i] * w.holds(i) / w.depth;
     for (const s of this.#active) {
-      const ex = s.ex.scratch, { atp, rate } = ex;
+      const ex = s.ex.scratch, { supplyATP, rate } = ex;
       ex.evaluate(s.ex.c, before);
       // At short times, use a per-cell absolute tolerance in units
       // of a single copy. This handles very fast startup transients
       // without requiring the biology to resolve instantaneous chemistry.
-      if (Math.abs(atp - ex.atp) > tol * Math.max(ex.q.upkeep, atp, ex.atp, one * ex.q.copyATP)
+      if (Math.abs(supplyATP - ex.supplyATP) > tol * Math.max(ex.q.upkeep, supplyATP, ex.supplyATP, one * ex.q.copyATP)
           || Math.abs(rate - ex.rate) > tol * Math.max(ex.q.limit, one)) return true;
     }
     return false;

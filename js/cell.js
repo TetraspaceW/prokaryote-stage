@@ -634,7 +634,7 @@ export class CellBudget {
     this.q = q;
     this.net = new Float64Array(NF);
     this.chemistry = new Float64Array(NF);
-    this.rate = this.water = this.starve = this.atp = 0;
+    this.rate = this.water = this.starve = this.atp = this.supplyATP = 0;
     this.supply = new Float64Array(NF);
     this.needs = [];
     for (let i = 0; i < NF; i++) if (q.body[i]) this.needs.push(i);
@@ -699,7 +699,9 @@ export class CellBudget {
     // pathways were excluded after matching, so starting ATP cannot be
     // spent again each step. A deficit causes starvation, never births.
     this.chemistry.set(net);
-    this.atp = atp;
+    // Supply determines starvation. The activity chosen below may make
+    // less ATP when the daughter competes for the same substrates.
+    this.supplyATP = this.atp = atp;
     const surplus = atp - q.upkeep;
     this.starve = q.copyATP ? Math.max(0, -surplus / q.copyATP) : 0;
     let rate = q.copyATP ? Math.min(q.limit, Math.max(0, surplus / q.copyATP)) : q.limit;

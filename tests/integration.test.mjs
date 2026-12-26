@@ -87,3 +87,32 @@ test('regrowth from a tiny remnant keeps population and cell time finite', () =>
   assert.equal(step.born, step.pop);
   assert.equal(step.dead, 0);
 });
+
+test('a change in allocation at stable ATP supply does not cause repeated time splits', () => {
+  const p = new World('allocation', 'shallows').planet, life = p.lives.open;
+  const pool = life.pool, sum = new ReactionSum(), body = new Float64Array(NF);
+  // Acetate can either supply ATP or become a daughter. Both concentrations
+  // support the entire reaction, but at the lower one it has to slow to
+  // reserve material for growth. Neither state causes starvation.
+  body[IX.ace] = 1000; body[IX.fe2] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  const c = new Float64Array(NF).fill(1);
+  const draw = c.slice();
+  draw[IX.fe2] = 0.00075; // iron limits the birth rate even in rich water
+  const q = sum.exchange(1, 0.02, body, 1, 0, 10, { draw, c });
+  const s = { pop: 1, capacity: 1, mass: body, dying: 0, ex: { q, c } };
+  p.living = () => [s];
+  pool.c.set(c);
+  pool.c0 = c.slice();
+  pool.c[IX.ace] = 2;
+  life.flow(() => {}, false, undefined, 0.5);
+  const ex = s.ex.scratch;
+  assert.equal(ex.atp, 2);
+  assert.equal(life.refine(0.5, 0.1), false);
+  pool.c.set(c);
+  life.flow(() => {}, false, undefined, 0.5);
+  assert.equal(ex.supplyATP, 2);
+  assert.ok(ex.atp < 1.1);
+  assert.equal(ex.starve, 0);
+  assert.ok(ex.rate > 0);
+});
