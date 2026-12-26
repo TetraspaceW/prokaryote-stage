@@ -47,6 +47,23 @@ The [recycling test](../tests/metabolism.test.mjs) checks the material
 budget. Changing the integration order can still affect survival near
 starvation and alter later evolution.
 
+After subdivision starts, the first Newton prediction can show that
+the interval is still too long to resolve the change in activity. The
+solver can then halve it immediately. Later in the transient it can
+also split a stalled site before trying more expensive methods. It
+retains the full fallback for a coupled failure, deep recursion or
+repeated stalls. After a rejection, ordinary Newton iterations need
+convergence or a residual consistent with floating-point precision.
+This prevents a small concentration error from hiding alternation
+between survival and starvation.
+
+For the `play8` cyanobacterium this cut the first step from 419 to 247
+matrix factorizations with the same 63 accepted substeps. In a captured
+interval ending at 1,149 Myr in `hadean-20` it cut the count from 969 to
+188. The two calculations differed in atmospheric oxygen by about
+3 × 10⁻⁹ relative. Starting all habitats simultaneously in the ensemble
+can still require over a thousand factorizations in the first step.
+
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
 The game discards stale results after changes in the population or

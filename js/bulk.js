@@ -398,6 +398,26 @@ export class System {
           this.residual(h);
         }
       }
+      // Once subdivision is necessary, the first Newton prediction can
+      // already show that activity changes too much for one interval.
+      // Use that prediction only to request smaller steps. Recompute
+      // the base fluxes if continuing, since refine may use scratch data.
+      if (depth && depth < MAX_DEPTH && n === 1 && !this.substeps && this.refine) {
+        if (this.refine(h)) {
+          for (const p of order) p.c.set(p.c0);
+          return this.split(h, more, depth);
+        }
+        this.residual(h);
+      }
+      // Once a transient is underway a stalled local site can often
+      // settle in two shorter steps. Limit speculative splits and keep
+      // the full rescue sequence for deep or persistent failures.
+      if (depth && depth < 16 && this.substeps && this.refine && this.rejects < 32
+          && n >= 5 && e > UNSETTLED && e > 0.5 * was && this.dominantLeaf(e)) {
+        this.rejects++;
+        for (const p of order) p.c.set(p.c0);
+        return this.split(h, more, depth);
+      }
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was = e;
       valid = this.correct(n >= 4 ? this.predict : undefined);
@@ -408,7 +428,16 @@ export class System {
     // the endpoint rates can represent the interval. Accuracy splits do
     // not lower the step limit once the transient has passed.
     let settled = valid && n < 16;
-    if (!settled) { this.misses++; settled = valid && this.residual(h) <= UNSETTLED; }
+    if (!settled) {
+      this.misses++;
+      // Short steps can hide an alternation between living and dead
+      // cells under the loose last-iteration tolerance. In a transient
+      // require normal convergence before accepting an undamped trial.
+      if (valid) {
+        e = this.residual(h);
+        settled = e <= 1 || (e <= UNSETTLED && (!this.rejects || this.atPrecision()));
+      }
+    }
     let refine = this.refine?.(h);
     if (cancel && (!settled || refine)) {
       cancel();

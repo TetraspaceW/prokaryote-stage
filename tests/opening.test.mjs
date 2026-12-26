@@ -15,6 +15,16 @@ test('the title animates the local water without running planetary chemistry or 
   assert.equal(world.planet.t, 0);
 });
 
+test('cyanobacterium startup resolves the first activity transient without solving every oversized trial', () => {
+  const p = new Game({ ...options, start: 'phototroph', seed: 'play8' }).world.planet;
+  const factor = p.bulk.factor.bind(p.bulk);
+  let count = 0;
+  p.bulk.factor = () => { count++; factor(); };
+  p.solveOpening();
+  assert.ok(!p.bulk.skipped && p.bulk.substeps > 1);
+  assert.ok(count < 350, `opening took ${count} factorizations`);
+});
+
 test('opening chemistry matches an ordinary step and the planet catches up without dropping time', async () => {
   const original = new Game(options), p = original.world.planet;
   const prepared = { ...options, webSeed: original.web.seed };
