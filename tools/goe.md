@@ -17,6 +17,63 @@ mutations are scored. Visible biomes continue to use the individual cells
 observed by [World](../js/world.js). The mutation proposal weights, trait
 definitions, minimum observation time and regression priors are unchanged.
 
+## Enzyme proposals using intracellular products
+
+All 21 planets evolved light-driven carbon fixation together with
+aerobic glucose respiration. On 17 planets, 44 lineages combined these
+with pigment antennae, reproduced, took up CO₂ and released O₂ while
+lacking glucose methanogenesis. Of these, 42 had births exceed losses
+in at least one such generation. None also carried the phototroph
+starter's amino acid synthesis enzyme. At 1.7 Gya, 38 active lineages
+remained across those 17 planets.
+
+At each planet's oxygen peak, 736 of 901 oxygen emitters carrying the
+oxygenic photosystem still carried glucose methanogenesis. Restricting
+the comparison to seeds 01, 02, 08, 11, 13, 17, 18 and 21 gives
+244 of 290 here and 364 of 433 previously. These are counts of species,
+not shares of gas production.
+
+The median qualifying midpoint was 2.499 Gya (inclusive quartiles
+2.4345 and 3.790 Gya). Sixteen were earlier than the target window,
+four within it and one later. The median rise was 2.29 × 10⁻¹⁰ PAL.
+Nineteen planets subsequently dropped below their qualifying endpoints.
+Seed 15 ended at 7.19 × 10⁻⁴ PAL. The other 20 ended below 4 × 10⁻¹⁰ PAL.
+All 21 completed without skipped chemistry steps.
+
+The [per-seed results](goe-internal-substrates.csv) use the same seeds,
+clock, chemistry settings and 350,000× multiplier as the run at
+`40fcb55` below. The new run used `c98bf2d`. A temporary observer in
+`Life.record` summed births, losses and net exchanges for each species ID
+over accepted chemistry substeps, using the population before each
+update. The first 810 Myr of seed 01 reproduced all 1,621 atmospheric
+oxygen samples with the observer removed.
+
+Count each species ID once per category per seed. A lineage can change
+categories as it evolves. `light` requires light-driven
+`co2+h2o>glc+o2`, and `paired` also requires `glc+o2>co2+h2o`.
+`mixed` and `nonMethane` distinguish presence and absence of the
+`glc>ch4+co2` enzyme among paired species. `starter` also requires
+an antenna and `glc+nh3>aa+h2o` in a nonMethane genome.
+
+For `active`, a nonMethane lineage must have positive births, net CO₂
+uptake and net O₂ release in the same generation. Births are fractional.
+These are whole-cell exchanges. They cannot establish how much flux
+passed through each individual enzyme. Of these active lineages,
+`antenna` carries pigment antennae, `fullActive` meets the starter
+criterion, `netGrowth` has births exceeding losses and `noMethaneRelease`
+has nonpositive net methane exchange in a qualifying interval.
+`firstGenMa` dates the start of the first qualifying generation.
+`longestMyr` and `name` describe the longest consecutive active span
+for one ID, including the final 70 Myr where applicable. `fullIntervals`
+counts qualifying species-generations lasting 90 Myr.
+
+At each planet's first atmospheric oxygen maximum, `peakOxy` counts
+net O₂ emitters carrying `co2+h2o>glc+o2` with either energy source.
+`peakMethane`, `peakPaired` and `peakNonMethane` count those with the
+methanogenesis enzyme, the paired enzymes and the nonMethane combination,
+respectively. The three `final` species counts use the last 0.5 Myr of
+the run. Oxygen levels are in present atmospheric levels (PAL).
+
 ## 350,000× ensemble after removing growth floors
 
 The [21 histories](goe-350000.csv) at commit `40fcb55` used posterior
