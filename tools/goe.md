@@ -47,7 +47,67 @@ cell inventories to the corresponding waters once, then fund the saved
 populations at the current conversion. This can change water chemistry
 and reduce counts. New saves record the turnover conversion.
 
-### Trace substrates and apparent growth
+### Whole-cell biomass budget
+
+The [cell assay and planetary solver](../js/cell.js) share one
+`CellBudget`. The assay samples reaction extents. It no longer treats
+the fraction of an unfinished copy laid down in its measurement window
+as a division rate. The solver evaluates the same budget at the current
+concentrations on every chemistry trial.
+
+A daughter contains the structural amino acids, glucose, membrane fatty
+acids, nucleotides and iron required by the phenotype. The model splits
+iron between Fe²⁺ and Fe³⁺ according to their relative uptake capacities
+when the recipe is set. Solutes held in the assay cell and materials
+already laid down for its next copy do not form part of this recipe.
+The bulk model does not keep a separate inventory of intracellular
+reserves. An unspent metabolic product returns to water.
+
+First match internally supplied compounds and ATP between reactions.
+A reaction portion still requiring an external ATP source cannot run.
+The available water and transport capacity constrain the remaining
+pathways. For each compound i let Rᵢ be metabolic output minus use,
+Uᵢ the maximum uptake at the current concentration, and Bᵢ the amount
+in one daughter. After charging enzyme costs and maintenance, the
+funded copy rate per cell per gameplay second is
+
+```
+b = max(0, min(1/45, surplusATP / copyATP, min((Rᵢ + Uᵢ) / Bᵢ for Bᵢ > 0)))
+```
+
+All components use the same b. Before decomposition the exchange with
+water is Rᵢ − b × Bᵢ. The [turnover calculation](../js/planet.js)
+uses b for standing births, displacement, recycling and burial.
+A maintenance deficit can cause starvation but cannot also fund births.
+Only accepted steps train selection. Rates are estimates of sustainable
+production under the sampled metabolism, not counts of observed
+divisions. The local playable cell still has its own explicit stores.
+
+#### Four-seed verification
+
+[Four Hadean histories](biomass-budget.csv) ran at 350,000× from 4.2 to
+1.7 Gya with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No
+chemistry steps were skipped. At 87 samples per history every lineage
+covered all four organic structural requirements and iron to relative
+tolerance 10⁻⁹. The largest absolute full-run redox residual was
+1.86 × 10⁻¹⁵ Tmol O₂ equivalents/yr. The [material balance test](../tests/reservoirs.test.mjs)
+counts burial as export from the living and dissolved pools. The crust
+still tracks buried organic carbon rather than every sedimentary element.
+
+| Seed | Final biomass (Gt C) | Final lineages with funded production | Final O₂ (PAL) |
+|---|---:|---:|---:|
+| 01 | 0.000149 | 0/206 | 6.37 × 10⁻¹⁹ |
+| 05 | 0.000235 | 3/202 | 2.63 × 10⁻¹³ |
+| 08 | 0.000328 | 10/208 | 2.53 × 10⁻¹² |
+| 15 | 0.000372 | 13/201 | 1.16 × 10⁻¹¹ |
+
+These runs remain anoxic. The formal median midpoint of 2.498 Gya
+describes trace fluctuations. Starvation still removes representative
+cells on the population clock, so a lineage can persist for a long
+time without funding any production. The fraction of the final
+population awaiting a phenotype switch ranges from 86% to 100%.
+
+### Earlier trace substrates and apparent growth (0a8bde8)
 
 The [bulk calculation](../js/planet.js) compares each input with its
 actual assayed concentration. The old minimum of 10⁻¹² could suppress
@@ -94,7 +154,7 @@ from 0.892 to 0.040 units, genome replication reached only 2.65 × 10⁻¹⁴
 of a copy and it died at 672.5 seconds. Its inferred rate fell from
 6.54 × 10⁻⁴ to 1.94 × 10⁻¹¹ copies/s without starting material.
 
-The [cell assay](../js/cell.js) still estimates growth from total
+At that revision the cell assay estimated growth from total
 material laid down during seconds 30–70 when a division cycle is
 unavailable. It can therefore infer a positive rate even if an essential
 component makes no progress. The uptake bound limits the planetary

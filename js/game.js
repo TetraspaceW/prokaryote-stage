@@ -9,8 +9,7 @@ import { IX } from './chem.js';
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
 const COMPANY = 2; // relatives the first cell begins beside
-// A species' mass (Planet), to as many figures as a save keeps of its water
-const saved = m => m && Array.from(m, v => +v.toPrecision(3)), loaded = m => m && Float64Array.from(m);
+const loaded = m => m && Float64Array.from(m);
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 
 export class Game {
@@ -131,17 +130,19 @@ export class Game {
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
-    // Keep both cohorts at full precision while replacement is underway.
-    const inventory = s => s.replacing
-      ? { pop: s.pop, mass: Array.from(s.mass), replacing: { ...s.replacing, from: G(s.replacing.from) } }
-      : { pop: s.kin ? +s.pop.toPrecision(4) : +s.pop.toFixed(2), mass: saved(s.mass) };
+    // Rounding population and mass independently can leave even a
+    // fully funded species short of structure on the next load.
+    const inventory = s => ({
+      pop: s.pop, mass: s.mass && Array.from(s.mass),
+      replacing: s.replacing && { ...s.replacing, from: G(s.replacing.from) },
+    });
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
-      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
+      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c)])),
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
     };
   }

@@ -46,7 +46,7 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { BUILD, COPY_ATP, cruise, drawRate, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { CellBudget, biomass, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
@@ -495,19 +495,13 @@ export class Planet {
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
     const ph = express(active);
-    // Keep enough of each block to run the parent until the switch.
-    // The incoming cohort stays fixed across environmental refreshes.
-    if (r && !r.body) {
-      r.body = exchange(s.g, at).body.map(v => Math.max(0, v));
-      const target = express(s.g).cost;
-      r.copyATP = 0;
-      for (const { i, k, per } of BUILD) {
-        r.body[i] = Math.max(r.body[i], ph.cost[k] / per);
-        r.copyATP += COPY_ATP * Math.max(ph.cost[k], target[k]);
-      }
-      r.body[FE2] += Math.max(0, ph.cost.fe - r.body[FE2] - r.body[FE3]);
+    // A mixed cohort must still support the parent until the switch.
+    if (r && !r.recipe) {
+      // Older saves stored the incoming composition directly. Finish that
+      // cohort at its booked composition rather than rewriting paid mass.
+      r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, at, express(s.g));
     }
-    const q = exchange(active, at, r?.body, r?.copyATP);
+    const q = exchange(active, at, r?.recipe);
     s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light, food: at.food }, ph, q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
@@ -654,8 +648,8 @@ export class Planet {
       life.maxDeath = 1 / h;
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
       const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), made = new Float64Array(l.strains.length), held = new Map();
-      for (const [s, x, , , starve] of life.going()) {
-        const e = s.ex, born = e.q.rate * x, fits = [];
+      for (const [s, born, , , starve] of life.going()) {
+        const e = s.ex, fits = [];
         l.strains.forEach((v, j) => { let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         const kill = fits.reduce((a, [j, m]) => a + m.beta * l.strains[j].pop, 0);
@@ -780,110 +774,30 @@ class Life {
   #buried;
   maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
-  // Convert the frozen exchange tuples once per assay. Keep the path
-  // and compound order unchanged for reproducible finite differences.
   #prepare(assay) {
-    const { q } = assay;
-    if (assay.scratch?.q === q) return assay.scratch;
-    // Pack (compound, amount) pairs in pathway order. Each path starts
-    // at the previous end, with its inputs followed by its full flux.
-    const terms = [];
-    const append = list => {
-      for (const [i, n] of list) terms.push(i, n);
-      return terms.length;
-    };
-    const paths = q.paths.map(p => ({
-      fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
-      atp: p.atp, rate: p.rate, extent: p.extent, limited: 0, baseRate: 0,
-    }));
-    // Stores can support a short assay even with no external supply.
-    // Share the cell's transport capacity among all paths using each input.
-    // Synthetic exchanges without a phenotype provide their own rates.
-    const { ph, at } = assay;
-    const supply = ph && new Float64Array(NF);
-    if (ph) {
-      const speed = cruise(ph, at);
-      for (let i = 0; i < NF; i++) if (q[i] < 0) supply[i] = drawRate(ph, i, speed, at.food) / -q[i];
+    if (assay.scratch?.q !== assay.q) {
+      assay.scratch = new CellBudget(assay.q);
+      assay.scratch.base = new Float64Array(NF);
     }
-    return assay.scratch = { q, paths, terms, supply, net: new Float64Array(NF), base: new Float64Array(NF),
-      water: 0, activity: 0, starve: 0, limited: 0 };
+    return assay.scratch;
   }
   #concentrations() {
     const p = this.pool, available = this.#available;
     for (let i = 0; i < NF; i++) available[i] = p.c[i] * p.holds(i) / p.depth;
     return available;
   }
-  // Measure shortages separately for each balanced pathway. Gathering
-  // times add within a pathway, weighted by the amount of each input
-  // (the synthesizing unit approximation, Kooijman 2010).
-  // A surplus never buys more enzyme capacity or light. Only pathways
-  // carrying biomass contribute to births. ATP is net of enzyme and
-  // copying costs. The starting ATP reserve is not recurring income.
-  #evaluate(s, ex, available, trialBit = 0) {
-    const { q, paths, terms, net } = ex, was = s.ex.c;
-    if (q.died) { ex.starve = 1 / q.died; return 0; }
-    net.fill(0);
-    let mask = 0, start = 0;
-    let water = 0, born = 0, turnover = 0, atp = 0;
-    for (const path of paths) {
-      // A Jacobian trial raises one concentration. Even for a species
-      // affected by that change, unrelated pathways retain their base rate.
-      let x = path.baseRate;
-      const { fluxStart, end } = path;
-      if (!trialBit || (path.limited & trialBit)) {
-        let time = 0, limited = 0, capacity = 1;
-        for (let k = start; k < fluxStart; k += 2) {
-          const i = terms[k], n = terms[k + 1];
-          // Compare with the actual assay, even for trace substrates.
-          // A required external input cannot be supplied by an empty pool.
-          const have = available[i];
-          if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
-          if (ex.supply) {
-            const supplied = have * ex.supply[i];
-            if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
-          }
-          if (have >= was[i]) time -= n;
-          else {
-            limited |= 1 << i;
-            time -= n / (have / was[i]);
-          }
-        }
-        x = time ? Math.min(capacity, path.demand / time) : 1;
-        if (!trialBit) {
-          path.baseRate = x;
-          path.limited = limited;
-          mask |= limited;
-        }
-      }
-      for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
-      start = end;
-      water += x * path.water;
-      atp += x * path.atp;
-      born += x * path.rate;
-      turnover += x * path.extent;
-    }
-    const activity = q.rate ? born / q.rate : q.extent ? turnover / q.extent : 0;
-    // Express the deficit in lost copies per cell per second. With
-    // insufficient ATP for measured growth, losses offset those births
-    // before the remaining deficit reduces the existing population.
-    const starve = q.copyATP ? Math.max(0, q.upkeep - atp) / q.copyATP : 0;
-    ex.activity = Math.min(1, activity);
-    ex.water = water;
-    ex.starve = starve;
-    return mask;
-  }
   *going() {
     const available = this.#concentrations();
     for (const s of this.P.living(this.k)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
       const ex = this.#prepare(s.ex);
-      this.#evaluate(s, ex, available);
-      yield [s, ex.activity, ex.net, ex.water, ex.starve];
+      ex.evaluate(s.ex.c, available);
+      yield [s, ex.rate, ex.net, ex.water, ex.starve];
     }
   }
-  mortality(s, x, starve) {
+  mortality(s, rate, starve) {
     // Before the first population step assume turnover balances births.
-    return Math.min(this.maxDeath, s.dying == null ? s.ex.q.rate * x : s.dying + starve);
+    return Math.min(this.maxDeath, (s.dying ?? rate) + starve);
   }
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.
@@ -925,17 +839,17 @@ class Life {
         for (let i = 0; i < NF; i++) total[i] += ex.base[i];
         continue;
       }
-      const mask = this.#evaluate(s, ex, available, trialBit);
+      const mask = ex.evaluate(s.ex.c, available, trialBit);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
-      const d = this.mortality(s, ex.activity, ex.starve);
-      // The assay already withdrew every daughter's body. Undo that debit
-      // before charging standing growth and burial of short-lived copies
-      // separately. This keeps small net stock changes out of large sums.
-      const birthRate = ex.activity * ex.q.rate;
+      const d = this.mortality(s, ex.rate, ex.starve);
+      // Paired births and deaths cancel except for burial and the
+      // difference between old and incoming material. Keep these terms
+      // separate so turnover does not swamp the standing stock change.
+      const birthRate = ex.rate;
       const retire = this.displaced(s, d, birthRate, h), old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
         const built = birthRate * ex.q.body[i];
-        const chemistry = ex.net[i] + built;
+        const chemistry = ex.chemistry[i];
         const buried = built * (1 - retains[i]) * (1 - 1 / TURNOVER);
         const incoming = s.pop * ex.q.body[i], previous = old ? s.pop * old[i] : s.mass[i];
         const stock = (d * incoming + retire * (previous - incoming)) * retains[i] - s.pop * built;
@@ -955,16 +869,15 @@ class Life {
     // Clumps are instantaneous, in local units, also requested at startup.
     const per = 1 / (DEPTH * this.P.world.F[0].length);
     this.dead.fill(0);
-    for (const [s, x, , water, starve] of this.going()) {
-      const d = this.mortality(s, x, starve);
+    for (const [s, rate, , water, starve] of this.going()) {
+      const d = this.mortality(s, rate, starve);
       for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i];
       if (!h) continue;
       let a = this.#accepted.get(s);
       if (!a) this.#accepted.set(s, a = { born: 0, lost: 0, minutes: 0, retired: 0 });
       a.minutes += s.pop * h / 60;
-      const active = s.pop * x * h, q = s.ex.q;
-      a.retired += h * this.displaced(s, d, x * q.rate, h);
-      a.born += active * q.rate;
+      a.retired += h * this.displaced(s, d, rate, h);
+      a.born += s.pop * h * rate;
       a.lost += d * h;
       this.water += s.pop * h * water / this.P.squaresPerFlux;
     }

@@ -4,7 +4,7 @@ import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
 import { ReactionSum } from '../js/cell.js';
-import { IX, HOLDS, RX } from '../js/chem.js';
+import { CHEM, IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
 import { System } from '../js/bulk.js';
 
@@ -307,6 +307,58 @@ test('a pending phenotype survives save and load without enabling its machinery'
   assert.equal(loaded.sp.g.extra, before + 1);
   assert.equal(loaded.sp.ex.active.extra, before);
   assert.deepEqual(loaded.sp.mass, game.sp.mass);
-  assert.deepEqual(loaded.sp.replacing.body, game.sp.replacing.body);
+  assert.deepEqual(loaded.sp.replacing.recipe, game.sp.replacing.recipe);
+  assert.deepEqual(loaded.sp.ex.q.body, game.sp.ex.q.body);
   assert.equal(loaded.sp.replacing.left, 1);
+});
+
+test('accepted production, turnover, death and burial conserve each element together', () => {
+  const p = planet(), life = p.lives.open;
+  p.lifeScale = 350000;
+  life.pool.c.fill(1);
+  const body = new Float64Array(life.pool.c.length), sum = new ReactionSum();
+  body[IX.glc] = 1;
+  body[IX.aa] = 3;
+  body[IX.nuc] = 2;
+  body[IX.fa] = 1;
+  body[IX.fe2] = 0.25;
+  sum.run(RX['co2+h2o>glc+o2'], 1 / TURNOVER);
+  sum.run(RX['ace>ch4+co2'], 1 / TURNOVER, 4);
+  const q = sum.exchange(1, 1 / TURNOVER, body, 1 / TURNOVER, 0, 3);
+  const initial = body.map(n => 2 * n);
+  initial[IX.aa] += 1;
+  initial[IX.fe3] = 1;
+  const s = { pop: 2, mass: initial.slice(), dying: 0.2, ex: { q, c: life.pool.c.slice() } };
+  p.living = () => [s];
+  const change = new Float64Array(CHEM.length);
+  const bury = p.buryBody.bind(p);
+  p.buryBody = (k, mass, n) => {
+    for (const i of [IX.glc, IX.aa, IX.nuc, IX.fa, IX.ace]) change[i] += mass[i] * n * LIFE.buried;
+    bury(k, mass, n);
+  };
+  for (const more of [false, true]) {
+    const h = 0.25;
+    life.flow((_, i, v) => { change[i] += h * v * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, h);
+    life.record(null, h, more);
+  }
+  life.commit();
+  change[IX.h2o] += life.water * p.squaresPerPopulation;
+  for (let i = 0; i < body.length; i++) change[i] += s.mass[i] - initial[i];
+  for (const element of ['C', 'H', 'O', 'N', 'P', 'Fe', 'S']) {
+    const residual = change.reduce((r, v, i) => r + v * (CHEM[i].a[element] || 0), 0);
+    assert.ok(Math.abs(residual) < 1e-11, element + ' residual ' + residual);
+  }
+  assert.ok(p.crustMol.organic > 0);
+});
+
+test('ordinary saves preserve fractional populations, body inventory and trace solutes', () => {
+  const game = new Game({ seed: 'inventory', name: 'inventory' });
+  game.sp.pop /= 7;
+  game.sp.mass = game.sp.mass.map(n => n / 7);
+  const k = game.sp.home.k;
+  game.world.land.chem[k][IX.nuc] = 1.23e-23;
+  const loaded = Game.load(JSON.parse(JSON.stringify(game.save())));
+  assert.equal(loaded.sp.pop, game.sp.pop);
+  assert.deepEqual(loaded.sp.mass, game.sp.mass);
+  assert.equal(loaded.world.land.chem[k][IX.nuc], 1.23e-23);
 });

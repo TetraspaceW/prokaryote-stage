@@ -312,6 +312,7 @@ export function newCell(sp, x, y, rng = Math.random) {
 
 const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
 // The share of the ATP store a cell needs before it grows
+const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
 // Every cell makes the fatty acids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
 // with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each fatty acid, since most of acetate's carbon is burned for
@@ -417,7 +418,7 @@ export function live(c, env, dt, o = {}) {
     const was = o.trace ? Float64Array.from(st) : null;
     replicate(c, env, dt);
     if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
-  } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
+  } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > COPY_INTACT) {
     const rate = dt / MIN_COPY_SECONDS * (o.growth ?? 1);
     const ks = BUILD.map(b => Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per)));
     let n = ks.reduce((s, k) => s + k, 0), f = 1;
@@ -475,14 +476,6 @@ export function forecast(g, at) {
   return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t, died: c.hp <= 0 };
 }
 
-// What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its life: it grows,
-// copies itself and starts again as one of the halves, in its home water, swimming about as wild cells do. A cell that cannot live there
-// does nothing to it, and died says how many seconds it lasted. This is how a biome's life changes its water out of sight (planet.js).
-// It counts one whole life, from one division to the next, or, if it copies itself too slowly for that, 40 s of its life, once it has
-// settled in; and gives what it saw as it would go on for good, every copy one more cell like the first, so that with what it takes and
-// gives off, nothing comes or goes but by its chemistry. rate: how often it copies itself, each second. body: what one of its cells comes
-// apart into, as it is born (or as it died). upkeep: maintenance and swimming in ATP/s.
-// copyATP converts a sustained ATP shortfall to lost copies per second (Pirt 1965).
 // What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
 // membrane as fatty acids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
 export function contents(c) {
@@ -496,10 +489,9 @@ export function ironIn(c) {
   const fe = (c.sp.ph.cost.fe || 0) * (1 + c.grow), s = c.st[FE2] + c.st[FE3], r = s > 0 ? c.st[FE3] / s : 0;
   return [fe * (1 - r), fe * r];
 }
-// Keep the measured reactions separate until we know which ones supply
-// each other. The last three columns travel with the chemistry when a
-// reaction splits. They are internal ATP, copies made and reaction extent.
-const ATP = CHEM.length, COPIES = ATP + 1, EXTENT = ATP + 2;
+// Only chemical reactions participate in pathway matching. Biomass
+// draws on the resulting products and remaining uptake capacity once.
+const ATP = CHEM.length, EXTENT = ATP + 1;
 const vector = () => new Float64Array(EXTENT + 1);
 
 // Match an internal supply against a demand, coupling just the fraction
@@ -522,7 +514,9 @@ function pathways(rows) {
       a[i] = 0;
     }
   }
-  return Object.freeze(rows.filter(v => v[COPIES] || v[EXTENT]).map(v => {
+  // Any remaining ATP debit has no matching energy source. Starting
+  // reserves can pay for it locally but cannot power a recurring flux.
+  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => {
     const inputs = [], flux = [];
     let demand = 0;
     for (let i = 0; i < NF; i++) {
@@ -532,13 +526,13 @@ function pathways(rows) {
       if (v[i] < 0) { inputs.push(term); demand -= v[i]; }
     }
     return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
-      water: v[IX.h2o], atp: v[ATP], rate: v[COPIES], extent: v[EXTENT] });
+      water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT] });
   }));
 }
 
 // Only balanced reactions can add to the net chemical change. Include solvent
 // water even though it isn't a limited cell store. Each daughter withdraws
-// exactly the body that the population gains, including its starting stores.
+// exactly the structural material that the population gains.
 export class ReactionSum {
   #rows = new Map();
   #ordered = []; // preserve insertion order across different ATP yields
@@ -554,43 +548,172 @@ export class ReactionSum {
     v[ATP] += atp * extent;
     v[EXTENT] += extent;
   }
-  exchange(span, rate, body, upkeep, died = 0, copyATP = 0) {
+  exchange(span, rate, body, upkeep, died = 0, copyATP = 0, transport) {
     if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
         !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
-        body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
+        body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
     const rows = this.#ordered.map(v => v.map(n => n / span));
-    if (rate) {
-      const growth = vector();
-      for (let i = 0; i < NF; i++) growth[i] = -rate * body[i];
-      growth[ATP] = -rate * copyATP;
-      growth[COPIES] = rate;
-      rows.push(growth);
-    }
-    const paths = pathways(rows), q = Array(NF).fill(0);
-    let water = 0, extent = 0;
+    const paths = pathways(rows);
+    const demand = new Float64Array(NF), imports = new Float64Array(NF);
     for (const path of paths) {
-      for (const [i, n] of path.flux) q[i] += n;
-      water += path.water;
-      extent += path.extent;
+      for (const [i, n] of path.inputs) demand[i] -= n;
+      for (const [i, n] of path.flux) imports[i] -= n;
     }
-    return Object.freeze(Object.assign(q, { rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, water, paths, extent }));
+    for (let i = 0; i < NF; i++) imports[i] = Math.max(0, imports[i] + rate * body[i]);
+    const q = Object.assign(Array(NF).fill(0), {
+      limit: died ? 0 : rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, paths,
+      demand: Object.freeze(Array.from(demand)),
+      draw: transport && Object.freeze(Array.from(transport.draw)),
+      imports: transport ? null : Object.freeze(Array.from(imports)),
+    });
+    // The nominal assay and every planetary trial use exactly the same
+    // allocation. A supplied exchange without transport specifies its own
+    // import rates at the reference concentration.
+    const budget = new CellBudget(q);
+    budget.evaluate(transport?.c, transport?.c);
+    for (let i = 0; i < NF; i++) q[i] = budget.net[i];
+    return Object.freeze(Object.assign(q, { rate: budget.rate, water: budget.water }));
   }
 }
 
-export function exchange(g, at, daughter, daughterATP) {
+// One complete daughter, expressed in the same compounds released by
+// lysis. Empty storage capacity and partially built copies cost no extra
+// material. Retain iron in its source oxidation state.
+export function biomass(ph, at, target = ph) {
+  const body = Array(NF).fill(0);
+  let units = 0;
+  for (const { i, k, per } of BUILD) {
+    const n = Math.max(ph.cost[k], target.cost[k]);
+    body[i] = n / per;
+    units += n;
+  }
+  const iron = Math.max(ph.cost.fe, target.cost.fe);
+  if (iron) {
+    const v = cruise(ph, at);
+    const two = at.c[FE2] * drawRate(ph, FE2, v, at.food);
+    const three = at.c[FE3] * drawRate(ph, FE3, v, at.food);
+    body[FE2] = iron * (three ? two / (two + three) : 1);
+    body[FE3] = iron - body[FE2];
+  }
+  return Object.freeze({ body: Object.freeze(body), copyATP: COPY_ATP * units });
+}
+
+// Scratch for one immutable reaction assay. Rates are per cell per
+// gameplay second. Every solver trial recomputes both the material
+// balance and the ATP balance without touching the standing inventory.
+export class CellBudget {
+  constructor(q) {
+    this.q = q;
+    this.net = new Float64Array(NF);
+    this.chemistry = new Float64Array(NF);
+    this.rate = this.water = this.starve = this.atp = 0;
+    this.needs = [];
+    for (let i = 0; i < NF; i++) if (q.body[i]) this.needs.push(i);
+    // Pack (compound, amount) pairs in pathway order. Each path starts
+    // at the previous end, with its inputs followed by its full flux.
+    const terms = [];
+    const append = list => {
+      for (const [i, n] of list) terms.push(i, n);
+      return terms.length;
+    };
+    const paths = q.paths.map(p => ({
+      fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
+      atp: p.atp, limited: 0, baseRate: 0,
+    }));
+    this.paths = paths;
+    this.terms = terms;
+  }
+
+  evaluate(was, available, trialBit = 0) {
+    const { q, paths, terms, net } = this;
+    if (q.died) { this.starve = 1 / q.died; return 0; }
+    net.fill(0);
+    let mask = 0, start = 0;
+    let water = 0, atp = 0;
+    for (const path of paths) {
+      // A Jacobian trial raises one concentration. Even for a species
+      // affected by that change, unrelated pathways retain their base rate.
+      let x = path.baseRate;
+      const { fluxStart, end } = path;
+      if (!available) x = 1;
+      else if (!trialBit || (path.limited & trialBit)) {
+        let time = 0, limited = 0, capacity = 1;
+        for (let k = start; k < fluxStart; k += 2) {
+          const i = terms[k], n = terms[k + 1];
+          // Compare with the actual assay, even for trace substrates.
+          // A required external input cannot be supplied by an empty pool.
+          const have = available[i];
+          if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
+          if (q.draw) {
+            const supplied = have * q.draw[i] / q.demand[i];
+            if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
+          }
+          if (have >= was[i]) time -= n;
+          else {
+            limited |= 1 << i;
+            time -= n / (have / was[i]);
+          }
+        }
+        x = time ? Math.min(capacity, path.demand / time) : 1;
+        if (!trialBit) {
+          path.baseRate = x;
+          path.limited = limited;
+          mask |= limited;
+        }
+      }
+      for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
+      start = end;
+      water += x * path.water;
+      atp += x * path.atp;
+    }
+    // Maintenance has priority over copying. Unpaired ATP-consuming
+    // pathways were excluded after matching, so starting ATP cannot be
+    // spent again each step. A deficit causes starvation, never births.
+    this.chemistry.set(net);
+    this.atp = atp;
+    const surplus = atp - q.upkeep;
+    this.starve = q.copyATP ? Math.max(0, -surplus / q.copyATP) : 0;
+    let rate = q.copyATP ? Math.min(q.limit, Math.max(0, surplus / q.copyATP)) : q.limit;
+    // An output can feed a daughter. A consumed input leaves only the
+    // unused portion of its import capacity. The same rate must fit ALL
+    // components, including those that made no progress in the assay.
+    if (rate && available) for (const i of this.needs) {
+      const have = available[i];
+      const uptake = q.draw ? have * q.draw[i] :
+        have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
+      const supported = Math.max(0, (net[i] + uptake) / q.body[i]);
+      if (supported < rate) {
+        if (q.draw || q.imports[i]) mask |= 1 << i;
+        rate = supported;
+      }
+    }
+    this.rate = rate;
+    this.water = water;
+    if (rate) for (const i of this.needs) net[i] -= rate * q.body[i];
+    return mask;
+  }
+}
+
+// Sample metabolic capabilities, never extrapolate partially constructed
+// material into births. The uptake budget and recurring ATP supply decide
+// whether these reactions can build a complete cell.
+export function exchange(g, at, recipe) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  let copies = 0, g0 = 0, t0 = 0, end = 120, whole = false, born = null, reactions;
-  const count = t => { reactions = new ReactionSum(); t0 = t; g0 = c.grow; born = contents(c); };
+  const { body, copyATP } = recipe || biomass(ph, at);
+  const draw = Array.from({ length: NF }, (_, i) => drawRate(ph, i, v, at.food));
+  let t0 = 0, end = 120, whole = false, reactions;
+  const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {
     if (c.grow >= 1) {
       for (let i = 0; i < NF; i++) c.st[i] *= 0.5;
       c.atp *= 0.5; unlaid(c);
-      if (reactions) { copies++; if (whole) { end = t; break; } } else if (t >= 5) { count(t); whole = true; }
+      if (whole) { end = t; break; }
+      if (!reactions && t >= 5) { count(t); whole = true; }
     }
     if (!reactions && t >= 30) { count(t); end = t + 40; }
     live(c, env, dt, { work, reactions }); env.settle();
-    if (c.hp <= 0) return new ReactionSum().exchange(1, 0, daughter || contents(c), 0, t + dt);
+    if (c.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
   }
-  const span = end - t0, rate = (copies + c.grow - g0) / span;
-  return reactions.exchange(span, rate, daughter || born, ph.keepUp + work, 0, daughterATP ?? ph.costATP);
+  const limit = c.intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
+  return reactions.exchange(end - t0, limit, body, ph.keepUp + work, 0, copyATP, { draw, c: at.c });
 }
