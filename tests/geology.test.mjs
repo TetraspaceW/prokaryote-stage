@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compile, geology, land, luminosity, patch } from '../js/geology.js';
@@ -31,6 +31,35 @@ test('default forcings and source factors reproduce the original curves exactly'
   assert.ok(!('modName' in save));
   assert.throws(() => p.load({ ...save, modName:'different' }), /different geology/);
   p.load(save);
+});
+
+test('cell and geological chemistry share one formula catalogue with stable cell slots', () => {
+  const read = name => JSON.parse(readFileSync(new URL('../data/' + name,import.meta.url),'utf8'));
+  assert.ok(!('molecules' in read('geology.json')));
+  const { molecules } = read('molecules.json');
+  const { chem, reactions } = compile(geology);
+  assert.deepEqual(new Set(chem.map(c => c.id)),new Set(Object.keys(molecules)));
+  assert.equal(chem.length,Object.keys(molecules).length);
+  for (const c of CHEM) assert.equal(chem[IX[c.id]],c);
+  assert.deepEqual(CHEM.map(c => c.id), [
+    'co2','o2','nh3','glc','aa','ace','ch4','h2s','so4','n2','no3','h2','fa','pho','nuc','fe2','fe3','n2o','h2o',
+  ]);
+  assert.equal(IX.h2o,NF);
+  const reversed = Object.fromEntries(Object.entries(molecules).reverse());
+  assert.deepEqual(compile({...geology,molecules:reversed}).chem.slice(0,NF+1),CHEM);
+  assert.deepEqual(CHEM[IX.fe2].a,{Fe:1,O:2,H:2});
+  assert.deepEqual(chem.find(c => c.id === 'vivianite').a,{Fe:3,P:2,O:16,H:16});
+  assert.equal(CHEM[IX.aa].name,'Amino acids');
+  assert.equal(CHEM[IX.aa].as,'alanine');
+  const oxidation = reactions[geology.processes.carbonWeathering.reaction];
+  assert.match(formula(oxidation,true), /title="Organic matter">CH₂O/);
+});
+
+test('invalid molecule definitions fail before reactions run', () => {
+  for (const molecules of [
+    {co2:{slot:1}}, {h2o:null}, {co2:{sol:[-1,2]}}, {n2:{col:'red'}},
+    {ace:{E:0}}, {aa:{formula:'CaO'}}, {nuc:{a:{C:99}}}, {organic:{name:'<b>bad</b>'}},
+  ]) assert.throws(() => compile(patch(geology,{molecules})),/Invalid geology: molecule/);
 });
 
 test('geological equations conserve each element and keep rocks out of the cell catalogue', () => {
@@ -149,6 +178,18 @@ function fixture(t,changes,script) {
   writeFileSync(join(dir,'mods/custom.json'), JSON.stringify(changes));
   runMod(dir,'custom',script);
 }
+
+test('one mod updates shared molecule data before cellular and planetary chemistry initialise', t => {
+  fixture(t,{molecules:{fe2:{col:'#abcdef'},pyrite:{name:'Iron disulfide'}}},`
+    import { CHEM, formula } from './js/chem.js';
+    import { chem } from './js/geology.js';
+    assert.equal(chem[IX.fe2],CHEM[IX.fe2]);
+    assert.equal(CHEM[IX.fe2].col,'#abcdef');
+    const r = p.burns.find(r => r.key === 'fe2+h2s>h2+h2o+pyrite');
+    assert.equal(r.rx.chem,chem);
+    assert.match(formula(r.rx,true),/title="Iron disulfide"/);
+  `);
+});
 
 test('a mod can add finite stocks, overlapping sources and local reactions', t => {
   fixture(t,{

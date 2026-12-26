@@ -25,19 +25,6 @@
     "ferrousStart": 0.4,
     "sulfateStart": 0.4
   },
-  "molecules": {
-    "organic": {"name": "Buried organic carbon equivalent", "formula": "CH2O"},
-    "pyrite": {"name": "Pyrite", "formula": "FeS2"},
-    "feo": {"name": "Ferrous oxide equivalent", "formula": "FeO"},
-    "siderite": {"name": "Siderite", "formula": "FeCO3"},
-    "vivianite": {"name": "Vivianite", "formula": "Fe3(PO4)2·8H2O"},
-    "calcium": {"name": "Dissolved calcium equivalent", "formula": "Ca(OH)2"},
-    "gypsum": {"name": "Gypsum", "formula": "CaSO4·2H2O"},
-    "apatite": {"name": "Hydroxyapatite", "formula": "Ca5(PO4)3OH"},
-    "silicate": {"name": "Calcium silicate", "formula": "CaSiO3"},
-    "calcite": {"name": "Calcite", "formula": "CaCO3"},
-    "silica": {"name": "Silica", "formula": "SiO2"}
-  },
   "stocks": {
     "organic": {
       "element": "C",

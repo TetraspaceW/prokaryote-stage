@@ -1,8 +1,9 @@
 # Modding planetary geology
 
 Start with a small JSON file in `mods/`. The browser and the Node tools
-load [geology.json](geology.json) and apply one optional patch before building
-the planet. No installation, server code, directory listing or rebuild is needed.
+load [molecules.json](molecules.json) and [geology.json](geology.json) together.
+They apply one optional patch before building cell chemistry and the planet.
+No installation, server code, directory listing or rebuild is needed.
 Deploy the whole site over HTTP or HTTPS. Paths are relative to the JavaScript
 module, so a subdirectory such as a project on GitHub Pages works too.
 
@@ -48,6 +49,57 @@ Pass the same environment variable to `--analyse`. Modded output includes
 the name and fingerprint. Default output retains the previous format.
 Existing numerical CLI overrides such as `--volc` still apply after loading.
 For the default tests, leave `GEOLOGY_MOD` unset.
+
+## Molecule catalogue
+
+[molecules.json](molecules.json) defines each substance once. Both cells
+and geology use the same IDs, formulas and atom counts. A mod can patch
+the `molecules` table alongside `processes`. The game derives the displayed
+formula and element counts from the same `formula` string.
+
+* `name` is the label players see. A label may describe a group. For
+  example, **Amino acids** uses alanine for the formula and energy. The
+  optional `as` field identifies the representative in the Guide. Organic
+  matter uses CH₂O to express the ratio of atoms per carbon in the model.
+* Entries with a `slot` participate in cell chemistry. Slot numbers preserve
+  the ordering of saved cell stores and seeded reaction webs. Water occupies
+  the last slot and has no finite cell store. Keep slot numbers fixed.
+* Entries without a slot need only `name` and `formula`. They can participate
+  in geological reactions without entering the metabolic search. The
+  [hematite example](#adding-an-abiotic-reaction) adds one in a mod.
+
+### Cell properties
+
+| Field | Meaning |
+|---|---|
+| `E` | Atomization energy in MJ/mol at 25 °C. |
+| `w` | Width in Å for passage through a membrane channel. |
+| `rank`, `root` | Order of compounds in enzyme reactions and optional word used in generated enzyme names. |
+| `gas`, `sol` | Gas flag and a pair giving the Ostwald coefficient at 25 °C and temperature dependence in K (Sander 2015). |
+| `pKa` | Ionization pKa and direction. A value of 1 means gaining a proton, −1 means losing one. |
+| `solid`, `rad` | Flags for a solid or a radical. |
+| `quick`, `rich` | Multipliers for mobility and the number of molecules per concentration unit. |
+| `look`, `col` | Reference colour and the colour used in the game. Run `node tools/palette.mjs --write` from the repository root to update the palette. |
+
+### Chemistry assumptions
+
+The widths use kinetic diameters for small molecules and approximate
+volumes for larger ones. A fatty acid can thread its chain through a channel.
+Hydrogen crosses membranes quickly and can reach high concentrations in
+vent water, so it has both a mobility and a concentration multiplier.
+
+The energy model counts three N–H bonds for ammonia. Palmitic acid adds
+fourteen CH₂ links to acetate, each with one C–C bond (0.347 MJ/mol) and
+two C–H bonds (0.4125 MJ/mol each). Phosphoric acid contributes one P=O
+bond (0.544), three P–O (0.335 each) and three O–H (0.46 each). The AMP
+estimate combines phosphate after losing one O–H, ribose and adenine
+(15.58 MJ/mol in total) with 0.21 MJ/mol for the two aromatic rings.
+
+Iron uses neutral hydroxide formulas so that reactions can balance with
+water, just as sulfate and nitrate use their acids. The ferrous hydroxide
+and nitrous oxide energies come from their formation from atoms. The rust
+energy models reduction by hydrogen at 0.34 V at pH 7 with millimolar
+ferrous iron. Only the amount a cell can dissolve is available for uptake.
 
 ## Process definitions
 
@@ -119,8 +171,7 @@ off organic sedimentation, use `{"processes":{"organicBurial":null}}`.
 
 ### Adding an abiotic reaction
 
-Use the compound IDs from [chem.js](../js/chem.js) and the geology file's
-`molecules` table. List each species once, including water where needed.
+Use compound IDs from [molecules.json](molecules.json). List each species once, including water where needed.
 The game finds the smallest whole-number coefficients that balance every
 element. It rejects missing species, wrong directions and ambiguous balances.
 The same coefficients determine the changes in each pool, the solvent budget
@@ -156,8 +207,9 @@ ferric stock. The rate is in units of the product selected by `basis`.
 
 Formulas use element symbols, integer subscripts, single-level groups such
 as `(PO4)2`, and optional hydration such as `·8H2O`. Open **Guide → Geological
-reactions** to see the resulting equations. These molecules are exclusive to
-geology. They have no cell stores, enzymes or local concentration fields.
+reactions** to see the resulting equations. Point to a formula to see the
+molecule's name. A new mineral such as hematite has no cell store, enzyme
+or local concentration field.
 A mineral without a finite stock is an external source or destination.
 Atom balance alone does not establish whether a reaction runs in nature.
 The mod supplies its rate law.
@@ -209,10 +261,11 @@ and climate rates.
   for mol/year conversions, `clamp01` for fractions, and `shade` or
   `oxidation` for the model's oxygen response curves.
 
-The [schema](geology.schema.json) describes a complete file. Run
+The [molecule schema](molecules.schema.json) and [geology schema](geology.schema.json)
+describe the two default files. Run
 `GEOLOGY_MOD=your-name node js/geology.js` to check a merged model.
 The [process compiler](../js/processes.js) binds the formulas to the solver.
-New compounds, equilibrium functions, pools and rate types require code.
+New cell stores, equilibrium functions, pools and rate types require code.
 Check custom transfers for elemental and redox balance and test numerical
 stability. The [physical rate notes](../tools/physical-rates.md) document
 the assumptions behind the defaults.

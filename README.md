@@ -20,5 +20,6 @@ There is no build step. For local play run `python3 -m http.server 8000`
 and open [the default game](http://localhost:8000/) or the
 [example mantle mod](http://localhost:8000/?geology=constant-mantle).
 
-The [modding guide](data/README.md) covers the [default model](data/geology.json),
-process definitions, rate expressions, units, saves and command-line experiments.
+The [molecule catalogue](data/molecules.json) supplies both cell chemistry and
+[geological processes](data/geology.json). The [modding guide](data/README.md)
+covers their definitions, rate expressions, units, saves and command-line experiments.

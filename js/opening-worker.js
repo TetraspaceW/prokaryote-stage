@@ -16,6 +16,6 @@ self.onmessage = ({ data: { seed, start, save } }) => {
   self.postMessage({ opening: game.world.planet.solveOpening() });
 };
 
-// Loading the geology JSON awaits fetch during module initialization.
+// Loading the molecule and geology tables awaits fetch during module initialization.
 // Request the seed only once the handler above is installed.
 self.postMessage({ ready: true });

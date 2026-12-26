@@ -1,45 +1,11 @@
-// Load the same plain JSON from a static site or from the command-line tools.
-import { IX, RX, CHEM, NF, mineral, abioticReaction } from './chem.js';
+import { IX, RX, CHEM, NF, abioticReaction } from './chem.js';
+import { catalogue } from './molecules.js';
+import { model as geology, check, fields, record } from './data.js';
 import { BIOME } from './biomes.js';
 import { expression } from './expression.js';
 
-async function read(path) {
-  const url = new URL(path, import.meta.url);
-  if (typeof process !== 'undefined' && process.versions?.node) {
-    const { readFile } = await import('node:fs/promises');
-    return JSON.parse(await readFile(url, 'utf8'));
-  }
-  const response = await fetch(url);
-  if (!response.ok) throw Error('Cannot load ' + url.pathname + ' (' + response.status + ')');
-  return response.json();
-}
-
-const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-function check(ok, path) { if (!ok) throw Error('Invalid geology: ' + path); }
-function fields(obj, path, required, optional = []) {
-  check(record(obj), path);
-  for (const k of required) check(Object.hasOwn(obj, k), path + '.' + k);
-  for (const k of Object.keys(obj)) check(required.includes(k) || optional.includes(k), path + '.' + k);
-}
-
-// JSON merge patch. Arrays replace, null deletes, keyed process tables merge by ID.
-export function patch(base, changes) {
-  if (!record(changes)) return changes;
-  const result = { ...(record(base) ? base : {}) };
-  for (const [k, v] of Object.entries(changes)) {
-    check(!['prototype','constructor','__proto__'].includes(k), k);
-    if (v === null) delete result[k];
-    else result[k] = patch(result[k], v);
-  }
-  return result;
-}
-
-const defaults = await read('../data/geology.json');
-const selection = typeof process !== 'undefined' && process.versions?.node ? process.env.GEOLOGY_MOD :
-  new URLSearchParams(globalThis.location.search).get('geology');
-if (selection) check(/^[a-zA-Z0-9_-]+$/.test(selection), 'mod name');
-export const geology = selection ? patch(defaults, await read('../mods/' + selection + '.json')) : defaults;
-export const modName = selection || '';
+export { geology };
+export { modName, patch } from './data.js';
 
 const solutes = CHEM.slice(0,NF);
 const compound = id => typeof id === 'string' && Object.hasOwn(IX, id) && IX[id] < NF;
@@ -87,18 +53,7 @@ function selectCompounds(d, id) {
   return of;
 }
 
-// Keep the cell indices intact. A mod's rocks exist only in its own
-// catalogue, after water, with no membrane, energy or concentration slot.
 const element = e => typeof e === 'string' && /^[A-Z][a-z]?$/.test(e);
-function catalogue(molecules) {
-  const chem = [...CHEM];
-  for (const [id,m] of Object.entries(molecules)) {
-    fields(m,id,['name','formula']);
-    check(!Object.hasOwn(IX,id) && text(m.name),id);
-    chem.push(mineral(id,m.name,m.formula));
-  }
-  return chem;
-}
 
 function definition(id, d, model, groups, chem, reactions) {
   const r = d?.rate, type = r?.type, reaction = d?.reaction;
@@ -265,7 +220,7 @@ export function compile(model) {
   for (const [id,s] of Object.entries(stocks)) {
     fields(s,id,['modernMol','earlyMol','element'],['molecule']);
     check(element(s.element),id+'.element');
-    if ('molecule' in s) check(text(s.molecule) && Object.hasOwn(molecules,s.molecule),id+'.molecule');
+    if ('molecule' in s) check(text(s.molecule) && Object.hasOwn(molecules,s.molecule) && !Object.hasOwn(IX,s.molecule),id+'.molecule');
     check(positive(s.modernMol) && number(s.earlyMol),id);
   }
   for (const [k,v] of Object.entries(groups)) check(k !== 'biomes' && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
