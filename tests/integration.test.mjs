@@ -77,3 +77,13 @@ test('a sharp transition in net growth converges without cascades of subdivision
   assert.equal(system.substeps, 1);
   assert.ok(Math.abs(pool.c[0] - (1 + width * Math.atanh(0.6))) < 1e-15);
 });
+
+test('regrowth from a tiny remnant keeps population and cell time finite', () => {
+  const life = new World('regrowth', 'shallows').planet.lives.open;
+  const s = { pop: Math.exp(-715), capacity: 100 };
+  const step = life.census(s, 1, 0, 715 / TURNOVER);
+  assert.ok(Math.abs(step.pop - 1) < 1e-10);
+  assert.equal(step.seconds, step.pop);
+  assert.equal(step.born, step.pop);
+  assert.equal(step.dead, 0);
+});

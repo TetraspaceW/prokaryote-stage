@@ -669,9 +669,9 @@ export class Planet {
         const e = s.ex, fits = [];
         l.strains.forEach((v, j) => { if (!v.pop) return; let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
-        s.capacity = s.pop * space;
+        s.capacity = Number.isFinite(space) ? s.pop * space : (s.pop / occupied) * w.F[0].length;
         s.dying = 0;
-        if (m && born > starve && n <= s.capacity && (s.pop >= n || (born - starve) * duration >= Math.log(n / s.pop))) {
+        if (m && born > starve && n <= s.capacity && (s.pop >= n || (born - starve) * duration >= (Math.log(n) - Math.log(s.pop)))) {
           // A growing host can reach phage equilibrium within this step.
           // Thereafter new hosts replace lysed ones at the same rate.
           s.capacity = n;
@@ -837,8 +837,12 @@ class Life {
     if (initial && net) {
       const fill = net > 0 ? (Math.log(limit) - Math.log(initial)) / net : Infinity;
       const t = Math.min(duration, fill);
-      pop = t === fill ? limit : initial * Math.exp(net * t);
-      seconds = (t === fill ? limit - initial : initial * Math.expm1(net * t)) / net + (duration - t) * pop;
+      // A tiny remnant can undergo more than 709 e-folds before
+      // reaching capacity. The growth factor alone would overflow.
+      const z = net * t;
+      pop = t === fill ? limit : z > 700 ? Math.exp(Math.log(initial) + z) : initial * Math.exp(z);
+      const gain = t === fill || z > 700 ? pop - initial : initial * Math.expm1(z);
+      seconds = gain / net + (duration - t) * pop;
     }
     const born = rate * seconds, dead = Math.max(0, born + (start - pop));
     const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
