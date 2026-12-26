@@ -938,6 +938,10 @@ class Life {
       a.retired += step.retired;
       a.born += step.born;
       a.dead += step.dead;
+      // Births at the feeding-area limit displace residents. These
+      // deaths count in the material budget, but cannot predict the
+      // intrinsic mortality of a rare mutant in the same environment.
+      a.intrinsic = (a.intrinsic || 0) + (starve + (s.dying ?? 0)) * step.seconds;
       this.water += step.seconds * water / this.P.squaresPerPopulation;
       for (const i of MADE) {
         const old = s.replacing ? s.replacing.old[i] : s.mass[i] / s.pop;
@@ -947,7 +951,7 @@ class Life {
     }
   }
   commit(observed) {
-    for (const [s, { born, dead: deaths, minutes, retired, pop, left }] of this.#accepted) {
+    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic }] of this.#accepted) {
       const body = s.ex.q.body;
       if (observed) {
         // Population is per representative window.
@@ -957,6 +961,7 @@ class Life {
         did.t += minutes;
         did.up += born;
         did.dead += deaths;
+        if (deaths > intrinsic) did.displaced = (did.displaced || 0) + (deaths - intrinsic);
       }
       if (!born && !deaths) continue;
       const r = s.replacing;

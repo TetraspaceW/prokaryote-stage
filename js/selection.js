@@ -113,7 +113,7 @@ export class Selection {
     for (const { x, did } of seen) {
       if (did.t <= 0.5) continue;
       this.grow.see(x, did.up / did.t, 1 / (0.04 * (1 + 4 / did.t)));
-      this.die.see(x, did.dead / did.t, did.t / 0.1);
+      this.die.see(x, (did.dead - (did.displaced || 0)) / did.t, did.t / 0.1);
     }
   }
   // Negative growth predictions penalize fitness.

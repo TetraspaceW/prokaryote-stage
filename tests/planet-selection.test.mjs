@@ -161,3 +161,18 @@ test('an extinct cohort cannot resume feeding in a later chemistry substep', () 
   assert.equal(s.pop, 0);
   assert.deepEqual(l.did.get(s), { t: 2, up: 0, dead: 120 });
 });
+
+test('density replacement counts as deaths without teaching selection that birth is lethal', () => {
+  const { life, s, l } = setup();
+  s.capacity = s.pop;
+  s.dying = 0;
+  life.record(null, 0.5);
+  life.commit(l);
+  const did = l.did.get(s);
+  assert.equal(did.dead, did.up);
+  assert.equal(did.displaced, did.dead);
+  const x = Array(13).fill(0);
+  x[0] = 1;
+  l.sel.learn([{ x, did }]);
+  assert.ok(l.sel.judge()(x) > 0);
+});
