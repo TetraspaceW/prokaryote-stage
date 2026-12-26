@@ -19,52 +19,27 @@
 // so pale yellow beside white is no difference at all. Straying from a look is judged by plain distance in CIELAB, which stays meaningful
 // for large moves: 32 from white is a pastel. (CIEDE2000, made for small differences, squashes big ones: 32 from white reaches neon green.)
 import { readFileSync, writeFileSync } from 'fs';
-import { CHEM, RX } from '../js/chem.js';
-import { BIOMES } from '../js/biomes.js';
-import { newSpecies, mutate, appraise } from '../js/species.js';
-import { STARTS } from '../js/parts.js';
-import { makeWeb } from '../js/web.js';
-import { BLOCKS, ACE } from '../js/cell.js';
+import { once } from 'node:events';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { Rng } from '../js/util.js';
 
+// ---- Sample cells while preparing colours ----
+// Each seed is independent. Only co-occurrence counts matter, so samples can
+// be collected in any order. Cap workers to keep module startup costs down.
+const jobs = Math.min(6, availableParallelism());
+const next = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+const sampling = Promise.all(Array.from({ length: jobs }, async () => {
+  const worker = new Worker(new URL('./palette-cells.mjs', import.meta.url), { workerData: next });
+  const [sample] = await once(worker, 'message');
+  return sample;
+}));
+// Start the reaction enumeration on the main thread alongside the workers.
+const { CHEM } = await import('../js/chem.js');
 const n = CHEM.length, ids = CHEM.map(c => c.id);
 const STRAY = 32; // 8 is slight, 16 noticeable, 32 loose but still in the family: 32 from white is a pastel
 const missing = CHEM.filter(c => !c.look);
 if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
-
-// ---- How often each pair of compounds shares a cell ----
-// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make (water too,
-// in its reactions), and what it stores.
-const seen = parts => {
-  const s = new Set(BLOCKS).add(ACE);
-  for (const p of parts) {
-    if (p.type === 'enzyme') for (const [i] of RX[p.rx].re.concat(RX[p.rx].pr)) s.add(i);
-    if (p.type === 'micro') s.add(p.res);
-  }
-  return [...s];
-};
-const cells = [];
-// Wild species in every biome, in the water it had in the Archean, where games start, and in today's, each as the fittest of what it
-// could be: the one that would copy itself soonest there
-for (const b of BIOMES) for (const [then, c] of [['', b.c], ['/archean', b.start]]) for (let k = 0; k < 30; k++) {
-  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(c), food: b.food }, worth = g => -appraise(g, at).t, s = newSpecies(Rng(b.id + then + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
-  for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + then + '/palette/' + k + '/' + g), at, 3, worth);
-  cells.push(seen(s.g.items.map(it => it.p)));
-}
-for (const st of STARTS) for (let k = 0; k < 8; k++) {
-  const w = makeWeb('palette/' + k + st.id, st), rng = Rng('palette/pick/' + k + st.id), near = [];
-  for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (Math.abs(q) + Math.abs(r) + Math.abs(q + r) <= 6) {
-    const p = w.tile(q + ',' + r).part; if (p.type === 'enzyme' || p.type === 'micro') near.push(p);
-  }
-  for (let m = 0; m < 4; m++) { const pick = st.parts.slice(); for (let j = 0; j < 2 + m; j++) pick.push(near[Math.floor(rng() * near.length)]); cells.push(seen(pick)); }
-}
-const share = Array.from({ length: n }, () => new Array(n).fill(0));
-for (const l of cells) for (const i of l) for (const j of l) share[i][j] += 1 / cells.length;
-// Pairs in at least a quarter of the cells count in full; rarer pairs need less, down to a third as much for pairs that hardly meet. A pair
-// that no cell has together never needs telling apart, so it puts no limit on either colour
-const weight = (i, j) => (share[i][j] > 0 ? 1 / Math.sqrt(Math.max(Math.min(1, share[i][j] / 0.25), 0.1)) : Infinity);
-// A compound that no cell has at all stays at its look and takes no part in the choosing, so adding one changes no other colour
-const used = ids.map((_, i) => share[i][i] > 0), moving = ids.map((_, i) => i).filter(i => used[i]);
 
 // ---- Colour ----
 const toLab = hex => {
@@ -105,12 +80,43 @@ const hex = (h, s, l) => { // from hue, saturation and lightness, each 0 to 1
 };
 // Colours bright enough to read on the dark water and panels, and no more vivid than the most vivid look, so the palette keeps its style
 const looks = CHEM.map(c => lift(c.look));
-const chroma = c => Math.hypot(L(c)[1], L(c)[2]), VIVID = Math.max(...looks.filter((_, i) => used[i]).map(chroma)), GRID = [];
-for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ && chroma(c) <= VIVID) GRID.push(c); }
-const cand = looks.map((a, i) => (used[i] ? [a, ...GRID.filter(c => stray(c, a) <= STRAY)] : [a]));
-// --only: solve for these alone, as when compounds are added to a palette people already know, holding the rest where they are
+const chroma = c => Math.hypot(L(c)[1], L(c)[2]), vivid = Math.max(...looks.map(chroma)), grid = [];
+for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ && chroma(c) <= vivid) grid.push(c); }
+// Prepare candidate lists for each distinct look while the workers are
+// sampling. If the most vivid look turns out to be unused, trim again.
 const ONLY = (k => (k >= 0 ? process.argv[k + 1].split(',') : null))(process.argv.indexOf('--only'));
-if (ONLY) CHEM.forEach((c, i) => { if (!ONLY.includes(c.id)) cand[i] = [c.col]; });
+const fixed = i => ONLY && !ONLY.includes(ids[i]);
+const COARSE = 0.5;
+function prepare(cs) {
+  // Scale distances to noticeable steps, then thin nearest the look first.
+  const p = new Float64Array(cs.length * 3);
+  cs.forEach((c, k) => { const lab = L(c); for (let d = 0; d < 3; d++) p[3 * k + d] = lab[d] / ND[d]; });
+  const step = (a, b) => { const x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z); };
+  const kept = [], distances = cs.map(c => stray(c, cs[0])), indices = cs.map((_, k) => k);
+  for (const k of indices.slice().sort((a, b) => distances[a] - distances[b])) if (kept.every(m => step(k, m) >= COARSE)) kept.push(k);
+  return { cs, p, kept, tree: group(p, indices) };
+}
+const byLook = new Map();
+for (const [i, a] of looks.entries()) if (!fixed(i) && !byLook.has(a)) byLook.set(a, prepare([a, ...grid.filter(c => stray(c, a) <= STRAY)]));
+
+// ---- How often each pair of compounds shares a cell ----
+const cells = (await sampling).flat();
+const share = Array.from({ length: n }, () => new Array(n).fill(0));
+for (const l of cells) for (const i of l) for (const j of l) share[i][j] += 1 / cells.length;
+// Pairs in at least a quarter of the cells count in full; rarer pairs need less, down to a third as much for pairs that hardly meet. A pair
+// that no cell has together never needs telling apart, so it puts no limit on either colour
+const weight = (i, j) => (share[i][j] > 0 ? 1 / Math.sqrt(Math.max(Math.min(1, share[i][j] / 0.25), 0.1)) : Infinity);
+// A compound that no cell has at all stays at its look and takes no part in the choosing, so adding one changes no other colour
+const used = ids.map((_, i) => share[i][i] > 0), moving = ids.map((_, i) => i).filter(i => used[i]);
+
+const limit = Math.max(...looks.filter((_, i) => used[i]).map(chroma));
+const prepared = looks.map((a, i) => {
+  if (fixed(i)) return prepare([CHEM[i].col]);
+  if (!used[i]) return prepare([a]);
+  const row = byLook.get(a);
+  return limit === vivid ? row : prepare(row.cs.filter(c => chroma(c) <= limit));
+});
+const cand = prepared.map(r => r.cs), P = prepared.map(r => r.p), thin = prepared.map(r => r.kept);
 
 // ---- Solve ----
 // The aim, in order: the pair that looks most alike for how often it shares a cell should look as unalike as any palette can make it;
@@ -120,20 +126,11 @@ if (ONLY) CHEM.forEach((c, i) => { if (!ONLY.includes(c.id)) cand[i] = [c.col]; 
 //    the best palette there is on that grid.
 // 2. Refinement on the full grid by local search, from that palette, from today's colours and from the looks, then from many random
 //    changes to the best so far. Everything is seeded, so a rerun gives the same palette.
-const COARSE = 0.5, RESTARTS = 200, started = Date.now();
-// Each candidate's colour scaled so that distance counts noticeable steps on a small mark
-const P = cand.map(cs => { const a = new Float64Array(cs.length * 3); cs.forEach((c, k) => { const p = L(c); for (let d = 0; d < 3; d++) a[3 * k + d] = p[d] / ND[d]; }); return a; });
+const RESTARTS = 200, started = Date.now();
 const W = ids.map((_, i) => ids.map((_, j) => weight(i, j)));
 const far = (i, a, j, b) => { const p = P[i], q = P[j], x = p[3 * a] - q[3 * b], y = p[3 * a + 1] - q[3 * b + 1], z = p[3 * a + 2] - q[3 * b + 2]; return W[i][j] === Infinity ? Infinity : Math.sqrt(x * x + y * y + z * z) * W[i][j]; };
 const gap = (col, i, j) => (weight(i, j) === Infinity ? Infinity : apart(col[i], col[j]) * weight(i, j));
 
-// 1. The thinned grid, nearest the look first, which is also the order the search tries colours in
-const step = (i, a, b) => { const p = P[i], x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z); };
-const thin = cand.map((cs, i) => {
-  const kept = [];
-  for (const k of cs.map((_, k) => k).sort((a, b) => stray(cs[a], looks[i]) - stray(cs[b], looks[i]))) if (kept.every(m => step(i, k, m) >= COARSE)) kept.push(k);
-  return kept;
-});
 // A palette whose every pair is at least t apart, or null if there is none. The search keeps every compound's colours arc-consistent: a
 // colour stays only while every other compound still has some colour far enough from it. It colours next the compound with fewest
 // colours left for how often its constraints have caused dead ends, and goes back when a compound has none left.
@@ -188,32 +185,83 @@ const exhaustive = Date.now() - started;
 
 // 2. Leximin: u beats v if, both sorted smallest first, u's first difference from v is larger
 const pairs = x => { const v = []; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) v.push(far(i, x[i], j, x[j])); return v.sort((a, b) => a - b); };
-const beats = (u, v) => { for (let k = 0; k < u.length; k++) { if (u[k] > v[k] + 1e-9) return true; if (u[k] < v[k] - 1e-9) return false; } return false; };
+const EPS = 1e-9;
+const beats = (u, v) => { for (let k = 0; k < u.length; k++) { if (u[k] > v[k] + EPS) return true; if (u[k] < v[k] - EPS) return false; } return false; };
+// Group nearby candidates. A neighbour that rules out the farthest
+// corner of a box also rules out every colour inside it.
+function group(p, indices, axis = 0) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const k of indices) for (let d = 0; d < 3; d++) {
+    lo[d] = Math.min(lo[d], p[3 * k + d]);
+    hi[d] = Math.max(hi[d], p[3 * k + d]);
+  }
+  let left = null, right = null;
+  if (indices.length > 12) {
+    indices.sort((i, j) => p[3 * i + axis] - p[3 * j + axis]);
+    const mid = indices.length >> 1;
+    left = group(p, indices.slice(0, mid), (axis + 1) % 3);
+    right = group(p, indices.slice(mid), (axis + 1) % 3);
+    indices = null;
+  }
+  return { lo, hi, indices, left, right };
+}
+const viable = new Int32Array(Math.max(...COUNT)), neighbours = new Float64Array(4 * n);
+function collect(box, end, cutoff, count) {
+  for (let k = 0; k < end; k += 4) {
+    const x = Math.max(neighbours[k] - box.lo[0], box.hi[0] - neighbours[k]);
+    const y = Math.max(neighbours[k + 1] - box.lo[1], box.hi[1] - neighbours[k + 1]);
+    const z = Math.max(neighbours[k + 2] - box.lo[2], box.hi[2] - neighbours[k + 2]);
+    if (Math.sqrt(x * x + y * y + z * z) * neighbours[k + 3] < cutoff) return count;
+  }
+  if (!box.indices) return collect(box.right, end, cutoff, collect(box.left, end, cutoff, count));
+  for (const i of box.indices) viable[count++] = i;
+  return count;
+}
 // Recolour one compound at a time to whatever beats the palette most, until none can
 function descend(x) {
-  let cur = pairs(x); const mine = new Float64Array(n - 1);
+  // Only gaps touching i can change. Their minimum decides the comparison unless
+  // it is nearly tied: unchanged gaps between the two minima could split their
+  // difference into up to one EPS-sized step per pair in the sorted lists.
+  const margin = n * (n - 1) / 2 * EPS;
   for (let moved = true; moved;) {
     moved = false;
     for (let i = 0; i < n; i++) {
-      const rest = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (a !== i && b !== i) rest.push(far(a, x[a], b, x[b]));
-      rest.sort((p, q) => p - q);
-      let pick = -1, top = cur;
-      for (let a = 0; a < COUNT[i]; a++) {
-        if (a === x[i]) continue;
-        let m = 0, low = Infinity; for (let j = 0; j < n; j++) if (j !== i) { const v = far(i, a, j, x[j]); mine[m++] = v; if (v < low) low = v; }
-        if (low < top[0] - 1e-9) continue; // its closest pair is already worse
-        mine.sort();
-        let r = 0, k = 0, verdict = 0;
-        for (let idx = 0; idx < top.length && !verdict; idx++) {
-          const v = k >= mine.length || (r < rest.length && rest[r] <= mine[k]) ? rest[r++] : mine[k++];
-          verdict = v > top[idx] + 1e-9 ? 1 : v < top[idx] - 1e-9 ? -1 : 0;
-        }
-        if (verdict > 0) { pick = a; const y = x.slice(); y[i] = a; top = pairs(y); }
+      if (COUNT[i] === 1) continue;
+      // Try neighbours closest to the current colour first for quicker rejection.
+      const near = moving.filter(j => j !== i && W[i][j] !== Infinity);
+      if (!near.length) continue;
+      near.sort((a, b) => far(i, x[i], a, x[a]) - far(i, x[i], b, x[b]));
+      let pick = x[i], best = far(i, pick, near[0], x[near[0]]);
+      for (let k = 0; k < near.length; k++) {
+        const j = near[k], q = P[j], b = x[j] * 3;
+        neighbours[4 * k] = q[b]; neighbours[4 * k + 1] = q[b + 1]; neighbours[4 * k + 2] = q[b + 2]; neighbours[4 * k + 3] = W[i][j];
       }
-      if (pick >= 0) { x[i] = pick; cur = top; moved = true; }
+      // Each near tie can lower best by at most margin. Allow for all of
+      // them before pruning, then scan survivors in original grid order.
+      const count = collect(prepared[i].tree, 4 * near.length, best - (COUNT[i] + 1) * margin, 0);
+      viable.subarray(0, count).sort();
+      candidate: for (let u = 0; u < count; u++) {
+        const a = viable[u];
+        if (a === x[i]) continue;
+        let low = Infinity;
+        const p = P[i], l = p[3 * a], ca = p[3 * a + 1], cb = p[3 * a + 2];
+        for (let m = 0; m < 4 * near.length; m += 4) {
+          const dx = l - neighbours[m], dy = ca - neighbours[m + 1], dz = cb - neighbours[m + 2];
+          const v = Math.sqrt(dx * dx + dy * dy + dz * dz) * neighbours[m + 3];
+          if (v < best - margin) continue candidate;
+          if (v < low) low = v;
+        }
+        if (low <= best + margin) { // near tie: compare the full sorted lists
+          const y = x.slice(); y[i] = a;
+          const z = x.slice(); z[i] = pick;
+          if (!beats(pairs(y), pairs(z))) continue;
+        }
+        pick = a; best = low;
+      }
+      if (pick !== x[i]) { x[i] = pick; moved = true; }
     }
   }
-  return { x, v: cur };
+  return { x, v: pairs(x) };
 }
 const today = CHEM.map((c, i) => (used[i] ? cand[i].indexOf(c.col) : 0));
 const starts = [coarse, looks.map(() => 0)].concat(today.every(k => k >= 0) ? [today] : []);
@@ -234,12 +282,12 @@ const closest = (cols, k) => {
   const out = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) out.push([gap(cols, a, b), a, b]);
   return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ${apart(cols[a], cols[b]).toFixed(1)} steps (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
 };
-console.log(`${cells.length} plausible cells. Share of cells each compound is in: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
+console.log(`${cells.length} plausible cells. Share of cells counted for colour separation: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
 console.log(`\nExhaustive search on candidates ${COARSE} steps apart (${thin.map(t => t.length).join(', ')} per compound): the closest pair is at best ${lo.toFixed(3)}, proven (${steps} steps, ${(exhaustive / 1000).toFixed(1)} s).`);
 console.log(`Refined on the full grid: the closest gaps are ${won.v.slice(0, 4).map(v => v.toFixed(3)).join(', ')} (${((Date.now() - started - exhaustive) / 1000).toFixed(1)} s).`);
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
 console.log('Closest pairs for how often they share a cell, solved: ' + closest(col, 5) + '\n');
-CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', which it keeps: no cell has it'}`));
+CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', excluded from pair scoring'}`));
 
 if (process.argv.includes('--write')) {
   const file = new URL('../js/chem.js', import.meta.url);

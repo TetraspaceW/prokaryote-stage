@@ -4,12 +4,13 @@ import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost 
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
 import { dress, setNextId, cloneG } from './species.js';
-import { IX } from './chem.js';
+import { IX, NF, RX } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
 const COMPANY = 2; // relatives the first cell begins beside
-const loaded = m => m && Float64Array.from(m);
+// Older saves have no inventory entry for compounds added later.
+const loaded = m => m && Float64Array.from({ length: NF }, (_, i) => m[i] ?? 0);
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
 
 export class Game {
@@ -138,6 +139,7 @@ export class Game {
     });
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
+      parts: Object.keys(this.web.unlocked).map(id => this.web.tile(id).part),
       seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
@@ -153,6 +155,13 @@ export class Game {
     w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
+    // Adding reactions can change which parts a seed generates. Older saves
+    // only recorded the parts placed in the cell or its editor draft.
+    for (const p of d.parts ?? [...d.base.i, ...d.g.i].map(it => it.p)) if (p.id) {
+      const { q, r, ring } = m.web.tile(p.id);
+      if (p.type === 'enzyme') p.name = RX[p.rx].name;
+      m.web.memo.set(p.id, { q, r, ring, part: p });
+    }
     const own = g => { for (const it of g.items) if (it.p.id) it.p = m.web.tile(it.p.id).part; return g; };
     const inventory = s => ({ mass: loaded(s.mass), replacing: s.replacing && { ...s.replacing, from: G(s.replacing.from) } });
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, inventory(d.kin));

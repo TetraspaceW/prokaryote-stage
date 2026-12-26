@@ -30,7 +30,7 @@ export const START_TEXT = {
   // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
   // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
   // This one has a flagellum and one nitrate microcompartment
-  sulfur: { title: 'Sulfur diver', blurb: "Glides between nitrate-rich seawater and sulfide-rich mud, oxidizing the sulfide with the nitrate." },
+  sulfur: { title: 'Sulfur diver', blurb: "Carries nitrate down into sulfide-rich mud. Gains energy by oxidizing sulfide and turns the nitrate into ammonia." },
 };
 
 export const HINTS = {

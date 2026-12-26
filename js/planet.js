@@ -742,6 +742,7 @@ export class Planet {
     this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
     if (d.crustMol) Object.assign(this.crustMol, d.crustMol);
     const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
+    this.sea.c.fill(0); // saves omit zero concentrations, including compounds added later
     fill(this.air, d.air); fill(this.sea, d.sea);
   }
 }

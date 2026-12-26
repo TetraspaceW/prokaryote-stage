@@ -43,7 +43,12 @@ const ARCHEAN = { o2: 0.03, so4: 0.02, no3: 0.02 }; // what is left of each comp
 const UNLISTED = { n2: 0.42 }; // what water holds of what a biome does not list: dissolved nitrogen, the same everywhere
 const B = (id, T, pH, light, like, c, o) => {
   const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, air: 0.1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || UNLISTED[CHEM[i].id] || 0) };
-  b.start = b.c.map((v, i) => (o && o.then && o.then[CHEM[i].id]) ?? v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1)); return b;
+  b.start = b.c.map((v, i) => (o && o.then && o.then[CHEM[i].id]) ?? v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1));
+  // Split the oxic starting inventory of oxidised nitrogen. Give the mat enough
+  // nitrite to support specialists. In early water it must first be produced.
+  b.c[IX.no2] = b.c[IX.no3] * (id === 'mat' ? 0.25 : 0.1);
+  b.c[IX.no3] -= b.c[IX.no2];
+  return b;
 };
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, pho: 0.03, nuc: 0.02, fe2: 0.004, fe3: 0.06 },
