@@ -62,10 +62,17 @@ test('opening chemistry matches an ordinary step and the planet catches up witho
   assert.ok(Math.abs(live.t + live.due - 1.35) < 1e-12);
 
   const changed = new Game(prepared).world.planet;
-  changed.prepareStep(0.5);
+  await changed.waitForOpening(Promise.resolve(result));
   changed.everyone()[0].pop++;
   const before = changed.sea.c.slice();
-  assert.equal(changed.useOpening(result), false);
+  let request;
+  changed.solver = { solve(input) { request = input; return new Promise(() => {}); } };
+  changed.bulk.step = () => assert.fail('retried a stale opening on the swimming thread');
+  changed.step(0.5);
+  assert.equal(request.t, 0);
+  assert.equal(changed.t, 0);
+  assert.equal(changed.due, 0.5);
+  assert.equal(changed.opening, null);
   assert.deepEqual(changed.sea.c, before);
 });
 

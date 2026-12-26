@@ -382,17 +382,15 @@ export class Planet {
       life: Object.values(this.lives).map(l => l.opening()),
     };
   }
-  useOpening(result) {
+  matchesOpening(result) {
     const lives = Object.values(this.lives);
     // Changed water or populations must be solved afresh. Check everything
     // before writing to any pool or accepting any population change.
-    if (this.t !== STEP || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (this.t !== 0 || this.world.seed !== result.seed || result.modName !== modName) return false;
     if (!result.inventory || Object.values(this.inventory.accounts).some(a =>
       result.inventory[a.id]?.[a.key] !== a.mol)) return false;
     if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
-    if (!lives.every((l, i) => l.matches(result.life[i]))) return false;
-    this.acceptSolution(result);
-    return true;
+    return lives.every((l, i) => l.matches(result.life[i]));
   }
   acceptSolution(result) {
     this.bulk.order.forEach((p, i) => p.c.set(result.pools[i]));
@@ -404,9 +402,7 @@ export class Planet {
   // only the fixed inputs to that solve, never the local cells or genomes.
   // Keep the elapsed time, phage densities and inventories uncommitted so
   // saving or leaving the game mid-step cannot spend them twice.
-  requestStep() {
-    const phages = [];
-    this.deaths(STEP, phages);
+  requestStep(phages) {
     const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
     const pending = this.pendingStep = { species, phages };
     const { era, t0, T, p, at } = this.climate;
@@ -454,7 +450,7 @@ export class Planet {
   step(dt, chemistrySteps = 1) {
     this.due += dt;
     if (this.waiting || this.due < STEP) return;
-    const pending = this.pendingStep;
+    let pending = this.pendingStep;
     if (pending) {
       if (!pending.result) return;
       this.pendingStep = null;
@@ -463,11 +459,18 @@ export class Planet {
       const now = this.everyone();
       if (pending.invalid || now.length !== pending.species.length || pending.species.some(
         ({ s, ex, g, pop, mass }, i) => now[i] !== s || ex !== s.ex || g !== s.g || pop !== s.pop || mass !== s.mass)) return;
-    } else if (this.solver && !this.opening) return this.requestStep();
+    } else if (this.solver || this.opening) {
+      // Validate the speculative first step before advancing time. If the
+      // player changed its inputs, re-solve on the regular worker too.
+      const phages = [], result = this.opening;
+      this.opening = null;
+      this.deaths(STEP, phages);
+      if (result && this.matchesOpening(result)) pending = { result, phages };
+      else if (this.solver) return this.requestStep(phages);
+    }
     // If the player started before the worker finished, repay the
     // elapsed time in ordinary half-Myr steps spaced across frames.
     if (!pending && this.catchup > 0 && (this.catchup -= dt) > 0) return;
-    const opening = this.opening;
     const h = pending || this.catchup != null ? STEP : this.due;
     this.due -= h;
     this.catchup = this.due >= STEP ? 0.1 : null;
@@ -477,8 +480,7 @@ export class Planet {
       this.acceptSolution(pending.result);
     } else this.prepareStep(h);
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
-    if (opening) this.opening = null;
-    if (!pending && (!opening || !this.useOpening(opening))) {
+    if (!pending) {
       // A convergence check can subdivide the chemistry without changing the
       // climate or population clock. Accumulate all accepted fluxes until births.
       this.bulk.step(h / chemistrySteps);
