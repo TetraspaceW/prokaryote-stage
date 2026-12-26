@@ -185,6 +185,19 @@ test('a stale solve cannot overwrite a changed population and a failed worker lo
   assert.equal(p.due, 1);
 });
 
+test('a cyanobacterium keeps swimming while a slow step stays in flight', () => {
+  const w = new Game({ ...options, start: 'phototroph', seed: 'play8' }).world;
+  const p = w.planet, start = w.t;
+  let requests = 0;
+  p.solver = { solve() { requests++; return new Promise(() => {}); } };
+  p.bulk.step = () => assert.fail('chemistry ran on the swimming thread');
+  for (let frame = 0; frame < 150; frame++) w.step(1 / 60);
+  assert.equal(requests, 1);
+  assert.equal(p.t, 0);
+  assert.ok(Math.abs(w.t - start - 2.5) < 1e-10);
+  assert.ok(Math.abs(p.save().due - 2.5) < 1e-10);
+});
+
 test('background settlement yields between founders without exposing half a habitat', () => {
   const w = new World('settlement', 'shallows'), p = w.planet;
   p.t = p.next;
