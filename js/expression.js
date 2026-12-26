@@ -6,7 +6,7 @@ const ops = {
 };
 const functions = { exp: Math.exp, sqrt: Math.sqrt, log: Math.log, min: Math.min, max: Math.max };
 
-export function expression(source, variables, indices = null) {
+export function expression(source, variables, indices = null, helpers = {}) {
   if (typeof source !== 'string' || source.length > 1024) throw Error('Expected a short geology expression');
   const tokens = source.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[a-zA-Z_]\w*|\S/g) || [];
   let pos = 0;
@@ -18,17 +18,20 @@ export function expression(source, variables, indices = null) {
     if (token === '(') { left = parse(); expect(')'); }
     else if (token === '-') { const arg = parse(3); left = v => -arg(v); }
     else if (Number.isFinite(Number(token))) { const n = Number(token); left = () => n; }
-    else if (variables.includes(token)) {
+    else if (Array.isArray(variables) && variables.includes(token)) {
       const key = indices ? indices[token] : token;
       left = v => v[key];
     }
-    else if (Object.hasOwn(functions, token)) {
-      const fn = functions[token];
+    else if (Object.hasOwn(functions, token) || Object.hasOwn(helpers, token)) {
+      const fn = Object.hasOwn(helpers, token) ? helpers[token] : functions[token];
       expect('(');
       const a = parse();
       if (fn.length === 2) { expect(','); const b = parse(); left = v => fn(a(v), b(v)); }
       else left = v => fn(a(v));
       expect(')');
+    } else if (typeof variables === 'function') {
+      left = variables(token);
+      if (typeof left !== 'function') fail();
     } else fail();
     while (Object.hasOwn(ops, tokens[pos])) {
       const op = tokens[pos], [priority, fn] = ops[op];

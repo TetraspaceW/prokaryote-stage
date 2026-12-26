@@ -17,4 +17,4 @@ and open [the default game](http://localhost:8000/) or the
 [example mantle mod](http://localhost:8000/?geology=constant-mantle).
 
 The [modding guide](data/README.md) covers the [default model](data/geology.json),
-expressions, units, saves and command-line experiments.
+process definitions, rate expressions, units, saves and command-line experiments.

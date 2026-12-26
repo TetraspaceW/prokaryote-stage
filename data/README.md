@@ -12,7 +12,7 @@ For example, save the following as `mods/early-rise.json` and append
 ```json
 {
   "history": {"land": "0.2 + 0.5 / (1 + exp((ageMa - 2700) / 60))"},
-  "sources": {"hydrogen": {"molYear": 2e12}}
+  "processes": {"hydrogen": {"rate": {"molYear": 2e12}}}
 }
 ```
 
@@ -26,7 +26,7 @@ is independent of the crustal oxidation factor. The submarine factor still appli
 
 Names use letters, digits, underscores and hyphens. Objects merge recursively,
 arrays replace whole lists and `null` removes a key. To disable the iron source
-use `{"sources":{"hydrothermalIron":null}}`. To change one nested process without
+use `{"processes":{"hydrothermalIron":null}}`. To change one nested process without
 keeping its old optional fields, delete its ID and add one under a new ID.
 There is no remote URL loading or JavaScript in mods.
 
@@ -52,82 +52,114 @@ For the default tests, leave `GEOLOGY_MOD` unset.
 
 ## Process definitions
 
-The [JSON Schema](geology.schema.json) describes a complete model for editors.
-Patches can omit any inherited fields. The loader checks the merged file,
-including references to the game's chemistry and biomes. Use `node js/geology.js`
-to validate the default without starting a simulation. Runtime checks also
-reject non-finite expression results and negative rates.
+Version 2 puts the flows and reactions in one `processes` table. The keys
+identify entries for patching. For example, the complete hydrogen escape
+entry in the [default model](geology.json) is
 
-### Sources, sites and stocks
+```json
+{
+  "hydrogenEscape": {
+    "from": "air", "to": "space", "compound": "h2",
+    "name": "hydrogen escaping",
+    "rate": {"type": "firstOrder", "lifetimeYears": 27000}
+  }
+}
+```
 
-Each source distributes its single global budget in mol/year across the
-combined area of the listed biomes. The budget is not multiplied by site count.
-Sites with no mapped area receive nothing. An alternative is a single global
-destination, `["air"]` or `["sea"]`. Named groups such as `@vents` expand
-to biome IDs. Do not list a site twice. The biome IDs are `shallows`, `open`,
-`mud`, `mat`, `seep`, `ice`, `alkaline`, `smoker`, `spring`, `acid` and `soda`.
+The rate removes a fraction of the atmospheric H₂ inventory per unit time.
+The destination makes it count as escape in the planet's redox budget.
+Changing the label alone has no effect on the calculation.
+
+Here is a complete patch that removes that process, adds a finite source
+of ferrous iron and adds an oxidation reaction in mud.
 
 ```json
 {
   "stocks": {"reserve": {"modernMol": 1e18, "earlyMol": 5e17}},
-  "sources": {
+  "processes": {
+    "hydrogenEscape": null,
     "extraIron": {
-      "from": "crust", "stock": "reserve", "compound": "fe2",
-      "molYear": 2e9, "sites": ["mud", "mat"], "factor": "1 - ice"
+      "from": "crust", "to": "site", "stock": "reserve",
+      "compound": "fe2", "sites": ["mud", "mat"],
+      "rate": {"type": "flux", "molYear": 2e9, "factor": "1 - ice"}
+    },
+    "mudOxidation": {
+      "sites": ["mud"], "reaction": "h2+o2>h2o", "basis": "h2",
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(100) * o2"}
     }
   }
 }
 ```
 
-Sources may overlap. Each uses its own reservoir, formula and area normalization.
-`from` selects the external `mantle` or `crust` pool. Only an explicit `stock`
-makes a crustal supply finite. Its rate is multiplied by current moles divided
-by `modernMol`. One mole emitted spends one mole of stock. Weathering and
-emissions share a cap so they cannot independently spend the same stock.
-The oxic start uses `modernMol`, earlier starts use `earlyMol`. Extra stocks
-are saved with the four standard inventories. The legacy `hydrothermalIron`
-ID is reserved for the deep Fe²⁺ flux controlled by `--volc`.
+Patches written for version 1 need to be updated. For example,
+`sources.hydrogen.factor` becomes `processes.hydrogen.rate.factor`.
+The bundled example and default retain their earlier save slots.
+
+### Routes and chemistry
+
+* Global pools are `air`, `sea`, `crust`, `mantle` and `space`. A `site`
+  endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
+  groups such as `@vents`, or `@biomes` for every biome. Reactions and mineral
+  terms can also use global sites such as `sea`. Each site may occur once.
+* Use `compound` for one chemical. Exchange and first-order transfers also
+  accept `compounds` with a list or `all`, `gases`, `nonGases`, and an optional
+  `exclude` list. A shared `batch` groups disjoint channels on the same route
+  into one solver transfer. Names and batch labels can include `{site}`.
+* A `reaction` selects balanced stoichiometry from [chem.js](../js/chem.js).
+  Its rate is evaluated against trial concentrations in the implicit solve.
+  `massAction` passes the corresponding solver option through. `report` set to
+  `rust` includes the reaction in rust diagnostics.
+* A crustal source with a `stock` scales with remaining moles divided by
+  `modernMol`. It shares a withdrawal limit with weathering. Earlier eras
+  start with `earlyMol`, the oxic era with `modernMol`. Burial can credit
+  a stock by moles of compound or by atoms of `countElement` per molecule.
+
+### Rate types
+
+`perStep` uses the solver's simulation second as its time unit. The solver
+applies the actual step duration. All rates must be finite and nonnegative.
+
+| Type | Calculation |
+|---|---|
+| `flux` | Distribute a crust or mantle budget in `molYear` across the combined mapped area of the selected sites, or send it to one global pool. Multiply by the optional `factor` before solving. |
+| `firstOrder` | Multiply the source inventory or reaction's `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
+| `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
+| `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. Signed `terms` such as `air.o2` and `sea.so4` and solvent `water` are moles per mole of stock consumed. |
+| `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. Mineral `terms` give signed stoichiometry. Negative consumes, positive releases. `carbon.co2` uses buffered carbon in deep water. Stock credits follow the consumed `basis`. |
+| `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Distribute over the sites' total area. |
+| `climateFlux` | Evaluate the CO₂ `molYear` expression for a route between rock and air. The carbon step limiter uses the same fluxes. |
+| `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
 
 ### Expressions
 
-Use numeric literals, parentheses, `+ - * / ^`, unary minus, `exp`, `log`
-(natural), `sqrt`, and two-argument `min` and `max`. Expressions are compiled
-once without executing source code. The maximum length is 1024 characters.
+Use numbers, parentheses, `+ - * / ^`, unary minus, `exp`, `log` (natural),
+`sqrt`, and two-argument `min` and `max`. Expressions are limited to 1024
+characters. The parser permits only the variables and functions for that
+context. Numeric entries in `constants` are available to chemistry, exchange
+and climate rates.
 
-* History expressions take `ageMa` in millions of years before present.
-  `land` must return a fraction in [0,1), `luminosity` a positive solar ratio.
-* Source `factor` defaults to 1. It is evaluated once per planetary step
-  before the implicit chemistry solve. `crust` is the remaining fraction of
-  the hydrogen escape budget. `sea` is the submarine fraction divided by its
-  value at the start of the era. `ventActivity` is that ratio at a biome with
-  a physical vent and 1 elsewhere. Other variables are `ageMa`, `temperature`
-  (global kelvin), `ice` (fraction), atmospheric `o2` and `co2`, and deep
-  `sulfate`. Concentrations use the game's internal units.
-* Additional `reactions` use a balanced reaction key from [chem.js](../js/chem.js).
-  The `perYear` expression is an inverse-year rate applied to the first
-  non-oxygen reactant. Here variables are compound IDs in the local pool.
-  Rates respond to trial concentrations during the solve. For example,
-  `{"reactions":{"mudOxidation":{"sites":["mud"],"reaction":"h2+o2>h2o","perYear":"0.01 * o2"}}}`
-  adds a local hydrogen oxidation pathway.
+* History uses `ageMa` in millions of years before present. The default
+  `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
+* Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
+  and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
+  fraction relative to the era start `sea`, and `ventActivity` (that ratio
+  at a vent and one elsewhere).
+* Exchange reads `renewal`, `gasVelocity`, `exposure`, `iceExposure` and
+  the gas ionization multiplier `dissolved`. Climate uses `temperature`,
+  `deep` (both K), `pressure` (CO₂), `ice`, their reference values
+  `temperature0`, `deep0`, `pressure0`, and reference ice-free share `free0`.
+* Kinetic expressions read compound IDs in local simulation units, `pH`,
+  `depth`, `sunlight`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,
+  `phosphateFraction` and `oxygenEquilibrium`. See the default expressions
+  for saturation constants, conversion factors and thresholds. Use
+  `yearsRate(years)` for an inverse lifetime, `ironRate` or `nitrogenRate`
+  for mol/year conversions, `clamp01` for fractions, and `shade` or
+  `oxidation` for the model's oxygen response curves.
 
-### Other tables
-
-| Section | Meaning |
-|---|---|
-| `weathering` | Each mole of stock consumed takes `oxygen` moles of atmospheric O₂. Positive `water` produces solvent. Products use `air.id` or `sea.id`. `molYear` is the modern rate and `order` the oxygen exponent. |
-| `minerals` | Signed terms consume negative and release positive amounts. `carbon.co2` uses the buffered carbon pool in the deep ocean. The four existing kinetic laws accept a multiplier `scale` and optional water `sites`. Stock credits count iron atoms removed. |
-| `sediment` | Settling, scavenging, retention and precipitation constants. Deep burial entries specify a named law or a positive lifetime in years. Rust credits ferric iron and buried organics credit carbon. |
-| `ocean` | Volume, area, mixed depth, initial water chemistry, upwelling, gas transfer and rain timescale. |
-| `carbon` | Volcanic CO₂ and the land and seafloor weathering coefficients. Initial reference weathering balances the specified volcanic flux. |
-| `waterChemistry` | Aqueous oxidation, photo-oxidation and vent synthesis. Yields are mol of first product per kg of fluid. |
-| `atmosphere` | Escape by compound, chemical lifetimes, oxidation and photolysis by reaction key, and lightning fixation. Photolysis booleans select ozone shielding. |
-
-The default numbers reproduce the [physical rate assumptions](../tools/physical-rates.md).
-For example, the sulfate budget combines 1.5 × 10¹² mol/year from evaporites
-and 8 × 10¹¹ from volcanic sulfur. Changing gypsum burial does not change that input.
-
-The solver, pool topology, chemistry catalogue, equilibrium functions, stock
-accounting conventions and specialized kinetic laws remain JavaScript. Adding
-a new compound or a new type of mineral kinetics requires code. Validation
-checks structure and references. Authors must still check the elemental and
-redox balance of custom transfers and the numerical stability of their rates.
+The [schema](geology.schema.json) describes a complete file. Run
+`GEOLOGY_MOD=your-name node js/geology.js` to check a merged model.
+The [process compiler](../js/processes.js) binds the formulas to the solver.
+New compounds, equilibrium functions, pools and rate types require code.
+Check custom transfers for elemental and redox balance and test numerical
+stability. The [physical rate notes](../tools/physical-rates.md) document
+the assumptions behind the defaults.

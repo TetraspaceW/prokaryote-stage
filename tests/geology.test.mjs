@@ -27,6 +27,7 @@ test('default forcings and source factors reproduce the original curves exactly'
   assert.equal(rock('spring').pace(IX.h2), spring / 2);
   assert.equal(rock('smoker').pace(IX.fe2), 0);
   const save = p.save();
+  assert.equal(save.geologyId, '5d6023f2');
   assert.throws(() => p.load({ ...save, geologyId:'different' }), /different geology/);
   delete save.geologyId;
   p.load(save);
@@ -42,14 +43,17 @@ test('expressions have arithmetic precedence and only expose declared inputs', (
 test('invalid mod references and conflicting sites fail before simulation', () => {
   for (const change of [
     {ocean:{mixedMetres:-1}}, {history:{land:'elapsed'}}, {unknown:0},
-    {stocks:{ferrous:null}}, {sources:{hydrogen:{sites:['@vents','smoker']}}},
-    {sources:{methane:{sites:['missing']}}}, {sources:{hydrogen:{stock:'missing'}}},
-    {minerals:{rust:{rate:'unknown'}}}, {weathering:{carbon:{products:{'sea.xyz':2}}}},
-    {reactions:{test:{sites:['mud'],reaction:'bad',perYear:'1'}}},
+    {stocks:{ferrous:null}}, {processes:{hydrogen:{sites:['@vents','smoker']}}},
+    {processes:{methane:{sites:['missing']}}}, {processes:{hydrogen:{stock:'missing'}}},
+    {processes:{rust:{rate:{type:'unknown'}}}}, {processes:{carbonWeathering:{terms:{'sea.xyz':2}}}},
+    {processes:{aqueousIron:{reaction:'bad'}}}, {processes:{hydrogenEscape:{to:'vacuum'}}},
+    {processes:{hydrogenEscape:{rate:{lifetimeYears:-1}}}}, {processes:{apatite:{rate:{perStep:'misspelled'}}}},
+    {processes:{gasExchange:{rate:{overrides:{o2:{equilibrium:'carbonate',perStep:'1'}}}}}},
+    {processes:{landWeathering:{rate:{molYear:'anything()'}}}}, {processes:{population:null}},
   ]) assert.throws(() => compile(patch(geology,change)), /geology/);
   assert.throws(() => patch(geology,JSON.parse('{"__proto__":1}')));
-  assert.equal(compile(patch(geology,{sources:{hydrogen:null}})).emissions.some(s => s.id === 'hydrogen'), false);
-  assert.ok(geology.sources.hydrogen);
+  assert.equal(compile(patch(geology,{processes:{hydrogen:null}})).definitions.some(s => s.id === 'hydrogen'), false);
+  assert.ok(geology.processes.hydrogen);
 });
 
 function runMod(cwd, mod, script) {
@@ -73,23 +77,30 @@ test('example mod supplies mantle hydrogen independently and still responds to v
     assert.equal(t.pace(IX.h2), start / 2);
     assert.equal(p.flows.find(t => t.id === "alkaline's rock").pace(IX.h2), 0);
     const saved = p.save();
+    assert.equal(saved.geologyId, 'e0c317f4');
     p.load(saved);
     delete saved.geologyId;
     assert.throws(() => p.load(saved), /different geology/);
   `);
 });
 
-test('a mod can add finite stocks, overlapping sources and local reactions', t => {
+function fixture(t,changes,script) {
   const dir = mkdtempSync(join(tmpdir(),'geology-test-'));
   t.after(() => rmSync(dir, {recursive:true,force:true}));
   for (const name of ['js','data']) cpSync(new URL('../' + name,import.meta.url), join(dir,name), {recursive:true});
   mkdirSync(join(dir,'mods'));
-  writeFileSync(join(dir,'mods/custom.json'), JSON.stringify({
+  writeFileSync(join(dir,'mods/custom.json'), JSON.stringify(changes));
+  runMod(dir,'custom',script);
+}
+
+test('a mod can add finite stocks, overlapping sources and local reactions', t => {
+  fixture(t,{
     stocks:{reserve:{modernMol:1e12,earlyMol:1e12}},
-    sources:{extra:{compound:'h2',stock:'reserve',from:'crust',sites:['@vents'],molYear:1e12}},
-    reactions:{local:{sites:['mud'],reaction:'h2+o2>h2o',perYear:'0.01 * o2'}},
-  }));
-  runMod(dir,'custom',`
+    processes:{
+      extra:{compound:'h2',stock:'reserve',from:'crust',to:'site',sites:['@vents'],rate:{type:'flux',molYear:1e12}},
+      local:{sites:['mud'],reaction:'h2+o2>h2o',basis:'h2',rate:{type:'firstOrder',perStep:'0.01 * o2'}},
+    },
+  },`
     const reaction = p.burns.find(r => r.key === 'h2+o2>h2o' && r.pool === p.water.mud);
     const q = reaction.pool.c;
     q[IX.o2] = q[IX.h2] = 0.1;
@@ -104,5 +115,54 @@ test('a mod can add finite stocks, overlapping sources and local reactions', t =
     p.accountCrust();
     assert.ok(p.crustMol.reserve >= 0 && p.crustMol.reserve < 1);
     assert.equal(p.save().crustMol.reserve,p.crustMol.reserve);
+  `);
+});
+
+test('a route, rather than a process ID, controls escape and reservoir accounting', t => {
+  fixture(t,{processes:{
+    hydrogenEscape: { to:'crust', stock:'ferrous', rate:{lifetimeYears:10} },
+    loss: { from:'air', to:'space', compound:'ch4', rate:{type:'firstOrder', lifetimeYears:50} },
+  }},`
+    assert.equal(p.escapes.length,1);
+    const [loss] = p.escapes;
+    assert.equal(loss.id,'loss');
+    assert.equal(loss.b,p.space);
+    p.air.c[IX.ch4] = 0.25;
+    assert.equal(loss.pace(IX.ch4),-5000);
+    const sink = p.deposits.find(d => d.transfer.id === 'hydrogen escaping').transfer;
+    assert.equal(sink.b,p.crust);
+    p.air.c[IX.h2] = 0.25;
+    assert.ok(Math.abs(sink.pace(IX.h2) + 25000) < 1e-10);
+    const before = p.crustMol.ferrous;
+    sink.run(1e-7);
+    p.accountCrust();
+    assert.ok(p.crustMol.ferrous > before);
+  `);
+});
+
+test('removing or replacing processes changes the solver, including buffered carbon', t => {
+  fixture(t,{processes:{
+    upwelling:null, rain:null, pyrite:null, carbonWeathering:null, photoIron:null,
+    volcanicCarbon:null, basaltWeathering:null, landWeathering:null,
+    extraCarbon:{from:'mantle',to:'air',compound:'co2',rate:{type:'climateFlux',molYear:'2 * referenceCarbon'}},
+    gypsum:{rate:{lifetimeYears:10}},
+    extraMineral:{from:'site',to:'crust',stock:'ferric',sites:['mud'],terms:{fe3:-1},basis:'fe3',
+      rate:{type:'extent',perStep:'fe3 * 0.001'}},
+  }},`
+    assert.equal(p.flows.some(t => /and the sea|rain|^pyrite$/.test(t.id)),false);
+    assert.equal(p.weathering.length,2);
+    assert.equal(p.burns.some(r => r.key === 'fe2+h2o>fe3+h2'),false);
+    assert.equal(p.carbonFlows.length,1);
+    assert.equal(p.carbonFlows[0].annual(),3e13);
+    const before = p.air.c[IX.co2];
+    p.carbon(0.1);
+    assert.ok(p.air.c[IX.co2] > before);
+    p.sea.c[IX.so4] = 0.01;
+    assert.ok(Math.abs(p.flows.find(t => t.id === 'the sea floor').pace(IX.so4) + 1000) < 1e-9);
+    const custom = p.flows.filter(t => t.id?.endsWith('extraMineral'));
+    assert.equal(custom.length,1);
+    assert.equal(custom[0].a,p.water.mud);
+    p.water.mud.c[IX.fe3] = 1;
+    assert.equal(custom[0].pace(IX.fe3),-0.001);
   `);
 });
