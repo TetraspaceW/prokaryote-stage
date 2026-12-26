@@ -176,3 +176,15 @@ test('density replacement counts as deaths without teaching selection that birth
   l.sel.learn([{ x, did }]);
   assert.ok(l.sel.judge()(x) > 0);
 });
+
+test('a persistent phage density below one per window survives the generation boundary', () => {
+  const { w, p, l } = setup();
+  const [rare, gone] = l.strains;
+  rare.pop = 1e-7;
+  gone.pop = 0;
+  w.ring = l.ring;
+  p.evolve();
+  assert.ok(l.strains.includes(rare));
+  assert.ok(!l.strains.includes(gone));
+  assert.equal(rare.pop, 1e-7);
+});

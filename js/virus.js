@@ -75,10 +75,11 @@ export function countViruses(w) {
     if (l.strains.length > was) sow(w, l.strains[l.strains.length - 1], SOWN * w.share[k], w.window());
   }
 }
-// Between generations, anywhere: kinds with less than one to a window full of their biome are gone, unless keep says otherwise,
-// and a new one drifts in, fitting whatever lives there
+// A density below one virion per window can still be a persistent
+// population across the biome. Preserve it until biological decay
+// removes it, or while individual virions survive in the window.
 export function drift(r, l, k, keep = () => false, w = null) {
-  l.strains = l.strains.filter(s => s.pop >= 1 || keep(s));
+  l.strains = l.strains.filter(s => s.pop > 0 || keep(s));
   if (l.list.length && r() < DRIFTERS) arrive(w, r, l, k);
 }
 
