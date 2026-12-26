@@ -85,6 +85,8 @@ export function makeWeb(seedStr, start) {
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;
+    // Variety contributes at most one. A tie cannot displace the earlier web.
+    if (s + 1 <= bestScore) continue;
     s += w.variety(10);
     if (s > bestScore) { best = w; bestScore = s; }
     if (s >= 7.99) break;

@@ -48,6 +48,8 @@ const shares = (a, b) => { let m = a.mask & b.mask, n = 0; while (m) { m &= m - 
 // How far a reaction could go in one biome, as webs judge it: by its light alone, since what a biome's water holds changes over a game
 // (planet.js); what a start can find there is checked once, when its web is chosen (usable, web.js)
 const runs = (r, b) => (r.E < 0 ? 1 : Math.max(lit(r, b.light), BOUGHT));
+// Tile climates only change the weights of the same biome light levels.
+const rates = REACTIONS.map(r => BIOMES.map(b => runs(r, b)));
 export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
@@ -78,11 +80,21 @@ export function makePart(type, o, rng) {
     let r = o.rx && RX[o.rx];
     if (!r) {
       const near = o.near || [];
-      r = rng.weighted(REACTIONS, q => {
+      // For waters() the weights are non-negative and sum to one. Downhill
+      // reactions always hit the cap, and uphill sums can stop at the cap.
+      const standard = o.water?.every(([b, a], k) => b === BIOMES[k] && a >= 0)
+        && 3 * o.water.reduce((s, [, a]) => s + a, 0) >= 1;
+      r = rng.weighted(REACTIONS, (q, i) => {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b), 0));
+        if (standard && q.E < 0) w *= 1.1;
+        else if (standard) {
+          const row = rates[i];
+          let sum = 0;
+          for (let k = 0; k < o.water.length && sum * 3 < 1; k++) sum += o.water[k][1] * row[k];
+          w *= 0.1 + Math.min(1, 3 * sum);
+        } else if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b), 0));
         return w;
       });
     }

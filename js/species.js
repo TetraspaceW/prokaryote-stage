@@ -44,7 +44,7 @@ const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-
 
 // Proposal weights only. The physiology and selection steps still decide what actually runs.
 const usable = (r, supply, ok) => {
-  for (const [i] of r.reL) ok = Math.min(ok, supply[i]);
+  for (let k = 0; k < r.reL.length; k++) ok = Math.min(ok, supply[r.reL[k][0]]);
   return ok;
 };
 
