@@ -4,6 +4,7 @@ import { Rng, TAU, clamp, lerp, smooth } from './util.js';
 import { CHEM } from './chem.js';
 import { wallOf, isBare, AGENTS, TYPES, rxOf } from './parts.js';
 import { shape, pack, rim, widthOf, radiusOf, driven, byLight, filamentOf } from './cell.js';
+import { pigmentOf, pigmentColor, tintOf, antennaColor, milkOf, SULFUR, CYTO } from './pigment.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
 const memo = new Map();
@@ -38,7 +39,7 @@ export function drawRimPart(c, p, wall = 0.1, live = false) {
     for (let i = 0; i < 1 + s * 0.6; i++) L.push([-0.15 - r() * 0.05 * s, r.range(-w, w) * 0.6, w * r.range(0.28, 0.44)]);
     clump(c, L, col);
     if (!driven(p)) {} // downhill where it likes to work: nothing to pay
-    else if (byLight(p)) { const g = '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); }
+    else if (byLight(p)) { const g = pigmentColor(pigmentOf(p)) || '#7fd957'; clump(c, [[0.09, -w * 0.62, w * 0.24], [0.115, 0, w * 0.27], [0.09, w * 0.62, w * 0.24]], g, 0.012); } // the antenna, in its pigment's colour
     else clump(c, [[0.1, -w * 0.36, w * 0.26], [0.1, w * 0.36, w * 0.26]], '#ffc24d', 0.012); // paid with ATP
     c.fillStyle = shade(col, -0.6); c.beginPath(); c.ellipse(-0.02, 0, 0.055, 0.018 + 0.006 * s, 0, 0, TAU); c.fill(); // the channel
   } else if (p.type === 'movement') {
@@ -82,14 +83,22 @@ export function filament(c, p, ux, uy, scale = 1, x0 = 0, y0 = 0, phase = 0, bx 
   for (const [cl, w] of [[shade(col, -0.75), arc ? 0.07 : 0.095], [arc ? shade(col, 0.25) : col, arc ? 0.032 : 0.05]]) { c.strokeStyle = cl; c.lineWidth = w; c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.stroke(); }
 }
 
-export function drawInner(c, p) {
-  const r = radiusOf(p), g = Rng(p.seed), col = partColor(p);
+// tone: the colour of the cell's antennae, which hold the pigment of the reaction centres they serve (pigment.js)
+export function drawInner(c, p, tone) {
+  const r = radiusOf(p), g = Rng(p.seed), col = (p.type === 'antenna' && tone) || partColor(p);
   if (p.type === 'micro') {
     const pt = (k, q) => [Math.cos(k * TAU / 6 + 0.26) * q, Math.sin(k * TAU / 6 + 0.26) * q], hexa = q => { c.beginPath(); for (let k = 0; k < 6; k++) c.lineTo(...pt(k, q)); c.closePath(); };
     c.lineJoin = 'round'; hexa(r); c.fillStyle = shade(col, -0.35); c.fill(); c.strokeStyle = shade(col, -0.75); c.lineWidth = 0.06; c.stroke(); c.strokeStyle = shade(col, 0.15); c.lineWidth = 0.028; c.stroke();
     c.fillStyle = shade(col, 0.1); c.beginPath(); for (let k = 0; k < 26 * r * 5; k++) { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.74; dot(c, Math.cos(a) * d, Math.sin(a) * d, 0.021); } c.fill();
     c.strokeStyle = shade(col, 0.45); c.globalAlpha = 0.5; c.lineWidth = 0.012; for (let k = 0; k < 6; k += 2) line(c, 0, 0, ...pt(k, r * 0.94)); c.globalAlpha = 1;
   } else if (p.type === 'plasmid') ring(c, 0, 0, r * 0.82, 5, r * 0.2, col, 0.05);
+  else if (p.type === 'antenna') { // rods of pigment discs fanning out from a core on a patch of membrane, like a phycobilisome
+    const y0 = r * 0.42, d = r * 0.14, n = 3 + Math.round(p.size), tilt = (g() - 0.5) * 0.3; // drawn within its radius, which keeps bodies apart
+    c.lineCap = 'round'; for (const [cl, w] of [[shade(col, -0.75), 0.075], [shade(col, -0.3), 0.04]]) { c.strokeStyle = cl; c.lineWidth = w; line(c, -r * 0.75, y0 + d, r * 0.75, y0 + d); }
+    const disc = (x, y, k) => { c.fillStyle = shade(col, -0.75); c.beginPath(); dot(c, x, y, d * 1.12); c.fill(); c.fillStyle = shade(col, k); c.beginPath(); dot(c, x, y, d * 0.8); c.fill(); };
+    for (let j = 0; j < 3; j++) disc((j - 1) * d * 1.7, y0 - d * 0.2, -0.25);
+    for (let k = 0; k < n; k++) { const a = Math.PI * (1.1 + 0.8 * k / (n - 1)) + tilt, ca = Math.cos(a), sa = Math.sin(a); for (let j = 1; j <= 3; j++) disc(ca * (d * 1.2 + j * d * 1.6), y0 - d * 0.2 + sa * (d * 1.2 + j * d * 1.6), -0.15 + j * 0.15); }
+  }
   else if (p.type === 'virus') { c.save(); c.translate(r * 0.45, 0); drawVirion(c, p, r * 0.42); c.restore(); }
 }
 // A virus, side on: a protein shell round its genome, and the tail that fits it to a cell, pointing along -x. Drawn, legs to
@@ -118,7 +127,7 @@ export function drawBody(c, g, hue, grow = 0, o = {}) {
   const k = pack(g, sh, extra), ww = wallW(g.wall.nm), W = wallOf(g.wall), seed = 77 + Math.round(hue), done = { sh, k, ww };
   const px = o.px || 0.03, key = '#23454d'; // um per pixel decides how much detail is worth drawing
   if ((!o.only || o.only === 'wall') && !isBare(g.wall)) drawWall(c, g, sh, ww, W, Rng(seed + 500), px < 0.02);
-  if (!o.only || o.only === 'inside') drawInside(c, hue, sh, k, Rng(seed), px < 0.02, key);
+  if (!o.only || o.only === 'inside') drawInside(c, sh, k, Rng(seed), px < 0.02, key, tintOf(g, area(sh)), antennaColor(g), milkOf(g, area(sh)));
   if (o.only && o.only !== 'rim') return done;
   for (const a of k.rim) { const q = rim(sh, a.s); c.save(); c.translate(q.x, q.y); c.rotate(q.a); if (a.it.copy) c.globalAlpha = 0.9; drawRimPart(c, a.it.p, ww, true); c.restore(); }
   if (grow > 0.8) { // the septum closes in from both sides
@@ -144,12 +153,14 @@ function drawWall(c, g, sh, ww, W, rng, fine) {
     c.stroke();
   }
 }
-function drawInside(c, hue, sh, k, rng, fine, key) {
-  const cyt = hsl(hue, 46, 80);
-  capsule(c, sh, 0); c.fillStyle = cyt; c.fill();
+// The body seen side on, um2: what light crosses to reach the pigments
+const area = sh => Math.PI * sh.r ** 2 + 2 * sh.r * sh.l;
+// Cytoplasm is near colourless: pigment (tintOf) is all that colours a cell
+function drawInside(c, sh, k, rng, fine, key, tint, tone, milk) {
+  capsule(c, sh, 0); c.fillStyle = CYTO; c.fill();
   c.save(); capsule(c, sh, -0.03); c.clip();
   const lobes = k.lobes;
-  c.fillStyle = hsl(hue, 52, 88); c.beginPath(); for (const b of lobes) dot(c, b.x, b.y, b.r * 1.06); c.fill();
+  c.fillStyle = shade(CYTO, 0.45); c.beginPath(); for (const b of lobes) dot(c, b.x, b.y, b.r * 1.06); c.fill();
   // crowding: ribosomes and small proteins
   const area = Math.PI * sh.r ** 2 + 2 * sh.r * sh.l, N = Math.round(area * (fine ? 82 : 46)), rib = [], prot = [];
   for (let i = 0; i < N; i++) {
@@ -159,11 +170,15 @@ function drawInside(c, hue, sh, k, rng, fine, key) {
     (rng() < 0.42 ? rib : prot).push([x, y, rng.range(0.026, 0.045)]);
   }
   const small = (L, col) => { if (fine) return clump(c, L, col, 0.009); c.fillStyle = shade(col, -0.5); c.beginPath(); for (const q of L) dot(c, q[0], q[1], q[2] + 0.012); c.fill(); c.fillStyle = col; c.beginPath(); for (const q of L) dot(c, q[0], q[1], q[2]); c.fill(); };
-  small(prot, hsl(hue + 12, 46, 62)); small(rib.flatMap(q => [q, [q[0] + q[2] * 1.1, q[1] + q[2] * 0.7, q[2] * 0.72]]), hsl(hue + 52, 36, 54));
+  small(prot, shade(CYTO, -0.22)); small(rib.flatMap(q => [q, [q[0] + q[2] * 1.1, q[1] + q[2] * 0.7, q[2] * 0.72]]), shade(CYTO, -0.34));
   // DNA
   lobes.forEach((b, i) => { ring(c, b.x, b.y, b.r * 0.52, 7, b.r * 0.4, '#ffd84a', 0.036, i * 1.7); ring(c, b.x, b.y, b.r * 0.46, 5, b.r * 0.32, '#ffc02e', 0.03, i + 1); });
   c.restore();
-  for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p); c.restore(); }
+  for (const b of k.bodies) { c.save(); c.translate(b.x, b.y); if (b.it.copy) c.globalAlpha = 0.85; drawInner(c, b.it.p, tone); c.restore(); }
+  // pigment: everything inside the membrane seen through it, multiplied as a filter (pigment.js)
+  if (tint) { c.save(); capsule(c, sh, 0); c.clip(); c.globalCompositeOperation = 'multiply'; c.fillStyle = tint; c.fillRect(-sh.l / 2 - sh.r - 1, -sh.r - 1, sh.l + 2 * sh.r + 2, 2 * sh.r + 2); c.restore(); }
+  // sulfur: clouded white, over the pigment, since globules scatter what the pigment would colour
+  if (milk) { c.save(); capsule(c, sh, 0); c.clip(); c.globalAlpha = milk; c.fillStyle = SULFUR; c.fillRect(-sh.l / 2 - sh.r - 1, -sh.r - 1, sh.l + 2 * sh.r + 2, 2 * sh.r + 2); c.restore(); }
   // membrane: two leaflets of lipid
   const lip = '#f3e3b0';
   capsule(c, sh, 0); c.strokeStyle = key; c.lineWidth = 0.115; c.stroke(); c.strokeStyle = shade(lip, -0.28); c.lineWidth = 0.085; c.stroke();
@@ -172,6 +187,17 @@ function drawInside(c, hue, sh, k, rng, fine, key) {
   } else { c.strokeStyle = lip; c.lineWidth = 0.022; capsule(c, sh, 0.03); c.stroke(); capsule(c, sh, -0.03); c.stroke(); }
 }
 
+// Software WebGL can make the browser emulate GPU drawing for the scene,
+// then copy each sprite across backends. Request CPU backing for both
+// together in that case. Leave accelerated canvases at their defaults.
+let canvasOptions;
+export function configureSprites(gl) {
+  const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  const software = ext && /SwiftShader|llvmpipe|softpipe|Software Rasterizer/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+  canvasOptions = software ? { willReadFrequently: true } : undefined;
+}
+export const spriteContext = cv => cv.getContext('2d', canvasOptions);
+
 // ---- sprites: rigid bodies are cached per genome, growth stage and zoom
 const cache = new Map(), MAX_PX = 16e6; let stamp = 0, held = 0, built = 0, most = 1, owing = false;
 export const newFrame = (n = 1) => { stamp++; built = 0; most = n; owing = false; }; // n: how many sprites it may make
@@ -179,10 +205,10 @@ export const forgetSprites = () => { cache.clear(); held = 0; }; // species ids 
 export const unfinished = () => owing; // did this frame make do without a sprite?
 const canvasFor = (sh, ww, res, old) => {
   const pad = 1.15 + ww, w = 2 * Math.ceil((sh.l / 2 + sh.r + pad) * res), h = 2 * Math.ceil((sh.r + pad) * res), cv = old || document.createElement('canvas');
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); }
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else { const c = spriteContext(cv); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); }
   return cv;
 };
-const centred = (cv, res) => { const c = cv.getContext('2d'); c.setTransform(res, 0, 0, res, cv.width / 2, cv.height / 2); return c; };
+const centred = (cv, res) => { const c = spriteContext(cv); c.setTransform(res, 0, 0, res, cv.width / 2, cv.height / 2); return c; };
 const sprite = (cv, res, ph, d) => { const ends = (type, off) => d.k.rim.filter(a => a.it.p.type === type).map(a => ({ p: a.it.p, q: rim(d.sh, a.s, off + d.ww) })); return { cv, res, ph, sh: d.sh, ww: d.ww, tails: ends('movement', 0.12), spots: d.k.rim.filter(a => a.it.p.type === 'enzyme').map(a => ({ i: a.i, w: widthOf(a.it.p), q: rim(d.sh, a.s) })), used: stamp }; };
 
 // ppu is the zoom to draw for. Few new sprites are made each frame, being the dearest thing there is to draw; past
@@ -207,13 +233,13 @@ export function bodySprite(sp, stage, ppu, must = true) {
 const bench = { wall: {}, inside: {} };
 export function draftSprite(sp, ppu) {
   if (bench.s && bench.s.ph === sp.ph && bench.s.res === ppu) return bench.s;
-  const g = sp.g, sh = shape(g), ww = wallW(g.wall.nm), px = 1 / ppu, cv = bench.cv = canvasFor(sh, ww, ppu, bench.cv), c = cv.getContext('2d'), base = [ppu, sp.hue, sh.r, sh.l];
+  const g = sp.g, sh = shape(g), ww = wallW(g.wall.nm), px = 1 / ppu, cv = bench.cv = canvasFor(sh, ww, ppu, bench.cv), c = spriteContext(cv), base = [ppu, sp.hue, sh.r, sh.l];
   const layer = (only, w, sig) => {
     const L = bench[only]; if (L.sig !== sig) { L.cv = canvasFor(sh, w, ppu, L.cv); drawBody(centred(L.cv, ppu), g, sp.hue, 0, { px, only }); L.sig = sig; }
     c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
   };
   layer('wall', ww, [...base, g.wall.type, g.wall.nm].join());
-  layer('inside', 0, [...base, sh.shown, ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
+  layer('inside', 0, [...base, sh.shown, tintOf(g, area(sh)), antennaColor(g), milkOf(g, area(sh)), ...g.items.filter(i => TYPES[i.p.type].cat === 'internal').map(i => i.p.seed + ':' + i.x + ':' + i.y)].join());
   return bench.s = sprite(cv, ppu, sp.ph, drawBody(centred(cv, ppu), g, sp.hue, 0, { px, only: 'rim' }));
 }
 

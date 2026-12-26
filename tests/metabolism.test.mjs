@@ -1,0 +1,496 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CellBudget, ReactionSum, exchange, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
+import { System } from '../js/bulk.js';
+import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
+import { AIR, TURNOVER, OCEAN_MOLES } from '../js/planet.js';
+import { NA, MIX } from '../js/climate.js';
+import { World } from '../js/world.js';
+
+function planet() {
+  const p = new World('hadean-16', 'shallows').planet;
+  p.begin('hadean');
+  return p;
+}
+
+function close(a, b, tol = 1e-11) {
+  assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), a + ' vs ' + b);
+}
+
+test('a reaction exchange preserves all elements including water and new biomass', () => {
+  const body = Float64Array.from({ length: NF }, (_, i) => (i + 1) / 100);
+  for (const rx of Object.values(RX)) {
+    const sum = new ReactionSum();
+    sum.run(rx, 2);
+    const q = sum.exchange(5, 0.2, body, 0);
+    const atoms = {};
+    for (const [i, { a }] of CHEM.entries()) {
+      const amount = i === IX.h2o ? q.water : q[i] + q.rate * q.body[i];
+      for (const [element, n] of Object.entries(a)) atoms[element] = (atoms[element] || 0) + n * amount;
+    }
+    for (const v of Object.values(atoms)) close(v, 0);
+  }
+  const sum = new ReactionSum();
+  assert.throws(() => sum.run({ key: 'h2o>h2+o2', re: [], pr: [[IX.o2, 1]] }, 1));
+  assert.throws(() => sum.run(RX['h2o>h2+o2'], -1));
+});
+
+test('acetate availability limits methanogenesis independently of water splitting', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const sum = new ReactionSum();
+  sum.run(RX['h2o>h2+o2'], 1);
+  sum.run(RX['ace>ch4+co2'], 1e-9);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  c[IX.ace] = 1e-9;
+  const s = { pop: 1, mass: new Float64Array(NF), dying: 0, ex: { live: true, q, c: c.slice() } };
+  p.living = () => [s];
+  for (const ratio of [1, 303, 0.5, 0]) {
+    c[IX.ace] = ratio * 1e-9;
+    const flux = new Float64Array(NF);
+    life.flow((_, i, v) => { flux[i] += v * HOLDS[i] * p.squaresPerFlux; });
+    close(flux[IX.o2], 1);
+    close(flux[IX.h2], 2);
+    close(flux[IX.ch4] / 1e-9, Math.min(1, ratio));
+    life.record(null, 1);
+    close(life.water * p.squaresPerFlux, -2);
+  }
+});
+
+test('a nitrate shortage leaves photosynthesis and surplus sulfide production intact', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const sum = new ReactionSum();
+  sum.run(RX['co2+h2o>glc+o2'], 1);
+  sum.run(RX['so4>h2s+o2'], 7);
+  sum.run(RX['h2s+no3>h2o+n2+so4'], 1);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  c.fill(1);
+  p.living = () => [{ pop: 1, mass: q.body, dying: 0, ex: { live: true, q, c: new Float64Array(NF).fill(1) } }];
+  // Five of seven sulfides feed the nitrate reaction inside the cell.
+  c[IX.h2s] = 0;
+  for (const nitrate of [1, 0.5, 0]) {
+    c[IX.no3] = nitrate;
+    const [, , net, water] = [...life.going()][0];
+    close(net[IX.glc], 1);
+    close(net[IX.co2], -6);
+    close(net[IX.h2s], 2);
+    close(net[IX.so4], -2);
+    close(net[IX.no3], -8 * nitrate);
+    close(net[IX.n2], 4 * nitrate);
+    close(net[IX.o2], 10 + 10 * nitrate);
+    close(water, -6 + 4 * nitrate);
+  }
+});
+
+test('scarce ATP supply constrains only the ATP-paid fraction of water splitting', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c, sum = new ReactionSum();
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  sum.run(RX['h2o>h2+o2'], 1, -2);
+  sum.run(RX['h2o>h2+o2'], 3);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  c[IX.ace] = 1;
+  const s = { pop: 1, mass: q.body, dying: 0, ex: { live: true, q, c: c.slice() } };
+  p.living = () => [s];
+  c[IX.ace] = 0.25;
+  const [, , net, water] = [...life.going()][0];
+  close(net[IX.o2], 3.25);
+  close(net[IX.ch4], 0.25);
+  close(water, -6.5);
+});
+
+test('a missing body constituent stops births but allows excess product to escape', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c, sum = new ReactionSum();
+  sum.run(RX['co2+h2o>glc+o2'], 2);
+  const body = new Float64Array(NF);
+  body[IX.glc] = body[IX.fe2] = 1;
+  const q = sum.exchange(1, 1, body, 0);
+  c.fill(1);
+  const s = { pop: 1, mass: body.slice(), dying: 0, ex: { live: true, q, c: c.slice() } };
+  p.living = () => [s];
+  c[IX.fe2] = 0;
+  const [, , net, water] = [...life.going()][0];
+  // Both units of carbon fixation can run independently of copying.
+  close(net[IX.glc], 2);
+  close(net[IX.co2], -12);
+  close(water, -12);
+  life.record(null, 0.5);
+  life.commit();
+  close(s.pop, 1);
+  close(s.mass[IX.glc], 1);
+  close(s.mass[IX.fe2], 1);
+});
+
+test('accepted substeps move the same material into water and biomass', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const body = new Float64Array(NF);
+  body[IX.fe2] = 3;
+  const q = new ReactionSum().exchange(1, 0.2, body, 0);
+  c[IX.fe2] = 1;
+  const s = { pop: 2, mass: body.map(v => v * 2), dying: 0.1, ex: { live: true, q, c: c.slice() } };
+  p.living = () => [s];
+  let dissolved = 0;
+  const accept = (seconds, more) => {
+    const h = seconds / TURNOVER;
+    life.flow((_, i, v) => { if (i === IX.fe2) dissolved += h * v * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, h);
+    life.record(null, h, more);
+  };
+  life.flow(() => {}); // unaccepted Newton trial
+  accept(0.1, false);
+  c[IX.fe2] = 0.25;
+  accept(0.4, true);
+  assert.equal(s.pop, 2);
+  life.commit();
+  close(s.mass[IX.fe2] + dissolved, 6);
+  close(s.pop, 2 * Math.exp(0.1 * 0.1 - 0.05 * 0.4));
+  close(s.mass[IX.fe2], 3 * s.pop);
+});
+
+test('water splitting debits solvent and recombination returns it', () => {
+  const p = planet(), life = p.lives.open;
+  const sum = new ReactionSum();
+  sum.run(RX['h2o>h2+o2'], 1);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  const pop = p.squaresPerFlux * AIR * HOLDS[IX.o2] / p.cover.open;
+  p.living = () => [{ pop, dying: 0, mass: new Float64Array(NF), ex: { live: true, q } }];
+  life.record(null, 0.5, false);
+  life.record(null, 0.5, true);
+  p.accountWater();
+  close(OCEAN_MOLES - p.waterMol, 2 * NA * MIX(IX.o2));
+  const saved = p.save();
+  const restored = planet();
+  restored.load(saved);
+  assert.equal(restored.waterMol, p.waterMol);
+  const burn = restored.burns.find(r => r.pool === restored.air && r.key === 'h2+o2>h2o');
+  burn.ran = HOLDS[IX.o2];
+  restored.accountWater();
+  close(restored.waterMol, OCEAN_MOLES);
+});
+
+test('a measured exchange cannot be changed independently of its body or water', () => {
+  const body = new Float64Array(NF);
+  body[IX.glc] = 1;
+  const sum = new ReactionSum();
+  sum.run(RX['h2o>h2+o2'], 1);
+  const q = sum.exchange(1, 0.25, body, 0);
+  body[IX.glc] = 0;
+  assert.equal(q.body[IX.glc], 1);
+  assert.equal(q[IX.glc], -0.25);
+  assert.throws(() => { q[IX.o2] *= 303; }, TypeError);
+  assert.throws(() => { q.body[IX.glc] = 0; }, TypeError);
+  assert.throws(() => { q.water = 0; }, TypeError);
+  assert.throws(() => { q.paths[0].flux[0][1] = 0; }, TypeError);
+  assert.throws(() => { q.paths[0].water = 0; }, TypeError);
+});
+
+test('skipping unused and saturated inputs preserves the entire biological Jacobian', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const body = new Float64Array(NF);
+  body[IX.ace] = body[IX.glc] = 1;
+  const sum = new ReactionSum();
+  // Keep a full unit of glucose available even at one-third CO₂ activity.
+  sum.run(RX['co2+h2o>glc+o2'], 3);
+  const q = sum.exchange(1, 1, body, 0);
+  c.fill(1);
+  const species = [1, 2].map(pop => ({ pop, mass: body, dying: 0, ex: { q, c: c.slice() } }));
+  p.living = () => species;
+  species[1].ex.c[IX.ace] = 2;
+  species[1].ex.c[IX.co2] = 3;
+  const system = new System([], [life.pool], [life]);
+  for (let i = 0; i < NF; i++) system.H[i] = life.pool.holds(i);
+  for (const acetate of [0, 1, 2 - 1e-8, 2]) {
+    c[IX.ace] = acetate;
+    system.residual(1);
+    assert.equal(life.unchanged(IX.ace), acetate === 2);
+    assert.equal(life.unchanged(IX.glc), true); // plentiful in clumps
+    assert.equal(life.unchanged(IX.co2), false); // separate pathway
+    assert.equal(life.unchanged(IX.ch4), true); // unused
+    system.jacobian(1);
+    const fast = system.J.slice();
+    // Force full evaluation of every species as well as every compound.
+    const flow = life.flow.bind(life);
+    life.unchanged = () => false;
+    life.flow = add => flow(add);
+    system.jacobian(1);
+    delete life.flow;
+    delete life.unchanged;
+    system.residual(1);
+    assert.deepEqual(fast, system.J);
+    assert.equal(life.unchanged(IX.ace), acetate === 2);
+  }
+});
+
+test('one plentiful input cannot compensate for another shortage', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const body = new Float64Array(NF);
+  body[IX.ace] = body[IX.co2] = 1;
+  const q = new ReactionSum().exchange(1, 1, body, 0);
+  c[IX.ace] = c[IX.co2] = 0.1;
+  const s = { pop: 1, mass: body, ex: { live: true, q, c: c.slice() } };
+  p.living = () => [s];
+  c[IX.co2] /= 2;
+  const x = [...life.going()][0][1];
+  close(x, 0.5); // half the required carbon dioxide buys half a copy
+  c[IX.ace] *= 303;
+  close([...life.going()][0][1], x);
+});
+
+test('intracellular glucose feeds fermentation even in glucose-free water', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const sum = new ReactionSum();
+  sum.run(RX['glc>ch4+co2'], 1);
+  sum.run(RX['co2+h2o>glc+o2'], 2);
+  sum.run(RX['h2o>h2+o2'], 3);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  c.fill(1);
+  const s = { pop: 1, mass: q.body, dying: 0, ex: { live: true, q, c: c.slice() } };
+  p.living = () => [s];
+  c[IX.glc] = 0;
+  const [, , net, water] = [...life.going()][0];
+  close(net[IX.co2], -9);
+  close(net[IX.glc], 1);
+  close(net[IX.ch4], 3);
+  close(net[IX.o2], 15);
+  close(net[IX.h2], 6);
+  close(water, -18);
+  c[IX.co2] = 0;
+  const [, , starved, solvent] = [...life.going()][0];
+  close(starved[IX.glc], 0);
+  close(starved[IX.ch4], 0);
+  close(starved[IX.o2], 3);
+  close(starved[IX.h2], 6);
+  close(solvent, -6);
+});
+
+// One population without viruses. Exercise the same mortality, dissolved
+// flux and accepted growth accounting as a populated biome.
+function population(q, c = new Float64Array(NF).fill(1)) {
+  const p = planet(), life = p.lives.open;
+  life.pool.c.set(c);
+  const s = { pop: 1, mass: Float64Array.from(q.body), ex: { q, c, at: {} } };
+  p.world.life = new Map([['open', { list: [s], strains: [] }]]);
+  p.deaths(0.5);
+  return { p, life, s };
+}
+
+test('a light-powered water splitter survives measurement but starves in bulk', () => {
+  const enzyme = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15,
+    rx: 'h2o>h2+o2', rate: 2, source: 'light', cx: 2.92 };
+  const g = { items: [{ p: enzyme, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
+  const c = new Float64Array(NF).fill(0.1);
+  const q = exchange(g, { c, T: 25, pH: 8, light: 1, food: 1 });
+  assert.equal(q.died, 0);
+  assert.equal(q.rate, 0);
+  assert.ok(q[IX.h2] > 0 && q.upkeep > 0);
+  const { p, life, s } = population(q, c);
+  // Repeated population steps must not restore the assay's initial reserve.
+  const steps = 2; // extinction within the first step, no activity in the next
+  for (let n = 0; n < steps; n++) {
+    p.deaths(0.5);
+    life.record(null, 0.5);
+    life.commit();
+  }
+  assert.equal(s.pop, 0);
+  assert.equal(life.water, 0);
+});
+
+test('starvation follows limited ATP production on accepted substeps, independently of other activity', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.fe2] = 3;
+  sum.run(RX['h2o>h2+o2'], 100);
+  sum.run(RX['ace>ch4+co2'], 1, 4);
+  const q = sum.exchange(1, 0, body, 2, 0, 10);
+  const { p, s, life } = population(q);
+  let released = 0;
+  life.pool.c[IX.ace] = 0;
+  life.flow(() => {}); // rejected trial
+  for (const [acetate, more] of [[0.5, false], [0.25, true]]) {
+    life.pool.c[IX.ace] = acetate;
+    life.flow((_, i, v) => { if (i === IX.fe2) released += v * 0.25 * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, 0.25);
+    life.record(null, 0.25, more);
+  }
+  close(s.pop, 1);
+  life.commit();
+  // The first substep just covers upkeep. The second lacks 1 ATP/s.
+  close(s.pop, 0);
+  close(s.mass[IX.fe2], 3 * s.pop);
+  close(s.mass[IX.fe2] + released, 3);
+});
+
+test('enzyme and copying costs are charged once before calculating the ATP deficit', () => {
+  const body = new Float64Array(NF);
+  body[IX.fe2] = 1;
+  for (const [income, expected] of [[6, 0.2], [5, 0.1], [4, 0], [3, -0.1]]) {
+    const sum = new ReactionSum();
+    sum.run(RX['ace>ch4+co2'], 1, income);
+    sum.run(RX['h2o>h2+o2'], 1, -2);
+    // 2 ATP/s to run the enzyme, 2 for maintenance and 2 for growth.
+    const q = sum.exchange(1, 0.2, body, 2, 0, 10);
+    const { life, s } = population(q);
+    life.record(null, 0.5 / TURNOVER);
+    life.commit();
+    close(s.pop, Math.exp(0.5 * expected));
+    close(s.mass[IX.fe2], s.pop);
+  }
+});
+
+test('observed death and ATP starvation both respect the population step limit', () => {
+  for (const died of [0, 0.1]) {
+    const q = new ReactionSum().exchange(1, 0, new Float64Array(NF), died ? 0 : 30, died, 10);
+    const { life, s } = population(q);
+    life.record(null, 0.25);
+    life.record(null, 0.25, true);
+    life.commit();
+    close(s.pop, 0);
+  }
+});
+
+test('biome flux totals include every species and reset between trials', () => {
+  const p = planet(), life = p.lives.open, sum = new ReactionSum();
+  sum.run(RX['h2o>h2+o2'], 1);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  const species = [2, 3].map(pop => ({ pop, mass: q.body, dying: 0, ex: { q, c: life.pool.c } }));
+  p.living = () => species;
+  for (const expected of [5, 2, 0]) {
+    const amounts = [];
+    life.flow((_, i, v) => { if (i === IX.o2) amounts.push(v); });
+    assert.equal(amounts.length, expected ? 1 : 0);
+    close((amounts[0] ?? 0) * HOLDS[IX.o2] * p.squaresPerFlux, expected);
+    species.pop();
+  }
+});
+
+test('trace input limitation uses the measured concentration and still requires material', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const body = new Float64Array(NF);
+  body[IX.ace] = 1;
+  const q = new ReactionSum().exchange(1, 1, body, 0);
+  const was = c.slice();
+  p.living = () => [{ pop: 1, mass: body, ex: { q, c: was } }];
+  const activity = concentration => {
+    c[IX.ace] = concentration;
+    return [...life.going()][0][1];
+  };
+  was[IX.ace] = 2e-24;
+  close(activity(1e-24), 0.5);
+  close(activity(2e-24), 1);
+  close(activity(3e-24), 1);
+  close(activity(0), 0);
+  was[IX.ace] = 0;
+  close(activity(0), 0);
+});
+
+test('a real assay cannot repeatedly withdraw more glucose than transport supplies', () => {
+  const p = planet(), w = p.world, life = p.lives.open;
+  const s = w.settlers('open', p.near.open).list[0];
+  p.freshen(s);
+  p.living = () => [s];
+  const { ph, q } = s.ex, at = w.expect(s.home.x, s.home.y);
+  const i = IX.glc, draw = drawRate(ph, i, cruise(ph, at), at.food);
+  assert.ok(q[i] < 0 && draw > 0);
+  // Keep all other inputs ample. Even when water matches the assay,
+  // demand cannot be met by drawing indefinitely on initial stores.
+  life.pool.c.fill(100);
+  for (const concentration of [1e-24, 2e-24, 0]) {
+    s.ex.c[i] = concentration;
+    life.pool.c[i] = concentration * life.pool.depth / life.pool.holds(i);
+    const [, , net] = [...life.going()][0];
+    if (concentration) close(-net[i] / (draw * concentration), 1);
+    else assert.equal(net[i], 0);
+  }
+});
+
+test('a fermenter can earn ATP without constructing a genome or reporting a birth', () => {
+  const p = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15, rx: 'glc>ch4+co2', rate: 2, cx: 2.92 };
+  const g = { items: [{ p, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
+  const c = new Float64Array(NF).fill(1), at = { c, T: 25, pH: 8, light: 1, food: 1 };
+  const fed = exchange(g, at);
+  close(fed.rate, 1 / MIN_COPY_SECONDS);
+  c[IX.nuc] = 0;
+  const blocked = exchange(g, at);
+  assert.ok(blocked[IX.ch4] > 0);
+  assert.equal(blocked.rate, 0);
+  assert.deepEqual(blocked.body, fed.body);
+  for (const i of [IX.o2, IX.co2, IX.ch4, IX.n2o]) assert.equal(fed.body[i], 0);
+  c[IX.nuc] = 1;
+  c[IX.glc] = 0;
+  const empty = exchange(g, at);
+  assert.equal(empty.rate, 0);
+  assert.equal(empty[IX.ch4], 0);
+});
+
+test('consumption and growth share one transport budget, with internally made product credited once', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.glc] = 2;
+  body[IX.nuc] = 1;
+  sum.run(RX['glc>ch4+co2'], 1, 10);
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  draw[IX.glc] = 1.5;
+  const q = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  // Allocate x glucose to ATP and 2r to daughter material.
+  // 10x = 1 + 2r and x + 2r = 1.5 at maximum growth.
+  close(q.rate, 14 / 22);
+  close(q[IX.glc], -1.5);
+  close(q[IX.nuc], -14 / 22);
+  const budget = new CellBudget(q);
+  for (const n of [0, 1e-24, 0.1, 1, 10]) {
+    const available = c.slice();
+    available[IX.nuc] = n;
+    budget.evaluate(c, available);
+    close(budget.rate, Math.min(n, 14 / 22));
+    assert.ok(budget.atp >= q.upkeep + budget.rate * q.copyATP);
+    for (let i = 0; i < NF; i++) {
+      close(budget.net[i] + budget.rate * body[i], budget.chemistry[i]);
+      assert.ok(-budget.net[i] <= draw[i] * available[i]);
+    }
+  }
+  sum.run(RX['co2+h2o>glc+o2'], 2);
+  c[IX.glc] = 0;
+  draw[IX.co2] = 9;
+  const autotroph = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  close(autotroph.rate, 0.5);
+  close(autotroph[IX.glc], 0);
+});
+
+test('maintenance deficits cannot be booked as birth and death pairs or buried copies', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  sum.run(RX['ace>ch4+co2'], 1, 1);
+  body[IX.aa] = 1;
+  const q = sum.exchange(1, 1, body, 2, 0, 10);
+  assert.equal(q.rate, 0);
+  const { p, life, s } = population(q);
+  const l = { did: new Map() };
+  const burial = [];
+  p.buryBody = (_, mass, n) => burial.push(mass[IX.aa] * n);
+  life.record(null, 0.5);
+  life.commit(l);
+  assert.equal(l.did.get(s).up, 0);
+  close(l.did.get(s).dead, 1);
+  close(l.did.get(s).t, 10 / 60);
+  close(burial.reduce((a, b) => a + b, 0), 1);
+  close(s.mass[IX.aa], 0);
+});
+
+test('ATP left in a startup store cannot sustain an unpowered reaction', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  sum.run(RX['h2o>h2+o2'], 1, -1);
+  const q = sum.exchange(1, 0, body, 0);
+  assert.equal(q.water, 0);
+  assert.equal(q[IX.o2], 0);
+  assert.throws(() => sum.exchange(1, 1, body, 0));
+  body[IX.glc] = -1;
+  assert.throws(() => sum.exchange(1, 1, body, 0));
+});
+
+test('reserving glucose for growth leaves unrelated water splitting unchanged', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.glc] = 2;
+  sum.run(RX['glc>ch4+co2'], 1, 10);
+  sum.run(RX['h2o>h2+o2'], 1);
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  draw[IX.glc] = 1.5;
+  const q = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  close(q.rate, 14 / 22);
+  close(q[IX.glc], -1.5);
+  close(q[IX.o2], 1);
+  close(q[IX.h2], 2);
+  close(q.water, -2);
+});

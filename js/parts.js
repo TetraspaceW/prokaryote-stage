@@ -1,8 +1,9 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, NF, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt } from './chem.js';
-import { BIOMES, lit } from './biomes.js';
+import { CHEM, IX, NF, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt, movesElectrons } from './chem.js';
+import { BIOMES, lit, CORE, caught, SUN } from './biomes.js';
 import { START_TEXT } from './copy.js';
+import { pigmentOf, PIGMENTS } from './pigment.js';
 
 export const TYPES = {
   movement: { name: 'Movement', cat: 'external', col: '#ff7f5f' },
@@ -11,6 +12,7 @@ export const TYPES = {
   enzyme: { name: 'Membrane enzyme', cat: 'membrane', col: '#45c6a4' },
   micro: { name: 'Microcompartment', cat: 'internal', col: '#79a8ff' },
   plasmid: { name: 'Plasmid', cat: 'internal', col: '#ffe26b' },
+  antenna: { name: 'Pigment antenna', cat: 'internal', col: '#a6e05a' },
   virus: { name: 'Virus', cat: 'internal', col: '#f0475b' }, // at home inside a cell, but found outside
   phago: { name: 'Phagocytosis', cat: 'goal', col: '#ffffff' },
 };
@@ -43,9 +45,16 @@ const KNOWN_W = r => (r.who ? 7 : 0.35);
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
 const shares = (a, b) => { let m = a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
 
-// How far a reaction could go in one biome's water, as webs judge it, and which biomes have water like this
-const runs = (r, b) => { let ok = r.E < 0 ? 1 : Math.max(lit(r, b.light), BOUGHT); for (const [i] of r.reL) ok = Math.min(ok, CHEM[i].id === 'glc' || CHEM[i].id === 'aa' ? 0.35 : b.c[i]); return ok; };
-export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
+// How far a reaction could go in one biome, as webs judge it: by its light alone, since what a biome's water holds changes over a game
+// (planet.js); what a start can find there is checked once, when its web is chosen (usable, web.js)
+// Both tables are in biome order. Light suitability is shared by every
+// candidate web, only the weights of the neighbouring waters change.
+const runs = REACTIONS.map(r => BIOMES.map(b => r.E < 0 ? 1 : Math.max(lit(r, b.light), BOUGHT)));
+export const waters = (T, pH) => {
+  const weights = BIOMES.map(b => Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9);
+  const sum = weights.reduce((s, a) => s + a, 0);
+  return weights.map(a => a / sum);
+};
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
 export const reach = ring => (ring > 8 ? 8 + 4 * Math.log1p((ring - 8) / 4) : ring || 0);
@@ -75,11 +84,15 @@ export function makePart(type, o, rng) {
     let r = o.rx && RX[o.rx];
     if (!r) {
       const near = o.near || [];
-      r = rng.weighted(REACTIONS, q => {
+      r = rng.weighted(REACTIONS, (q, i) => {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b), 0));
+        if (o.water) {
+          let light = 0;
+          for (let j = 0; j < o.water.length; j++) light += o.water[j] * runs[i][j];
+          w *= 0.1 + Math.min(1, 3 * light);
+        }
         return w;
       });
     }
@@ -93,6 +106,9 @@ export function makePart(type, o, rng) {
     p.res = o.res !== undefined ? o.res : rng.weighted([...Array(NF).keys()], i => ({ h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
     p.name = CHEM[p.res].name + ' microcompartment';
+  } else if (type === 'antenna') { // pigment-holding proteins, like a cyanobacterium's phycobilisomes or a green sulfur bacterium's chlorosome
+    p.ant = pct(o.ant || rng.range(0.75, 1.25) * (1.1 + size * 0.84) * tier); // twice an enzyme's rate: pigment gathers light cheaply
+    p.name = 'Pigment antenna';
   } else if (type === 'plasmid') {
     p.cap = pct(rng.range(2.6, 3.8) * size * tier);
     p.mp = Math.round(rng.range(6, 9) * (0.6 + size * 0.35) * tier);
@@ -101,7 +117,7 @@ export function makePart(type, o, rng) {
     p.on = o.on; p.fit = o.fit; p.hold = Math.round(o.hold || rng.range(25, 55)); // the kind of complex it fits, whose version of it, and the seconds it stays inside
     p.name = 'Virus';
   }
-  const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, virus: 0.4, phago: 6 }[type];
+  const base = { movement: 2.4, secretion: 2.2, attachment: 1.2, enzyme: 1.5, micro: 1, plasmid: 0.4, antenna: 1, virus: 0.4, phago: 6 }[type];
   p.cx = pct(base + size * 0.5 + far * 0.12);
   return p;
 }
@@ -115,6 +131,15 @@ export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name +
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
+// Iron: the iron–sulfur clusters and haems of nearly every complex that moves electrons from one compound to another. Units of iron a
+// copy of one needs, by its size. One that moves no electrons, as one that only ferments sugar to acetate, needs none, as lactic acid
+// bacteria need none.
+export const FE_PER = 0.6;
+export const ironOf = p => (p.type === 'enzyme' && movesElectrons(rxOf(p)) ? FE_PER * p.size : 0);
+// A complex paid with light is a bare reaction centre: its own core of pigment catches a little light, and pigment antennae catch the
+// rest (share, cell.js)
+export const centre = p => p.type === 'enzyme' && p.source === 'light';
+
 export function facts(p, html = false) {
   const f = [];
   if (p.type === 'movement') f.push(['Force', p.force.toFixed(2) + ' pN']);
@@ -126,10 +151,14 @@ export function facts(p, html = false) {
     if (neutralAt(rxOf(p), p.T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
     else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
     const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
+    const pg = pigmentOf(p);
+    if (centre(p)) f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
+    if (ironOf(p)) f.push(['Iron', ironOf(p).toFixed(2) + ' each copy, in its iron–sulfur clusters and haems']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);
   if (p.type === 'micro') f.push(['Stores', '+' + p.cap + ' ' + symbol(p.res, html)]);
+  if (p.type === 'antenna') f.push(['Catches', caught(SUN, p.ant).toFixed(2) + ' MJ/s of light in full sun']);
   if (p.type === 'plasmid') f.push(['Mutation points', '+' + p.mp + ' each generation'], ['Carries', (p.cap * 0.055).toFixed(2) + ' Mbp of genes']);
   f.push(['Size', p.size.toFixed(1)], ['Likes', p.T + ' ± ' + p.Tw + ' °C, pH ' + p.pH.toFixed(1) + ' ± ' + p.pHw.toFixed(1)], ['Complexity', p.cx.toFixed(1)]);
   return f;
@@ -141,7 +170,7 @@ const part = (type, o, seed) => makePart(type, { ring: 0, ...o }, Rng('start' + 
 const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, size, source }, rx);
 export const STARTS = [
   {
-    id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline',
+    id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline', era: 'hadean', // as the last common ancestor lived (GEO)
     hue: 172, mp: 0, wall: { ...BARE_WALL },
     parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
@@ -155,17 +184,17 @@ export const STARTS = [
   {
     id: 'phototroph', ...START_TEXT.phototroph, tag: 'Like the first cyanobacteria', biome: 'shallows',
     hue: 140, mp: 0, wall: { type: 'peptidoglycan', nm: 24 },
-    parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5)],
-    put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88]],
+    parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5), part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q')],
+    put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88], [3, 0], [3, 0]],
   },
   {
-    id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open',
+    id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open', era: 'oxic', // it breathes oxygen, so it begins after the Great Oxygenation
     hue: 215, mp: 0, wall: { type: 'peptidoglycan', nm: 10 },
     parts: [E('glc+o2>co2+h2o', 2, 25, 7.6, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 25, pH: 7.6 }, 'h')],
     put: [[0, 0.12], [0, 0.38], [1, 0.5]],
   },
   {
-    id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thioploca', biome: 'mat',
+    id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thioploca', biome: 'mat', era: 'oxic', // it breathes nitrate, which there is only once there is oxygen
     hue: 48, mp: 0, wall: { type: 'peptidoglycan', nm: 20 },
     parts: [E('h2s+no3>h2o+n2+so4', 1.8, 38, 6.4, 2.2), E('glc+nh3>aa+h2o', 1.1, 36, 6.8, 1.5), part('movement', { kind: 'flagellum', force: 0.14, size: 2, T: 36, pH: 6.6 }, 'c'), part('micro', { res: IX.no3, size: 2.2, T: 36, pH: 6.6 }, 'd')],
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],

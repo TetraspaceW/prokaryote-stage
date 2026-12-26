@@ -2,7 +2,8 @@
 import { clamp } from './util.js';
 import { CHEM, symbol } from './chem.js';
 import { drawBlob } from './draw.js';
-import { payment } from './cell.js';
+import { payment, share } from './cell.js';
+import { SUN, sunlit } from './biomes.js';
 
 export function equation(rx, source, brief = false) {
   const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}${symbol(i, true)}`);
@@ -30,7 +31,7 @@ export function listInto(el, procs, tip) {
 }
 
 function because(k, g, ph, at) {
-  if (k === 'push') return g.source === 'light' ? 'Too dark' : 'Saving ATP';
+  if (k === 'push') return g.source !== 'light' ? 'Saving ATP' : share(ph, SUN) < sunlit(at.light) ? 'Short of pigment' : 'Too dark'; // what the cell's pigment would catch in full sun, against the dark
   if (k === 'atp') return 'Enough ATP for now';
   if (k === 'want') return 'Nothing uses what it makes';
   if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
@@ -39,7 +40,7 @@ function because(k, g, ph, at) {
   return Math.abs(t) > Math.abs(a) ? (t > 0 ? 'Too hot' : 'Too cold') : a > 0 ? 'Too alkaline' : 'Too acidic';
 }
 
-// What one row should say now. at: the T and pH around the cell.
+// What one row should say now. at: the T, pH and light around the cell.
 export function reading(c, g, at) {
   const run = c.run, ph = c.sp.ph, s = {}; if (!run || run.ph !== ph || !run.enz[g.enz[0]]) return { f: 0, made: 0, text: '', mood: '' };
   let made = 0; for (const j of g.enz) { const r = run.enz[j], w = ph.enz[j].rate / g.rate; made += r.made; for (const k in r) if (k !== 'made') s[k] = (s[k] || 0) + r[k] * w; }

@@ -10,7 +10,7 @@ export const hexDist = (q, r) => (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) /
 export const kid = (q, r) => q + ',' + r;
 const SPOTS = [[0, 0], ...DIRS, [2, -1], [-2, 1], [1, 1]]; // where the starting organism's own complexes go
 const PATCH = 4.4; // how far apart patches of one kind are
-const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08 }, KINDS = Object.keys(SHARE);
+const SHARE = { enzyme: 0.42, movement: 0.13, secretion: 0.14, attachment: 0.12, micro: 0.11, plasmid: 0.08, antenna: 0.07 }, KINDS = Object.keys(SHARE);
 const HEAT = 15, ACID = 1.6; // °C and pH that matter about equally to a complex: one unit of difference between waters
 const KEEP = 0.85, STEP = 0.17; // how much of its neighbours' direction the drift keeps, and the size of its random steps, in those units
 const LIMIT = f => [Math.min(...BIOMES.map(f)), Math.max(...BIOMES.map(f))], [T0, T1] = LIMIT(b => b.T), [P0, P1] = LIMIT(b => b.pH);
@@ -66,12 +66,16 @@ class Web {
   }
 }
 
-// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes
+// What a cell that stays at home could use. An enzyme needs all it works on to be there to find, or made by the first complexes: there to
+// find in the water the game starts with, the Archean's, unless the lineage begins after the planet changed
 function usable(start) {
-  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
+  const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
   return p => grown(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
-export function makeWeb(seedStr, start) {
+export function makeWeb(seedStr, start, selectedSeed) {
+  // A startup worker may already have done the search. All tiles are
+  // generated from the winning seed, independently of memoization.
+  if (selectedSeed != null) return new Web(selectedSeed, start);
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
   const near = [], fits = usable(start), pays = r => r.atp / r.norm; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
@@ -84,6 +88,9 @@ export function makeWeb(seedStr, start) {
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;
+    // Variety contributes at most one point. Skip the much wider search
+    // when even perfect biome coverage cannot beat the current web.
+    if (s + 1 <= bestScore) continue;
     s += w.variety(10);
     if (s > bestScore) { best = w; bestScore = s; }
     if (s >= 7.99) break;

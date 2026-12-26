@@ -43,6 +43,14 @@ export const HINTS = {
   cold: 'Too cold here; your enzymes are inactive. Find somewhere warmer.',
 };
 
+// What happens to the whole planet, told among the news between generations (planet.js)
+export const PLANET_NEWS = {
+  rusted: 'The sea has rusted the last of its iron, so the oxygen made in sunlit water no longer burns away. It is building up, in the water and in the air',
+  oxic: 'There is oxygen in the air now, and in all open water, and rain on oxygenated rock is washing sulfate into the sea. The Great Oxygenation has come',
+  ice: 'An ice age: ice has spread from the poles, and the seas beyond 60 degrees of latitude have frozen over. Under the ice it is dark and still',
+  snowball: 'Ice has closed over the whole sea, even at the equator: no sunlit water is left. Volcanoes go on breathing out CO₂, and with no bare rock for rain to weather, it will gather in the air until the ice melts',
+  thaw: 'The ice has melted. All the CO₂ that gathered while the planet was frozen now makes it hot, until rain on bare rock draws it down again',
+};
 // Under "Staying alive" in the guide. Water hotter than complexes like, or too acidic or alkaline for them, unfolds them and harms the
 // cell, by how much of its complexes (by size) it unfolds. Cold only slows them, so a cell lives in cold water if what still works keeps it fed
 export const GUIDE_PLACES = 'Each macromolecular complex has a temperature and pH it works best at; the ideal conditions for your cell are displayed in the green bands on the gauges. Shallows, hot springs, soda lakes and sea ice are close to the surface, and are bright; acidic pools are illuminated but less bright. Alkaline vents, black smokers and hot springs are hot; cold seeps and sea ice are cold. Acidic pools are highly acidic; black smokers are acidic; alkaline vents are basic; soda lakes are highly basic. Sulfur mats and warm mud are warm and slightly acidic. Open seawater is moderate in all three factors.';

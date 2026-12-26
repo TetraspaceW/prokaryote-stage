@@ -3,24 +3,28 @@ import { World, biota } from './world.js';
 import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
-import { dress, setNextId } from './species.js';
+import { dress, setNextId, cloneG } from './species.js';
 import { IX } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
+const COMPANY = 2; // relatives the first cell begins beside
+const loaded = m => m && Float64Array.from(m);
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild species have got after this many generations
-const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra });
 
 export class Game {
   constructor(o) {
     const s = STARTS.find(x => x.id === o.start) || STARTS[0];
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
-    this.web = makeWeb(o.seed + s.id, s); this.startTiles = Object.keys(this.web.unlocked).length;
+    this.web = makeWeb(o.seed + s.id, s, o.webSeed); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
-    this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
-    this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: 0, y: 0, T: s.parts[0].T, pH: s.parts[0].pH, k: -1 }, born: 0, deaths: 0, kills: 0 };
+    this.world = new World(o.seed + s.id, s.biome, o.at?.[0], o.at?.[1], o.bare ? undefined : s.era);
+    // The player's kind lives all over the biome it began in, of which what the window shows is a sample (World.settle, furnish,
+    // trade): to begin with, as many to a window full of it as the first cell and the relatives beside it (spawn)
+    const home = this.world.land.site(0, 0);
+    this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: home.x, y: home.y, T: s.parts[0].T, pH: s.parts[0].pH, k: home.b.id }, pop: 1 + COMPANY, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
     if (!o.bare) { this.world.populate(0); this.spawn(this.startSpot(), true); }
   }
@@ -46,7 +50,8 @@ export class Game {
       w.pour({ i: GLC, x: x + 9, y: y - 3, r: 6 }, 90); w.pour({ i: AA, x: x - 6, y: y + 6, r: 6 }, 90); w.pour({ i: NUC, x: x + 3, y: y + 9, r: 5 }, 20);
       for (const o of w.cells) if (Math.hypot(o.x - x, o.y - y) < 12) { const p = w.spotFor(o.sp, true); if (p) { o.x = p[0]; o.y = p[1]; } }
       if (c.sp.ph.M[IX.no3]) c.st[IX.no3] = c.sp.ph.caps[IX.no3] * 0.8;
-      for (let k = 0; k < 2; k++) { const q = newCell(this.sp, x - 4 + k * 9, y - 4 + k * 7); w.cells.push(q); }
+      const near = this.kin.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)); // its relatives in sight, the nearest beside it
+      for (let k = 0; k < COMPANY; k++) { const q = near[k] || newCell(this.sp, 0, 0); q.x = x - 4 + k * 9; q.y = y - 4 + k * 7; if (!near[k]) w.cells.push(q); }
     }
     return c;
   }
@@ -56,13 +61,13 @@ export class Game {
   get wallOpen() { return this.unlockedCount >= WALL_OPENS; }
   // Losing the wall, or growing the first one, can be done from the start; the other walls once the wall is open
   canWall(t) { return t === 'bare' || t === FIRST_WALL || (this.wallOpen && !!WALLS[t]); }
-  get kin() { return this.world.cells.concat(this.world.away).filter(c => c.sp === this.sp && !c.dead); }
+  get kin() { return this.world.cells.filter(c => c.sp === this.sp && !c.dead); } // in sight: the rest are its population (sp.pop)
 
   // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
   rebirth() {
     const w = this.world, p = w.player, k = this.kin.sort((a, b) => !!a.load - !!b.load || Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
     this.deaths++;
-    if (k) { for (const l of ['cells', 'away']) w[l] = w[l].filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
+    if (k) { w.cells = w.cells.filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
     this.spawn(this.lastBirth || this.startSpot()); return 'spore';
   }
 
@@ -80,6 +85,7 @@ export class Game {
   openEditor() { this.phase = 'editor'; this.undoStack = []; this.redoStack = []; this.g = cloneG(this.sp.g); this.placedNow = new Set(); }
   closeEditor() {
     this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
+    w.planet.transition(this.sp, this.sp.replacing?.from || this.sp.g);
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
     const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); unlaid(p); p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
     for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
@@ -123,27 +129,37 @@ export class Game {
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
-    const p = this.world.player, n = this.world.census(), G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
+    // Rounding population and mass independently can leave even a
+    // fully funded species short of structure on the next load.
+    const inventory = s => ({
+      pop: s.pop, mass: s.mass && Array.from(s.mass),
+      replacing: s.replacing && { ...s.replacing, from: G(s.replacing.from) },
+    });
+    const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
-      seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      seed: this.seed, webSeed: this.web.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
-      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
-      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +this.world.density(s, n).toFixed(2), g: G(s.g) })) })),
+      planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
+      remains: structuredClone(this.world.remains),
+      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c)])),
+      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: s.pop })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
     };
   }
   static load(d) {
     if (!d) return null;
     const G = g => ({ wall: g.w, extra: g.e, items: g.i }), at = d.p ? [d.p.x, d.p.y] : null;
-    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, at }), w = m.world;
+    const m = new Game({ start: d.start, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
+    w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id) it.p = m.web.tile(it.p.id).part; return g; };
-    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g);
-    for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+    const inventory = s => ({ mass: loaded(s.mass), replacing: s.replacing && { ...s.replacing, from: G(s.replacing.from) } });
+    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, inventory(d.kin));
+    for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
-    w.restore(d.chem);
-    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten;
+    w.restore(d.chem, d.planet.turnover ?? 1);
+    w.populate(ringAt(m.gen - 1), structuredClone(d.remains)); w.eaten = d.eaten;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {
       [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load;

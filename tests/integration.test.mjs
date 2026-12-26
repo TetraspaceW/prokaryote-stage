@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Pool, System, Transfer } from '../js/bulk.js';
+import { ReactionSum } from '../js/cell.js';
+import { RX, IX, HOLDS, NF } from '../js/chem.js';
+import { TURNOVER } from '../js/planet.js';
+import { World } from '../js/world.js';
+
+test('a requested split rolls back all pools and records only accepted time', () => {
+  const a = new Pool('source'), b = new Pool('destination');
+  a.c.fill(1);
+  const mix = new Transfer('exchange', a, b, 1);
+  const system = new System([a], [b], [mix]);
+  system.refine = h => h > 0.125;
+  system.step(0.5);
+  assert.equal(system.substeps, 4);
+  assert.equal(system.rejects, 0);
+  assert.equal(a.c[0] + b.c[0], 1);
+  // Backward Euler on the difference of two exchanging pools.
+  const moved = (1 - (1 + 2 * 0.125) ** -4) / 2;
+  assert.ok(Math.abs(mix.moved[0] + moved) < 1e-9);
+  assert.ok(Math.abs(b.c[0] - moved) < 1e-9);
+});
+
+// At half the initial acetate, this cell can no longer cover upkeep.
+// Until then, metabolic consumption and burial are both first-order
+// losses. Their combined half-life predicts how long the cell lives.
+function transient(tolerance) {
+  const p = new World('transient', 'shallows').planet, life = p.lives.open, pool = life.pool;
+  p.lifeScale = 350000;
+  pool.c.fill(1);
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.fe2] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  const q = sum.exchange(1, 0, body, 1, 0, 10);
+  const s = { pop: 1, mass: body, dying: 0, ex: { q, c: pool.c.slice() } };
+  p.living = () => [s];
+  const sediment = new Pool('sediment', undefined, { endless: true });
+  const burial = new Transfer('burial', pool, sediment, 100, { of: [IX.ace] });
+  const system = new System([], [pool], [burial, life]);
+  if (tolerance) p.activityTolerance = tolerance;
+  system.refine = p.bulk.refine;
+  system.step(0.5);
+  const l = { did: new Map() };
+  life.commit(l);
+  assert.ok(!system.skipped);
+  assert.equal(s.pop, 0);
+  assert.equal(l.did.get(s).dead, 1);
+  const consumed = (1 + burial.moved[IX.ace] - pool.c[IX.ace]) * HOLDS[IX.ace];
+  const methane = (pool.c[IX.ch4] - 1) * HOLDS[IX.ch4];
+  assert.ok(methane > 0 && Math.abs(consumed - methane) < 1e-8);
+  const halfLife = Math.log(2) / (100 + 1 / (p.squaresPerFlux * HOLDS[IX.ace]));
+  return Math.abs((l.did.get(s).t * 60 / TURNOVER) / halfLife - 1);
+}
+
+test('an initially fed population lives until substrate depletion within one geological step', () => {
+  const coarseError = transient(), fineError = transient(0.01);
+  assert.ok(coarseError < 0.1);
+  assert.ok(fineError < 0.01);
+  assert.ok(fineError < coarseError);
+});
+
+test('a sharp transition in net growth converges without cascades of subdivisions', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const width = 1e-10;
+  const turnover = {
+    pool, reads: [pool], dependsOn: [0],
+    // Mimic a growth response whose entire transition is narrower than
+    // the first Newton perturbation. Its equilibrium is known exactly.
+    flow(add) { add(pool, 0, 0.6 - Math.tanh((pool.c[0] - 1) / width)); },
+    record() {},
+  };
+  const system = new System([], [pool], [turnover]);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  assert.equal(system.substeps, 1);
+  assert.ok(Math.abs(pool.c[0] - (1 + width * Math.atanh(0.6))) < 1e-15);
+});
+
+test('regrowth from a tiny remnant keeps population and cell time finite', () => {
+  const life = new World('regrowth', 'shallows').planet.lives.open;
+  const s = { pop: Math.exp(-715), capacity: 100 };
+  const step = life.census(s, 1, 0, 715 / TURNOVER);
+  assert.ok(Math.abs(step.pop - 1) < 1e-10);
+  assert.equal(step.seconds, step.pop);
+  assert.equal(step.born, step.pop);
+  assert.equal(step.dead, 0);
+});
+
+test('a change in allocation at stable ATP supply does not cause repeated time splits', () => {
+  const p = new World('allocation', 'shallows').planet, life = p.lives.open;
+  const pool = life.pool, sum = new ReactionSum(), body = new Float64Array(NF);
+  // Acetate can either supply ATP or become a daughter. Both concentrations
+  // support the entire reaction, but at the lower one it has to slow to
+  // reserve material for growth. Neither state causes starvation.
+  body[IX.ace] = 1000; body[IX.fe2] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  const c = new Float64Array(NF).fill(1);
+  const draw = c.slice();
+  draw[IX.fe2] = 0.00075; // iron limits the birth rate even in rich water
+  const q = sum.exchange(1, 0.02, body, 1, 0, 10, { draw, c });
+  const s = { pop: 1, capacity: 1, mass: body, dying: 0, ex: { q, c } };
+  p.living = () => [s];
+  pool.c.set(c);
+  pool.c0 = c.slice();
+  pool.c[IX.ace] = 2;
+  life.flow(() => {}, false, undefined, 0.5);
+  const ex = s.ex.scratch;
+  assert.equal(ex.atp, 2);
+  assert.equal(life.refine(0.5, 0.1), false);
+  pool.c.set(c);
+  life.flow(() => {}, false, undefined, 0.5);
+  assert.equal(ex.supplyATP, 2);
+  assert.ok(ex.atp < 1.1);
+  assert.equal(ex.starve, 0);
+  assert.ok(ex.rate > 0);
+});
+
+test('a trace concentration cannot amplify rounding noise into a skipped step', () => {
+  const pool = new Pool('trace');
+  pool.c[0] = 5e-200;
+  let elapsed = 0, integrated = 0;
+  const process = {
+    pool, reads: [pool], dependsOn: [0, 1],
+    flow(add) {
+      const [trace, product] = pool.c;
+      add(pool, 0, 1);
+      // The yield is 1/3. Its last bit changes on a 1e-200 probe,
+      // producing a spurious slope of order 1e183 at the first step.
+      add(pool, 1, (trace / 3) / trace - product ** 2);
+    },
+    record(_, h) {
+      elapsed += h;
+      integrated += h * (1 / 3 - pool.c[1] ** 2);
+    },
+  };
+  const system = new System([], [pool], [process]);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  assert.equal(elapsed, 0.5);
+  assert.equal(pool.c[0], 0.5);
+  assert.ok(Math.abs(pool.c[1] - integrated) < 1e-8);
+});

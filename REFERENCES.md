@@ -1,0 +1,62 @@
+# Scientific references
+
+[REFERENCES.bib](REFERENCES.bib) contains the full citations. Each key below links to the source. The model notes explain how the estimates were applied. A paper can constrain one input without establishing the entire model rule.
+
+## Timing and abundance in [the GOE calibration](tools/goe.md)
+
+- Onset, rapid transition and permanent oxygenation — [Gumsley2017](https://doi.org/10.1073/pnas.1608824114), [Luo2016](https://doi.org/10.1126/sciadv.1600134), [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7)
+- Modern biomass comparison — [BarOn2018](https://doi.org/10.1073/pnas.1711842115)
+- Cyclic photophosphorylation in anoxygenic phototrophs — [Klamt2008](https://doi.org/10.1038/msb4100191)
+- Evolution of photosynthetic reaction centres — [Cardona2019](https://doi.org/10.1098/rsob.180246)
+- Host nutrients and cyanophage infection — [Wilson1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
+- Atmospheric oxygen constraints — [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
+
+## Planetary chemistry in [the rate notes](tools/physical-rates.md)
+
+- Crustal carbon, pyrite and iron inventories — [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Lecuyer1999](https://doi.org/10.1016/S0012-821X(98)00267-2)
+- Weathering and riverine sulfur budgets — [Daines2017](https://doi.org/10.1038/ncomms14379), [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022)
+- Oxidation of rock organic carbon — [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9)
+- Pyrite and ferrous mineral oxidation — [Johnson2019](https://doi.org/10.1016/j.gca.2019.01.022), [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3)
+- Atmospheric oxidation and gas lifetimes — [Goldblatt2006](https://doi.org/10.1038/nature05169), [Canadell2021](https://doi.org/10.1017/9781009157896.007), [Warwick2022](https://assets.publishing.service.gov.uk/media/624eca7fe90e0729f4400b99/atmospheric-implications-of-increased-hydrogen-use.pdf), [ATSDR2016](https://wwwn.cdc.gov/Tsp/PHS/PHS.aspx?phsid=387&toxid=67)
+- [Low-oxygen atmospheric chemistry](tools/physical-rates.md#atmospheric-oxygen-budget-at-high-biological-production) — [Laakso2015](https://nrs.harvard.edu/urn-3:HUL.InstRepos:17467352), [Wogan2022](https://doi.org/10.1073/pnas.2205618119), [Catling2020](https://doi.org/10.1126/sciadv.aax1420)
+- Photolysis, rainout and lightning — [Kuhn1979](https://doi.org/10.1016/0019-1035(79)90126-x), [NESCAUM2002](https://www.nescaum.org/documents/memo3-traject.pdf), [Pickering2026](https://doi.org/10.1029/2026jd046484)
+- Dissolved sulfide and limitations on uncatalysed reactions — [Wong2025](https://publications.gc.ca/collections/collection_2026/mpo-dfo/fs70-5/Fs70-5-2025-016-eng.pdf), [Sato2023](https://doi.org/10.1038/s42004-022-00803-3), [Carbol2005](https://www.skb.se/publikation/977598/TR-05-09.pdf)
+- Iron settling, photochemistry and mineral formation — [GonzalezSantana2020](https://doi.org/10.3389/fmars.2020.00568), [Kim2013](https://doi.org/10.1073/pnas.1308958110), [Rickard1997](https://doi.org/10.1016/s0016-7037(96)00321-3), [Jensen2002](https://doi.org/10.1016/s0883-2927(01)00118-4), [Emerson1978](https://doi.org/10.1016/0016-7037(78)90035-2)
+- Organic carbon preservation and phosphorus burial — [Hansell2021](https://doi.org/10.3390/gels7030128), [Hedges1995](https://doi.org/10.1016/0304-4203(95)00008-f), [Zhao2024](https://doi.org/10.1038/s43017-024-00603-4), [Zhao2020](https://doi.org/10.1038/s41467-020-15673-3)
+- Sediment delivery and ammonium adsorption — [Li2024](https://doi.org/10.1029/2024gb008155), [Abdulgawad2024](https://doi.org/10.54552/v84i1.209)
+- Riverine iron and geological gas inputs — [Fantle2004](https://doi.org/10.1016/j.epsl.2004.10.013), [Claire2014](https://doi.org/10.1016/j.gca.2014.06.032), [Aiuppa2025](https://doi.org/10.5802/crgeos.235), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Thompson2022](https://doi.org/10.1073/pnas.2117933119), [Stueken2025](https://doi.org/10.7185/geochemlet.2517)
+- Hydrothermal circulation and vent chemistry — [Baker1996](https://doi.org/10.1016/0012-821x(96)00097-0), [Lang2010](https://doi.org/10.1016/j.gca.2009.10.045), [Kasting2003](https://doi.org/10.1146/annurev.astro.41.071601.170049), [Nishizawa2014](https://doi.org/10.1016/j.gca.2014.04.021), [Fuchida2014](https://doi.org/10.1016/j.orggeochem.2013.11.008)
+
+## Reservoirs and reactions in [planet.js](js/planet.js) and [chem.js](js/chem.js)
+
+- Ocean volume and area — [NOAAVolume](https://oceanservice.noaa.gov/facts/oceanwater.html), [NOAAArea](https://oceanexplorer.noaa.gov/ocean-fact/explored/)
+- Upwelling, air–sea exchange and solubility — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Zeebe2001](https://doi.org/10.1016/S0422-9894(01)X8001-X), [Sander2015](https://doi.org/10.5194/acp-15-4399-2015)
+- Ferrous iron oxidation and hydrothermal supply — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Millero1987](https://doi.org/10.1016/0016-7037(87)90093-7), [Kump2005](https://doi.org/10.1016/j.epsl.2005.04.040)
+- Phosphorus regeneration and oxygen feedback — [Ingall1994](https://doi.org/10.1016/0016-7037(94)90033-7), [VanCappellen1996](https://doi.org/10.1126/science.271.5248.493)
+- Ozone shielding — [Kasting1980](https://doi.org/10.1029/jc085ic06p03255), [Segura2003](https://doi.org/10.1089/153110703322736024)
+- Lightning and nitrogen fixation — [Schumann2007](https://doi.org/10.5194/acp-7-3823-2007), [Wong2017](https://doi.org/10.1089/ast.2016.1473), [Ranjan2019](https://doi.org/10.1029/2018gc008082), [NavarroGonzalez2001](https://doi.org/10.1038/35083537)
+- Hydrogen escape and crustal redox capacity — [Catling2001](https://doi.org/10.1126/science.1061976), [Zahnle2013](https://doi.org/10.1016/j.chemgeo.2013.08.004), [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3)
+- Continental exposure from large igneous provinces — [Liebmann2022](https://doi.org/10.1111/ter.12594)
+- Volcanic degassing — [Kump2007](https://doi.org/10.1038/nature06058), [Gaillard2011](https://doi.org/10.1038/nature10460)
+- Reactive iron and ferruginous environments — [Canfield1989](https://doi.org/10.1016/0016-7037(89)90005-7), [Crowe2008](https://doi.org/10.4319/lo.2008.53.1.0319)
+
+## Climate in [climate.js](js/climate.js)
+
+- Solar evolution, insolation and scattering — [Gough1981](https://doi.org/10.1007/978-94-010-9633-1_4), [North1975](https://doi.org/10.1175/1520-0469(1975)032%3C2033:toebcm%3E2.0.co;2), [Pierrehumbert2010](https://doi.org/10.1017/cbo9780511780783)
+- Infrared cooling and greenhouse forcing — [Williams1997](https://doi.org/10.1006/icar.1997.5759), [Byrne2014](https://doi.org/10.1002/2013gl058456), [Byrne2015](https://doi.org/10.5194/cp-11-559-2015), [Myhre1998](https://doi.org/10.1029/98gl01908)
+- Volcanic carbon, weathering and initial methane — [Gerlach2011](https://doi.org/10.1029/2011eo240001), [Walker1981](https://doi.org/10.1029/jc086ic10p09776), [Berner2001](https://doi.org/10.2475/ajs.301.2.182), [KrissansenTotton2018](https://doi.org/10.1073/pnas.1721296115), [Kasting2005](https://doi.org/10.1016/j.precamres.2005.03.002)
+
+## Cells, ecology and colour
+
+- Early life in [biomes.js](js/biomes.js) and [climate.js](js/climate.js) — [Weiss2016](https://doi.org/10.1038/nmicrobiol.2016.116), [Moody2024](https://doi.org/10.1038/s41559-024-02461-1)
+- Size, growth, motility and maintenance in [cell.js](js/cell.js) — [Gray2019](https://doi.org/10.1016/j.cell.2019.05.017), [Lynch2015](https://doi.org/10.1073/pnas.1514974112), [Schavemaker2022](https://doi.org/10.7554/elife.77266), [Pirt1965](https://doi.org/10.1098/rspb.1965.0069)
+- Population and resource limits in [planet.js](js/planet.js) — [Thingstad2000](https://doi.org/10.4319/lo.2000.45.6.1320), [Kooijman2010](https://doi.org/10.1017/cbo9780511805400)
+- Spectral rendering in [pigment.js](js/pigment.js) and [palette design](tools/palette.mjs) — [Wyman2013](https://www.jcgt.org/published/0002/02/01/), [Stone2014](https://doi.org/10.2352/cic.2014.22.1.art00045)
+
+## Background reading for possible model changes
+
+- Pyrite oxidation, exposure and burial — [Gu2020](https://doi.org/10.1126/science.abb8092), [Johnson2021](https://doi.org/10.1126/sciadv.abj0108), [Mertens2025](https://doi.org/10.1038/s41561-025-01855-5)
+- Oxygen budgets, local oases and photochemistry — [Catling2011](https://doi.org/10.1007/978-3-642-11274-4_1141), [Olson2013](https://doi.org/10.1016/j.chemgeo.2013.08.012), [Jaziri2022](https://doi.org/10.5194/cp-18-2421-2022)
+- Volcanic and mantle controls — [Holland2002](https://doi.org/10.1016/s0016-7037(02)00950-x), [Kadoya2020](https://doi.org/10.1038/s41467-020-16493-1)
+- Metabolic competition and carbon preservation — [Ozaki2019](https://doi.org/10.1038/s41467-019-10872-z), [Shang2022](https://doi.org/10.1038/s41467-022-28996-0), [Zhao2023](https://doi.org/10.1038/s41561-023-01133-2)
+- Nutrient feedbacks — [Dodd2025](https://doi.org/10.1038/s41467-025-64194-4), [Alcott2026](https://doi.org/10.1038/s41467-026-76597-y)

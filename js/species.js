@@ -2,33 +2,41 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, FA, BUILD, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
+import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
+import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
-// t: seconds to copy itself.
+// t: seconds to copy itself, or Infinity if a required input is unavailable.
 export function appraise(g, at) {
   const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
-  const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
-  const buys = e => e.E > 0 && !byLight(e.p);
+  // A producer can feed downstream pathways before any food has accumulated.
+  const stage = e => e.rx.key === 'co2+h2>ace+h2o' ? 0 : e.rx.prL.some(([i]) => i === GLC) ? 1 : 2;
+  const order = ph.enz.slice().sort((a, b) => stage(a) - stage(b));
+  const buys = e => e.E > 0 && !byLight(e.p), pool = share(ph, at.light, at);
+  // The same temperature and pH apply to every swimming and ATP pace.
+  const base = order.map(e => e.rate * fit(e.p, at.T, at.pH) / e.rx.norm);
+  const suitability = comfort(ph, at.T, at.pH);
   // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
   const run = (drew, f, work) => {
-    const supply = drew.slice(), spare = supply[GLC] * 0.35; // glucose held back for building
+    const supply = drew.slice();
     let atp = -ph.keepUp - work;
-    for (const e of order) {
-      const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
-      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : lit(rx, at.light, e.E);
-      for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
+    for (let j = 0; j < order.length; j++) {
+      const e = order[j], rx = e.rx, buy = buys(e);
+      let k = base[j];
+      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : pool;
+      const capacity = k;
+      // Hold back the same share of internally made glucose as imported glucose.
+      for (const [i, n] of rx.reL) k = Math.min(k, supply[i] / n * (i === GLC ? 0.65 : 0.9));
       for (const [i, n] of rx.reL) supply[i] -= k * n;
       for (const [i, n] of rx.prL) supply[i] += k * n;
-      atp += k * (buy ? -e.price : e.atp);
+      atp += k * (buy ? -e.price : e.atp) + cyclicATP(e, capacity, k);
     }
     // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
     supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
-    let t = ph.costATP / Math.max(0.004, atp);
-    for (const b of BUILD) if (ph.cost[b.k] > 0) t = Math.max(t, ph.cost[b.k] / Math.max(0.01, supply[b.i] * b.per));
-    return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
+    let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
+    for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
+    return { atp, t, ph, fit: suitability };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
   // pays, and its paid complexes settle where what they make and the ATP it builds with run out together. Judged flat out
@@ -40,29 +48,87 @@ export function appraise(g, at) {
   return best;
 }
 
-const spot = (rng, p) => (p.type === 'micro' || p.type === 'plasmid' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
+const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
 
-// How far a reaction could go in this water, judged at its temperature, which a complex made here would be near
-const usable = (r, at) => {
-  const E = energyAt(r, at.T); let ok = E < 0 ? 1 : Math.max(lit(r, at.light, E), BOUGHT);
-  for (const [i] of r.reL) ok = Math.min(ok, at.c[i]);
+// Proposal weights only. The physiology and selection steps still decide what actually runs.
+const usable = (r, supply, ok) => {
+  for (const [i] of r.reL) ok = Math.min(ok, supply[i]);
   return ok;
 };
 
-function randomPart(rng, at, ring, type, rx) {
+// Follow existing pathways from the water in any genome order. Keep the strongest
+// route to each product so duplicating an enzyme or cycling cannot inflate supply.
+function substrates(items, at) {
+  if (!items.length) return at.c;
+  const supply = at.c.slice();
+  for (let pass = 0; pass < items.length; pass++) {
+    let changed = false;
+    for (const { p } of items) {
+      if (p.type !== 'enzyme') continue;
+      const r = RX[p.rx], E = energyOf(p);
+      const power = E < 0 ? 1 : byLight(p) ? lit(r, at.light, E) : BOUGHT;
+      const available = usable(r, supply, power * fit(p, at.T, at.pH));
+      for (const [i] of r.prL) if (available > supply[i]) {
+        supply[i] = available;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return supply;
+}
+
+function randomPart(rng, at, ring, type, items, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
-    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
+    const supply = rx ? at.c : substrates(items, at);
+    // In wild proposals, an oxygen-evolving reaction is a modification
+    // of existing photochemistry. This is a coarse evolutionary hypothesis.
+    // The editor and the chemistry of every existing part stay unchanged.
+    const pool = items.some(({ p }) => centre(p)) ? REACTIONS : BEFORE_OXYGEN;
+    const r = rx || rng.weighted(pool, q => {
+      const energy = energyAt(q, at.T);
+      return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.who ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
+    }), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
   return makePart(type, o, rng);
 }
 
-// A simple cell like the protocell, though walled: two enzymes in a thin wall. Anything more has to evolve.
-function simpleGenome(rng, at, ring) {
-  const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
-  add(power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, pair ? 2 : 1);
+// Primary producers can build all four organic components from inorganic
+// substrates. The membrane's own lipogenesis uses acetate in either case.
+// The first carbon fixation step varies with the local electron donors.
+const BEFORE_OXYGEN = REACTIONS.filter(q => !q.prL.some(([i]) => i === IX.o2));
+const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
+const PHOTOSYSTEMS = [...FIXATION.slice(1), RX['co2+h2o>glc+o2']];
+function producerGenome(rng, at, ring) {
+  const items = [];
+  const route = rng.weighted(FIXATION, r => {
+    const energy = energyAt(r, at.T);
+    return usable(r, at.c, energy < 0 ? 1 : lit(r, at.light, energy));
+  });
+  const add = r => {
+    const p = randomPart(rng, at, ring, 'enzyme', items, r);
+    items.push(spot(rng, p));
+    return p;
+  };
+  const fix = add(route);
+  if (route.prL.some(([i]) => i === ACE)) add(RX['ace>glc']);
+  else {
+    fix.source = 'light';
+    items.push(spot(rng, randomPart(rng, at, ring, 'antenna', items)));
+    add(RX['glc>ace']);
+  }
+  add(RX['glc+nh3>aa+h2o']);
+  add(RX['co2+glc+nh3+pho>h2o+nuc']);
+  return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
+}
+
+// A simple cell like the protocell, though walled: two enzymes in a thin wall.
+function simpleGenome(rng, at, ring, power) {
+  const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', items, rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
+  const pair = rng() < 0.5;
+  add(power.length ? rng.weighted(power, p => p.weight).r : null, pair ? 2 : 1);
   if (!pair) add(null, 1);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
 }
@@ -81,11 +147,20 @@ export function dress(sp, rng) {
 }
 
 // worth(g): how well a genome should do, as learned from the pool
-export function newSpecies(rng, at, ring, home, worth) {
+export function newSpecies(rng, at, ring, home, worth, producer = false) {
   let best = null, bs = -Infinity;
+  // All candidate cells are sampled in the same water.
+  const power = [];
+  if (!producer) for (const r of REACTIONS) {
+    if (!r.who) continue;
+    const E = energyAt(r, at.T);
+    if (!(E < 0)) continue;
+    const u = usable(r, at.c, 1);
+    if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
+  }
   for (let i = 0; i < 26; i++) {
-    const g = simpleGenome(rng, at, ring), s = worth(g);
-    if (s > bs) { bs = s; best = g; }
+    const g = producer ? producerGenome(rng, at, ring) : simpleGenome(rng, at, ring, power), s = worth(g);
+    if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);
 }
@@ -98,10 +173,22 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
     const g = { items: sp.g.items.map(x => ({ ...x })), wall: { ...sp.g.wall }, extra: sp.g.extra };
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is offered as often as losing one, so genomes grow only where it pays
-      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5 }[x]));
-      const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
-      g.items.push(spot(rng, p));
-      msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
+      const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid', 'antenna'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
+      const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t, g.items);
+      // An alternative electron donor for the same light-driven carbon
+      // fixation can inherit the resident complex's pigment, size, rate
+      // and habitat preferences. Never edit the parent's shared part.
+      const old = t === 'enzyme' && PHOTOSYSTEMS.includes(RX[p.rx]) &&
+        g.items.find(x => centre(x.p) && PHOTOSYSTEMS.includes(RX[x.p.rx]) && p.rx !== x.p.rx);
+      // A substitution, unlike adding a new gene, has to hit that
+      // particular complex in the genome. Sample one locus per attempt.
+      if (old && rng.pick(g.items) !== old) continue;
+      if (old) old.p = { ...old.p, rx: p.rx, name: p.name };
+      else g.items.push(spot(rng, p));
+      // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
+      // cluster: a cell that gains its first reaction centre gains pigment with it
+      if (centre(p) && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna', g.items)));
+      msg = old ? 'switched to ' + p.name.toLowerCase() : same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.68) { // losing one
       const k = rng.int(0, g.items.length - 1), p = g.items[k].p; g.items.splice(k, 1); msg = 'lost a ' + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.9) {
@@ -116,11 +203,25 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
   return how;
 }
 
+// A copy of a genome that can change without changing the one it was copied from
+export const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
+
+// Settle a new patch with a copy of the actual migrant phenotype.
+export function colony(source, home, at, rng) {
+  const { name, hue, nerve } = source;
+  return dress({ id: nextId++, name, hue, nerve, g: cloneG(source.ex.active),
+    home: { ...home, T: at.T, pH: at.pH }, born: 0, deaths: 0, kills: 0 }, rng);
+}
+
 // A daughter species: kin in name, colour and genome, a few steps of selection towards its own home.
-export function branch(sp, rng, at, ring, home, taken, worth) {
+export function branch(sp, rng, at, ring, home, taken, worth, requireChange = false) {
   const genus = sp.name.split(' ')[0]; let name = sp.name;
   for (let i = 0; i < 99 && taken.includes(name); i++) name = genus + ' ' + speciesName(rng).split(' ')[1];
-  const d = { id: nextId++, name, g: sp.g, hue: (sp.hue + rng.pick([-1, 1]) * rng.int(20, 50) + 360) % 360, home: { ...home, T: at.T, pH: at.pH }, nerve: clamp(sp.nerve + rng.norm() * 0.15), born: 0, deaths: 0, kills: 0 };
+  const d = { id: nextId++, name, g: cloneG(sp.g), hue: (sp.hue + rng.pick([-1, 1]) * rng.int(20, 50) + 360) % 360, home: { ...home, T: at.T, pH: at.pH }, nerve: clamp(sp.nerve + rng.norm() * 0.15), born: 0, deaths: 0, kills: 0 };
+  const initial = d.g;
   for (let i = 0; i < 4; i++) mutate(d, rng, at, ring, worth);
+  // A geographical split can found an identical colony. A failed
+  // mutation in the same biome should not create a new competitor.
+  if (requireChange && initial === d.g) return null;
   return dress(d, rng);
 }

@@ -1,6 +1,7 @@
 // The compound palette solver. Rerun it whenever a compound is added or a look changes:
 //   node tools/palette.mjs           shows what it would choose
 //   node tools/palette.mjs --write   puts its choice into js/chem.js
+//   node tools/palette.mjs --only fe2,fe3 [--write]   solves for these alone, holding every other compound at its colour now
 //
 // Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
 // pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
@@ -20,8 +21,7 @@
 import { readFileSync, writeFileSync } from 'fs';
 import { CHEM, RX } from '../js/chem.js';
 import { BIOMES } from '../js/biomes.js';
-import { newSpecies, mutate } from '../js/species.js';
-import { Selection, traits } from '../js/selection.js';
+import { newSpecies, mutate, appraise } from '../js/species.js';
 import { STARTS } from '../js/parts.js';
 import { makeWeb } from '../js/web.js';
 import { BLOCKS, ACE } from '../js/cell.js';
@@ -43,11 +43,12 @@ const seen = parts => {
   }
   return [...s];
 };
-const cells = [], judge = new Selection().judge();
-for (const b of BIOMES) for (let k = 0; k < 30; k++) {
-  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(b.c) }, worth = g => judge(traits(g, at, 0, 0)); // as a pool that has learned nothing yet judges them, with no toxins or viruses about
-  const s = newSpecies(Rng(b.id + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
-  for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + '/palette/' + k + '/' + g), at, 3, worth);
+const cells = [];
+// Wild species in every biome, in the water it had in the Archean, where games start, and in today's, each as the fittest of what it
+// could be: the one that would copy itself soonest there
+for (const b of BIOMES) for (const [then, c] of [['', b.c], ['/archean', b.start]]) for (let k = 0; k < 30; k++) {
+  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(c), food: b.food }, worth = g => -appraise(g, at).t, s = newSpecies(Rng(b.id + then + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
+  for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + then + '/palette/' + k + '/' + g), at, 3, worth);
   cells.push(seen(s.g.items.map(it => it.p)));
 }
 for (const st of STARTS) for (let k = 0; k < 8; k++) {
@@ -107,6 +108,9 @@ const looks = CHEM.map(c => lift(c.look));
 const chroma = c => Math.hypot(L(c)[1], L(c)[2]), VIVID = Math.max(...looks.filter((_, i) => used[i]).map(chroma)), GRID = [];
 for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ && chroma(c) <= VIVID) GRID.push(c); }
 const cand = looks.map((a, i) => (used[i] ? [a, ...GRID.filter(c => stray(c, a) <= STRAY)] : [a]));
+// --only: solve for these alone, as when compounds are added to a palette people already know, holding the rest where they are
+const ONLY = (k => (k >= 0 ? process.argv[k + 1].split(',') : null))(process.argv.indexOf('--only'));
+if (ONLY) CHEM.forEach((c, i) => { if (!ONLY.includes(c.id)) cand[i] = [c.col]; });
 
 // ---- Solve ----
 // The aim, in order: the pair that looks most alike for how often it shares a cell should look as unalike as any palette can make it;
