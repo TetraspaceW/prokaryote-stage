@@ -1,5 +1,5 @@
 // The water: one full-screen shader fed by the simulation's own fields, so what you see is what is there.
-import { CHEM, NF } from './chem.js';
+import { RESOURCES } from './chem.js';
 import { GX, GY, W, H } from './world.js';
 
 const VS = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
@@ -59,8 +59,8 @@ void main(){
 
 export class Water {
   constructor(canvas) {
-    this.cv = canvas; this.food = new Uint8Array(GX * GY * 4); this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false); this.mix = new Float32Array(GX * GY * 4);
-    this.cols = CHEM.slice(0, NF).map(c => [1, 3, 5].map(i => parseInt(c.col.slice(i, i + 2), 16)));
+    this.cv = canvas; this.food = new Uint8Array(GX * GY * 4); this.env = new Uint8Array(GX * GY * 4); this.show = new Array(RESOURCES.length).fill(false); this.mix = new Float32Array(GX * GY * 4);
+    this.cols = RESOURCES.map(c => [1, 3, 5].map(i => parseInt(c.col.slice(i, i + 2), 16)));
     const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false });
     if (!gl) { this.c2 = canvas.getContext('2d', { alpha: false }); return; }
     this.setup();
@@ -93,8 +93,8 @@ export class Water {
   // Tint = the compounds currently being sensed, weighted by concentration (alpha premultiplied)
   refresh() {
     const w = this.world, F = this.food, M = this.mix, N = GX * GY; M.fill(0);
-    for (let i = 0; i < NF; i++) if (this.show[i]) {
-      const f = w.F[i], [r, g, b] = this.cols[i], gas = CHEM[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
+    for (let i = 0; i < RESOURCES.length; i++) if (this.show[i]) {
+      const f = w.F[i], [r, g, b] = this.cols[i], gas = RESOURCES[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
       for (let j = 0, q = 0; j < N; j++, q += 4) { const v = (f[j] - base) * k; if (v > 0) { M[q] += r * v; M[q + 1] += g * v; M[q + 2] += b * v; M[q + 3] += v; } }
     }
     for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; F[q] = M[q] * m; F[q + 1] = M[q + 1] * m; F[q + 2] = M[q + 2] * m; F[q + 3] = a * m * 255; }

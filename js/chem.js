@@ -11,7 +11,7 @@ export const EL = ['C', 'H', 'N', 'O', 'S', 'P'];
 // sorts finely anyway, save the fatty acid, whose chain threads through as an alkane does. rad: a radical, with unpaired electrons, as
 // oxygen has two (see rule 4).
 // look: the colour a compound starts from; col is where tools/palette.mjs settled it, near its look (run it after adding one).
-export const CHEM = [
+const compounds = [
   { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, gas: 1, look: '#000000', col: '#7d9f75' },
   { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, gas: 1, look: '#ff0000', col: '#fc648a' },
   { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, gas: 1, look: '#0000ff', col: '#b87cf4' },
@@ -38,10 +38,13 @@ export const CHEM = [
   // Gold, the colour of the genome's DNA, as cells are drawn.
   { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, look: '#ffd84a', col: '#c49031' },
   // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#0bdaa6' },
+  { id: 'h2o', unlimited: true, name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#0bdaa6' },
 ];
-export const NF = 15; // number of limited compounds: these have a field in the world and a store in the cell
-export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
+// Put stored compounds first so chemical indices also address cell stores and world fields.
+export const RESOURCES = compounds.filter(c => !c.unlimited);
+const unlimited = compounds.filter(c => c.unlimited);
+export const CHEM = RESOURCES.concat(unlimited);
+export const HOLDS = RESOURCES.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
@@ -56,7 +59,7 @@ const PLANCK = 6.62607015e-34, BOLTZMANN = 1.380649e-23, UNIT = 1.66053907e-27, 
 const GAS = 8.314462618e-6; // R, in MJ/(mol K)
 export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
 const wander = (M, T) => 1.5 * Math.log(M) - Math.log(PER_M3 * (PLANCK / Math.sqrt(2 * Math.PI * UNIT * BOLTZMANN * T)) ** 3) + 2.5;
-export const ENTROPY = CHEM.map(c => (c.id === 'h2o' ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
+export const ENTROPY = CHEM.map(c => (c.unlimited ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
 // The energy a reaction itself needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S.
 // Each molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
 export const ownEnergyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
@@ -419,7 +422,7 @@ function makeReaction(set, q, dir) {
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
   const known = KNOWN[key];
-  const kept = l => l.filter(x => x[0] < NF);
+  const kept = l => l.filter(([i]) => !CHEM[i].unlimited);
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
   if (!known && redox(re, pr) > 2) return null;
@@ -449,14 +452,16 @@ function makeReaction(set, q, dir) {
 //   And one that releases or needs less than the biological energy quantum for each unit of rate is near-neutral, and is paid a
 //   quantum of ATP for each unit instead (energyAt).
 export const REACTIONS = (() => {
-  const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
-  const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play
+  const out = [], n = RESOURCES.length; // this order decides which web a seed grows
+  const most = EL.filter(e => RESOURCES.some(c => c.a[e])).length; // elements in play
+  const free = unlimited.map(c => IX[c.id]);
+  const required = EL.filter(e => !unlimited.some(c => c.a[e]));
   const rec = (start, set) => {
-    if (set.length && EL.every(e => set.filter(i => CHEM[i].a[e]).length !== 1 || e === 'H' || e === 'O')) { // an element in only one compound cannot balance
-      const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
+    if (set.length && required.every(e => set.filter(i => CHEM[i].a[e]).length !== 1)) { // an element in only one compound cannot balance
+      const s = set.concat(free), q = balance(s, free.map((_, i) => set.length + i));
       if (q) for (const d of [1, -1]) { const r = makeReaction(s, q, d); if (r) out.push(r); }
     }
-    if (set.length < most) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
+    if (set.length < most) for (let i = start; i < n; i++) rec(i + 1, set.concat(i));
   };
   rec(0, []);
   return out.concat(BY_HAND.map(l => makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1)));

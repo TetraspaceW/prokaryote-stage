@@ -5,7 +5,7 @@ import { drawBlob } from './draw.js';
 import { payment } from './cell.js';
 
 export function equation(rx, source, brief = false) {
-  const side = l => l.filter(x => !brief || l.length === 1 || CHEM[x[0]].id !== 'h2o').map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}${symbol(i, true)}`);
+  const side = l => l.filter(x => !brief || l.length === 1 || !CHEM[x[0]].unlimited).map(([i, n]) => `${n > 1 && !brief ? n + '\u00a0' : ''}${symbol(i, true)}`);
   return side(rx.re).concat(source && !brief ? source : []).join(' + ') + ' <span>→ ' + side(rx.pr).join(' + ') + '</span>';
 }
 

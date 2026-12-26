@@ -1,6 +1,6 @@
 // Glue: the loop, input, camera, HUD and the screens around the pool.
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX, RESOURCES } from './chem.js';
 import { STARTS, AGENTS, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, BUILD, fit, shape, byLight } from './cell.js';
@@ -117,8 +117,8 @@ function buildHud() {
   const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; $('spGen').textContent = 'Generation ' + m.gen;
   const avg = f => { let s = 0, w = 0; for (const i of it) { s += f(i.p) * i.p.size; w += i.p.size; } return w ? s / w : 1; };
   band($('gT'), ...GT, T => avg(p => fit(p, T, p.pH))); band($('gP'), ...GP, q => avg(p => fit(p, p.T, q))); $('gL').style.background = ph.enz.some(e => byLight(e.p)) ? 'linear-gradient(90deg,#0a1d25,#7fdc9a)' : '';
-  const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => i < NF);
-  const sensed = i => (m.sensed && m.sensed[i] !== undefined ? m.sensed[i] : ph.use.includes(i) && i !== IX.co2 && (i === GLC || i === AA || !ph.makes.includes(i))); app.water.show = Array.from({ length: NF }, (_, i) => sensed(i)); app.water.refresh();
+  const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => !CHEM[i].unlimited);
+  const sensed = i => (m.sensed && m.sensed[i] !== undefined ? m.sensed[i] : ph.use.includes(i) && i !== IX.co2 && (i === GLC || i === AA || !ph.makes.includes(i))); app.water.show = RESOURCES.map((_, i) => sensed(i)); app.water.refresh();
   $('stores').innerHTML = list.map(i => `<button data-i="${i}" aria-pressed="${sensed(i)}" style="--c:${CHEM[i].col}" title="${CHEM[i].name} (${CHEM[i].short}). Click to show or hide it in the water."><s></s><u>${CHEM[i].name}</u><i><b></b></i><em></em><small></small></button>`).join('');
   rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); buildMetab(ph);
   $('aSecrete').hidden = !ph.sec.length; $('aSwap').hidden = ph.sec.length < 2; $('aAttach').hidden = !ph.reach; $('aEngulf').hidden = !m.won; hud();
