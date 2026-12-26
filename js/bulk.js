@@ -62,7 +62,7 @@ export class Transfer {
     this.independent = !this.mineral && !!o.independent;
     // Optional list of concentrations that can affect this transfer in any
     // of its pools. Unspecified rate laws can depend on every compound.
-    this.dependsOn = o.dependsOn;
+    this.dependsOn = o.dependsOn ?? (this.independent ? this.of : null);
     this.reads = [a, b, ...(o.reads || [])]; // the pools its rates look at: o.reads, any beside its own
   }
   // Over h seconds. Returns what it moved, into a.
@@ -95,15 +95,14 @@ export class Transfer {
   }
   // How fast it moves each compound as the pools stand, per second: add(pool, i, amount per patch of that pool). A source that takes
   // out of a takes in proportion to what a has, against what it had as the step began (c0), so that it never takes more than there is.
-  flow(add, only = -1) {
+  flow(add) {
     const { a, b } = this;
     if (this.mineral) {
       const x = this.flux(); if (!(x > 0)) return;
       for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; add(p, i, m); add(b, i, -m * this.share); }
       return;
     }
-    const end = only < 0 ? NF : only + 1;
-    for (let i = only < 0 ? 0 : only; i < end; i++) {
+    for (let i = 0; i < NF; i++) {
       if (this.of && !this.of.includes(i)) continue;
       let m;
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
@@ -199,6 +198,10 @@ export class System {
       }
       return { proc, rows, destinations, base: adder('base'), trial: adder('trial') };
     });
+    // Trials of an independent transfer can perturb all compounds in the
+    // same pool together. Each output sees only its own concentration.
+    this.original = new Float64Array(NF);
+    this.independent = order.map(pool => this.flows.filter(f => f.proc.independent && f.proc.reads.includes(pool)));
     this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
     // Dimensions do not change during a history. Refill the same factor
     // blocks and local right-hand sides on every Newton solve.
@@ -217,7 +220,7 @@ export class System {
     const { order, R, F, c0, H } = this; R.fill(0);
     for (const f of this.flows) {
       for (const row of f.rows) row.base.fill(0);
-      f.proc.flow(f.base, -1, false);
+      f.proc.flow(f.base);
       for (const { offset, base } of f.rows) for (let i = 0; i < NF; i++) R[offset + i] += base[i];
     }
     let worst = 0;
@@ -232,20 +235,26 @@ export class System {
     const { order, J, N, H } = this; J.fill(0);
     for (let r = 0; r < N; r++) J[r * N + r] = 1;
     for (let k = 0; k < order.length; k++) {
-      const c = order[k].c;
+      const c = order[k].c, original = this.original;
+      original.set(c);
+      for (let i = 0; i < NF; i++) c[i] += 1e-7 * Math.abs(c[i]) + 1e-200;
+      for (const f of this.independent[k]) {
+        for (const row of f.rows) row.trial.fill(0);
+        f.proc.flow(f.trial);
+      }
+      c.set(original);
       for (let i = 0; i < NF; i++) {
         const v = c[i], d = 1e-7 * Math.abs(v) + 1e-200, col = k * NF + i; c[i] = v + d;
         for (const j of this.by[col]) {
           // Some processes know that increasing i leaves all their fluxes unchanged.
           if (this.procs[j].unchanged?.(i)) continue;
-          // A single-compound trial writes and reads only that slot in the scratch arrays.
+          // Apply the precomputed diagonal differences in the original process order.
           const f = this.flows[j], single = f.proc.independent;
           const first = single ? i : 0, end = single ? i + 1 : NF;
-          for (const row of f.rows) {
-            if (single) row.trial[i] = 0;
-            else row.trial.fill(0);
+          if (!single) {
+            for (const row of f.rows) row.trial.fill(0);
+            f.proc.flow(f.trial, true, i);
           }
-          f.proc.flow(f.trial, single ? i : -1, true, i);
           for (const { offset, base, trial } of f.rows) for (let n = first; n < end; n++) {
             const dv = trial[n] - base[n];
             if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];

@@ -183,11 +183,14 @@ test('skipping unused and saturated inputs preserves the entire biological Jacob
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const body = new Float64Array(NF);
   body[IX.ace] = body[IX.glc] = 1;
-  const q = new ReactionSum().exchange(1, 1, body, 0);
+  const sum = new ReactionSum();
+  sum.run(RX['co2+h2o>glc+o2'], 1);
+  const q = sum.exchange(1, 1, body, 0);
   c.fill(1);
   const species = [1, 2].map(pop => ({ pop, mass: body, dying: 0, ex: { q, c: c.slice() } }));
   p.living = () => species;
   species[1].ex.c[IX.ace] = 2;
+  species[1].ex.c[IX.co2] = 3;
   const system = new System([], [life.pool], [life]);
   for (let i = 0; i < NF; i++) system.H[i] = life.pool.holds(i);
   for (const acetate of [0, 1, 2 - 1e-8, 2]) {
@@ -195,6 +198,7 @@ test('skipping unused and saturated inputs preserves the entire biological Jacob
     system.residual(1);
     assert.equal(life.unchanged(IX.ace), acetate === 2);
     assert.equal(life.unchanged(IX.glc), true); // plentiful in clumps
+    assert.equal(life.unchanged(IX.co2), false); // separate pathway
     assert.equal(life.unchanged(IX.ch4), true); // unused
     system.jacobian(1);
     const fast = system.J.slice();

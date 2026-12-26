@@ -327,9 +327,9 @@ export class Planet {
       flows.push(rock);
       track(rock, 'ferrous', FE2);
       flows.push(this.exchange(k, new Transfer(k + ' and the air', w, air, i => (i === CO2 ? KX * b.air * c.at[k].air + 1 / RENEWAL : CHEM[i].gas ? KX * b.air * c.at[k].air / ions(i, pH()) : 0),
-        { independent: true, share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
+        { independent: true, dependsOn: GAS, share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
       flows.push(new Transfer(k + "'s rain", w, air, null, { independent: true, share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
-      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0), { independent: true });
+      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0), { independent: true, dependsOn: [FE3] });
       flows.push(bottom);
       track(bottom, 'ferric', FE3);
       flows.push(lives[k] = new Life(this, k)); // life out of sight, and its dead
@@ -371,7 +371,7 @@ export class Planet {
     for (const i of MADE) track(floor, 'organic', i, CHEM[i].a.C);
     // Atmospheric losses to rock and space, photochemistry and lightning.
     const sinks = this.sinks = [
-      new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0), { independent: true }),
+      new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0), { independent: true, dependsOn: [H2] }),
       ...Object.keys(BURNS).map(key => firstOrder(key, air, q => BURNS[key] * BURN.air * burnsMethane(q[O2]), true)),
       ...Object.keys(LIGHT).map(key => firstOrder(key, air, q => (LIGHT[key] ? shade(q[O2]) : 1) / AIR_BUF[CHEM[acting(RX[key])[0]].id], true)),
       ...Object.entries(LIGHTNING).map(([key, [ox, at, p, mol]]) => firstOrder(key, air, q => perSecond(N2, mol / 2) * (Math.max(0, q[ox]) / at) ** p / Math.max(q[N2], 1e-9))),
@@ -699,6 +699,7 @@ class Life {
   // One bit per compound (NF = 18). For larger sets a bit collision
   // only triggers an extra evaluation, never skipping a needed one.
   #limited = 0;
+  #active = [];
   maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   // Convert the frozen exchange tuples once per assay. Keep the path
@@ -707,7 +708,7 @@ class Life {
     const { q } = assay;
     if (assay.scratch?.q === q) return assay.scratch;
     const term = ([i, n]) => ({ i, n });
-    const paths = q.paths.map(p => ({ ...p, inputs: p.inputs.map(term), flux: p.flux.map(term) }));
+    const paths = q.paths.map(p => ({ ...p, inputs: p.inputs.map(term), flux: p.flux.map(term), limited: 0, baseRate: 0 }));
     return assay.scratch = { q, paths, net: new Float64Array(NF), base: new Float64Array(NF),
       water: 0, activity: 0, starve: 0, limited: 0 };
   }
@@ -722,23 +723,33 @@ class Life {
   // A surplus never buys more enzyme capacity or light. Only pathways
   // carrying biomass contribute to births. ATP is net of enzyme and
   // copying costs. The starting ATP reserve is not recurring income.
-  #evaluate(s, ex, available) {
+  #evaluate(s, ex, available, trialBit = 0) {
     const { q, paths, net } = ex, was = s.ex.c;
     if (q.died) { ex.starve = 1 / q.died; return 0; }
     net.fill(0);
     let mask = 0;
     let water = 0, born = 0, turnover = 0, atp = 0;
     for (const path of paths) {
-      let time = 0;
+      // A Jacobian trial raises one concentration. Even for a species
+      // affected by that change, unrelated pathways retain their base rate.
+      let x = path.baseRate;
       const { inputs, flux } = path;
-      for (let k = 0; k < inputs.length; k++) {
-        const { i, n } = inputs[k];
-        const needed = Math.max(was[i], 1e-12);
-        if (available[i] < needed) mask |= 1 << i;
-        if (available[i] <= 0) { time = Infinity; break; }
-        time -= n / Math.min(1, available[i] / needed);
+      if (!trialBit || (path.limited & trialBit)) {
+        let time = 0, limited = 0;
+        for (let k = 0; k < inputs.length; k++) {
+          const { i, n } = inputs[k];
+          const needed = Math.max(was[i], 1e-12);
+          if (available[i] < needed) limited |= 1 << i;
+          if (available[i] <= 0) { time = Infinity; break; }
+          time -= n / Math.min(1, available[i] / needed);
+        }
+        x = time ? path.demand / time : 1;
+        if (!trialBit) {
+          path.baseRate = x;
+          path.limited = limited;
+          mask |= limited;
+        }
       }
-      const x = time ? path.demand / time : 1;
       for (let k = 0; k < flux.length; k++) {
         const { i, n } = flux[k];
         net[i] += x * n;
@@ -775,21 +786,30 @@ class Life {
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
   unchanged(i) { return !(this.#limited & (1 << i)); }
-  flow(add, only, trial, compound) {
+  flow(add, trial, compound) {
     const w = this.pool, n = this.P.squaresPerPopulation, available = this.#concentrations();
     // Sum in species order before handing each compound to the solver once.
     const total = this.#flux.fill(0);
-    if (!trial) this.#limited = 0;
-    for (const s of this.P.living(this.k)) {
-      if (!(s.ex && s.mass && s.pop > 0)) continue;
-      const ex = this.#prepare(s.ex);
+    // Species and assays are fixed across all trials for a residual.
+    const active = this.#active, trialBit = trial ? 1 << compound : 0;
+    if (!trial) {
+      this.#limited = 0;
+      active.length = 0;
+      for (const s of this.P.living(this.k)) {
+        if (!(s.ex && s.mass && s.pop > 0)) continue;
+        this.#prepare(s.ex);
+        active.push(s);
+      }
+    }
+    for (const s of active) {
+      const ex = s.ex.scratch;
       // Unaffected species contribute their residual flux unchanged. Add
       // these in place so that rounding is identical to a full evaluation.
-      if (trial && !(ex.limited & (1 << compound))) {
+      if (trial && !(ex.limited & trialBit)) {
         for (let i = 0; i < NF; i++) total[i] += ex.base[i];
         continue;
       }
-      const mask = this.#evaluate(s, ex, available);
+      const mask = this.#evaluate(s, ex, available, trialBit);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
       const d = this.mortality(s, ex.activity, ex.starve);
       for (let i = 0; i < NF; i++) {

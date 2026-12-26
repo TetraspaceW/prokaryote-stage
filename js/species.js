@@ -43,8 +43,8 @@ export function appraise(g, at) {
 const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
 
 // How far a reaction could go in this water, judged at its temperature, which a complex made here would be near
-const usable = (r, at) => {
-  const E = energyAt(r, at.T); let ok = E < 0 ? 1 : Math.max(lit(r, at.light, E), BOUGHT);
+const usable = (r, at, E) => {
+  let ok = E < 0 ? 1 : Math.max(lit(r, at.light, E), BOUGHT);
   for (const [i] of r.reL) ok = Math.min(ok, at.c[i]);
   return ok;
 };
@@ -52,17 +52,20 @@ const usable = (r, at) => {
 function randomPart(rng, at, ring, type, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
-    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
+    const r = rx || rng.weighted(REACTIONS, q => {
+      const energy = energyAt(q, at.T);
+      return usable(q, at, energy) * (q.who ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
+    }), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
   return makePart(type, o, rng);
 }
 
 // A simple cell like the protocell, though walled: two enzymes in a thin wall. Anything more has to evolve.
-function simpleGenome(rng, at, ring) {
+function simpleGenome(rng, at, ring, power) {
   const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
-  add(power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, pair ? 2 : 1);
+  const pair = rng() < 0.5;
+  add(power.length ? rng.weighted(power, p => p.weight).r : null, pair ? 2 : 1);
   if (!pair) add(null, 1);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
 }
@@ -83,8 +86,17 @@ export function dress(sp, rng) {
 // worth(g): how well a genome should do, as learned from the pool
 export function newSpecies(rng, at, ring, home, worth) {
   let best = null, bs = -Infinity;
+  // All candidate cells are sampled in the same water.
+  const power = [];
+  for (const r of REACTIONS) {
+    if (!r.who) continue;
+    const E = energyAt(r, at.T);
+    if (!(E < 0)) continue;
+    const u = usable(r, at, E);
+    if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
+  }
   for (let i = 0; i < 26; i++) {
-    const g = simpleGenome(rng, at, ring), s = worth(g);
+    const g = simpleGenome(rng, at, ring, power), s = worth(g);
     if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);

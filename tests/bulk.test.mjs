@@ -114,12 +114,17 @@ test('independent transfers give the full Jacobian even as fluxes start and stop
     share: 0.25, eq: (i, v) => v * v, independent: true,
   });
   const system = new System([a], [b], [transfer]);
+  let calls = 0;
+  const flow = transfer.flow.bind(transfer);
+  transfer.flow = add => { calls++; flow(add); };
   for (const v of [2, 1, 0, 3]) {
     a.c.fill(1); b.c.fill(v);
     system.step(0);
     system.residual(0.5);
     transfer.independent = true;
+    calls = 0;
     system.jacobian(0.5);
+    assert.equal(calls, 2); // one batched trial per pool
     const fast = system.J.slice();
     transfer.independent = false;
     system.jacobian(0.5);
