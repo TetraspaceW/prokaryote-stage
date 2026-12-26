@@ -6,7 +6,7 @@ import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownia
 import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
-import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
+import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { Planet, CLUMPS, CLUMPED, DEPTH, KIN_FEW } from './planet.js';
 import { Transfer, Grid } from './bulk.js';
@@ -371,6 +371,14 @@ export class World {
     b.mass = a.mass.map(n => n * f * ratio);
     a.pop *= 1 - f;
     for (let i = 0; i < NF; i++) a.mass[i] *= 1 - f;
+    // Cells disperse with their associated phages. Carry the same
+    // fraction of each matching lineage, also a density per window.
+    const destination = this.life.get(k);
+    for (const v of this.life.get(a.home.k).strains) {
+      if (!(v.pop > 0 && infects(v.p, b.g))) continue;
+      destination.strains.push({ k, p: v.p, pop: v.pop * f * ratio });
+      v.pop *= 1 - f;
+    }
     return b;
   }
   immigrate(k, l, visible) {

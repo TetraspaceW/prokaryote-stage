@@ -4,7 +4,7 @@ import { Rng } from '../js/util.js';
 import { IX, NF } from '../js/chem.js';
 import { BUILD, exchange } from '../js/cell.js';
 import { appraise, newSpecies } from '../js/species.js';
-import { World } from '../js/world.js';
+import { World, biota } from '../js/world.js';
 
 for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85], ['fe2', 28, 7.6, 0.85]]) {
   test('a primary producer can make a whole cell from minerals using ' + donor, () => {
@@ -52,7 +52,20 @@ test('dispersal conserves area-weighted bodies and does not charge the destinati
   const at = w.expect(site.x, site.y);
   at.c.fill(1);
   w.expect = () => at;
+  const target = biota();
+  w.life.set(k, target);
+  const receptor = a.g.items.find(i => i.p.rx).p;
+  const phage = { p: { on: receptor.rx, fit: receptor.seed }, pop: 0.2 };
+  const other = { p: { on: receptor.rx, fit: -1 }, pop: 4 };
+  source.strains = [phage, other];
   const b = w.colonise(k, site);
+  assert.equal(target.strains.length, 1);
+  assert.equal(other.pop, 4);
+  const [v] = target.strains;
+  assert.equal(v.k, k);
+  assert.equal(v.p, phage.p);
+  assert.ok(v.pop > 0);
+  assert.ok(Math.abs((0.2 - phage.pop) * p.cover.open - v.pop * p.cover[k]) < 1e-12);
   assert.ok(b && b.pop > 0 && a.pop < n);
   assert.notEqual(b.id, a.id);
   assert.deepEqual(a.g, b.g);
