@@ -330,3 +330,18 @@ test('observed death and ATP starvation both respect the population step limit',
     close(s.pop, 0);
   }
 });
+
+test('biome flux totals include every species and reset between trials', () => {
+  const p = planet(), life = p.lives.open, sum = new ReactionSum();
+  sum.run(RX['h2o>h2+o2'], 1);
+  const q = sum.exchange(1, 0, new Float64Array(NF), 0);
+  const species = [2, 3].map(pop => ({ pop, mass: q.body, dying: 0, ex: { q, c: life.pool.c } }));
+  p.living = () => species;
+  for (const expected of [5, 2, 0]) {
+    const amounts = [];
+    life.flow((_, i, v) => { if (i === IX.o2) amounts.push(v); });
+    assert.equal(amounts.length, expected ? 1 : 0);
+    close((amounts[0] ?? 0) * HOLDS[IX.o2] * p.squaresPerPopulation, expected);
+    species.pop();
+  }
+});

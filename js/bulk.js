@@ -60,6 +60,9 @@ export class Transfer {
     // Opt in only when changing concentration i cannot affect any other
     // compound's flux, including through rate, equilibrium and capacity.
     this.independent = !this.mineral && !!o.independent;
+    // Optional list of concentrations that can affect this transfer in any
+    // of its pools. Unspecified rate laws can depend on every compound.
+    this.dependsOn = o.dependsOn;
     this.reads = [a, b, ...(o.reads || [])]; // the pools its rates look at: o.reads, any beside its own
   }
   // Over h seconds. Returns what it moved, into a.
@@ -136,6 +139,9 @@ export class Reaction {
     this.massAction = !!o.massAction;
     const water = side => side.find(([i]) => i === IX.h2o)?.[1] ?? 0;
     this.water = water(rx.pr) - water(rx.re);
+    // For rates with declared modifiers, include the reactants as well:
+    // even a constant rate can be limited by any missing substrate.
+    if (o.modifiers) this.dependsOn = [...rx.reL.map(([i]) => i), ...o.modifiers];
     this.rx = rx; this.key = key; this.pool = pool; this.rate = rate; this.reads = [pool, ...(o.reads || [])]; this.now = 0; this.ran = 0; // how many times it ran, the last step
   }
   // How fast it moves each compound as its pool stands (Transfer.flow), slowing to nothing as anything it takes runs out
@@ -169,7 +175,11 @@ export class System {
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
     this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
-    this.by = order.map(p => procs.map((q, j) => (q.reads.includes(p) ? j : -1)).filter(j => j >= 0)); // which processes read each pool
+    // Keep process order for reproducible floating-point sums in each column.
+    this.by = order.flatMap(p => {
+      const readers = procs.map((q, j) => q.reads.includes(p) ? j : -1).filter(j => j >= 0);
+      return Array.from({ length: NF }, (_, i) => readers.filter(j => !procs[j].dependsOn || procs[j].dependsOn.includes(i)));
+    });
     this.got = procs.map(() => new Map()); this.try = procs.map(() => new Map()); // what each moves into each pool solved for, as found, and as tried
     this.adds = procs.map((_, j) => [this.adder(this.got[j]), this.adder(this.try[j])]);
     this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
@@ -206,7 +216,7 @@ export class System {
       const c = order[k].c;
       for (let i = 0; i < NF; i++) {
         const v = c[i], d = 1e-7 * Math.abs(v) + 1e-200, col = k * NF + i; c[i] = v + d;
-        for (const j of this.by[k]) {
+        for (const j of this.by[col]) {
           // Some processes know that increasing i leaves all their fluxes unchanged.
           if (this.procs[j].unchanged?.(i)) continue;
           // A single-compound trial writes and reads only that slot in the scratch arrays.

@@ -91,7 +91,7 @@ export function oxygenLoss(fe2, pH) {
   return 1.09e15 * hydroxide ** 2 * (fe2 * molPerM3 / 1000) * MINUTES / 4;
 }
 const rusting = (pool, pH) => new Reaction('fe2+h2o+o2>fe3', pool,
-  q => q[O2] * HOLDS[O2] * oxygenLoss(q[FE2], pH()), { massAction: true });
+  q => q[O2] * HOLDS[O2] * oxygenLoss(q[FE2], pH()), { massAction: true, modifiers: [] });
 const SETTLE = 12; // seconds between settling one more biome the window has not been to
 export const LOW_IRON = 0.02; // ferrous concentration, 5% of the original 0.4
 const OXIC = 0.02, TODAY = 0.15; // oxygen in the air that counts as the Great Oxygenation; oxygen in today's air
@@ -312,7 +312,7 @@ export class Planet {
       const name = pool === sea ? m.name : pool.id + "'s " + m.name;
       const of = m.of.map(([i, n, where]) => where === 'carbon' ? [i, n, carbon] : [i, n]);
       const t = new Transfer(name, pool, this.crust, null, {
-        mineral: of, reads: carbon === pool ? [] : [carbon],
+        mineral: of, dependsOn: of.filter(([, n]) => n < 0).map(([i]) => i), reads: carbon === pool ? [] : [carbon],
         flux: () => m.rate(pool.c, pH(), dic()) * UNIT * pool.depth,
       });
       flows.push(t);
@@ -333,24 +333,24 @@ export class Planet {
       flows.push(bottom);
       track(bottom, 'ferric', FE3);
       flows.push(lives[k] = new Life(this, k)); // life out of sight, and its dead
-      flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, i => i === PHO ? SCAVENGE * w.c[FE3] / SINKS : 0));
+      flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, i => i === PHO ? SCAVENGE * w.c[FE3] / SINKS : 0, { dependsOn: [FE3, PHO] }));
       for (const m of MINERALS) mineral(m, w, w, pH, () => w.c[CO2]);
       // Fast aqueous oxidation and UV-driven iron oxidation.
       burns.push(this.rusts(rusting(w, pH), cover));
       burns.push(oxidizeSulfide(w));
-      burns.push(new Reaction('fe2+h2o>fe3+h2', w, q => PHOTO * sunlit(b.light * c.at[k].light) * shade(air.c[O2]) * Math.min(1, q[FE2] / 0.4) * HOLDS[FE2] / 2, { reads: [air], massAction: true }));
+      burns.push(new Reaction('fe2+h2o>fe3+h2', w, q => PHOTO * sunlit(b.light * c.at[k].light) * shade(air.c[O2]) * Math.min(1, q[FE2] / 0.4) * HOLDS[FE2] / 2, { reads: [air], massAction: true, modifiers: [O2] }));
       if (b.vent && cover) for (const [key, yieldPerKg] of Object.entries(ABIOTIC)) {
         const productCount = RX[key].prL[0][1];
         const capacity = VENT_FLOW * yieldPerKg / (ventArea * productCount * MOLES_PER_UNIT * YEARS(1)) * AIR;
         const hydrogen = 10 / (molPerM3 * HOLDS[H2] / UNIT); // 10 mmol/kg
-        burns.push(new Reaction(key, w, q => capacity * Math.min(1, q[H2] / hydrogen)));
+        burns.push(new Reaction(key, w, q => capacity * Math.min(1, q[H2] / hydrogen), { modifiers: [] }));
       }
     }
     flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { independent: true, of: [FE2], flux: () => 4 * IRON.volc * AIR * this.k.sea }));
     this.weathering = WEATHERING.map(({ name, stock, annual, order, oxygen, water, products }) => {
       const capacity = annual / (globalMol * YEARS(1));
       const transfer = new Transfer(name, air, this.crust, null, {
-        mineral: [[O2, -oxygen], ...products.map(([i, n]) => [i, n, i === CO2 ? air : sea])],
+        dependsOn: [O2], mineral: [[O2, -oxygen], ...products.map(([i, n]) => [i, n, i === CO2 ? air : sea])],
         flux: () => capacity * this.crustMol[stock] / MODERN_CRUST[stock] * this.supply[stock]
           * weatheringLifetime / AIR_BUF.o2 * weathered(air.c[O2], order),
       });
@@ -358,7 +358,7 @@ export class Planet {
       return { transfer, stock, oxygen, waterPerOxygen: water / oxygen };
     });
     for (const m of MINERALS) mineral(m, sea, air, () => this.acidity(), () => this.carbonate('open', air.c[CO2]));
-    flows.push(new Transfer('rust and phosphate settling', sea, this.crust, i => i === PHO ? SCAVENGE * sea.c[FE3] * BANDED : 0));
+    flows.push(new Transfer('rust and phosphate settling', sea, this.crust, i => i === PHO ? SCAVENGE * sea.c[FE3] * BANDED : 0, { dependsOn: [FE3, PHO] }));
     const floor = new Transfer('the sea floor', sea, this.crust, i => {
       if (i === SO4) return GYPSUM;
       if (i === FE3) return BANDED;
@@ -686,7 +686,7 @@ function weathered(o2, order) {
 const acting = rx => rx.reL.find(([j]) => j !== O2);
 // A reaction that takes a share k(c) each second of what it acts on, as far as there is enough of the rest it takes
 function firstOrder(key, pool, k, massAction = false) {
-  const r = new Reaction(key, pool, c => { const [i, n] = acting(r.rx); return c[i] * HOLDS[i] / n * k(c); }, { massAction });
+  const r = new Reaction(key, pool, c => { const [i, n] = acting(r.rx); return c[i] * HOLDS[i] / n * k(c); }, { massAction, modifiers: [O2, CO2] });
   return r;
 }
 // What a biome's species do to its water, all of it out of sight: each what its exchange has it do (freshen), for as many cells as it
@@ -694,6 +694,7 @@ function firstOrder(key, pool, k, massAction = false) {
 // their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE).
 class Life {
   #accepted = new Map();
+  #flux = new Float64Array(NF);
   #available = new Float64Array(NF);
   #limited = new Uint8Array(NF);
   maxDeath = Infinity;
@@ -755,11 +756,18 @@ class Life {
   unchanged(i) { return !this.#limited[i]; }
   flow(add, only, trial) {
     const w = this.pool, n = this.P.squaresPerPopulation;
+    // Sum in species order before handing each compound to the solver once.
+    const total = this.#flux.fill(0);
     const limited = trial ? null : this.#limited.fill(0);
     for (const [s, x, net, , starve] of this.going(limited)) {
       const d = this.mortality(s, x, starve);
-      for (let i = 0; i < NF; i++) { const v = s.pop * net[i] + d * s.mass[i] * kept(i); if (v) add(w, i, v / (n * HOLDS[i])); }
+      for (let i = 0; i < NF; i++) {
+        const lost = d * s.mass[i];
+        const v = s.pop * net[i] + (lost ? lost * kept(i) : 0);
+        if (v) total[i] += v / (n * HOLDS[i]);
+      }
     }
+    for (let i = 0; i < NF; i++) if (total[i]) add(w, i, total[i]);
   }
   // Only accepted substeps reach record(). Newton trials must never
   // change the population or the inventory of solvent.
@@ -813,5 +821,5 @@ const PATCHY = 0.1;
 // Oxygen burning something reduced in a pool of water, by both concentrations
 function oxidizeSulfide(w) {
   return new Reaction('h2s+o2>so4', w,
-    c => SULFIDE * c[O2] * c[H2S] * HOLDS[H2S], { massAction: true });
+    c => SULFIDE * c[O2] * c[H2S] * HOLDS[H2S], { massAction: true, modifiers: [] });
 }

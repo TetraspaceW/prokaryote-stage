@@ -185,3 +185,23 @@ test('UV photooxidation is bounded by the incident light and conserves iron', ()
   p.air.c[IX.o2] = 0.15;
   close(rates(r)[IX.fe3], 0.001 * f[IX.fe3]);
 });
+
+test('planetary rate dependencies reproduce the full chemistry Jacobian', () => {
+  const p = planet(), system = p.bulk;
+  const full = system.order.flatMap(pool => {
+    const readers = system.procs.flatMap((proc, j) => proc.reads.includes(pool) ? [j] : []);
+    return Array(NF).fill(readers);
+  });
+  const sparse = system.by;
+  for (const level of [0, 0.03, 0.8]) {
+    for (const pool of system.order) pool.c.fill(level);
+    system.step(0);
+    system.residual(0.25);
+    system.by = full;
+    system.jacobian(0.25);
+    const expected = system.J.slice();
+    system.by = sparse;
+    system.jacobian(0.25);
+    assert.deepEqual(system.J, expected);
+  }
+});
