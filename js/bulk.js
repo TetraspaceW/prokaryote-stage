@@ -20,7 +20,7 @@
 // of the pool, against a biome's water. A transfer counts what it moves per patch of the pool it is seen from (a), so a's
 // concentration changes by what moves over a's depth; where a covers only a share of b's area, b changes by that share of it.
 import { clamp } from './util.js';
-import { NF, HOLDS, RX } from './chem.js';
+import { IX, NF, HOLDS, RX } from './chem.js';
 
 const NONE = new Float64Array(NF);
 // A reaction slows to nothing as anything it takes runs out, below about this concentration, so that no step can take more than there is
@@ -127,12 +127,17 @@ export class Reaction {
   // in molecules per unit of concentration, by the instance's rate law. o.reads: other pools its rate law looks at.
   constructor(key, pool, rate, o = {}) {
     const rx = RX[key]; if (!rx) throw new Error('no reaction ' + key);
+    // A mass-action rate already vanishes with either reactant. Applying
+    // GUARD again makes trace reactants disappear quadratically.
+    this.massAction = !!o.massAction;
+    const water = side => side.find(([i]) => i === IX.h2o)?.[1] ?? 0;
+    this.water = water(rx.pr) - water(rx.re);
     this.rx = rx; this.key = key; this.pool = pool; this.rate = rate; this.reads = [pool, ...(o.reads || [])]; this.now = 0; this.ran = 0; // how many times it ran, the last step
   }
   // How fast it moves each compound as its pool stands (Transfer.flow), slowing to nothing as anything it takes runs out
   flow(add) {
     const p = this.pool, c = p.c; let x = this.rate(c, p);
-    for (const [i] of this.rx.reL) { const v = Math.max(0, c[i]); x *= v / (v + GUARD); }
+    if (!this.massAction) for (const [i] of this.rx.reL) { const v = Math.max(0, c[i]); x *= v / (v + GUARD); }
     this.now = x; if (!x) return;
     for (const [i, n] of this.rx.reL) add(p, i, -n * x * p.depth / HOLDS[i]);
     for (const [i, n] of this.rx.prL) add(p, i, n * x * p.depth / HOLDS[i]);
@@ -153,8 +158,9 @@ export class Reaction {
 // folded into the core's equations (block elimination). procs: anything with flow(add), reads (the pools its rates look at) and
 // record(into, h, more), told what it moved into its first pool once the step is done (with more, added to what it moved earlier in
 // the step). A step whose Newton's method gets nowhere near settling is undone and taken in two halves, and those likewise, so that
-// it never lands on concentrations that do not solve it; one still unsettled at a 256th of the step is not taken at all.
-const UNSETTLED = 1e6; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
+// a short transient can take much smaller steps. Bound the total work as well as the depth. Retrying identical failed
+// subdivisions from unchanged pools can otherwise stall an entire simulation.
+const UNSETTLED = 1e5; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
 export class System {
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
@@ -174,9 +180,9 @@ export class System {
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c;
-      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / (1e-9 * Math.max(Math.abs(c[i]), c0[r]) + 1e-15)); }
+      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / (1e-8 * Math.max(Math.abs(c[i]), c0[r]) + 1e-14)); }
     }
-    return worst; // at most 1 once settled
+    return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
   jacobian(h) {
@@ -196,25 +202,99 @@ export class System {
   }
   step(h, more = false, depth = 0) {
     const { order, c0, H, F } = this;
+    if (depth === 0) { this.rejects = 0; this.substeps = 0; this.maxStep = Infinity; }
+    // In a stiff transient, use the last successful step size and test a
+    // larger one periodically instead of rediscovering the limit each time.
+    if (h > this.maxStep) return this.split(h, more, depth);
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, e;
     for (; n < 16 && (e = this.residual(h)) > 1; n++) {
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h); this.factor(); this.h = h; }
-      was = e; const dx = this.solve(); // but never below a thousandth of what something has: it closes in on nothing that way instead
-      for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]); }
+      was = e;
+      this.correct(); // approach depletion without going below a thousandth of the current value
     }
     if (n === 16) {
       this.misses++;
-      if (this.residual(h) > UNSETTLED) { // where it ended, and what each process moves there
+      if (this.residual(h) > UNSETTLED && !this.retry(h) && !(depth === 8 && this.continueStep(h))) {
         for (const p of order) p.c.set(p.c0);
-        if (depth < 8) { this.step(h / 2, more, depth + 1); this.step(h / 2, true, depth + 1); } else { this.skipped = (this.skipped || 0) + 1; for (const q of this.procs) q.record(null, 0, more); }
-        return F;
+        this.rejects++;
+        return this.split(h, more, depth);
       }
     }
+    this.substeps++;
+    if (this.rejects >= 128) this.maxStep = this.substeps % 32 ? h : 2 * h;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (let j = 0; j < this.procs.length; j++) this.procs[j].record(this.got[j].get(this.at.get(this.procs[j].a || this.procs[j].pool)), h, more);
     return F;
+  }
+  split(h, more, depth) {
+    if (depth < 40 && this.rejects <= 512 && this.substeps < 16384) {
+      const skipped = this.skipped;
+      this.step(h / 2, more, depth + 1);
+      if (this.skipped === skipped) this.step(h / 2, true, depth + 1);
+    } else {
+      this.skipped = (this.skipped || 0) + 1;
+      for (const q of this.procs) q.record(null, 0, more);
+    }
+    return this.F;
+  }
+  // Before subdividing beyond 1/256 of a step, try continuation. Follow the solution of
+  // c - c0 = t R(c) / holds from very small t to h. Keep c0 fixed:
+  // these are initial guesses, only the final solution advances time.
+  continueStep(h) {
+    const { order } = this;
+    for (const p of order) p.c.set(p.c0);
+    for (let power = 40; power >= 0; power--) {
+      const t = h / 2 ** power;
+      for (let n = 0; ; n++) {
+        const e = this.residual(t);
+        if (e <= 1 || (n === 31 && e <= UNSETTLED)) break;
+        if (n === 31 || !Number.isFinite(e)) return false;
+        this.jacobian(t); this.factor(); this.h = t;
+        this.correct();
+      }
+    }
+    return true;
+  }
+  correct() {
+    const dx = this.solve();
+    for (let k = 0; k < this.order.length; k++) {
+      const c = this.order[k].c;
+      for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]);
+    }
+  }
+  // Near depletion a clipped Newton step can alternate between two concentrations.
+  // Retry from the original pools with a fresh Jacobian and backtrack until the
+  // residual decreases. Only split the time step if this also fails.
+  retry(h) {
+    const { order, N } = this, base = new Float64Array(N);
+    for (const p of order) p.c.set(p.c0);
+    let e = this.residual(h);
+    for (let n = 0; n < 48 && e > 1; n++) {
+      this.jacobian(h); this.factor(); this.h = h;
+      const dx = this.solve();
+      for (let k = 0; k < order.length; k++) base.set(order[k].c, k * NF);
+      let next;
+      // Shorten the entire correction before a scarce reactant would go
+      // negative. Clipping that row alone breaks coupled transfer balances.
+      let limit = 1;
+      for (let i = 0; i < N; i++) if (dx[i] < 0 && base[i] > 1e-25) limit = Math.min(limit, -0.99 * base[i] / dx[i]);
+      for (let scale = limit; scale >= limit / 4096 && scale > 0; scale /= 2) {
+        for (let k = 0; k < order.length; k++) {
+          const c = order[k].c;
+          for (let i = 0; i < NF; i++) {
+            const j = k * NF + i;
+            c[i] = Math.max(base[j] + scale * dx[j], 1e-3 * base[j]);
+          }
+        }
+        next = this.residual(h);
+        if (next < e) break;
+      }
+      if (!(next < e)) break;
+      e = next;
+    }
+    return this.residual(h) <= UNSETTLED;
   }
   // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are
   // folded in, S = D - Σ C A⁻¹B (C, how the core feels the leaf)

@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Pool, System } from '../js/bulk.js';
+
+test('a saturating sink converges without splitting or skipping the step', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  // A full Newton correction overshoots zero. Clipping alone cycles.
+  const rate = x => 5 * x * x / (0.01 + x * x);
+  const records = [];
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -rate(pool.c[0])); },
+    record(into, h) { records.push([h, into?.[0]]); },
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(1);
+  assert.equal(records.length, 1);
+  assert.equal(records[0][0], 1);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + rate(x)) < 1e-9);
+  assert.ok(Math.abs(x - 1 - records[0][1]) < 1e-9);
+});
+
+test('continuation finds one implicit step without advancing the initial inventory', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -1e8 * pool.c[0] ** 2); },
+    record() {},
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(0); // initialise the saved concentrations and capacities
+  pool.c[0] = 0; // discard a failed iterate
+  assert.ok(system.continueStep(0.5));
+  assert.equal(pool.c0[0], 1);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + 5e7 * x * x) < 1e-8);
+});
+
+test('an impossible sink stops after the first failed branch', () => {
+  const pool = new Pool('water');
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -1e12); },
+    record() {},
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(0.5);
+  assert.equal(system.skipped, 1);
+  assert.equal(pool.c[0], 0);
+  assert.ok(system.misses <= 41);
+});
+
+test('a non-finite trial cannot count as Newton convergence', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, pool.c[0] < 0.01 ? NaN : -5 * pool.c[0] ** 0.5); },
+    record() {},
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(1);
+  assert.equal(system.skipped || 0, 0);
+  assert.ok(Math.abs(pool.c[0] - 1 + 5 * Math.sqrt(pool.c[0])) < 1e-8);
+});
+
+test('reusing short steps integrates and records the entire interval', () => {
+  const pool = new Pool('water'), steps = [];
+  const supply = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, 2); },
+    record(into, h, more) { steps.push({ h, more }); },
+  };
+  const system = new System([], [pool], [supply]);
+  system.maxStep = 1 / 128;
+  system.rejects = 128;
+  system.substeps = 0;
+  system.step(0.5, false, 1);
+  assert.equal(steps[0].h, 1 / 128);
+  assert.ok(steps.some(s => s.h > 1 / 128));
+  assert.equal(steps.reduce((sum, s) => sum + s.h, 0), 0.5);
+  assert.ok(steps.every((s, i) => s.more === (i > 0)));
+  assert.equal(pool.c[0], 1);
+  assert.equal(system.skipped || 0, 0);
+});
