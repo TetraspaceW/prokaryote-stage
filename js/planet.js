@@ -164,6 +164,10 @@ export class Planet {
     const populations = Object.values(lives);
     this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
     this.bulk.subcycle = (pool, h) => lives[pool.id]?.subcycle(h);
+    this.bulk.revisePulse = (pool, h, rates) => {
+      const life = lives[pool.id];
+      return life.refine(h, this.activityTolerance) && life.subcycle(h, rates);
+    };
   }
   // A biome's water that is even with v of CO2 in the air: its carbonate, which holds dissolved carbon as the square root of the air's CO2
   carbonate(k, v) { return this.land.from[k][CO2] * Math.sqrt(Math.max(0, v) / this.x0[CO2]); }
@@ -764,7 +768,7 @@ class Life {
   // elemental fluxes on every substep. Only biology is integrated here.
   // Rain and gas exchange at the trial atmosphere predict what the cells
   // have access to. The coupled solve alone books these transfers.
-  subcycle(h) {
+  subcycle(h, rates) {
     const pool = this.pool, tol = this.P.activityTolerance;
     if (WATERS[this.k].exchangesPerYear || this.#accepted.size || !(tol > 0)) return;
     const local = new Life(this.P, this.k);
@@ -788,6 +792,14 @@ class Life {
         source[i] += pace;
         k[i] += f.relaxation(i);
       }
+    }
+    // A coupled reaction may recycle an input, e.g. oxidation of H₂S
+    // returns sulfate to sulfate reducers. Hold the other processes at
+    // their solved rates while replaying from the original stocks.
+    // Subtract the previous provisional biology and undo the gas
+    // relaxation already included in rates at the trial endpoint.
+    if (rates) for (const i of inputs) {
+      source[i] = (rates[i] - this.#pulse.amount[i] / h) / w.holds(i) + k[i] * (pool.c[i] - pool.c0[i]);
     }
     // Evaluate biology at the start of each interval and linear gas
     // exchange implicitly. Halve on overdraw or rapid metabolic change.

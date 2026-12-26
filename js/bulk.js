@@ -366,9 +366,23 @@ export class System {
       r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, e, valid = true, cancel;
-    for (; n < 16 && (e = this.residual(h)) > 1; n++) {
-      if (n >= 2 && e <= UNSETTLED && this.atPrecision()) break;
+    let n = 0, was = Infinity, e, valid = true, cancel, leaf, revisions = 0;
+    for (; n < 16; n++) {
+      e = this.residual(h);
+      if (e <= 1 || (n >= 2 && e <= UNSETTLED && this.atPrecision())) {
+        // Coupled reactions can return food during a local pulse. Feed
+        // the solved rates back to its provisional history, then require
+        // convergence from scratch. Bound the number of corrections
+        // before reverting to the ordinary coupled solve.
+        if (leaf && revisions < 4 && this.revisePulse?.(leaf, h, this.R.subarray(this.at.get(leaf) * NF))) {
+          revisions++;
+          n = -1;
+          was = Infinity;
+          this.h = undefined;
+          continue;
+        }
+        break;
+      }
       // A food pulse in a single isolated water body can switch from
       // growth to starvation and back on successive Newton trials. Try
       // resolving that site's exchanges on a finer clock. Require the
@@ -378,7 +392,7 @@ export class System {
         if (pool) {
           allowLocal = false;
           cancel = this.subcycle(pool, h);
-          if (cancel) { this.h = undefined; continue; }
+          if (cancel) { leaf = pool; this.h = undefined; continue; }
           // A declined attempt may have reused the process's scratch
           // space. Restore the base fluxes before differencing them.
           this.residual(h);

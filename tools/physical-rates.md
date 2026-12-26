@@ -30,9 +30,22 @@ the population and material exchanges together, using the trial
 atmosphere to estimate local gas exchange and rain. The global solve
 still books these transfers once. It must converge with the integrated
 biological flux and reproduce the predicted substrate concentrations
-within the local tolerance. Otherwise the solver discards the trial
-and retries with coupled steps. This changes the numerical integration
-order and can change later evolutionary trajectories.
+within the local tolerance.
+
+Oxygen can turn the sulfide that cells release back into sulfate, feeding
+the same population again. If the local estimate misses such a source,
+the solver subtracts the previous biological contribution from the
+coupled rates and replays the population from its original stocks. It
+checks convergence again after each correction. After four unsuccessful
+corrections it discards the trial and retries with coupled steps.
+
+In three captured acid spring intervals from `hadean-08`, ending at
+1,531.5, 1,534.5 and 1,537.5 Myr, this reduced whole-planet matrix
+factorizations from 1,293, 1,072 and 1,062 to 7, 6 and 6 respectively.
+The largest change in an atmospheric oxygen endpoint was about 1.7%.
+The [recycling test](../tests/metabolism.test.mjs) checks the material
+budget. Changing the integration order can still affect survival near
+starvation and alter later evolution.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
