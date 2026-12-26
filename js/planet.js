@@ -408,6 +408,9 @@ export class Planet {
     burns.push(this.seaRust = rusting(sea, () => this.acidity()));
     burns.push(oxidizeSulfide(sea));
     this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], [...flows, ...burns]); // all at once, each step
+    this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
+    const populations = Object.values(lives);
+    this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
     // the slow carbon cycle, which runs in steps short enough for the climate to keep up with it (carbon)
     const co2 = mol => perSecond(CO2, mol) * AIR;
     this.carbonFlows = [
@@ -842,6 +845,23 @@ class Life {
     const left = Math.min(pop, Math.max(0, old - dead));
     return { pop, seconds, born, dead, retired: old - left, left };
   }
+  // Backward Euler would otherwise evaluate hundreds of thousands of
+  // years of starvation in water that was initially full of food.
+  refine(h, tol) {
+    if (!this.#active.length) return false;
+    const before = this.#available, w = this.pool, one = 1 / (h * TURNOVER);
+    for (let i = 0; i < NF; i++) before[i] = w.c0[i] * w.holds(i) / w.depth;
+    for (const s of this.#active) {
+      const ex = s.ex.scratch, { atp, rate } = ex;
+      ex.evaluate(s.ex.c, before);
+      // At short times, use a per-cell absolute tolerance in units
+      // of a single copy. This handles very fast startup transients
+      // without requiring the biology to resolve instantaneous chemistry.
+      if (Math.abs(atp - ex.atp) > tol * Math.max(ex.q.upkeep, atp, ex.atp, one * ex.q.copyATP)
+          || Math.abs(rate - ex.rate) > tol * Math.max(ex.q.limit, one)) return true;
+    }
+    return false;
+  }
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
@@ -863,7 +883,7 @@ class Life {
       this.#limited = 0;
       active.length = 0;
       for (const s of this.P.living(this.k)) {
-        if (!(s.ex && s.mass && s.pop > 0)) continue;
+        if (!(s.ex && s.mass && (this.#accepted.get(s)?.pop ?? s.pop) > 0)) continue;
         this.#prepare(s.ex);
         active.push(s);
       }

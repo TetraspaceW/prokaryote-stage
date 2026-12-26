@@ -1,6 +1,6 @@
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
-//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc] [--chemistry-step 0.5] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale 1] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
+//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale 1] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
 import { World } from '../js/world.js';
@@ -29,6 +29,8 @@ const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
   const w = new World(seed, HOME), P = w.planet; P.bulk.ptc = ptc; P.begin(ERA); w.rewater(); const t0 = performance.now(), rows = [];
+  P.activityTolerance = +opt('activity-tolerance', P.activityTolerance);
+  if (!(P.activityTolerance > 0 && P.activityTolerance <= 1)) throw Error('Use --activity-tolerance in (0, 1]');
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(s => s.pop > 0 && f(s)).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
   const snap = gen => ({
     t: P.t, gen, waterMol: P.waterMol, crustMol: { ...P.crustMol }, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air.c[i])])), fe2: P.sea.c[IX.fe2], red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0), crust: r3(P.k.crust), sea: r3(P.k.sea),
@@ -60,6 +62,6 @@ for (const seed of SEEDS) {
   }
   console.log(`${seed}: ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   const skipped = P.bulk.skipped || 0;
-  runs.push({ seed, home: HOME, cover: P.cover, rows, oxygen, skipped });
+  runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, skipped });
 }
 if (out) writeFileSync(out, JSON.stringify({ scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, b.start[i]]))])), runs }));

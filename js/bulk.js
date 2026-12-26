@@ -229,6 +229,7 @@ export class System {
     }));
     this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
     this.coreRhs = new Float64Array(nc);
+    this.refine = null; // optional accuracy check after convergence, before committing any flow
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
   }
@@ -295,16 +296,21 @@ export class System {
       was = e;
       this.correct(); // approach depletion without going below a thousandth of the current value
     }
-    if (n === 16) {
-      this.misses++;
-      const settled = this.residual(h) <= UNSETTLED || this.retry(h)
-        || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
-      if (!settled) {
-        for (const p of order) p.c.set(p.c0);
-        this.rejects++;
-        if (this.rejects >= 128) this.maxStep = h / 2;
-        return this.split(h, more, depth);
-      }
+    // Newton convergence certifies the implicit endpoint only. Before
+    // committing any flow (or trying expensive fallbacks), check whether
+    // the endpoint rates can represent the interval. Accuracy splits do
+    // not lower the step limit once the transient has passed.
+    let settled = n < 16;
+    if (!settled) { this.misses++; settled = this.residual(h) <= UNSETTLED; }
+    let refine = this.refine?.(h);
+    if (!settled && !refine) {
+      settled = this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      if (settled) refine = this.refine?.(h);
+      else if (++this.rejects >= 128) this.maxStep = h / 2;
+    }
+    if (!settled || refine) {
+      for (const p of order) p.c.set(p.c0);
+      return this.split(h, more, depth);
     }
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the

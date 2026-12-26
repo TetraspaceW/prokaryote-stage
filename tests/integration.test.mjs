@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Pool, System, Transfer } from '../js/bulk.js';
+import { ReactionSum } from '../js/cell.js';
+import { RX, IX, HOLDS, NF } from '../js/chem.js';
+import { TURNOVER } from '../js/planet.js';
+import { World } from '../js/world.js';
+
+test('a requested split rolls back all pools and records only accepted time', () => {
+  const a = new Pool('source'), b = new Pool('destination');
+  a.c.fill(1);
+  const mix = new Transfer('exchange', a, b, 1);
+  const system = new System([a], [b], [mix]);
+  system.refine = h => h > 0.125;
+  system.step(0.5);
+  assert.equal(system.substeps, 4);
+  assert.equal(system.rejects, 0);
+  assert.equal(a.c[0] + b.c[0], 1);
+  // Backward Euler on the difference of two exchanging pools.
+  const moved = (1 - (1 + 2 * 0.125) ** -4) / 2;
+  assert.ok(Math.abs(mix.moved[0] + moved) < 1e-9);
+  assert.ok(Math.abs(b.c[0] - moved) < 1e-9);
+});
+
+// At half the initial acetate, this cell can no longer cover upkeep.
+// Until then, metabolic consumption and burial are both first-order
+// losses. Their combined half-life predicts how long the cell lives.
+function transient(tolerance) {
+  const p = new World('transient', 'shallows').planet, life = p.lives.open, pool = life.pool;
+  p.lifeScale = 350000;
+  pool.c.fill(1);
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.fe2] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  const q = sum.exchange(1, 0, body, 1, 0, 10);
+  const s = { pop: 1, mass: body, dying: 0, ex: { q, c: pool.c.slice() } };
+  p.living = () => [s];
+  const sediment = new Pool('sediment', undefined, { endless: true });
+  const burial = new Transfer('burial', pool, sediment, 100, { of: [IX.ace] });
+  const system = new System([], [pool], [burial, life]);
+  if (tolerance) p.activityTolerance = tolerance;
+  system.refine = p.bulk.refine;
+  system.step(0.5);
+  const l = { did: new Map() };
+  life.commit(l);
+  assert.ok(!system.skipped);
+  assert.equal(s.pop, 0);
+  assert.equal(l.did.get(s).dead, 1);
+  const consumed = (1 + burial.moved[IX.ace] - pool.c[IX.ace]) * HOLDS[IX.ace];
+  const methane = (pool.c[IX.ch4] - 1) * HOLDS[IX.ch4];
+  assert.ok(methane > 0 && Math.abs(consumed - methane) < 1e-8);
+  const halfLife = Math.log(2) / (100 + 1 / (p.squaresPerFlux * HOLDS[IX.ace]));
+  return Math.abs((l.did.get(s).t * 60 / TURNOVER) / halfLife - 1);
+}
+
+test('an initially fed population lives until substrate depletion within one geological step', () => {
+  const coarseError = transient(), fineError = transient(0.01);
+  assert.ok(coarseError < 0.1);
+  assert.ok(fineError < 0.01);
+  assert.ok(fineError < coarseError);
+});
