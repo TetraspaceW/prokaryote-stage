@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { IX, NF } from '../js/chem.js';
 import { STARTS } from '../js/parts.js';
 import { express, forecast, live, newCell, timeFor } from '../js/cell.js';
-import { appraise, newSpecies } from '../js/species.js';
+import { appraise, newSpecies, mutate } from '../js/species.js';
 import { traits, TRAITS } from '../js/selection.js';
 import { Rng } from '../js/util.js';
 
@@ -74,4 +74,34 @@ test('an explicit zero growth multiplier pauses copying', () => {
   assert.equal(cell.grow, 0);
   live(cell, env, 0.2);
   assert.ok(cell.grow > 0);
+});
+
+test('respiration can evolve from photosynthetic products in anoxic water', () => {
+  const { g, at } = setup('phototroph');
+  g.items = g.items.filter(({ p }) => p.rx === 'co2+h2o>glc+o2').slice(0, 1);
+  at.c.fill(0);
+  at.c[IX.co2] = 1;
+  const respiration = 'glc+o2>co2+h2o';
+  const offered = () => {
+    const rng = Object.assign(() => 0.8, Rng('respiration'));
+    let score;
+    rng.weighted = (choices, weight) => {
+      if (choices.includes('enzyme')) return 'enzyme';
+      const r = choices.find(q => q.key === respiration);
+      score = weight(r);
+      return r;
+    };
+    mutate({ g }, rng, at, 1, () => 0, 1);
+    return score;
+  };
+  assert.ok(offered() > 0);
+  assert.equal(at.c[IX.o2], 0);
+  assert.equal(at.c[IX.glc], 0);
+  at.light = 0;
+  assert.equal(offered(), 0);
+  at.light = 1;
+  at.c[IX.co2] = 0;
+  assert.equal(offered(), 0);
+  at.c[IX.glc] = at.c[IX.o2] = 1;
+  assert.ok(offered() > 0);
 });
