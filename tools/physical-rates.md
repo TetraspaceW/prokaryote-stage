@@ -5,13 +5,105 @@ background reading on possible changes to oxidative weathering separately.
 
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
-inventory and area. The geological clock, population multiplier, 90-second
-generation, immediate burial fraction at death and local cell metabolism are unchanged.
+inventory and area. The biological multiplier comes from the
+[earlier GOE fit](goe.md#previous-calibration-with-map-based-areas).
+The geological clock, 90-second generation and local cell metabolism
+are unchanged. Organic burial occurs through deep-sea sedimentation.
 
 These are fixed physical reference conditions. Modern budgets, laboratory
 measurements and early-Earth estimates have different domains. Where the
 model lacks a reservoir or reaction intermediate, the approximation is
 described below. No rate was fitted to an oxygenation date.
+
+## Background population clock
+
+The fastest copy in a cell assay takes 45 seconds. The model assigns two
+such copies per physical day. One million years therefore spans
+32,872,500,000 assay seconds. This conversion is independent of the
+biological multiplier, which scales the total amount of living material
+and its fluxes. Individual cells in the playable window still run at
+game speed.
+
+For each accepted chemistry substep, the population solver integrates
+constant per-cell birth and death rates over that biological duration.
+The integral of living cells over time sets metabolic exchange, solvent
+use and the cell-minutes recorded for selection. Each death returns the full
+body to its biome's water, including the last cells at extinction. A
+population that dies out partway through a step cannot continue consuming
+resources.
+
+### Food in swimming water
+
+The dissolved concentration describes what remains after uptake. Cells
+in the live window can also intercept fresh debris. Each accepted
+population step records the mass of the dead across all chemistry
+substeps. The biomass conversion gives the gross amount returned
+before other cells feed. This quantity is sampled
+for gameplay only. It is already included in the planetary mass balance.
+
+For glucose, amino acids and nucleotides, the biome stores `CLUMPS` times
+the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
+release as particulate and samples the same fraction of the
+population as it does for living cells. Half the particulate protein
+and sugar goes into flakes, as in local cell lysis. Patches release the
+rest into the shared water grid where the player and wild cells feed.
+
+Newly explored water samples each biome's recent debris. The expected
+amount decays with the existing 200-second patch and 380-second flake
+times on the swimming clock. These are gameplay approximations. New
+worlds and older saves initialize this estimate from the particulate
+share of the biome's water inventory. New saves retain the estimate.
+Actual positions are sampled when water comes into view.
+
+### Competition and infection
+
+The solver estimates the number of competitors in a step as the residents
+plus the net offspring they could supply at their starting rates. For each
+lineage the additional claim is `population × max(0, births − starvation) ×
+duration`, with rates per cell per biological second. The claims use the
+same feeding footprint as the single-cell assay. When the total exceeds
+the grid, all claims shrink in the same proportion. This allows lineages
+to gain space in a full habitat. A claim only sets a ceiling. The actual
+chemistry still has to fund each birth, and the mass of displaced cells
+returns to the water. This approximation ignores changes
+in relative growth during a step and can leave some space unused.
+
+Phages can lower that ceiling. The well-fed burst is bounded by the host's
+ATP after upkeep and the protein and nucleotide supplies it can divert
+from copying during infection. As in the swimming simulation, the genome
+can supply nucleotides. The bulk calculation assumes no further reserve
+of partly built material. A single replacement virion gives zero net
+amplification. Without a replenishing host population the estimated
+outbreak uses each susceptible host at most once per strain. Several
+simultaneous strains can still compete for the same host. The rule is a
+model approximation. [Wilson et al. (1996)](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
+provide evidence for nutrient-dependent infection in one marine system.
+They do not determine the game's burst sizes or encounter rates.
+
+### Wild evolution
+
+An offscreen population able to reproduce without preformed organic
+building blocks or acetate competes in that same water for a whole-lineage
+replacement. The cell assay ranks candidates by complete, funded copies.
+This prevents a mutant that depends on the parent's organic output from
+replacing the entire parent population on the strength of that subsidy.
+This simplification can miss transitions to cross-feeding. Other lineages
+and local selection retain the learned growth and mortality scores.
+An unfinished replacement cannot branch offscreen and a failed mutation
+does not create another identical planetary population.
+
+Wild oxygen-evolving enzyme proposals require an existing light reaction
+centre. A mutation changing the donor for light-driven carbon fixation
+must hit the existing centre and inherits its other properties.
+[Cardona (2019)](https://doi.org/10.1098/rsob.180246) discusses the shared
+evolutionary history of reaction centres. The prerequisites, mutation
+probabilities and representation of a photosystem by a game part are
+hypotheses. They give no age or oxygen trigger for the innovation.
+
+At settlement checks (every 12 Myr) and between generations, an empty
+biome can receive an immigrant through the game's existing species generator.
+Founders take their body materials from the biome. A snapshot taken just
+after settlement may count a lineage that dies in the next chemistry step.
 
 ## Air
 
@@ -150,8 +242,8 @@ produces one O₂ per two H₂.
 
 ## Oxidative weathering
 
-Each entry in `WEATHERING` uses the same mineral transfer as precipitation.
-It removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
+Each `stockPower` entry in [geology.json](../data/geology.json) runs a balanced
+reaction. Oxidation removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
 sulfate and ferric particles to the deep ocean. Water follows the accepted
 reaction extent. The formulas use the game's representations of sulfate
 and rust. FeO stands for the ferrous component of minerals.
@@ -178,7 +270,7 @@ still describes the effect of hydrogen escape on reducing gas supply.
 
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
-| `organic` | 1.25 × 10²¹ mol C | Burial at death and extinction, deep organic sedimentation | Organic carbon oxidation |
+| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Pyrite precipitation from ferrous or ferric iron | Pyrite oxidation |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
 | `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | No remobilisation yet |
@@ -210,6 +302,45 @@ organics or the carbonate and phosphate bound in ferrous minerals. Erosion,
 exhumation delays, new igneous crust, metamorphism and subduction are not
 modelled. Bulk inventory serves as a proxy for exposed material.
 
+## Habitat areas and water exchange
+
+The [hydrology table](../data/geology.json) sets planetary areas and
+connections. The swimming map still determines which habitats are nearby.
+Each planetary pool represents 50 m of water over its assigned footprint,
+including the water around seafloor habitats. The fixed modern analogues
+are a modelling choice. Actual Hadean habitat areas remain uncertain.
+
+| Habitat | Area and assumptions | Exchange with deep ocean |
+|---|---|---|
+| Shallows, mud and microbial mats | Split the 8.91% shelf share from [Harris et al. (2014), Table 6](https://doi.org/10.1016/j.margeo.2014.01.011) equally. | 4 m/yr |
+| Polar waters | Assign the fraction of a sphere poleward of 70° in both hemispheres, about 6.03%. This latitude represents the cold biome. Actual ice cover varies with climate. | 4 m/yr |
+| Cold seeps | Use the 10,000 km² estimate from [Ramirez-Llodra (2020)](https://doi.org/10.1163/9789004391567_004). | 4 m/yr |
+| Alkaline vents and black smokers | Divide the upper estimate of 50 km² of active habitat from [Orcutt et al. (2020)](https://doi.org/10.1002/lno.11403) equally. | 720 pool volumes/yr |
+| Open water | Remainder of the ocean, about 85.06%. The model assigns each patch to exactly one marine habitat. | 4 m/yr |
+| Soda lakes | Use one Lake Van as a scenario, rounding 3,570 km² from [Litt et al. (2009)](https://doi.org/10.1016/j.quascirev.2009.03.002) to 3,600 km². [Reimer et al. (2009)](https://doi.org/10.1007/s10498-008-9049-9) describe the closed basin. | None |
+| Hot springs and acid pools | Assume 50 km² each. These are illustrative areas with no global estimate in the model. | None |
+
+Ordinary marine exchange uses [François and Gérard (1986)](https://doi.org/10.1029/pa001i004p00355),
+giving one renewal per 12.5 years. [German and Seyfried (2014)](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
+describe entrainment of 100–1,000 volumes of seawater per volume of vent
+fluid near a plume source. Using the low end for both vent types gives
+100 × 1.8 × 10¹³ kg/yr ÷ 1,000 kg/m³ = 1.8 × 10¹² m³/yr across 2.5 km³
+of habitat. This recirculates existing seawater. The [geological iron
+input](#geological-inputs-and-vents) enters the deep ocean once.
+
+Marine areas sum to one ocean. Inland pools add 185 km³ and retain
+their own dissolved minerals. They exchange gases with air and receive
+rain. Groundwater supply, runoff and drainage between basins are omitted.
+Vents and seeps exchange gases through the deep sea and receive no rain.
+CO₂ remains part of the shared air–ocean carbon buffer. Rainfall fluxes
+are normalised over exposed area to preserve the atmospheric lifetime.
+
+The same physical areas weight solute transfers, deposits, biological
+inventories and dispersal. Loading an older save keeps concentrations,
+population densities and any saved solvent total. The new areas apply
+from that point, so a reconstructed global inventory can differ from
+one calculated with the old map weights.
+
 ## Water, particles and sediments
 
 | Process | Reference and implementation |
@@ -220,15 +351,36 @@ modelled. Bulk inventory serves as a proxy for exposed material.
 | Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
 | Pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
-| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. Direct burial at death remains separate and the combined burial flux is unconstrained. |
+| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
 | Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |
 | Ammonium adsorption | [15 Gt sediment/yr](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2024GB008155) times a [10 mL/g partition coefficient](https://www.iemjournal.com.my/index.php/iem/article/view/209) gives 1.5 × 10¹¹ m³/yr equivalent removal. Applying a local adsorption measurement to global burial assumes retained adsorbate. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
+### Mineral and solvent accounting
+
+The game balances the mineral reactions using the same element counts as
+cell chemistry. The neutral equivalents for dissolved Fe²⁺ and Ca²⁺ are
+Fe(OH)₂ and Ca(OH)₂. Sulfate and phosphate use H₂SO₄ and H₃PO₄. With this
+convention gypsum binds two waters of hydration without a net change in
+solvent. Hydroxyapatite releases nine waters per formula unit, siderite
+releases one and vivianite consumes two. Pyrite releases two waters when
+formed from ferrous iron or three when formed from rust.
+
+Land and seafloor weathering both use the net reaction
+CaSiO₃ + CO₂ → CaCO₃ + SiO₂. These are model equivalents. Calcium and
+silicate supply are external, and the model does not track a separate
+inventory for each buried mineral. The finite stocks still track carbon,
+pyrite and the two iron pools. Sedimentation moves organic compounds
+intact and counts their carbon. Kerogen oxidation draws on that stock as CH₂O.
+Settling, adsorption and already dissolved river and vent inputs remain
+transfers. The water budget records solvent changes without changing the
+assumed ocean volume or concentrations.
+
 ## Geological inputs and vents
 
-Global starting budgets are distributed over eligible biome area. Existing
-crustal reduction and volcanic geography factors apply subsequently. Initial
+Global starting budgets are distributed over eligible marine area. Sulfate
+enters the shallows and geological H₂ enters through the two vent types.
+Crustal reduction and volcanic geography factors apply subsequently. Initial
 biome concentrations are transient. Gas inventories inferred from the ocean
 are capped by geological supply where atmospheric loss exceeds supply.
 

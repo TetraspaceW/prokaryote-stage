@@ -1,29 +1,34 @@
 // Glue: the loop, input, camera, HUD and the screens around the pool.
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX, NF, formula } from './chem.js';
 import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, FE2, FE3, BUILD, fit, shape, byLight } from './cell.js';
 import { Game } from './game.js';
+import { prepareOpening, discardOpening } from './opening.js';
 import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
 import { HINTS, GUIDE_PLACES } from './copy.js';
 import { Water } from './water.js';
 import { GEO } from './climate.js';
 import { Scene, paintMap } from './scene.js';
-import { newFrame, unfinished, forgetSprites } from './draw.js';
+import { configureSprites, newFrame, unfinished, forgetSprites } from './draw.js';
 import { Editor, esc, portrait } from './editor.js';
 import { processes, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
-const $ = id => document.getElementById(id), KEY = 'prokaryote-stage';
+import { modName, definitions } from './geology.js';
+const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + modName : '');
+if (modName) document.querySelector('#titlebox h1').textContent += ' · ' + modName;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// The shader draws off-screen and is copied into the scene: as its own page layer, a flipped WebGL
-// canvas can lose the part mirrored under an opaque panel.
-const waterCv = document.createElement('canvas');
+// Let the browser composite the water underneath the transparent scene.
+const waterCv = $('water');
+const BORDER = 40; // extra CSS pixels on each side for short camera pans
+const water = new Water(waterCv);
+configureSprites(water.gl);
 const app = {
-  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 1,
-  water: new Water(waterCv), scene: new Scene($('scene')), t: 0,
+  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 2 / 3,
+  water, scene: new Scene($('scene')), t: 0,
 };
 const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
 
@@ -34,8 +39,34 @@ function resize() {
   if (app.mode === 'editor') app.frameCell(); else if (!$('hud').hidden) fold();
 }
 
-// Only the water: giving the scene a size, even the one it has, blanks it until the next frame
-function sharpen(q) { const k = Math.min(app.dpr, 1.5) * (app.wscale = q); waterCv.width = Math.round(innerWidth * k); waterCv.height = Math.round(innerHeight * k); app.stale = true; }
+// Start the water at two thirds resolution. The scene and HUD stay at native resolution.
+function sharpen(q) {
+  const k = Math.min(app.dpr, 1.5) * (app.wscale = q);
+  const width = innerWidth + 2 * BORDER, height = innerHeight + 2 * BORDER;
+  Object.assign(waterCv.style, { left: -BORDER + 'px', top: -BORDER + 'px', width: width + 'px', height: height + 'px' });
+  waterCv.width = Math.round(width * k); waterCv.height = Math.round(height * k);
+  app.stale = true; app.waterAnchor = null;
+}
+
+// Reuse the water for up to 50 ms. Pan and zoom it with the camera every
+// frame, redrawing immediately if the border runs out or the fields change.
+function drawWater(v, cv) {
+  const x = v.x - (v.cx - cv.width / 2) / v.ppu, y = v.y - (v.cy - cv.height / 2) / v.ppu;
+  const ppu = v.ppu * innerWidth / cv.width, a = app.waterAnchor;
+  if (a && Math.abs(ppu / a.ppu - 1) < 0.04 && Math.abs(a.dim - app.dim) < 0.001 && a.version === water.version &&
+      water.moves === water.world.moves && app.t - a.t < 0.05 - 1e-6) {
+    const dx = (a.x - x) * ppu, dy = (a.y - y) * ppu;
+    const scale = ppu / a.ppu;
+    const pad = span => BORDER * scale + span * (scale - 1) / 2;
+    if (Math.abs(dx) < pad(innerWidth) && Math.abs(dy) < pad(innerHeight)) {
+      waterCv.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${scale})`;
+      return;
+    }
+  }
+  waterCv.style.transform = 'none';
+  water.draw({ x, y }, ppu * waterCv.width / (innerWidth + 2 * BORDER), app.t, app.dim, calm);
+  app.waterAnchor = { x, y, ppu, dim: app.dim, t: app.t, version: water.version };
+}
 
 // ---------- camera
 app.frameCell = () => { // in the editor the camera closes in on the draft cell
@@ -80,13 +111,13 @@ function frame(now) {
   }
   if (app.mode === 'editor') app.ed.tick();
   camera(dt); if (live && app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
-  if (!still(app.view)) { draw(); if (raw < 0.2 && document.visibilityState === 'visible') pace(raw); }
+  if (!still(app.view)) { if (raw < 0.2 && document.visibilityState === 'visible') pace(raw); draw(); }
   if (app.mode === 'swim' && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
 }
 function draw() {
-  newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'), wk = waterCv.width / cv.width; app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
-  app.water.draw({ x: v.x - (v.cx - cv.width / 2) / v.ppu, y: v.y - (v.cy - cv.height / 2) / v.ppu }, v.ppu * wk, app.t, app.dim, calm);
-  const s = app.scene; s.backdrop(waterCv);
+  newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'); app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
+  drawWater(v, cv);
+  const s = app.scene; s.clear();
   if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, { mark: app.ed.marked() }); app.ed.draw(s.c, v); } return; }
   s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title', mark: app.mode === 'swim' && app.mark }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
 }
@@ -207,12 +238,21 @@ let onClose = null;
 function sheet(html, done) { app.paused = true; $('sheet').innerHTML = html; $('modal').hidden = false; onClose = done || null; ($('sheet').querySelector('.go') || $('sheet')).focus({ preventScroll: true }); $('sheet').scrollTop = 0; }
 function closeSheet() { if ($('modal').hidden) return; $('modal').hidden = true; app.paused = false; $('bPause').textContent = 'Pause'; const f = onClose; onClose = null; if (f) f(); }
 $('modal').addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === $('modal') && !onClose)) closeSheet(); if (e.target.closest('[data-new]')) { onClose = null; closeSheet(); toTitle(); } if (e.target.closest('#bSound')) e.target.textContent = sound.toggle() ? 'Sound is on' : 'Sound is off'; });
+function mineralGuide() {
+  const rows = definitions.filter(d => d.rx?.abiotic).map(d =>
+    `<tr><td>${esc(d.name || d.id)}</td><td>${formula(d.rx, true)}</td></tr>`);
+  if (!rows.length) return '';
+  return `<details><summary>Geological reactions</summary>
+    <p>These reactions run without enzymes. The numbers count molecules or mineral formula units. Your cell can use the dissolved compounds, while the rock stays outside it.</p>
+    <table><tr><th>Process</th><th>Balanced reaction</th></tr>${rows.join('')}</table></details>`;
+}
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide: amino acids and glucose for its complexes and wall, fatty acids for its membrane, and nucleotides for its genome. Every cell makes fatty acids from acetate, but nucleotides it has to find, unless it evolves a complex that makes them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>
-<h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must be paid: by light, or with ATP. Light is a budget, so a reaction that needs twice the energy runs half as fast in the same light. A complex paid with light is a reaction centre. Its own pigment catches only a little of the light it could use; pigment antennae catch the rest, pooled for all the cell's reaction centres to share. ATP pays at the rate the cell banks it, so a pair of reactions that undo each other gains nothing. If negative, the cell banks it as ATP. A complex banks or is paid at least a quarter ATP for each molecule of its busiest compound, so a reaction that releases or needs less than that can neither bank anything nor go by itself: the cell pays a quarter ATP for each to drive it. A complex's energy is taken at the temperature it likes best: one whose reaction makes more molecules than it uses gains energy the hotter it likes it, and one that uses more than it makes loses it. Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust. Nearly every complex that moves electrons needs a little iron to build, so a copy waits for it where oxygen has rusted the water, though a cell that only ferments needs none.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${c.name}${{ aa: ' (as alanine)', fa: ' (as palmitic acid)', nuc: ' (as AMP)' }[c.id] || ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
+<h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must be paid: by light, or with ATP. Light is a budget, so a reaction that needs twice the energy runs half as fast in the same light. A complex paid with light is a reaction centre. Its own pigment catches only a little of the light it could use; pigment antennae catch the rest, pooled for all the cell's reaction centres to share. ATP pays at the rate the cell banks it, so a pair of reactions that undo each other gains nothing. If negative, the cell banks it as ATP. A complex banks or is paid at least a quarter ATP for each molecule of its busiest compound, so a reaction that releases or needs less than that can neither bank anything nor go by itself: the cell pays a quarter ATP for each to drive it. A complex's energy is taken at the temperature it likes best: one whose reaction makes more molecules than it uses gains energy the hotter it likes it, and one that uses more than it makes loses it. Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust. Nearly every complex that moves electrons needs a little iron to build, so a copy waits for it where oxygen has rusted the water, though a cell that only ferments needs none.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${esc(c.name)}${c.as ? ' (as ' + esc(c.as) + ')' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
 <h3>Nitrogen cycle</h3><p>Ammonia oxidizers release nitrite (HNO₂). Nitrite oxidizers use oxygen to turn it into nitrate (HNO₃). Complete nitrification does both jobs. Anammox instead combines nitrite with ammonia to release nitrogen gas.</p>
+${mineralGuide()}
 <h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
 <div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
 }
@@ -229,15 +269,23 @@ setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener
 
 // ---------- title
 let chosen = 'fermenter', hello = 0;
+let warmup;
+const choice = () => ({ start: chosen, seed: $('inSeed').value.trim() || 'pool' });
+function warm() {
+  clearTimeout(warmup);
+  discardOpening();
+  warmup = setTimeout(() => prepareOpening(choice()), 250);
+}
+$('inSeed').addEventListener('input', warm);
 function useGame(m) { app.m = m; forgetSprites(); app.water.bind(m.world); }
 function toTitle() {
   app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
   // Just water: there is no lineage yet
-  useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
+  useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename(); warm();
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
-  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) { const at = w.expect(s.home.x, s.home.y); mutate(s, r, at, 5, w.worth(w.life.get(s.home.k), at, s)); }
+  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5, null, true); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) { const at = w.expect(s.home.x, s.home.y); mutate(s, r, at, 5, w.worth(w.life.get(s.home.k), at, s)); }
   w.settle(); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
@@ -268,11 +316,48 @@ function cards() {
   pick(startBtns().find(b => b.dataset.s === chosen) || startBtns()[0]);
   if ($('starts').scrollWidth > $('starts').clientWidth) { const b = $('starts').querySelector('[aria-checked=true]'); $('starts').scrollLeft = b.offsetLeft - $('starts').offsetLeft - 60; }
 }
-$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); pick(b); rename(); });
+$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); if (chosen !== b.dataset.s) warm(); pick(b); rename(); });
 $('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = startBtns(), n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
-function begin(m) { useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); } }
-$('bStart').onclick = () => { sound.wake(); sound.play('split'); document.activeElement.blur(); begin(new Game({ start: chosen, seed: $('inSeed').value.trim() || 'pool', name: $('inName').value.trim() || 'Nameless microbe' })); save(); };
-$('bResume').onclick = () => { sound.wake(); let m = null; try { m = Game.load(stored()); } catch (e) { console.error(e); } if (m) { document.activeElement.blur(); begin(m); } else $('bResume').hidden = true; };
+function begin(m) {
+  clearTimeout(warmup);
+  useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; app.star = null;
+  const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); }
+}
+$('bStart').onclick = async () => {
+  const button = $('bStart');
+  if (button.disabled || app.mode !== 'title') return;
+  sound.wake(); document.activeElement.blur(); clearTimeout(warmup);
+  const options = { ...choice(), name: $('inName').value.trim() || 'Nameless microbe' };
+  const controls = $('title').querySelectorAll('input,button');
+  for (const c of controls) c.disabled = true;
+  button.textContent = 'Preparing world…';
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const ready = prepareOpening(options);
+    const m = new Game({ ...options, webSeed: await ready.webSeed });
+    m.world.planet.waitForOpening(ready.chemistry);
+    begin(m); sound.play('split'); save();
+  } finally {
+    for (const c of controls) c.disabled = false;
+    button.textContent = 'New game';
+    button.removeAttribute('aria-busy');
+  }
+};
+function resume(save) {
+  if (!save) return false;
+  try {
+    discardOpening();
+    // A game can be saved even before its first planet update. Recreate
+    // that exact save on the worker, including any elapsed time.
+    const ready = save.planet.t === 0 && prepareOpening({ save });
+    const m = Game.load(save);
+    if (ready) m.world.planet.waitForOpening(ready.chemistry);
+    document.activeElement.blur();
+    begin(m);
+    return true;
+  } catch (e) { console.error(e); discardOpening(); return false; }
+}
+$('bResume').onclick = () => { sound.wake(); if (!resume(stored())) $('bResume').hidden = true; };
 $('bHelp').onclick = $('bHelp2').onclick = guide;
 
 // ---------- input
@@ -302,6 +387,6 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListen
 document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: $('fonts').href })); // preloaded in the page; added here so a slow font host cannot hold up the game
 app.ed = new Editor(app); resize();
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => (app.m && app.mode !== 'title' ? { game: app.m.save() } : {}));
-const boot = data => { toTitle(); if (data && data.game) { try { const m = Game.load(data.game); if (m) begin(m); } catch (e) { console.error(e); } } requestAnimationFrame(t => { prev = t; frame(t); }); };
+const boot = data => { if (!resume(data?.game)) toTitle(); requestAnimationFrame(t => { prev = t; frame(t); }); };
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 if (location.hash === '#debug') window.app = app;

@@ -1,1 +1,9 @@
 /clade-audits/
+# Local simulations, timing logs and plots
+/results/
+/plots/
+*.log
+/*.csv
+/tools/*.csv
+/compounds.json
+/out.json

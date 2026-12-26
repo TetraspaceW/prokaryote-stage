@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game } from '../js/game.js';
+import { World } from '../js/world.js';
+import { prepareOpening, discardOpening } from '../js/opening.js';
+
+const options = { start: 'fermenter', seed: 'play617', name: 'Test' };
+
+test('the title animates the local water without running planetary chemistry or assays', () => {
+  const world = new World('mat', 'shallows');
+  world.planet.work = world.planet.step = () => assert.fail('ran the background planet on the title');
+  world.populate(5, null, true);
+  for (let i = 0; i < 40; i++) world.step(1 / 60);
+  assert.ok(world.t > 0.5 && world.cells.length);
+  assert.equal(world.planet.t, 0);
+});
+
+test('opening chemistry matches an ordinary step and the planet catches up without dropping time', async () => {
+  const original = new Game(options), p = original.world.planet;
+  const prepared = { ...options, webSeed: original.web.seed };
+  const copy = new Game(prepared), worker = copy.world.planet;
+  for (const id of ['0,0', '0,2', '1,-3', '-5,8']) assert.deepEqual(copy.web.tile(id), original.web.tile(id));
+
+  // Count work instead of asserting a wall time. The iron / phosphate
+  // oscillation used to require over 4,000 factorizations on this seed.
+  const factor = worker.bulk.factor.bind(worker.bulk);
+  let count = 0;
+  worker.bulk.factor = () => { count++; factor(); };
+  const result = structuredClone(worker.solveOpening());
+  assert.ok(count < 2000, `opening took ${count} factorizations`);
+  assert.ok(!worker.bulk.skipped);
+  p.step(0.5);
+
+  const live = new Game(prepared).world.planet;
+  const { promise, resolve } = Promise.withResolvers();
+  const waiting = live.waitForOpening(promise);
+  live.step(1.25);
+  assert.equal(live.t, 0);
+  const saved = live.save();
+  const loaded = new World('restore', 'mud').planet;
+  loaded.load(saved);
+  assert.equal(loaded.due, 1.25);
+  resolve(result);
+  await waiting;
+  const ordinary = live.bulk.step;
+  live.bulk.step = () => assert.fail('repeated the opening solve');
+  live.step(0);
+  assert.equal(live.t, 0.5);
+  assert.equal(live.due, 0.75);
+  assert.deepEqual(live.save(), { ...p.save(), due: 0.75 });
+  assert.deepEqual(live.dead, p.dead);
+  assert.deepEqual(live.bulk.order.map(x => x.c), p.bulk.order.map(x => x.c));
+  assert.deepEqual(live.flows.map(x => x.moved), p.flows.map(x => x.moved));
+  assert.deepEqual(live.burns.map(x => x.ran), p.burns.map(x => x.ran));
+  for (const k in live.lives) assert.deepEqual(live.lives[k].opening(), p.lives[k].opening());
+  assert.deepEqual(live.everyone().map(s => s.mass), p.everyone().map(s => s.mass));
+  live.step(0.05);
+  assert.equal(live.t, 0.5);
+  live.bulk.step = ordinary;
+  live.step(0.05);
+  assert.equal(live.t, 1);
+  assert.ok(Math.abs(live.t + live.due - 1.35) < 1e-12);
+
+  const changed = new Game(prepared).world.planet;
+  changed.prepareStep(0.5);
+  changed.everyone()[0].pop++;
+  const before = changed.sea.c.slice();
+  assert.equal(changed.useOpening(result), false);
+  assert.deepEqual(changed.sea.c, before);
+});
+
+test('a save during startup can prepare its own opening and older saves can regenerate the web', async () => {
+  const game = new Game({ ...options, start: 'heterotroph' });
+  game.world.planet.step(0.25);
+  const save = JSON.stringify(game.save());
+  const old = JSON.parse(save);
+  delete old.webSeed;
+  delete old.planet.due;
+  const reloaded = Game.load(old);
+  assert.equal(reloaded.web.seed, game.web.seed);
+  assert.equal(reloaded.world.planet.due, 0);
+
+  const result = structuredClone(Game.load(JSON.parse(save)).world.planet.solveOpening());
+  const restored = Game.load(JSON.parse(save)).world.planet;
+  restored.bulk.step = () => assert.fail('repeated chemistry when resuming');
+  await restored.waitForOpening(Promise.resolve(result));
+  restored.step(0.2);
+  assert.equal(restored.t, 0);
+  restored.step(0.05);
+  assert.equal(restored.t, 0.5);
+  assert.equal(restored.due, 0);
+});
+
+test('changing seeds cancels old work and a worker failure releases both waiters', async t => {
+  const workers = [];
+  const previous = globalThis.Worker;
+  t.after(() => {
+    discardOpening();
+    if (previous === undefined) delete globalThis.Worker;
+    else globalThis.Worker = previous;
+  });
+  globalThis.Worker = class {
+    constructor() { workers.push(this); }
+    postMessage() {}
+    terminate() { this.stopped = true; }
+  };
+  const a = prepareOpening(options);
+  assert.equal(prepareOpening({ ...options, name: 'Renamed' }), a);
+  const b = prepareOpening({ ...options, seed: 'new' });
+  assert.equal(workers[0].stopped, true);
+  assert.equal(await a.webSeed, null);
+  assert.equal(await a.chemistry, null);
+  workers[1].onmessage({ data: { webSeed: 0 } });
+  assert.equal(await b.webSeed, 0);
+  assert.ok(!workers[1].stopped);
+  workers[1].onmessage({ data: { opening: { seed: 'new' } } });
+  assert.deepEqual(await b.chemistry, { seed: 'new' });
+  assert.equal(workers[1].stopped, true);
+  const c = prepareOpening(options);
+  workers[2].onerror();
+  assert.equal(await c.webSeed, null);
+  assert.equal(await c.chemistry, null);
+});

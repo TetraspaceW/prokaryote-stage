@@ -4,7 +4,7 @@ import { CHEM, IX, NF } from './chem.js';
 import { AGENTS, TYPES } from './parts.js';
 import { REGION } from './biomes.js';
 
-import { bodySprite, draftSprite, drawTails, shade, virionR, drawVirion } from './draw.js';
+import { spriteContext, bodySprite, draftSprite, drawTails, shade, virionR, drawVirion } from './draw.js';
 
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const css = c => `rgb(${c.map(v => clamp(v, 0, 255) | 0).join(',')})`;
@@ -41,11 +41,11 @@ export function paintMap(cv, w, at, marks, known) {
 }
 
 export class Scene {
-  constructor(cv) { this.cv = cv; this.c = cv.getContext('2d', { alpha: false }); }
+  constructor(cv) { this.cv = cv; this.c = spriteContext(cv); this.flakes = new WeakMap(); this.arrows = []; }
   // v = {x,y,ppu,cx,cy} in device pixels; v.res is the zoom the camera is heading for, which sprites are made for
   sx(v, x) { return (x - v.x) * v.ppu + v.cx; }
   sy(v, y) { return (y - v.y) * v.ppu + v.cy; }
-  backdrop(w) { const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.imageSmoothingEnabled = true; c.drawImage(w, 0, 0, this.cv.width, this.cv.height); }
+  clear() { const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, this.cv.width, this.cv.height); }
 
   pool(w, v, o) {
     const c = this.c, cv = this.cv, p = v.ppu, see = (x, y, m) => { const a = this.sx(v, x), b = this.sy(v, y), q = m * p; return a > -q && b > -q && a < cv.width + q && b < cv.height + q; };
@@ -55,7 +55,7 @@ export class Scene {
       const k = rockLook(w, s); c.save(); c.translate(s.x, s.y); c.lineJoin = 'round'; c.strokeStyle = k.k; c.lineWidth = 0.26; c.stroke(k.body); c.fillStyle = k.a; c.fill(k.body); c.fillStyle = k.b; c.fill(k.lit); c.fillStyle = k.t; c.fill(k.top);
       c.fillStyle = k.k; c.globalAlpha = 0.28; c.beginPath(); for (const [x, y, r] of k.specks) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); c.restore();
     }
-    for (const f of w.flakes) if (see(f.x, f.y, 3)) this.flake(f);
+    for (const f of w.flakes) if (see(f.x, f.y, 3)) this.flake(f, v.res || p);
     for (const q of w.puffs) if (see(q.x, q.y, q.r + 1)) this.puff(q);
     this.virions(w.virions.filter(v => see(v.x, v.y, 1)));
     const me = w.player, shown = me && !me.dead && o.player !== false; // sprites are rationed, so the player's comes first
@@ -66,13 +66,30 @@ export class Scene {
     c.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  flake(f) {
-    const c = this.c, r = 0.26 * Math.sqrt(f.m), sug = f.k === 'sugar', col = sug ? '#f3e6b4' : '#c9a5ee', g = Rng(Math.floor(f.seed * 1000));
-    c.save(); c.translate(f.x, f.y); c.rotate(f.a); c.lineJoin = c.lineCap = 'round';
+  // Debris rotates every frame but its mass changes slowly. Keep the
+  // seeded shape and scale it until the outline needs a fresh stroke.
+  flake(f, ppu) {
+    const r = 0.26 * Math.sqrt(f.m), c = this.c;
+    let s = this.flakes.get(f);
+    if (!s || Math.abs(r - s.r) > 0.08 * r || ppu > s.ppu * 1.2) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 2 * Math.ceil((1.16 * r + 0.15) * ppu);
+      const ctx = spriteContext(cv);
+      ctx.setTransform(ppu, 0, 0, ppu, cv.width / 2, cv.height / 2);
+      this.paintFlake(ctx, f, r);
+      s = { cv, r, ppu }; this.flakes.set(f, s);
+    }
+    const width = s.cv.width * r / (s.r * s.ppu);
+    c.save(); c.translate(f.x, f.y); c.rotate(f.a);
+    c.drawImage(s.cv, -width / 2, -width / 2, width, width); c.restore();
+  }
+
+  paintFlake(c, f, r) {
+    const sug = f.k === 'sugar', col = sug ? '#f3e6b4' : '#c9a5ee', g = Rng(Math.floor(f.seed * 1000));
+    c.lineJoin = c.lineCap = 'round';
     if (sug) { // branching sugar chains
       for (const [cl, w] of [[shade(col, -0.68), 0.24], [col, 0.14]]) { c.strokeStyle = cl; c.lineWidth = w; c.beginPath(); const q = Rng(Math.floor(f.seed * 1000)); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + q() * 0.6; c.moveTo(0, 0); const x = Math.cos(a) * r * 0.55, y = Math.sin(a) * r * 0.55; c.lineTo(x, y); for (const d of [-0.6, 0.55]) { c.moveTo(x, y); c.lineTo(x + Math.cos(a + d) * r * q.range(0.35, 0.6), y + Math.sin(a + d) * r * q.range(0.35, 0.6)); } } c.stroke(); }
     } else { const L = Array.from({ length: 9 }, () => { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r * g.range(0.22, 0.38)]; }); for (const [cl, e] of [[shade(col, -0.68), 0.08], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x + q + e, y); c.arc(x, y, q + e, 0, TAU); } c.fill(); } c.fillStyle = shade(col, 0.4); c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x, y - q * 0.3); c.arc(x, y - q * 0.3, q * 0.36, 0, TAU); } c.fill(); }
-    c.restore();
   }
 
   // The viruses an infected cell has built so far, each where it was put together, and the one under way faint
@@ -134,6 +151,16 @@ export class Scene {
     if (e.kind !== 'lyse' && k < 1) { c.globalAlpha = (1 - k) * 0.8; c.strokeStyle = e.kind === 'conj' ? '#ffe26b' : '#f0f9ee'; c.lineWidth = 0.12 * (1 - k); c.beginPath(); c.arc(e.x, e.y, 0.8 + k * 4, 0, TAU); c.stroke(); c.globalAlpha = 1; }
   }
 
+  // The direction and strength change each frame, the shape only by colour.
+  arrow(i) {
+    if (this.arrows[i]) return this.arrows[i];
+    const cv = document.createElement('canvas'), z = 80;
+    cv.width = cv.height = 2.6 * z;
+    const c = spriteContext(cv); c.translate(cv.width / 2, cv.height / 2);
+    c.lineJoin = 'round'; c.beginPath(); c.moveTo(z, 0); c.lineTo(-z * 0.5, z * 0.72); c.lineTo(-z * 0.15, 0); c.lineTo(-z * 0.5, -z * 0.72); c.closePath(); c.strokeStyle = '#0b2630'; c.lineWidth = z * 0.42; c.stroke(); c.fillStyle = CHEM[i].col; c.fill();
+    return this.arrows[i] = cv;
+  }
+
   // Chemoreception: marks on a ring round the cell, pointing up the gradient of whatever it is short of
   // They keep the size they have at the plain zoom when the view backs off from a long cell
   senses(w, v) {
@@ -144,7 +171,7 @@ export class Scene {
       for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; for (const d of [7, 15]) { const u = q.x + Math.cos(a) * d, z = q.y + Math.sin(a) * d, n = Math.max(0, w.conc(i, u, z) - here); bx += Math.cos(a) * n / d; by += Math.sin(a) * n / d; top = Math.max(top, n); } }
       const str = clamp(top * 2.4) * clamp(need * 1.6), S = q.sense[i] = q.sense[i] || { x: bx, y: by, s: 0 }; S.x += (bx - S.x) * 0.06; S.y += (by - S.y) * 0.06; S.s += (str - S.s) * 0.06;
       if (S.s < 0.12) continue; const a = Math.atan2(S.y, S.x), rr = R + slot++ * 0.28 * m, z = (0.16 + 0.2 * S.s) * m;
-      c.setTransform(1, 0, 0, 1, clamp(x + Math.cos(a) * rr, z * 1.3, this.cv.width - z * 1.3), clamp(y + Math.sin(a) * rr, z * 1.3, this.cv.height - z * 1.3)); c.rotate(a); c.lineJoin = 'round'; c.beginPath(); c.moveTo(z, 0); c.lineTo(-z * 0.5, z * 0.72); c.lineTo(-z * 0.15, 0); c.lineTo(-z * 0.5, -z * 0.72); c.closePath(); c.strokeStyle = '#0b2630'; c.lineWidth = z * 0.42; c.stroke(); c.fillStyle = CHEM[i].col; c.fill();
+      c.setTransform(1, 0, 0, 1, clamp(x + Math.cos(a) * rr, z * 1.3, this.cv.width - z * 1.3), clamp(y + Math.sin(a) * rr, z * 1.3, this.cv.height - z * 1.3)); c.rotate(a); c.drawImage(this.arrow(i), -1.3 * z, -1.3 * z, 2.6 * z, 2.6 * z);
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
   }

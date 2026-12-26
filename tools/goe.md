@@ -1,5 +1,499 @@
 # Planetary transport and biological calibration
 
+## Independent habitat areas
+
+The following 21-seed study used the [hydrology branch at 524b489](https://github.com/TetraspaceW/prokaryote-stage/commit/524b4898958a4b68f533da0b3d5f41dcf887515c).
+It still included 10% burial at death. The current model combines that
+hydrology with [seafloor burial alone](#organic-sedimentation). The
+statistics below describe the earlier run.
+
+New worlds use **650× biological throughput**. Recorded multipliers in
+saves are preserved. The model uses a 2.4 Gya geological transition for
+submarine inputs. The [hydrology table](physical-rates.md#habitat-areas-and-water-exchange)
+sets water volumes and exchange independently of swimming distances and
+how often habitats appear on the map. We carried over the earlier fit
+without changing the multiplier, iron supply or reaction rates.
+
+For seeds `hadean-01` through `hadean-21`, the **median date was
+2.4005 Gya**, within the [target](#calibration-procedure) of 2.33 ± 0.10
+Gya. The range was **1.842–3.8845 Gya** and the middle half spanned
+2.1745–3.232 Gya. Nine events were early, six inside the target window
+and six late. The same 21 development seeds previously gave 2.304 Gya.
+This comparison includes the solver corrections and changes to the game
+since the earlier study. Reusing development seeds limits what this
+comparison can tell us about new worlds.
+
+**Oxygen did not persist reliably.** The [event rule](goe.mjs) dates
+the largest positive gain in 90 Myr whose endpoint holds for the next
+90 Myr. It imposes no minimum gain. Eight qualifying rises were smaller
+than 10⁻¹⁰ of the present atmospheric level (PAL), up from two in the
+archived runs for these seeds. Six of those eight worlds also reached
+peaks above 0.1 PAL. Nineteen of 21 histories later dipped below their
+selected endpoint.
+
+| Oxygen statistic | PAL |
+|---|---:|
+| Median of individual medians from 3.5 to 2.7 Gya | 3.43 × 10⁻¹³ |
+| Median at 2.33 Gya | 1.23 × 10⁻¹¹ |
+| Median at 2.22 Gya | 1.74 × 10⁻⁴ |
+| Lowest ensemble median from 2.22 to 1.7 Gya, at 2.1925 Gya | 2.13 × 10⁻¹¹ |
+| Median at 1.7 Gya | 2.47 × 10⁻³ |
+
+At 4.17 Gya, the first 30 Myr snapshot, deep-water Fe²⁺ ranged from
+99 to 180 µM with a median of 106 µM. None had fallen below the game's
+low-iron notice at about 45 µM. The median first low-iron snapshot
+moved from 4.17 to 3.48 Gya. All 84 archived histories below were
+already low at 4.17 Gya. Iron scarcity does not enter the oxygenation
+calculation.
+
+Each world ran from 4.2 to 1.7 Gya at 1 Myr per second, with 27 full
+90-second generations and a final 70 seconds. All 5,001 half-Myr oxygen
+samples were available in every history, with no skipped chemistry.
+To reproduce that run, use commit `524b489` in a fresh directory and follow progress with
+`tail -F /tmp/goe-hydrology.log`.
+
+```sh
+node tools/ensemble.mjs --out /tmp/goe-hydrology --jobs 10 > /tmp/goe-hydrology.log 2>&1
+```
+
+## Previous calibration with map-based areas
+
+### Organic sedimentation
+
+Dead cells now return all biomass to biome water. Unconsumed organics can
+reach the deep sea and enter the crust through `organicBurial`. We reran
+the same 21 development seeds with the [previous rule](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-continental.csv)
+and with [seafloor burial alone](https://github.com/TetraspaceW/prokaryote-stage/blob/47e8b03af6840598af52fd4573d188ee0c84f00f/tools/goe-sedimentation.csv). Both runs used
+650× throughput, a 4,125-year sedimentation lifetime and 0.5 Myr chemistry
+steps. All 42 histories finished without skipped chemistry.
+
+| Rule | Median event date | Within 2.33 ± 0.10 Gya | Median final O₂ (PAL) |
+|---|---:|---:|---:|
+| 10% at death plus seafloor burial | 2.304 Gya | 13/21 | 4.48 × 10⁻⁴ |
+| Seafloor burial alone | 2.354 Gya | 10/21 | 4.34 × 10⁻⁵ |
+
+Both median dates fall inside the target window. Individual event dates
+moved by up to 774 Myr. The final column compares the median atmospheric
+oxygen level at 1.7 Gya across worlds, in units of today's level.
+
+To reproduce the comparison, run `node tools/ensemble.mjs --out DIRECTORY`
+on commits `b73cc24` and `47e8b03` (seafloor only), using a fresh directory
+for each. The default seeds are `hadean-01` through `hadean-21`.
+
+## Calibration with direct burial at death
+
+The development and validation results below used the earlier 10% rule.
+The median date was **2.3655 Gya in 42 development worlds** and
+**2.42825 Gya in 42 [validation worlds](#validation-on-fresh-seeds)**.
+Both meet the target of 2.33 ± 0.10 Gya. The validation median is close
+to the early edge. Oxygen persisted in the median atmosphere, with
+substantial declines in individual worlds.
+
+### Development histories
+
+[Per-world data](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-continental.csv) include both groups used to compare
+the geological assumptions. All integrations finished with no skipped
+chemistry. Ages are in Gya and PAL is the present atmospheric level of
+oxygen. Each early value is a world's median from 3.5 to 2.7 Gya, then
+the median across worlds.
+
+| Seeds | Median date | Middle half | Early / in target / late | Early PAL | Final PAL |
+|---|---:|---:|---:|---:|---:|
+| 01–21 | 2.304 | 2.1645–2.3845 | 2 / 13 / 6 | 1.37 × 10⁻¹¹ | 4.48 × 10⁻⁴ |
+| 43–63 | 2.409 | 2.352–2.805 | 10 / 8 / 3 | 1.31 × 10⁻¹¹ | 1.24 × 10⁻⁴ |
+| Combined | 2.3655 | 2.2629–2.4444 | 12 / 21 / 9 | 1.34 × 10⁻¹¹ | 1.64 × 10⁻⁴ |
+
+All three medians meet the target of 2.33 ± 0.10 Gya. The two groups
+were used in model development. The combined row includes the same
+42 worlds, each counted once.
+
+The [event rule](goe.mjs) selects the largest increase over 90 Myr whose
+endpoint holds for another 90 Myr and dates it at the midpoint. We use
+all 5,001 samples at 0.5 Myr spacing. Every history starts at 4.2 Gya
+and stops at 1.7 Gya, after 27 generations of 90 seconds and a final
+70 seconds, at 1 Myr per second. Dates describe individual histories.
+No oxygen threshold selects events, excludes a world or determines the
+median. Four of the 42 qualifying increases were smaller than 10⁻⁶ PAL.
+The median increase was 0.00251 PAL.
+
+### Persistence in the 42 development histories
+
+At 2.33 Gya, the median atmosphere held 0.00100 PAL. At every sample
+from 2.22 through 1.7 Gya, the median was at least 0.000164 PAL. The
+world supplying that median can change between samples. Measured within
+each world, the median of the final 300 Myr minima was 0.0000290 PAL.
+Thirty-five worlds stayed above their own early median for those last
+300 Myr. Twenty-five remained above 10⁻⁶ PAL for that entire interval.
+
+Over the longer interval from 2.22 through 1.7 Gya, 34 of 42 remained
+above their own early median. The median of the individual minima
+(`minPAL2220to1700`) was 6.95 × 10⁻⁶ PAL. Dividing each world's final
+level by its event endpoint and then taking the median
+(`finalOverEndpoint`) gives 11%. This measures how far oxygen fell
+even in an ensemble that stayed well above its early level.
+
+All 42 later dipped below the selected endpoint, and 26 stayed above
+the start of the selected interval. The median of the 90 Myr immediately
+before the rise was 1.07 × 10⁻¹⁰ PAL. Twenty-six had exceeded 10⁻⁶ PAL
+at least once during 3.5–2.7 Gya. Some histories have early pulses or
+substantial relapses. Values near zero depend on numerical precision.
+
+Seed 10 supplied the initial ensemble's median date. Its oxygen rose to
+0.0138 PAL, dropped below that endpoint at 2.0515 Gya, reached a later
+minimum of 0.000343 PAL and ended at 0.00141 PAL. Its early median was
+2.34 × 10⁻¹² PAL.
+
+### Validation on fresh seeds
+
+We froze the model at 650× with the 2.4 Gya volcanic transition.
+The first 21 [validation histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-continental-validation.csv)
+missed the window by 4 Myr on the early side. After seeing this result,
+we added 21 more to match the development sample size. Neither the model
+nor the event rule changed. All 84 histories reached 1.7 Gya with zero
+skipped chemistry steps. The pooled result includes the development
+histories that informed the choice of volcanic history.
+
+| Seeds | Median date (Gya) | Middle half (Gya) | Early / in target / late | Early PAL | Final PAL |
+|---|---:|---:|---:|---:|---:|
+| 64–84 | 2.434 | 2.347–2.764 | 12 / 5 / 4 | 9.03 × 10⁻¹² | 4.18 × 10⁻⁴ |
+| 85–105 | 2.414 | 2.3155–2.7995 | 9 / 8 / 4 | 8.23 × 10⁻¹² | 2.24 × 10⁻⁴ |
+| Validation, 42 worlds | 2.42825 | 2.3234–2.7906 | 21 / 13 / 8 | 8.52 × 10⁻¹² | 3.23 × 10⁻⁴ |
+| All 84 worlds | 2.40425 | 2.2639–2.7133 | 33 / 34 / 17 | 1.02 × 10⁻¹¹ | 2.47 × 10⁻⁴ |
+
+The two middle validation dates were 2.4225 and 2.434 Gya. Their
+average lies only 1.75 Myr inside the target. The quarter-Myr digit
+comes from averaging two dates on the half-Myr grid. The spread across
+seeds is much larger than the sampling interval.
+
+### How persistent was the oxygenation?
+
+At each sample from 2.22 to 1.7 Gya, the median oxygen level across
+validation worlds was at least 3.23 × 10⁻⁴ PAL. Yet 41 of 42 eventually
+fell below their event endpoint. A different world can supply the
+median at each sample, so we also followed each individual history.
+
+| Measure | Development (42) | Validation (42) | All (84) |
+|---|---:|---:|---:|
+| Lowest median PAL across worlds, 2.22–1.7 Gya | 1.64 × 10⁻⁴ | 3.23 × 10⁻⁴ | 2.47 × 10⁻⁴ |
+| Median of individual minimum PAL, 2.22–1.7 Gya | 6.95 × 10⁻⁶ | 3.49 × 10⁻¹⁰ | 2.68 × 10⁻⁹ |
+| Worlds always above their own early median, 2.22–1.7 Gya | 34 | 29 | 63 |
+| Median of individual minimum PAL from each event endpoint to 1.7 Gya | 4.38 × 10⁻⁵ | 1.65 × 10⁻⁷ | 2.13 × 10⁻⁵ |
+| Worlds always above 10⁻⁶ PAL from their event endpoint to 1.7 Gya | 24 | 20 | 44 |
+| Median of final oxygen divided by each world's event endpoint | 11.0% | 8.1% | 10.1% |
+
+The fixed calendar interval can include time before a late oxygenation.
+For persistence after each event, take the lower of `endpointPAL` and
+`minPALAfterRetention`. The intervening 90 Myr are at least as high as
+the endpoint by definition. The 10⁻⁶ PAL comparison is an abundance
+diagnostic only. All 84 rises count towards timing, including nine
+smaller than 10⁻⁶ PAL. The median rise was 0.00286 PAL.
+
+Across all 84, the median atmosphere held 0.00124 PAL at 2.33 Gya.
+At 1.7 Gya it still held 0.000247 PAL. The timing result coexists with
+large declines, intermittent returns to near-anoxia and early pulses
+in individual worlds. The absolute oxygen levels remain uncalibrated.
+
+### Running the ensembles
+
+For the map-based results use revision `275b76f`, Node 26 and fresh
+output directories. Run from the repository root.
+Follow progress with `tail -F /tmp/goe-continental.log` or
+`tail -F /tmp/goe-validation.log`. Omitting `--seeds` runs only seeds 01–21.
+
+```bash
+node tools/ensemble.mjs --out /tmp/goe-continental --jobs 12 \
+  --seeds "$(printf 'hadean-%02d\n' {1..21} {43..63} | paste -sd,)" \
+  > /tmp/goe-continental.log 2>&1
+
+node tools/ensemble.mjs --out /tmp/goe-validation --jobs 12 \
+  --seeds "$(printf 'hadean-%02d\n' {64..105} | paste -sd,)" \
+  > /tmp/goe-validation.log 2>&1
+```
+
+Combine the saved histories without repeating any simulations.
+
+```bash
+mkdir /tmp/goe-combined
+ln -s /tmp/goe-{continental,validation}/hadean-*.json /tmp/goe-combined/
+node tools/ensemble.mjs --out /tmp/goe-combined --analyse \
+  --seeds "$(printf 'hadean-%02d\n' {1..21} {43..105} | paste -sd,)"
+```
+
+### Why compare volcanic histories?
+
+The 650× fit below met the timing target on the initial 21 histories.
+It missed on the next independent group. Several events clustered near
+the existing 2.5 Gya change in submarine volcanism. Lowering biological
+throughput reduced late oxygen and still missed the pooled timing target.
+This motivated a check of the geological assumption.
+
+[Kump & Barley (2007)](https://doi.org/10.1038/nature06058) associate the
+rise of subaerial volcanism with a decrease in the volcanic oxygen sink
+around 2.5 Gya. [Liebmann et al. (2022)](https://doi.org/10.1111/ter.12594)
+reassessed the continental record. Eruptions above sea level around
+2.5 Gya were local, while six cratons record widespread activity in the
+2.4–2.2 Gya interval. The model represents the onset of that interval
+by centring the existing transition at 2.4 Gya. We chose this alternative
+after inspecting the first validation miss and before running the paired
+comparison.
+
+Only the geological date changed between the two 650× calculations.
+Both retain the original 20 Myr logistic time parameter and the original
+0.20 and 0.70 asymptotes for the subaerial fraction. The submarine share
+controls hydrothermal iron and reduced inputs from vents. The same curve
+applies at every oxygen level. The timing of the simulated GOE therefore
+depends in part on an imposed geological history.
+
+The fraction of classified continental eruptions above sea level is an
+imperfect proxy for the global partition of volcanic fluxes. The later
+record is sparse and variable. Neither paper gives the precise sigmoid
+used here. We kept the original amplitude because continental events alone
+cannot measure global submarine activity. All reservoir sizes, weathering
+laws and atmospheric reactions stayed fixed.
+
+Changing the geological date shifted the combined median from
+2.49325 to 2.3655 Gya. The individual dates moved later for 21 seeds,
+earlier for 13 and did not change for eight. One should not subtract
+100 Myr from an existing trajectory. Changing the supply of reduced
+material also changes the selection environment.
+
+## Comparison with the 2.5 Gya volcanic history
+
+Use revision `d0a4636` to reproduce this section. It has the same
+[population rules](physical-rates.md#competition-and-infection) as
+the map-based calibration above.
+
+The [original 650× data](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-persistence.csv)
+cover all 21 seeds from `hadean-01` through `hadean-21`, with no skipped
+chemistry. Simulate them in a fresh directory with Node 26 and follow the
+progress with `tail -f /tmp/goe-fit.log`.
+
+```sh
+node tools/ensemble.mjs --out /tmp/goe-fit --jobs 12 > /tmp/goe-fit.log 2>&1
+```
+
+The half-Myr traces cover 4.2–1.7 Gya at 1 Myr per simulated second, with
+27 generations of 90 seconds and a final 70 seconds. [The event rule](goe.mjs)
+takes the greatest 90 Myr increase whose endpoint is maintained for at
+least another 90 Myr. The reported date is the midpoint. The target
+applies to the median of the 21 dates. No abundance cutoff selects events
+or removes histories. PAL denotes the present atmospheric level of oxygen.
+
+The median date was **2.3545 Gya**, 24.5 Myr earlier than the centre of the
+2.33 ± 0.10 Gya target. The middle half of the dates was 2.1725–2.529 Gya,
+with a full range of 1.9035–2.8805. Ten were early, four within the
+target and seven late. The median qualifying increase was 0.001889 PAL.
+Five increases were smaller than 10⁻⁶ PAL. These dates include rises
+that would be unconvincing as oxygenation events in isolation.
+
+### Persistence and early oxygen
+
+For each world, the median over 3.5–2.7 Gya measures early oxygen. The
+median of these values was 1.37 × 10⁻¹¹ PAL. Twelve worlds exceeded 10⁻⁶
+PAL at least once during that interval. For the 90 Myr immediately before
+the selected rise the corresponding median was 1.12 × 10⁻⁹ PAL. The
+absolute values near zero are sensitive to numerical precision.
+
+Two different summaries distinguish a sustained rise across the ensemble
+from persistence in a particular history.
+
+- Taking the median across the worlds at each sample, oxygen was
+  2.9 × 10⁻⁴ PAL at 2.33 Gya and never fell below 2.06 × 10⁻⁴ PAL from
+  2.22 Gya through 1.7 Gya. The median at 1.7 Gya was 6.02 × 10⁻⁴ PAL.
+  Different worlds can supply that median at different times. The
+  ensemble report calls this minimum `minMedianPAL2220to1700`.
+- Taking the minimum in each world over the last 300 Myr first, the
+  median was 6.07 × 10⁻⁵ PAL. Eleven worlds remained above 10⁻⁶ PAL
+  throughout this period, compared with zero in the previous 25,000×
+  biological-clock ensemble. Some worlds still returned to near-anoxia.
+
+Twenty worlds eventually fell below the qualifying endpoint. Eight
+stayed above the start of the selected interval. The signed
+`retainedGainPAL` subtracts the starting level from the lowest oxygen
+level from the endpoint through 1.7 Gya. Separately, the strongest rise
+that never undercut its endpoint (`toEndMidpointMa`) had a median date
+of 2.5345 Gya and median gain of only 4.87 × 10⁻¹⁰ PAL. It can select a
+different interval and does not determine the fit.
+
+Seed 17 supplied the median date. Its event raised oxygen to 0.0223 PAL.
+It fell below that endpoint at 2.129 Gya, reached a subsequent minimum
+of 0.00267 PAL and finished at 0.0122 PAL.
+
+### Model choices
+
+The [population model](physical-rates.md#competition-and-infection)
+now limits viral proliferation by host resources and the number of
+susceptible cells. Reproducing populations compete for space even in a
+full habitat. A mutant competing to replace a self-sufficient producer
+has to support growth on the same inorganic resources. Wild lineages can
+change the electron donor of an existing photosystem. The earlier
+precursor experiment is included as part of this combination.
+
+The mechanism choices were informed by pilot histories. The biological
+multiplier is the only fitted continuous parameter. Neither weathering,
+iron inventories, transport, nor the pre-existing shift in submarine
+volcanism around 2.5 Gya was changed in this fit. The latter influences
+the timing of the fall in reducing inputs. The simulated dates are
+conditional on these geological assumptions.
+
+### First independent check
+
+With 650× fixed, [seeds 43–63](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-persistence-validation.csv)
+gave a median of **2.510 Gya**. This misses the early side of the target
+by 80 Myr. The middle half was 2.3545–2.804 Gya. Fifteen dates were
+early, two within target and four late. The 42 histories together gave
+a median of 2.49325 Gya. None skipped a chemistry step. Replaying the
+three instrumented calibration seeds (01, 03 and 06) with the default
+runner produced byte-identical files.
+
+Early oxygen had a median of 1.31 × 10⁻¹¹ PAL across the independent
+worlds. At 1.7 Gya it was 1.23 × 10⁻⁴ PAL. The median trajectory
+stayed at or above 4.93 × 10⁻⁵ PAL from 2.22 Gya, though only nine
+individual worlds remained above 10⁻⁶ PAL throughout the final 300 Myr.
+This supports a sustained change in the median atmosphere. The timing
+match from the original seeds did not replicate.
+
+To reproduce this check, use a fresh directory and pass
+`--seeds "$(printf 'hadean-%s\n' {43..63} | paste -sd,)"` in Bash.
+These seeds were subsequently used for model comparisons and are no
+longer independent of those decisions.
+
+### Sensitivity to the multiplier
+
+A [750× comparison](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-persistence-750.csv) on the same 21 seeds
+gave an earlier median event at 2.513 Gya and a wider middle half of
+2.350–3.2545 Gya. Thirteen were early, three within target and five
+late. The median increase was 0.00676 PAL. The final median fell to
+0.000138 PAL. Increasing throughput changes the competition for substrates,
+the subsequent lineages and the history of oxygen sinks, so the final
+abundance need not increase in proportion. Use `--scale 750` and a new
+output directory for this comparison.
+
+A [550× comparison](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-persistence-550.csv) followed the independent
+timing miss. On the initial and independent groups respectively the
+medians were 2.4925 and 2.4385 Gya. The combined median of 2.44375 Gya
+was 13.75 Myr early. On these same 42 seeds the median final oxygen
+dropped from 2.41 × 10⁻⁴ PAL at 650× to 4.07 × 10⁻⁵ PAL at 550×.
+Only 16 stayed above 10⁻⁶ PAL throughout the final 300 Myr at 550×.
+Lowering biological throughput alone did not reproduce both outcomes.
+
+## Previous biological clock ensemble
+
+[Per-world measurements](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-biological-clock.csv) cover seeds
+`hadean-01` through `hadean-21`. These are historical results. Use the code at
+`49118a5` with Node 26 to repeat this older model. Follow its progress with
+`tail -f /tmp/goe.log`.
+
+```sh
+node tools/ensemble.mjs --out /tmp/goe-clock --scale 25000 --jobs 12 > /tmp/goe.log 2>&1
+```
+
+Histories start at 4.2 Gya and end at 1.7 Gya after 27 full 90 Myr
+generations plus 70 Myr. The [event calculation](goe.mjs) checks all
+5,001 half-Myr samples. It uses the midpoint of the greatest positive
+90 Myr change whose final level is maintained throughout the next 90 Myr.
+The rule is independent of absolute oxygen. A later reversal is reported
+separately. PAL denotes the present atmospheric level of oxygen.
+
+The previous gameplay and command-line default was **25,000×**. Each row below summarises a complete
+ensemble with no skipped chemistry. The [CSV](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-biological-clock.csv)
+keeps one row per seed and multiplier. These comparisons use the same
+biological population model, with no experimental restriction on which
+photosystems can evolve.
+
+| Multiplier | Median date (Gya) | Middle half (Gya) | Earlier / within / later | Median gain (PAL) | Median peak (PAL) | Later reversals |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20,000× | 2.349 | 1.9935–2.802 | 9 / 4 / 8 | 1.37 × 10⁻¹¹ | 0.139 | 19 / 21 |
+| 25,000× | 2.414 | 2.0835–3.4335 | 10 / 3 / 8 | 0.0380 | 0.509 | 21 / 21 |
+| 30,000× | 2.943 | 2.3385–3.297 | 15 / 1 / 5 | 0.208 | 1.34 | 21 / 21 |
+
+The 20,000× and 25,000× dates meet the target of 2.33 ± 0.10 Gya. At 20,000× eleven
+qualifying rises are at most 1.38 × 10⁻¹¹ PAL. The 25,000× setting
+gives a much larger median rise, at the cost of more variable dates and
+higher peaks. This comparison uses no minimum oxygen concentration.
+
+**The timing fit does not establish permanent oxygenation.** At 25,000×
+dates span 1.902–4.0455 Gya. The median-date world, seed 06, gained
+3.33 PAL, peaked at 7.51 PAL and fell below its qualifying endpoint at
+2.278 Gya. All 21 eventually did so, although some retained appreciable
+oxygen. Median final oxygen is 1.24 × 10⁻¹¹ PAL. The `persistentShare`
+column divides the qualifying gain by the largest 90 Myr gain with the
+same follow-up available, including spikes. Its median is 0.173 at
+25,000× and 0.00233 at 20,000×.
+
+Across 3.5–2.7 Gya the median of world medians is 2.17 × 10⁻¹³ PAL
+at 25,000×. Sixteen worlds rise above 10⁻⁶ PAL at least once in that
+interval. For the 90 Myr immediately preceding each event window the
+median is 1.62 × 10⁻¹² PAL. The respective medians at 20,000× are
+6.86 × 10⁻¹⁵ and 4.05 × 10⁻¹³ PAL. These abundance diagnostics never
+select a date. Tiny simulated concentrations depend on numerical
+precision and do not justify geological inferences.
+
+The 30,000× trial includes a replay of seed 16 after the solver fix
+in `22a4258`. Near-zero inputs had produced unstable numerical
+derivatives. At the subdivision limit the solver now retries with a
+perturbation based on its existing absolute tolerance. It still has to
+pass the same acceptance checks. Previously completed histories never
+used this recovery path. Individual trajectories can be very sensitive
+to solver changes, especially after mutation and population turnover.
+
+### Independent check
+
+The [next 21 worlds](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-biological-validation.csv) use the chosen
+25,000× without further fitting. To repeat this check, pass
+`--seeds "$(printf 'hadean-%s\n' {22..42} | paste -sd,)"` in Bash
+with a new output directory. **The timing match did not generalise.**
+The median was 2.8865 Gya with a middle half of 2.2365–3.5215 Gya.
+Fourteen dates were early, two within target and five late. Median
+gain was 0.0191 PAL and 20 worlds later reversed. The corresponding
+fixed-interval and pre-event oxygen medians were 7.30 × 10⁻¹³ and
+1.98 × 10⁻¹² PAL. All histories passed the integration checks.
+
+Across the combined 42 worlds the median was 2.63925 Gya. Only five
+dates were in the target window. Treat the selected scale as a
+provisional fit to the original ensemble. A new model needs fresh
+validation if these observations guide its development.
+
+### Separate reaction-centre experiment
+
+Thirteen of 21 calibration worlds and 15 of 21 independent worlds
+already had a wild species carrying oxygenic carbon fixation at the
+initial census. To test that starting bias, a [separate trial](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-centre-experiment.csv)
+on seeds 01–21 kept 25,000× and assigned zero proposal weight in
+`species.js` to reactions consuming water and producing O₂ unless the
+genome already had a light reaction centre. This was a hypothetical
+evolutionary prerequisite. It did not change reaction stoichiometry.
+
+None began with oxygenic carbon fixation. Nineteen later had a carrier
+at a recorded census. The median date was 2.8745 Gya, with 14 early,
+four on target and three late. Median gain was 0.0403 PAL and 20 worlds
+later reversed. This trial did not resolve either the timing or the
+frequent reversals, so the proposal restriction was left out of that
+version of the game. A genome carrying a pathway does not establish its actual flux.
+
+## What can be fitted?
+
+Use the 21-world median to fit one quantity, the mapping from activity
+in a representative patch to global biological throughput (`LIFE.scale`).
+The reference turnover clock sets the corresponding standing inventory.
+An independent multiplier for occupied habitat area would be confounded
+with throughput unless constrained by separate observations.
+
+Other uncertain quantities have different observational checks.
+
+| Quantity | Independent constraint |
+| --- | --- |
+| Organic preservation and recycling | Carbon burial flux and sedimentary organic carbon inventory |
+| Effective phage encounter rate | Host density, phage density and fraction of mortality from infection |
+| Biologically active area and turnover | Standing biomass and primary production together |
+| Reducing gas and ferrous iron supply | Outgassing, hydrothermal fluxes and iron deposition |
+| Acquisition and spread of new metabolic capabilities | Timing and diversity of early metabolisms |
+
+The event date alone cannot distinguish higher oxygen production from
+weaker sinks. Keep the ocean and atmospheric inventories, reaction laws,
+transport velocities and geological clock fixed. For scientific sources
+see the [bibliography](../REFERENCES.md).
+
 ## Standing biomass and geological turnover
 
 One simulated second advances the planet by one million years. The
@@ -19,15 +513,33 @@ Body mass, founder uptake, extinctions and direct losses of standing
 biomass all use that stock conversion. Changing the multiplier changes
 both stock and flux together in this fixed ratio.
 
-The exchange assay charges substrates for every copy. For B accepted
-representative births and D deaths, gross production is T × B copies.
-The same interval retires D + (T − 1) × B cells, leaving population
-change B − D. Deaths displace the older cohort first, returning its
-actual composition to water less the organic burial fraction. Once that
-cohort runs out, further deaths return the incoming composition. The
-[solver](../js/bulk.js) uses the trial interval to cap this displacement
-and only accepted steps consume the cohort. This is an oldest-first
-approximation without an additional fitted timescale.
+For a geological substep h the [planet](../js/planet.js) integrates
+representative cell counts over h × T seconds. While there is room,
+population grows exponentially at the per-cell birth rate less starvation
+and infection. At the feeding-area or phage limit, additional births
+replace residents. If I is the integral of population over cell time,
+gross births are b × I and deaths are gross births minus the change
+in population. Multiply each per-cell metabolic flux by I and apply the
+stock conversion once. This avoids applying T twice. The oldest cohort
+dies first and returns its full composition to the water. The
+[solver](../js/bulk.js) commits these transfers only on accepted steps.
+
+Each wild community has an anoxygenic producer screened in water
+without preformed organics. Carbon-fixing reaction centres can use
+unspent light for cyclic ATP synthesis. They cannot use the same energy
+twice. A vacant habitat samples established wild populations in
+proportion to area-weighted abundance among those predicted to grow
+there. Migrants bring their existing biomass and the same proportion of any
+matching phage population. Fractional virion densities persist across
+generations and saves because one window represents a whole biome. The model assumes
+well-mixed dispersal at this resolution. If no source qualifies, the
+original local recruitment rule still requires a funded founder.
+
+Selection observes births, deaths and cell-minutes. A death due to
+displacement still recycles a body but does not count towards the
+estimated intrinsic mortality of a rare mutant. Training on total deaths
+at capacity would teach the regression that every extra birth predicts
+an extra death even when maintenance is covered and infection absent.
 
 After mutation or branching, the [planetary assay](../js/planet.js)
 continues using the parent's reactions. The proposed phenotype supplies
@@ -68,30 +580,38 @@ A reaction portion still requiring an external ATP source cannot run.
 The available water and transport capacity constrain the remaining
 pathways. For each compound i let Rᵢ be metabolic output minus use,
 Uᵢ the maximum uptake at the current concentration, and Bᵢ the amount
-in one daughter. After charging enzyme costs and maintenance, the
-funded copy rate per cell per gameplay second is
+in one daughter. Split the matched pathways into those consuming
+structural imports (R, ATP) and the independent remainder (F, power).
+Only the first group shares the activity fraction x. Maximise births b
+subject to the following constraints, then use the greatest compatible
+activity.
 
 ```
-b = max(0, min(1/45, surplusATP / copyATP, min((Rᵢ + Uᵢ) / Bᵢ for Bᵢ > 0)))
+0 ≤ b ≤ 1/45
+0 ≤ x ≤ 1
+b × Bᵢ ≤ Fᵢ + x × Rᵢ + Uᵢ
+b × copyATP + upkeep ≤ power + x × ATP
 ```
 
-All components use the same b. Before decomposition the exchange with
-water is Rᵢ − b × Bᵢ. The [turnover calculation](../js/planet.js)
-uses b for standing births, displacement, recycling and burial.
+This lets the cell reserve an imported nutrient such as iron for
+construction even when a metabolic pathway could consume the entire
+supply. Exchange before decomposition is Fᵢ + x × Rᵢ − b × Bᵢ.
 A maintenance deficit can cause starvation but cannot also fund births.
 Only accepted steps train selection. Rates are estimates of sustainable
 production under the sampled metabolism, not counts of observed
 divisions. The local playable cell still has its own explicit stores.
 
+## Historical experiments before biological population dynamics
+
 #### Four-seed verification
 
-[Four Hadean histories](biomass-budget.csv) ran at 350,000× from 4.2 to
+[Four Hadean histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/biomass-budget.csv) ran at 350,000× from 4.2 to
 1.7 Gya with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No
 chemistry steps were skipped. At 87 samples per history every lineage
 covered all four organic structural requirements and iron to relative
 tolerance 10⁻⁹. The largest absolute full-run redox residual was
-1.86 × 10⁻¹⁵ Tmol O₂ equivalents/yr. The [material balance test](../tests/reservoirs.test.mjs)
-counts burial as export from the living and dissolved pools. The crust
+1.86 × 10⁻¹⁵ Tmol O₂ equivalents/yr. The material balance test at the time
+counted burial as export from the living and dissolved pools. The crust
 still tracks buried organic carbon rather than every sedimentary element.
 
 | Seed | Final biomass (Gt C) | Final lineages with funded production | Final O₂ (PAL) |
@@ -163,7 +683,7 @@ to account for the slowest required component and continuing ATP supply.
 
 #### Replays with the transport limit
 
-[Updated histories](trace-substrates.csv) use the same 350,000×, 90 Myr
+[Updated histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/trace-substrates.csv) use the same 350,000×, 90 Myr
 generations, 0.25 Myr chemistry steps and PTC as the control. At 1.7 Gya,
 702 of 803 surviving lineages had positive raw assay rates. Of those,
 575 had at least one unfinished component stall over the 40-second
@@ -187,7 +707,7 @@ Tmol O₂ equivalents/yr.
 
 ### Earlier production-driven turnover at 350,000× (53452d7)
 
-[Four Hadean histories](production-turnover.csv) ran from 4.2 to 1.7 Gya
+[Four Hadean histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/production-turnover.csv) ran from 4.2 to 1.7 Gya
 with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No steps
 were skipped. The median qualifying midpoint was 2.502 Gya. Even the
 highest peak across these histories stayed below 10⁻¹⁰ PAL, so the
@@ -240,7 +760,7 @@ partial copies, so it can exceed the material needed for structure.
 
 ### Four-seed check at 350,000× before phenotype costs
 
-[Cell and water inventories after separating turnover](turnover-stocks.csv)
+[Cell and water inventories after separating turnover](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/turnover-stocks.csv)
 use the same units and four selected seeds as the earlier
 [biomass audit](#material-stored-in-living-populations). Each founder
 population paid for its entire initial mass. Subsequent mutations and
@@ -346,7 +866,7 @@ Nineteen planets subsequently dropped below their qualifying endpoints.
 Seed 15 ended at 7.19 × 10⁻⁴ PAL. The other 20 ended below 4 × 10⁻¹⁰ PAL.
 All 21 completed without skipped chemistry steps.
 
-The [per-seed results](goe-internal-substrates.csv) use the same seeds,
+The [per-seed results](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-internal-substrates.csv) use the same seeds,
 clock, chemistry settings and 350,000× multiplier as the run at
 `40fcb55` below. The new run used `c98bf2d`. A temporary observer in
 `Life.record` summed births, losses and net exchanges for each species ID
@@ -382,7 +902,7 @@ the run. Oxygen levels are in present atmospheric levels (PAL).
 
 ### Oxygen budgets and geological hydrogen
 
-The [oxygen budgets](oxygen-budgets.csv) use the same 21 seeds.
+The [oxygen budgets](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/oxygen-budgets.csv) use the same 21 seeds.
 Replays at `1cda2d6` matched all 5,000 post-step O₂ samples in each
 original. Eight peaks were below 3 × 10⁻⁹ PAL and thirteen exceeded
 10⁻⁴ PAL. For these diagnostics only, use 10⁻⁸ PAL in the gap between
@@ -420,7 +940,7 @@ It does not estimate the geologically appropriate rate.
 
 ### Net redox budget
 
-The [21-seed ledger](redox-budgets.csv) tracks the atmosphere, ocean
+The [21-seed ledger](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/redox-budgets.csv) tracks the atmosphere, ocean
 (including all biome waters) and living cells together. Rock, mantle
 and space are outside this boundary. Geological supply counts on entry,
 even if the compound has yet to react. The calculation measures changes
@@ -485,7 +1005,7 @@ changes alone averaged −0.01199, including −0.3765 on seed 05.
 
 ### Material stored in living populations
 
-The [cell and environmental inventories](biomass-stocks.csv) compare
+The [cell and environmental inventories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/biomass-stocks.csv) compare
 seed 01 with three high cellular inventories from the redox audit.
 These four selected replays at `1b42165` matched the original full JSON
 outputs byte for byte. Ages are Ma before present. Sampled after initial
@@ -548,7 +1068,7 @@ last 20 Myr. The simulation ends before the long-term outcome is known.
 
 ## 350,000× ensemble after removing growth floors
 
-The [21 histories](goe-350000.csv) at commit `40fcb55` used posterior
+The [21 histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-350000.csv) at commit `40fcb55` used posterior
 mean selection and seeds `hadean-01` through `hadean-21`. Run each seed
 in a separate process, substituting its name in the command below.
 
@@ -581,7 +1101,7 @@ to 5.50 × 10⁻¹⁰ PAL by 1.7 Gya.
 
 ### Why oxygen fell after the peak
 
-The [oxygen budgets](oxygen-decline.csv) cover eight selected histories
+The [oxygen budgets](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/oxygen-decline.csv) cover eight selected histories
 from the ensemble above, spanning rapid and gradual losses. Replaying
 the model at `40fcb55` reproduced every atmospheric oxygen sample through
 each audited interval. For this diagnostic, compare the 20 Myr ending at
@@ -701,7 +1221,7 @@ limiter or predate it.
 
 ## Biology multiplier with finite crustal inventories
 
-This [single-seed comparison](crust-pilot.csv) uses
+This [single-seed comparison](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/crust-pilot.csv) uses
 [physical rates and finite crustal inventories](physical-rates.md). All
 histories use `hadean-01`, run from 4.2 to 1.7 Gya and record O₂ every 0.5 Myr.
 The 0.25 Myr chemistry step subdivides each interval in two. No chemistry
@@ -748,7 +1268,7 @@ node tools/goe.mjs /tmp/pilot.json
 
 ### Why the two 350,000× histories bury different amounts of carbon
 
-The [burial audit](burial-audit.csv) tracks the same two histories. The
+The [burial audit](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/burial-audit.csv) tracks the same two histories. The
 largest sustained divergence occurs 630–810 Myr after startup (3.57–3.39
 Gya). Quantities below are in 10¹⁸ mol C over those 180 Myr.
 
@@ -818,7 +1338,7 @@ All ensemble results below predate the [physical rate update](physical-rates.md)
 
 ## Corrected metabolism and fixed physical chemistry
 
-The [completed histories](recalibration.csv) use the same clock, event rule and seeds as the baseline. The biology multiplier alone varied. Fitting stopped without changing the gameplay default. The 200,000× trial was cancelled.
+The [completed histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/recalibration.csv) use the same clock, event rule and seeds as the baseline. The biology multiplier alone varied. Fitting stopped without changing the gameplay default. The 200,000× trial was cancelled.
 
 | Biology | Median Gya | Middle half Gya | Earlier / within / later | Median gain PAL | Fell below endpoint later |
 |---|---:|---:|---:|---:|---:|
@@ -864,7 +1384,7 @@ Over 3.5–2.7 Gya, the median of the planet medians is 7.31 × 10⁻¹⁰ PAL. 
 
 ### 65,000× biology
 
-The [21 histories](physical-65000.csv) have a median gain of 5.28 × 10⁻⁷ PAL, spanning 5.70 × 10⁻¹¹ to 11.78 PAL. In 11 histories deep iron drops below the in-game marker at least once. Ten never do. Many large gains reverse. Seed 08, for example, gains 0.098 PAL around 2.3795 Gya and ends at only 6.03 × 10⁻¹⁰ PAL.
+The [21 histories](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/physical-65000.csv) have a median gain of 5.28 × 10⁻⁷ PAL, spanning 5.70 × 10⁻¹¹ to 11.78 PAL. In 11 histories deep iron drops below the in-game marker at least once. Ten never do. Many large gains reverse. Seed 08, for example, gains 0.098 PAL around 2.3795 Gya and ends at only 6.03 × 10⁻¹⁰ PAL.
 
 The median of the planet medians is 3.33 × 10⁻⁷ PAL at 3.5–2.7 Gya, yet 14 planets exceed 10⁻⁶ PAL at some point in that interval. Only 18 planets have a complete 90 Myr before their selected rise. Their median pre-rise level is 9.40 × 10⁻⁸ PAL.
 
@@ -887,7 +1407,7 @@ I varied only the multiplier on seeds 14 and 19. The initial trials were 0.1×, 
 | 80,000 | 2.2295 | 3.776 | 3.00275 |
 | 100,000 | 3.4275 | 3.2855 | 3.3565 |
 
-The [pilot results](pilots.csv) show that a larger multiplier need not give an earlier event. The simulated populations evolve in response to their changed water chemistry. The two 65,000× histories gain 0.075 and 0.069 PAL. Both return to roughly 10⁻⁷ PAL by 1.7 Gya.
+The [pilot results](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/pilots.csv) show that a larger multiplier need not give an earlier event. The simulated populations evolve in response to their changed water chemistry. The two 65,000× histories gain 0.075 and 0.069 PAL. Both return to roughly 10⁻⁷ PAL by 1.7 Gya.
 
 At 100,000×, seed 14 rises by 0.082 PAL at 3.4275 Gya. At 3.39 Gya, deep Fe²⁺ is 1.43 model units. By 3.36 Gya, it has fallen below 10⁻¹⁰ units and atmospheric O₂ is 0.14 PAL. By the end, iron has recovered to 0.664 and oxygen has fallen to 1.22 × 10⁻⁷ PAL. The 90 Myr persistence rule allows a later reversal. The pilot is too small to infer a population median at the higher multipliers.
 
@@ -895,15 +1415,16 @@ These results give no reliable fitted scale. The next diagnostic is to separate 
 
 ## Physical inventories and transport
 
-The one-bar atmosphere holds 1.77 × 10²⁰ mol as in the carbon cycle. The water pools partition [NOAA's ocean volume](https://oceanservice.noaa.gov/facts/oceanwater.html) of 1.335 × 10¹⁸ m³. The biomes share a 50 m layer over [3.6 × 10¹⁴ m²](https://oceanexplorer.noaa.gov/ocean-fact/explored/), weighted by map coverage. This is a representative surface layer for the model, including its vent and sediment habitats. The remaining 1.317 × 10¹⁸ m³ is the deep ocean. These modern Earth dimensions are approximations for early Earth.
+The one-bar atmosphere holds 1.77 × 10²⁰ mol as in the carbon cycle. Marine water pools partition [NOAA's ocean volume](https://oceanservice.noaa.gov/facts/oceanwater.html) of 1.335 × 10¹⁸ m³. They share a 50 m layer over [3.6 × 10¹⁴ m²](https://oceanexplorer.noaa.gov/ocean-fact/explored/). The remaining 1.317 × 10¹⁸ m³ is the deep ocean. Historical runs weighted every habitat by map coverage. The [current model](physical-rates.md#habitat-areas-and-water-exchange) assigns separate areas to inland waters and separate exchange rates to vent plumes. These modern Earth dimensions are approximations for early Earth.
 
 At 25 °C, the O₂ Ostwald coefficient (0.0318) converts 0.21 bar of atmospheric O₂ to 0.269 mol/m³ in equilibrium with air. That corresponds to 0.12 in open water. One concentration unit for O₂ or Fe²⁺ therefore represents 2.245 mol/m³. In mixed-layer inventory units, depth is 1 for the surface, 73.17 for deep water and 6132.43 for air. Neither the geological clock nor the iron setting changes these sizes. The default initial Fe²⁺ concentration of 0.4 corresponds to about 0.90 mM. The low-iron game announcement now checks the same 0.02 dissolved concentration as before.
 
 | Process | Physical input | Implied timescale |
 |---|---:|---:|
 | Open-water gas exchange | 4.2 m/day | 11.9 days for 50 m of water |
-| Mixed-layer renewal | 4 m/year | 12.5 years |
-| Deep-water turnover | Same volume flux | 915 years |
+| Ordinary marine layer renewal | 4 m/year | 12.5 years |
+| Vent renewal | 1.8 × 10¹² m³/year over 50 km² | 12.2 hours |
+| Deep-water turnover | Ordinary marine exchange plus vent entrainment | 913 years |
 
 The transfer velocity follows the representative example in [Zeebe and Wolf-Gladrow (2001)](https://pangea.stanford.edu/ftp/dunbar/PICRC-2022-IAEA-Training/Background/Zeebe%20and%20Wolf-Gladrow%202001%20-%20CO2%20In%20Seawater%20Ch%201%20-%20CO2%20in%20seawater%20-%20equilibrium%2C%20kinetics%2C%20isotopes.pdf). The upwelling estimate comes from [François and Gérard (1986)](https://orbi.uliege.be/bitstream/2268/27385/1/Francois_et_al-1986-Paleoceanography.pdf). Gas exchange retains biome exposure, ice, solubility and ionization effects. Only surface water exchanges gas directly with air. CO₂ retains the carbon cycle's buffered ocean store. Local rock sources still use their historical reference rates so that faster transport does not multiply the inferred sources. The nominal hydrothermal iron input remains 7 × 10¹¹ mol/year before submarine volcanism declines.
 
@@ -937,7 +1458,9 @@ The ordinary reaction machinery supplies stoichiometry and implicit integration.
 
 If subdividing a step eight times still fails, the solver uses continuation. It increases the coefficient of the rate term from a tiny value to the requested timestep while keeping the original inventory fixed. Only the final solution advances time. If continuation fails, shorter substeps are allowed, with at most 512 rejected trials, a limit of 16,384 accepted substeps per original step and a depth limit of 40. After 128 rejected trials, the solver reuses a successful step size, periodically allowing a larger step. A failed branch stops further identical retries. The command-line simulator stops on skipped chemistry.
 
-## Run a new ensemble with the current code
+## Historical 10× and 65,000× commands
+
+For the current model use the [650× command](#current-model-with-independent-habitat-areas).
 
 Watch progress in another terminal with `tail -f /tmp/goe-physical.log`.
 
@@ -945,13 +1468,13 @@ Watch progress in another terminal with `tail -f /tmp/goe-physical.log`.
 scale=65000  # use 10 for the other cohort
 out=$(mktemp -d)
 seq -w 1 21 | xargs -P 8 -I % node tools/planet.mjs "$out/%.json" --scale "$scale" --era hadean --seconds 2500 --trace-o2 --seeds hadean-% > /tmp/goe-physical.log 2>&1
-node tools/goe.mjs "$out"/*.json > "physical-$scale.csv"
+node tools/goe.mjs "$out"/*.json > "$out/physical-$scale.csv"
 node --test --test-isolation=none tests/*.test.mjs
 ```
 
 ## Reading the results
 
-[Per-planet results for 10×](physical.csv) and [65,000×](physical-65000.csv) give ages in millions of years before present (Ma). Larger ages are earlier. The target applies to the median. For every possible start, subtract atmospheric O₂ at the start from O₂ 90 Myr later. Keep positive gains only when every sample for the next 90 Myr equals or exceeds the endpoint. Use the midpoint of the largest qualifying gain, breaking ties in favor of the earlier interval. Leave missing events blank. The latest observable midpoint is 1.835 Gya.
+[Per-planet results for 10×](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/physical.csv) and [65,000×](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/physical-65000.csv) give ages in millions of years before present (Ma). Larger ages are earlier. The target applies to the median. For every possible start, subtract atmospheric O₂ at the start from O₂ 90 Myr later. Keep positive gains only when every sample for the next 90 Myr equals or exceeds the endpoint. Use the midpoint of the largest qualifying gain, breaking ties in favor of the earlier interval. Leave missing events blank. The latest observable midpoint is 1.835 Gya.
 
 - `midpointMa` uses all 5,001 samples from the model's 0.5 Myr steps. `snapshotMa` repeats the analysis on the usual three-significant-digit 30 Myr snapshots, ending at 1.710 Gya. The last 10 Myr cannot count as a full 30 Myr.
 - `firstLowIronMa` is the first snapshot with the ferrous reservoir below the game's 0.02 dissolved Fe²⁺ marker. It has no role in selecting the oxygenation date.
@@ -961,7 +1484,7 @@ node --test --test-isolation=none tests/*.test.mjs
 
 ## Historical baseline before changing reservoirs and kinetics
 
-[Baseline CSV](goe.csv) records the earlier model. Running today’s code produces different chemistry.
+[Baseline CSV](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe.csv) records the earlier model. Running today’s code produces different chemistry.
 
 The original seed list and partial histories were unavailable. This independent replication uses the default chemistry of `c095ffd` on `claude/clever-davinci-w7t3fv`, the numerical fix described below, Node 26.15.0 and 21 seeds from `hadean-01` through `hadean-21`. It excludes both the preliminary ten results and the experimental iron variant. Each seed runs in a separate process with the default shallows home, all biomes settled at time zero, 27 full 90 s generations and 70 s of the next. One second is 1 Myr. The final sample is at 1.700 Gya.
 

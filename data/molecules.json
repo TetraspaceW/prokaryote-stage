@@ -1,0 +1,402 @@
+{
+  "$schema": "./molecules.schema.json",
+  "molecules": {
+    "co2": {
+      "name": "Carbon dioxide",
+      "formula": "CO2",
+      "slot": 0,
+      "rank": 0.6,
+      "root": "carbon",
+      "E": 1.6,
+      "w": 3.3,
+      "sol": [
+        0.83,
+        2400
+      ],
+      "gas": 1,
+      "look": "#909090",
+      "col": [
+        43.57888668439144,
+        -15.925570911994315,
+        22.529822157835245
+      ]
+    },
+    "o2": {
+      "name": "Oxygen",
+      "formula": "O2",
+      "slot": 1,
+      "rank": 3,
+      "E": 0.49,
+      "w": 3.46,
+      "rad": 1,
+      "sol": [
+        0.0318,
+        1700
+      ],
+      "gas": 1,
+      "look": "#ff0d0d",
+      "col": [
+        54.774993138728604,
+        81.89718602955797,
+        34.7812551324898
+      ]
+    },
+    "nh3": {
+      "name": "Ammonia",
+      "formula": "NH3",
+      "slot": 2,
+      "rank": 5,
+      "E": 1.16,
+      "w": 2.6,
+      "sol": [
+        1440,
+        4200
+      ],
+      "pKa": [
+        9.25,
+        1
+      ],
+      "gas": 1,
+      "look": "#3050f8",
+      "col": [
+        32.3799630530368,
+        61.68441674647194,
+        -107.3114456188467
+      ]
+    },
+    "glc": {
+      "name": "Glucose",
+      "formula": "C6H12O6",
+      "slot": 3,
+      "rank": 9,
+      "E": 9.41,
+      "w": 6.7,
+      "gas": 0,
+      "look": "#ffffff",
+      "col": [
+        85.76092980906682,
+        -18.53031779996012,
+        -21.859947520597782
+      ]
+    },
+    "aa": {
+      "name": "Amino acids",
+      "formula": "C3H7NO2",
+      "as": "alanine",
+      "slot": 4,
+      "rank": 8,
+      "root": "amino acid",
+      "E": 5.04,
+      "w": 5.5,
+      "gas": 0,
+      "look": "#ff00ff",
+      "col": [
+        57.87092426909417,
+        88.6872998190765,
+        -34.22647278560656
+      ]
+    },
+    "ace": {
+      "name": "Acetate",
+      "formula": "C2H4O2",
+      "slot": 5,
+      "rank": 4,
+      "E": 3.21,
+      "w": 4.8,
+      "gas": 0,
+      "look": "#ff8000",
+      "col": [
+        66.10281420058185,
+        49.66817672951894,
+        73.99226666637716
+      ]
+    },
+    "ch4": {
+      "name": "Methane",
+      "formula": "CH4",
+      "slot": 6,
+      "rank": 2,
+      "E": 1.65,
+      "w": 3.8,
+      "sol": [
+        0.0342,
+        1600
+      ],
+      "gas": 1,
+      "look": "#909090",
+      "col": [
+        40.453342736908255,
+        8.13337157587126,
+        -24.165907011477323
+      ]
+    },
+    "h2s": {
+      "name": "Hydrogen sulfide",
+      "formula": "H2S",
+      "slot": 7,
+      "rank": 1.8,
+      "root": "sulfide",
+      "E": 0.73,
+      "w": 3.6,
+      "sol": [
+        2.45,
+        2100
+      ],
+      "pKa": [
+        7,
+        -1
+      ],
+      "gas": 1,
+      "look": "#ffff30",
+      "col": [
+        88.40672932413842,
+        1.096478134911671,
+        87.17028554763458
+      ]
+    },
+    "so4": {
+      "name": "Sulfate",
+      "formula": "H2SO4",
+      "slot": 8,
+      "rank": 2.5,
+      "E": 2.44,
+      "w": 4.9,
+      "gas": 0,
+      "look": "#ffff30",
+      "col": [
+        92.18816947330576,
+        -46.60930140472484,
+        84.17629085111327
+      ]
+    },
+    "n2": {
+      "name": "Nitrogen",
+      "formula": "N2",
+      "slot": 9,
+      "rank": 1,
+      "root": "dinitrogen",
+      "E": 0.94,
+      "w": 3.64,
+      "sol": [
+        0.0156,
+        1300
+      ],
+      "gas": 1,
+      "look": "#3050f8",
+      "col": [
+        16.071613676251005,
+        37.94591651397436,
+        -68.87191659500512
+      ]
+    },
+    "no3": {
+      "name": "Nitrate",
+      "formula": "HNO3",
+      "slot": 10,
+      "rank": 3.5,
+      "E": 1.57,
+      "w": 4.4,
+      "gas": 0,
+      "look": "#3050f8",
+      "col": [
+        52.59265520232959,
+        11.153547967526453,
+        -74.07150061668048
+      ]
+    },
+    "h2": {
+      "name": "Hydrogen",
+      "formula": "H2",
+      "slot": 11,
+      "rank": 0,
+      "E": 0.436,
+      "w": 2.89,
+      "sol": [
+        0.0191,
+        500
+      ],
+      "gas": 1,
+      "quick": 2.5,
+      "rich": 4,
+      "look": "#ffffff",
+      "col": [
+        83.85836484135227,
+        27.086706577045092,
+        -5.451290383751492
+      ]
+    },
+    "fa": {
+      "name": "Fatty acids",
+      "formula": "C16H32O2",
+      "as": "palmitic acid",
+      "slot": 12,
+      "rank": 8.5,
+      "root": "fatty acid",
+      "E": 19.62,
+      "w": 4.3,
+      "gas": 0,
+      "look": "#f3e3b0",
+      "col": [
+        93.78052885035562,
+        -31.68276290637217,
+        24.145710482256735
+      ]
+    },
+    "pho": {
+      "name": "Phosphate",
+      "formula": "H3PO4",
+      "slot": 13,
+      "rank": 4.5,
+      "E": 2.93,
+      "w": 5,
+      "gas": 0,
+      "look": "#ff8000",
+      "col": [
+        74.4982973814189,
+        14.256448830995705,
+        76.82243936356923
+      ]
+    },
+    "nuc": {
+      "name": "Nucleotides",
+      "formula": "C10H14N5O7P",
+      "as": "AMP",
+      "slot": 14,
+      "rank": 9.5,
+      "root": "nucleotide",
+      "E": 15.79,
+      "w": 8,
+      "gas": 0,
+      "look": "#ffd84a",
+      "col": [
+        83.71757933191968,
+        12.72587972984313,
+        40.88986350014119
+      ]
+    },
+    "fe2": {
+      "name": "Ferrous iron",
+      "formula": "Fe(OH)2",
+      "slot": 15,
+      "rank": 1.5,
+      "root": "iron",
+      "E": 1.92,
+      "w": 4,
+      "gas": 0,
+      "look": "#e06633",
+      "col": [
+        35.99046055453873,
+        24.574253129558926,
+        44.56863912008578
+      ]
+    },
+    "fe3": {
+      "name": "Rust",
+      "formula": "Fe(OH)3",
+      "slot": 16,
+      "rank": 2.2,
+      "E": 2.589,
+      "w": 30,
+      "solid": 1,
+      "gas": 0,
+      "look": "#e06633",
+      "col": [
+        66.46732283555293,
+        54.852074967254616,
+        21.450929355605002
+      ]
+    },
+    "n2o": {
+      "name": "Nitrous oxide",
+      "formula": "N2O",
+      "slot": 17,
+      "rank": 3.2,
+      "E": 1.113,
+      "w": 3.3,
+      "sol": [
+        0.59,
+        2700
+      ],
+      "gas": 1,
+      "look": "#3050f8",
+      "col": [
+        41.3145702696132,
+        34.68605986024602,
+        -56.57691959885383
+      ]
+    },
+    "no2": {
+      "name": "Nitrite",
+      "formula": "HNO2",
+      "slot": 18,
+      "rank": 3.4,
+      "E": 1.266,
+      "w": 4.1,
+      "gas": 0,
+      "look": "#3050f8",
+      "col": [
+        56.44313102099631,
+        49.510515524461184,
+        -67.3197687589673
+      ]
+    },
+    "h2o": {
+      "name": "Water",
+      "formula": "H2O",
+      "slot": 19,
+      "rank": 0.1,
+      "E": 0.92,
+      "w": 2.65,
+      "look": "#00ffff",
+      "col": [
+        90.66601217606481,
+        -50.65650491461404,
+        -14.961671340663552
+      ]
+    },
+    "organic": {
+      "name": "Kerogen",
+      "formula": "CH2O"
+    },
+    "pyrite": {
+      "name": "Pyrite",
+      "formula": "FeS2"
+    },
+    "feo": {
+      "name": "Iron(II) oxide",
+      "formula": "FeO"
+    },
+    "siderite": {
+      "name": "Siderite",
+      "formula": "FeCO3"
+    },
+    "vivianite": {
+      "name": "Vivianite",
+      "formula": "Fe3(PO4)2·8H2O"
+    },
+    "calcium": {
+      "name": "Calcium hydroxide",
+      "formula": "Ca(OH)2"
+    },
+    "gypsum": {
+      "name": "Gypsum",
+      "formula": "CaSO4·2H2O"
+    },
+    "apatite": {
+      "name": "Hydroxyapatite",
+      "formula": "Ca5(PO4)3OH"
+    },
+    "silicate": {
+      "name": "Calcium silicate",
+      "formula": "CaSiO3"
+    },
+    "calcite": {
+      "name": "Calcite",
+      "formula": "CaCO3"
+    },
+    "silica": {
+      "name": "Silica",
+      "formula": "SiO2"
+    }
+  }
+}

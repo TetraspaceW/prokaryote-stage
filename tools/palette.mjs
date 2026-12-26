@@ -1,11 +1,11 @@
 // The compound palette solver. Rerun it whenever a compound is added or a look changes:
 //   node tools/palette.mjs           shows what it would choose
-//   node tools/palette.mjs --write   puts its choice into js/chem.js
+//   node tools/palette.mjs --write   puts its choice into data/molecules.json
 //   node tools/palette.mjs --only fe2,fe3 [--write]   solves for these alone, holding every other compound at its colour now
 //
-// Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
+// Every compound has a look in data/molecules.json: the colour to start from. The look is the colour people know the compound by, as sugar is
 // pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
-// base atom’s Jmol colour (see js/chem.js). Water stays cyan and is excluded from pair scoring.
+// base atom’s Jmol colour (https://jmol.sourceforge.net/jscolors/). Water stays cyan and is excluded from pair scoring.
 // Each colour must stay within STRAY of its original look in D50 CIELAB.
 // Within that, compounds are pushed apart the more often they share a cell. A player needs to tell apart what is in their own cell's
 // store list and reactions, and never needs to tell apart two compounds that no cell has together: such a pair puts no limit on either
@@ -35,7 +35,7 @@ const { CHEM } = await import('../js/chem.js');
 const n = CHEM.length, ids = CHEM.map(c => c.id);
 const STRAY = 32; // 8 is slight, 16 noticeable, 32 loose but still in the family: 32 from white is a pastel
 const missing = CHEM.filter(c => !c.look);
-if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
+if (missing.length) { console.error('Give these a look in data/molecules.json first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
 // ---- Colour ----
 const dE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
@@ -412,16 +412,9 @@ console.log('Closest pairs for how often they share a cell, solved: ' + closest(
 CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${format(now[i])} -> ${format(col[i])}   ΔE ${dE(col[i], looks[i]).toFixed(2)} from ${format(looks[i])}${used[i] ? '' : ', excluded from pair scoring'}`));
 
 if (process.argv.includes('--write')) {
-  const file = new URL('../js/chem.js', import.meta.url);
-  const src = readFileSync(file, 'utf8');
-  let written = 0;
-  const out = src.replace(/(\{ id: '(\w+)',[^\n]*?lab: )\[[^\]]+\]/g, (_, prefix, id) => {
-    const i = ids.indexOf(id);
-    if (i < 0) throw new Error('Unknown compound ' + id);
-    written++;
-    return prefix + JSON.stringify(col[i]);
-  });
-  if (written !== n) throw new Error('Expected one Lab triple per compound');
-  writeFileSync(file, out);
-  console.log('Written to js/chem.js.');
+  const file = new URL('../data/molecules.json', import.meta.url);
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  CHEM.forEach(({ id }, i) => { if (!ONLY || ONLY.includes(id)) data.molecules[id].col = col[i]; });
+  writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  console.log('\nWritten to data/molecules.json.');
 }

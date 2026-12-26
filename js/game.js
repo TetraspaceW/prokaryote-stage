@@ -17,12 +17,11 @@ export class Game {
   constructor(o) {
     const s = STARTS.find(x => x.id === o.start) || STARTS[0];
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
-    this.web = makeWeb(o.seed + s.id, s); this.startTiles = Object.keys(this.web.unlocked).length;
+    this.web = makeWeb(o.seed + s.id, s, o.webSeed); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
-    this.world = new World(o.seed + s.id, s.biome, ...(o.at || []));
-    if (!o.bare) { this.world.planet.begin(s.era); this.world.rewater(); } // as its lineage's era began
+    this.world = new World(o.seed + s.id, s.biome, o.at?.[0], o.at?.[1], o.bare ? undefined : s.era);
     // The player's kind lives all over the biome it began in, of which what the window shows is a sample (World.settle, furnish,
     // trade): to begin with, as many to a window full of it as the first cell and the relatives beside it (spawn)
     const home = this.world.land.site(0, 0);
@@ -140,18 +139,19 @@ export class Game {
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       parts: Object.keys(this.web.unlocked).map(id => this.web.tile(id).part),
-      seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      seed: this.seed, webSeed: this.web.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
+      remains: structuredClone(this.world.remains),
       chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c)])),
-      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
+      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: s.pop })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
     };
   }
   static load(d) {
     if (!d) return null;
     const G = g => ({ wall: g.w, extra: g.e, items: g.i }), at = d.p ? [d.p.x, d.p.y] : null;
-    const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, at }), w = m.world;
+    const m = new Game({ start: d.start, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
     w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
@@ -168,7 +168,7 @@ export class Game {
     for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
     w.restore(d.chem, d.planet.turnover ?? 1);
-    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten;
+    w.populate(ringAt(m.gen - 1), structuredClone(d.remains)); w.eaten = d.eaten;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {
       [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load;

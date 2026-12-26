@@ -45,7 +45,7 @@ export const HINTS = {
 
 // What happens to the whole planet, told among the news between generations (planet.js)
 export const PLANET_NEWS = {
-  rusted: 'The sea has rusted the last of its iron, so the oxygen made in sunlit water no longer burns away. It is building up, in the water and in the air',
+  rusted: 'Dissolved ferrous iron is scarce in the deep sea. Some iron settles as minerals even in water without oxygen',
   oxic: 'There is oxygen in the air now, and in all open water, and rain on oxygenated rock is washing sulfate into the sea. The Great Oxygenation has come',
   ice: 'An ice age: ice has spread from the poles, and the seas beyond 60 degrees of latitude have frozen over. Under the ice it is dark and still',
   snowball: 'Ice has closed over the whole sea, even at the equator: no sunlit water is left. Volcanoes go on breathing out CO₂, and with no bare rock for rain to weather, it will gather in the air until the ice melts',

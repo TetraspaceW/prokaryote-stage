@@ -6,6 +6,9 @@
 
 - Onset, rapid transition and permanent oxygenation — [Gumsley2017](https://doi.org/10.1073/pnas.1608824114), [Luo2016](https://doi.org/10.1126/sciadv.1600134), [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7)
 - Modern biomass comparison — [BarOn2018](https://doi.org/10.1073/pnas.1711842115)
+- Cyclic photophosphorylation in anoxygenic phototrophs — [Klamt2008](https://doi.org/10.1038/msb4100191)
+- Evolution of photosynthetic reaction centres — [Cardona2019](https://doi.org/10.1098/rsob.180246)
+- Host nutrients and cyanophage infection — [Wilson1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
 - Atmospheric oxygen constraints — [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)
@@ -27,12 +30,15 @@
 ## Reservoirs and reactions in [planet.js](js/planet.js) and [chem.js](js/chem.js)
 
 - Ocean volume and area — [NOAAVolume](https://oceanservice.noaa.gov/facts/oceanwater.html), [NOAAArea](https://oceanexplorer.noaa.gov/ocean-fact/explored/)
+- [Marine habitat areas and plume entrainment](data/geology.json) — [Harris2014](https://doi.org/10.1016/j.margeo.2014.01.011), [RamirezLlodra2020](https://doi.org/10.1163/9789004391567_004), [Orcutt2020](https://doi.org/10.1002/lno.11403), [German2014](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
+- Lake Van as a closed soda lake analogue — [Litt2009](https://doi.org/10.1016/j.quascirev.2009.03.002), [Reimer2009](https://doi.org/10.1007/s10498-008-9049-9)
 - Upwelling, air–sea exchange and solubility — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Zeebe2001](https://doi.org/10.1016/S0422-9894(01)X8001-X), [Sander2015](https://doi.org/10.5194/acp-15-4399-2015)
 - Ferrous iron oxidation and hydrothermal supply — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Millero1987](https://doi.org/10.1016/0016-7037(87)90093-7), [Kump2005](https://doi.org/10.1016/j.epsl.2005.04.040)
 - Phosphorus regeneration and oxygen feedback — [Ingall1994](https://doi.org/10.1016/0016-7037(94)90033-7), [VanCappellen1996](https://doi.org/10.1126/science.271.5248.493)
 - Ozone shielding — [Kasting1980](https://doi.org/10.1029/jc085ic06p03255), [Segura2003](https://doi.org/10.1089/153110703322736024)
 - Lightning and nitrogen fixation — [Schumann2007](https://doi.org/10.5194/acp-7-3823-2007), [Wong2017](https://doi.org/10.1089/ast.2016.1473), [Ranjan2019](https://doi.org/10.1029/2018gc008082), [NavarroGonzalez2001](https://doi.org/10.1038/35083537)
 - Hydrogen escape and crustal redox capacity — [Catling2001](https://doi.org/10.1126/science.1061976), [Zahnle2013](https://doi.org/10.1016/j.chemgeo.2013.08.004), [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3)
+- Continental exposure from large igneous provinces — [Liebmann2022](https://doi.org/10.1111/ter.12594)
 - Volcanic degassing — [Kump2007](https://doi.org/10.1038/nature06058), [Gaillard2011](https://doi.org/10.1038/nature10460)
 - Reactive iron and ferruginous environments — [Canfield1989](https://doi.org/10.1016/0016-7037(89)90005-7), [Crowe2008](https://doi.org/10.4319/lo.2008.53.1.0319)
 

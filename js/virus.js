@@ -32,6 +32,25 @@ export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduc
 // How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
 // (replicate), for as long as the virus holds off (hold)
 export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / 45 * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
+// An infection diverts the cell's building blocks before it copies itself.
+// Like replicate(), allow dismantling the genome, but not the host's
+// structural protein. Bulk cells have no separate inventory of spare
+// amino acids, half-built daughters or stored ATP. Use recurring supply
+// during the latent period. A slow infection waits for one replacement
+// particle, which gives no net growth of the virus population.
+export function poweredBurst(p, budget, maximum, ph) {
+  const { q, chemistry, supply } = budget, cost = costOf(p);
+  const power = Math.max(0, budget.atp - q.upkeep);
+  const energy = p.hold * power / (COPY_ATP * (cost.aa + cost.nuc));
+  if (energy < 2 || maximum <= 1) return 1;
+  // Only measured cell assays have transport budgets. Synthetic reaction
+  // ledgers can still be used to study the energy bound in isolation.
+  if (!q.draw) return Math.min(maximum, Math.floor(energy));
+  const available = i => p.hold * Math.max(0, chemistry[i] + supply[i]);
+  const protein = available(AA) / cost.aa;
+  const genome = (ph.cost.nuc + available(NUC) * NUC_UNITS) / cost.nuc;
+  return Math.max(1, Math.min(maximum, Math.floor(Math.min(protein, genome, energy))));
+}
 // The area a cell of phenotype ph sweeps each second for loose viruses of kind p, um2/s: as wide as the two of them side by side, as
 // fast as it swims and the virus jiggles (stepViruses); and how likely each touch is to get in (grip, and how the water suits it)
 export const sweeps = (p, ph, at) => 2 * (ph.radius + BODY(p)) * (cruise(ph, at) + Math.sqrt(2 * brownian(at.T, BODY(p)) / LAG));
@@ -47,7 +66,7 @@ const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.
 const changed = (r, p, g, list) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...retarget(r, p, g, list) }, r);
 
 const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS, bx: 0, by: 0, ba: 0 });
-const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
+const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k * w.sampleFraction(strain.k) + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
 // A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
 function arrive(w, r, l, k) {
   const hosts = l.list.map(s => [s.g, s.pop + 0.1, s.home]), kin = w ? w.cells.filter(c => c.sp.kin && w.land.regionAt(c.x, c.y).b.id === k) : [];
@@ -75,10 +94,11 @@ export function countViruses(w) {
     if (l.strains.length > was) sow(w, l.strains[l.strains.length - 1], SOWN * w.share[k], w.window());
   }
 }
-// Between generations, anywhere: kinds with less than one to a window full of their biome are gone, unless keep says otherwise,
-// and a new one drifts in, fitting whatever lives there
+// A density below one virion per window can still be a persistent
+// population across the biome. Preserve it until biological decay
+// removes it, or while individual virions survive in the window.
 export function drift(r, l, k, keep = () => false, w = null) {
-  l.strains = l.strains.filter(s => s.pop >= 1 || keep(s));
+  l.strains = l.strains.filter(s => s.pop > 0 || keep(s));
   if (l.list.length && r() < DRIFTERS) arrive(w, r, l, k);
 }
 
