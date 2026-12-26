@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyse, event } from '../tools/goe.mjs';
+import { analyse, event, eventToEnd } from '../tools/goe.mjs';
 
 test('a single dip disqualifies a larger rise even if oxygen recovers', () => {
   assert.deepEqual(event([0, 10, 9, 10, 11], 90), { start: 2, rise: 1, midpointMa: 3975 });
@@ -37,4 +37,54 @@ test('a later reversal is reported separately from the qualifying rise', () => {
   assert.equal(result.firstDropMa, 4019.5);
   oxygen[360] = 0;
   assert.equal(analyse(run).endpointPAL, null);
+});
+
+test('a smaller sustained rise can outlast a larger qualifying event', () => {
+  const o2 = [0, 10, 10, 1, 5, 5, 6];
+  assert.equal(event(o2, 90).start, 0);
+  assert.deepEqual(eventToEnd(o2, 90), { start: 3, rise: 4, midpointMa: 3885 });
+  o2[6] = 4;
+  assert.equal(eventToEnd(o2, 90), null);
+  assert.equal(event(o2, 90).start, 0);
+});
+
+test('persistence to the end requires the full retention window and keeps the earlier tied rise', () => {
+  assert.equal(eventToEnd([0, 0, 0, 1], 90), null);
+  assert.equal(eventToEnd([0, 0, 1, 1], 90).start, 1);
+  assert.equal(eventToEnd([0, 1, 2, 2], 90).start, 0);
+  assert.equal(eventToEnd([1, 1, 1, 1], 90), null);
+  assert.throws(() => eventToEnd([0, 1, 2], 20), /divide 90/);
+});
+
+test('post-retention minimum excludes the retention window and needs further observations', () => {
+  const oxygen = Array(5001).fill(0).fill(0.15, 180).fill(0.225, 361);
+  const run = { seed: 'test', rows: [{ t: 2500, climate: { ago: 1700 } }], oxygen };
+  const r = analyse(run);
+  assert.equal(r.minPALAfterRetention, 1.5);
+  assert.equal(r.toEndEndpointPAL, 1);
+  assert.equal(r.toEndRisePAL, 1);
+  assert.equal(r.toEndMidpointMa, r.midpointMa);
+  oxygen.fill(0).fill(0.15, 4820);
+  assert.equal(analyse(run).toEndMidpointMa, 1835);
+  assert.equal(analyse(run).minPALAfterRetention, null);
+  oxygen.fill(0);
+  assert.equal(analyse(run).minPALAfterRetention, null);
+  assert.equal(analyse(run).toEndRisePAL, null);
+});
+
+test('late oxygen covers 2.0 through 1.7 Gya and compares paired medians without dividing by zero', () => {
+  const oxygen = Array(5001).fill(0.075).fill(0.3, 4400);
+  const run = { seed: 'test', rows: [{ t: 2500, climate: { ago: 1700 } }], oxygen };
+  oxygen[4400] = 0.15;
+  const r = analyse(run);
+  assert.equal(r.minPALFinal300, 1);
+  assert.equal(r.medianPALFinal300, 2);
+  assert.equal(r.lateMinusEarlyPAL, 1.5);
+  assert.equal(r.lateOverEarly, 4);
+  oxygen[5000] = 0;
+  oxygen.fill(0, 0, 4400);
+  const fromZero = analyse(run);
+  assert.equal(fromZero.minPALFinal300, 0);
+  assert.equal(fromZero.lateMinusEarlyPAL, 2);
+  assert.equal(fromZero.lateOverEarly, null);
 });

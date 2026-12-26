@@ -68,23 +68,39 @@ function distribution(values) {
   return { n, min: quantile(0), q1: quantile(0.25), median: quantile(0.5), q3: quantile(0.75), max: quantile(1) };
 }
 
-export function summarise(rows) {
-  if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
-  const dates = rows.map(r => r.midpointMa).filter(Number.isFinite).sort((a, b) => b - a);
+function timing(rows, key) {
+  const dates = rows.map(r => r[key]).filter(Number.isFinite).sort((a, b) => b - a);
   // Missing events are unobserved through the end of follow-up. Rank them
   // after all observed events without assigning a fictitious endpoint date.
   const rank = (rows.length - 1) / 2;
   const medianMa = dates.length > Math.ceil(rank) ? (dates[Math.floor(rank)] + dates[Math.ceil(rank)]) / 2 : null;
   const early = dates.filter(t => t > target + tolerance).length;
   const late = dates.filter(t => t < target - tolerance).length;
-  const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330', 'endpointPAL', 'peakPAL', 'finalPAL'];
   return {
-    worlds: rows.length, events: dates.length, missing: rows.filter(r => r.midpointMa == null).map(r => r.seed),
+    worlds: rows.length, events: dates.length, missing: rows.filter(r => !Number.isFinite(r[key])).map(r => r.seed),
     early, within: dates.length - early - late, late, medianMa, targetMa: target, toleranceMa: tolerance,
     medianInWindow: medianMa !== null && Math.abs(medianMa - target) <= tolerance,
     observedMa: distribution(dates), datesMa: dates,
+  };
+}
+
+export function summarise(rows) {
+  if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
+  const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
+    'endpointPAL', 'peakPAL', 'finalPAL', 'minPALAfterRetention', 'minPALFinal300', 'medianPALFinal300',
+    'lateMinusEarlyPAL', 'lateOverEarly'];
+  // Dates alone can describe vanishingly small changes. Show the existing
+  // 10^-6 PAL abundance reference separately, never as a timing criterion.
+  return {
+    ...timing(rows, 'midpointMa'),
     laterReversals: rows.filter(r => r.firstDropMa != null).length,
     ...Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))])),
+    toEnd: {
+      ...timing(rows, 'toEndMidpointMa'),
+      risePAL: distribution(rows.map(r => r.toEndRisePAL)),
+      endpointPAL: distribution(rows.map(r => r.toEndEndpointPAL)),
+      gainsAbove1e_6PAL: rows.filter(r => r.toEndRisePAL > 1e-6).length,
+    },
   };
 }
 

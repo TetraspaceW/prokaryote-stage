@@ -102,3 +102,28 @@ test('the game default reproduces the settings of a complete in-window calibrati
   assert.equal(summary.events, rows.length);
   assert.ok(summary.medianInWindow);
 });
+
+test('report a trace gain separately from absent gains, larger rises and later reversals', () => {
+  const rows = [0, 1e-19, 0.015, 0, 0].map((gain, i) => {
+    const data = fixture(), run = data.runs[0];
+    run.seed = 'test-' + i;
+    run.oxygen.fill(0.15, 180, 361); // larger temporary rise
+    run.oxygen.fill(gain, 4000);
+    return measure(data, run.seed, data);
+  });
+  const report = summarise(rows);
+  assert.equal(report.events, 5);
+  assert.equal(report.laterReversals, 5);
+  assert.equal(report.toEnd.events, 2);
+  assert.equal(report.toEnd.medianMa, null);
+  assert.deepEqual(report.toEnd.missing, ['test-0', 'test-3', 'test-4']);
+  assert.equal(report.toEnd.gainsAbove1e_6PAL, 1);
+  assert.equal(report.toEnd.risePAL.n, 2);
+  assert.equal(report.toEnd.risePAL.min, 1e-19 / 0.15);
+  assert.equal(report.toEnd.endpointPAL.n, 2);
+  assert.equal(report.minPALAfterRetention.median, 0);
+  assert.equal(report.minPALFinal300.n, 5);
+  assert.equal(report.medianPALFinal300.median, 0);
+  assert.equal(report.lateMinusEarlyPAL.n, 5);
+  assert.equal(report.lateOverEarly.n, 0);
+});
