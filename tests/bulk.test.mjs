@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Pool, System, Transfer } from '../js/bulk.js';
+
+test('a saturating sink converges without splitting or skipping the step', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  // A full Newton correction overshoots zero. Clipping alone cycles.
+  const rate = x => 5 * x * x / (0.01 + x * x);
+  const records = [];
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -rate(pool.c[0])); },
+    record(into, h) { records.push([h, into?.[0]]); },
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(1);
+  assert.equal(records.length, 1);
+  assert.equal(records[0][0], 1);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + rate(x)) < 1e-9);
+  assert.ok(Math.abs(x - 1 - records[0][1]) < 1e-9);
+});
+
+test('continuation finds one implicit step without advancing the initial inventory', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -1e8 * pool.c[0] ** 2); },
+    record() {},
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(0); // initialise the saved concentrations and capacities
+  pool.c[0] = 0; // discard a failed iterate
+  assert.ok(system.continueStep(0.5));
+  assert.equal(pool.c0[0], 1);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + 5e7 * x * x) < 1e-8);
+});
+
+test('an impossible sink stops after the first failed branch', () => {
+  const pool = new Pool('water');
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -1e12); },
+    record() {},
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(0.5);
+  assert.equal(system.skipped, 1);
+  assert.equal(pool.c[0], 0);
+  assert.ok(system.misses <= 41);
+});
+
+test('a non-finite trial cannot count as Newton convergence', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const sink = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, pool.c[0] < 0.01 ? NaN : -5 * pool.c[0] ** 0.5); },
+    record() {},
+  };
+  const system = new System([], [pool], [sink]);
+  system.step(1);
+  assert.equal(system.skipped || 0, 0);
+  assert.ok(Math.abs(pool.c[0] - 1 + 5 * Math.sqrt(pool.c[0])) < 1e-8);
+});
+
+// A pending right sibling must not undo a step increase after a left child.
+for (const offset of [0, 1]) test('short steps grow and cover the full interval with offset ' + offset, () => {
+  const pool = new Pool('water'), steps = [];
+  const supply = {
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, 2); },
+    record(into, h, more) { steps.push({ h, more }); },
+  };
+  const system = new System([], [pool], [supply]);
+  system.maxStep = 1 / 128;
+  system.rejects = 128;
+  system.substeps = offset;
+  system.step(0.5, false, 1);
+  assert.equal(steps[0].h, 1 / 128);
+  assert.ok(steps.some(s => s.h > 1 / 128));
+  assert.equal(steps.reduce((sum, s) => sum + s.h, 0), 0.5);
+  assert.ok(steps.every((s, i) => s.more === (i > 0)));
+  assert.equal(pool.c[0], 1);
+  assert.equal(system.skipped || 0, 0);
+});
+
+test('pseudo-transient continuation only records the original implicit balance', () => {
+  const pool = new Pool('water'), records = [];
+  pool.c[0] = 1;
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -1e12 * pool.c[0] ** 2); },
+    record(into, h) { records.push(into[0] * h); },
+  }]);
+  system.ptc = true;
+  // Exercise the fallback after a failed ordinary Newton solve.
+  system.retry = () => false;
+  system.step(0.5);
+  assert.equal(system.misses, 1);
+  assert.equal(system.rejects, 0);
+  assert.equal(records.length, 1);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + 5e11 * x * x) < 1e-8);
+  assert.ok(Math.abs(x - 1 - records[0]) < 1e-8);
+});
+
+test('independent transfers give the full Jacobian even as fluxes start and stop', () => {
+  const a = new Pool('water'), b = new Pool('air');
+  const transfer = new Transfer('exchange', a, b, i => i + 1, {
+    share: 0.25, eq: (i, v) => v * v, independent: true,
+  });
+  const system = new System([a], [b], [transfer]);
+  let calls = 0;
+  const flow = transfer.flow.bind(transfer);
+  transfer.flow = add => { calls++; flow(add); };
+  for (const v of [2, 1, 0, 3]) {
+    a.c.fill(1); b.c.fill(v);
+    system.step(0);
+    system.residual(0.5);
+    transfer.independent = true;
+    calls = 0;
+    system.jacobian(0.5);
+    assert.equal(calls, 2); // one batched trial per pool
+    const fast = system.J.slice();
+    transfer.independent = false;
+    system.jacobian(0.5);
+    assert.deepEqual(fast, system.J);
+  }
+});
+
+test('sparse mineral outputs match dense evaluation across three pools and repeated terms', () => {
+  const a = new Pool('water'), b = new Pool('rock'), c = new Pool('air');
+  const mineral = new Transfer('deposit', a, b, null, {
+    mineral: [[2, -1], [2, -2, c], [7, 1]], reads: [c],
+    flux: () => a.c[2] * c.c[2],
+  });
+  const sparse = new System([], [a, b, c], [mineral]);
+  const dense = new System([], [a, b, c], [{ reads: mineral.reads, flow: add => mineral.flow(add) }]);
+  for (const v of [0, 1, 0, 2]) {
+    a.c[2] = v;
+    c.c[2] = 3;
+    for (const system of [sparse, dense]) {
+      system.H.fill(1);
+      system.residual(1);
+      system.jacobian(1);
+    }
+    assert.deepEqual(sparse.R, dense.R);
+    assert.deepEqual(sparse.J, dense.J);
+  }
+});

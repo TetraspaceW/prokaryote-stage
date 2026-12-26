@@ -1,0 +1,986 @@
+# Planetary transport and biological calibration
+
+## Standing biomass and geological turnover
+
+One simulated second advances the planet by one million years. The
+[cell model](../js/cell.js) allows a fastest copy in 45 gameplay
+seconds and uses two divisions per day as its energy reference. We
+assume that fastest gameplay pace corresponds to the reference pace.
+This is a modelling assumption about active cells. Individual cells
+can divide more slowly or fail to grow. The 90-second evolution interval
+does not set the biochemical rate.
+
+A million years at that reference pace spans
+`T = 10⁶ × 365.25 × 2 × 45 = 32,872,500,000` seconds of representative
+cell activity. `LIFE.scale` remains the only fitted conversion. At a
+fixed multiplier S and window area A in grid squares, reactions and
+solvent exchange use S/A. The stock of living cells uses S/(A × T).
+Body mass, founder uptake, extinctions and direct losses of standing
+biomass all use that stock conversion. Changing the multiplier changes
+both stock and flux together in this fixed ratio.
+
+The exchange assay charges substrates for every copy. For B accepted
+representative births and D deaths, gross production is T × B copies.
+The same interval retires D + (T − 1) × B cells, leaving population
+change B − D. Deaths displace the older cohort first, returning its
+actual composition to water less the organic burial fraction. Once that
+cohort runs out, further deaths return the incoming composition. The
+[solver](../js/bulk.js) uses the trial interval to cap this displacement
+and only accepted steps consume the cohort. This is an oldest-first
+approximation without an additional fitted timescale.
+
+After mutation or branching, the [planetary assay](../js/planet.js)
+continues using the parent's reactions. The proposed phenotype supplies
+its daughter composition and copying cost to the [reaction balance](../js/cell.js).
+Each incoming body must also cover the parent's structural requirements
+for each building block and iron while that machinery is in use. The
+model freezes this incoming composition until the old cohort is gone.
+Selection credits the active genome. Within a lineage, subsequent wild
+mutation attempts wait for replacement to finish. A branch can still
+form. Player edits take effect locally as before, while planetary fluxes
+wait for replacement. Saves preserve pending transitions.
+
+Founder counts are limited by the scarcest required solute. Replenishing
+the player's background lineage uses the same resource check. When
+loading a save with a different stock conversion, return its recorded
+cell inventories to the corresponding waters once, then fund the saved
+populations at the current conversion. This can change water chemistry
+and reduce counts. New saves record the turnover conversion.
+
+### Whole-cell biomass budget
+
+The [cell assay and planetary solver](../js/cell.js) share one
+`CellBudget`. The assay samples reaction extents. It no longer treats
+the fraction of an unfinished copy laid down in its measurement window
+as a division rate. The solver evaluates the same budget at the current
+concentrations on every chemistry trial.
+
+A daughter contains the structural amino acids, glucose, membrane fatty
+acids, nucleotides and iron required by the phenotype. The model splits
+iron between Fe²⁺ and Fe³⁺ according to their relative uptake capacities
+when the recipe is set. Solutes held in the assay cell and materials
+already laid down for its next copy do not form part of this recipe.
+The bulk model does not keep a separate inventory of intracellular
+reserves. An unspent metabolic product returns to water.
+
+First match internally supplied compounds and ATP between reactions.
+A reaction portion still requiring an external ATP source cannot run.
+The available water and transport capacity constrain the remaining
+pathways. For each compound i let Rᵢ be metabolic output minus use,
+Uᵢ the maximum uptake at the current concentration, and Bᵢ the amount
+in one daughter. After charging enzyme costs and maintenance, the
+funded copy rate per cell per gameplay second is
+
+```
+b = max(0, min(1/45, surplusATP / copyATP, min((Rᵢ + Uᵢ) / Bᵢ for Bᵢ > 0)))
+```
+
+All components use the same b. Before decomposition the exchange with
+water is Rᵢ − b × Bᵢ. The [turnover calculation](../js/planet.js)
+uses b for standing births, displacement, recycling and burial.
+A maintenance deficit can cause starvation but cannot also fund births.
+Only accepted steps train selection. Rates are estimates of sustainable
+production under the sampled metabolism, not counts of observed
+divisions. The local playable cell still has its own explicit stores.
+
+#### Four-seed verification
+
+[Four Hadean histories](biomass-budget.csv) ran at 350,000× from 4.2 to
+1.7 Gya with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No
+chemistry steps were skipped. At 87 samples per history every lineage
+covered all four organic structural requirements and iron to relative
+tolerance 10⁻⁹. The largest absolute full-run redox residual was
+1.86 × 10⁻¹⁵ Tmol O₂ equivalents/yr. The [material balance test](../tests/reservoirs.test.mjs)
+counts burial as export from the living and dissolved pools. The crust
+still tracks buried organic carbon rather than every sedimentary element.
+
+| Seed | Final biomass (Gt C) | Final lineages with funded production | Final O₂ (PAL) |
+|---|---:|---:|---:|
+| 01 | 0.000149 | 0/206 | 6.37 × 10⁻¹⁹ |
+| 05 | 0.000235 | 3/202 | 2.63 × 10⁻¹³ |
+| 08 | 0.000328 | 10/208 | 2.53 × 10⁻¹² |
+| 15 | 0.000372 | 13/201 | 1.16 × 10⁻¹¹ |
+
+These runs remain anoxic. The formal median midpoint of 2.498 Gya
+describes trace fluctuations. Starvation still removes representative
+cells on the population clock, so a lineage can persist for a long
+time without funding any production. The fraction of the final
+population awaiting a phenotype switch ranges from 86% to 100%.
+
+### Earlier trace substrates and apparent growth (0a8bde8)
+
+The [bulk calculation](../js/planet.js) compares each input with its
+actual assayed concentration. The old minimum of 10⁻¹² could suppress
+activity even when the bulk concentration exceeded the measured one.
+A zero external supply blocks a pathway requiring that input. Reactions
+using material already produced internally do not need that external
+supply.
+
+Removing the minimum alone caused the implicit solve to fail in seed
+01 at 568 Myr elapsed. A short assay can draw on stores and report a
+demand that local water could never deliver continuously. For each
+external input, we now bound the fraction of assayed demand that can
+run by local concentration times [drawRate](../js/cell.js) divided by
+total assayed demand for that input. This shares the existing transport
+capacity proportionally across consuming pathways. It introduces no
+fitted concentration scale. The ordinary multi-input gathering penalty
+still applies whenever it is more restrictive.
+
+#### Assay check on the four original histories at 53452d7
+
+All four control simulations reproduced their output byte for byte.
+At 1.7 Gya we replayed the active phenotype of every surviving lineage
+at its cached assay conditions, following one daughter after division.
+We extended observation to 1,000 gameplay seconds or death. A second
+trial started with all solute stores empty and unchanged starting ATP.
+The counts below are lineages, without population weighting.
+
+| Seed | Tested | Positive assay rate | Unfinished component stalled | Died before dividing |
+|---|---:|---:|---:|---:|
+| 01 | 203 | 189 | 168 | 152 |
+| 05 | 201 | 176 | 148 | 122 |
+| 08 | 208 | 176 | 146 | 94 |
+| 15 | 204 | 182 | 162 | 141 |
+
+The last two columns refer to positive-rate lineages. None divided in
+1,000 seconds, though only four reported at least one copy per 1,000
+seconds. Of 723 positive rates, 711 still showed some progress with
+empty stores. Removing the starting material cut progress by at least
+99% in 123 cases. Initial stores explain only part of the discrepancy.
+
+For example, seed 01 lineage 81 advanced from 27.29% to 29.91% of a
+copy in seconds 30–70 by finishing its membrane. Its glucose store fell
+from 0.892 to 0.040 units, genome replication reached only 2.65 × 10⁻¹⁴
+of a copy and it died at 672.5 seconds. Its inferred rate fell from
+6.54 × 10⁻⁴ to 1.94 × 10⁻¹¹ copies/s without starting material.
+
+At that revision the cell assay estimated growth from total
+material laid down during seconds 30–70 when a division cycle is
+unavailable. It can therefore infer a positive rate even if an essential
+component makes no progress. The uptake bound limits the planetary
+flux that can result. A sustainable division estimate would also have
+to account for the slowest required component and continuing ATP supply.
+
+#### Replays with the transport limit
+
+[Updated histories](trace-substrates.csv) use the same 350,000×, 90 Myr
+generations, 0.25 Myr chemistry steps and PTC as the control. At 1.7 Gya,
+702 of 803 surviving lineages had positive raw assay rates. Of those,
+575 had at least one unfinished component stall over the 40-second
+window and 463 died in the extended test. None divided. These are
+observations at the final environment, not a count of divisions over
+the history.
+
+| Seed | Final population awaiting switch | Final O₂ (PAL) |
+|---|---:|---:|
+| 01 | 100% | 5.12 × 10⁻¹⁹ |
+| 05 | 23.0% | 4.01 × 10⁻¹¹ |
+| 08 | 16.3% | 3.08 × 10⁻¹¹ |
+| 15 | 98.4% | 3.66 × 10⁻¹³ |
+
+The pending fraction weights lineages by their representative counts.
+Seed 08 peaked at 0.102 PAL at 3.988 Gya before losing most of its
+atmospheric oxygen. None sustained high oxygen through 1.7 Gya.
+All four histories reproduced byte for byte without skipped chemistry
+steps. The largest absolute full-run redox residual was 3.26 × 10⁻¹⁵
+Tmol O₂ equivalents/yr.
+
+### Earlier production-driven turnover at 350,000× (53452d7)
+
+[Four Hadean histories](production-turnover.csv) ran from 4.2 to 1.7 Gya
+with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No steps
+were skipped. The median qualifying midpoint was 2.502 Gya. Even the
+highest peak across these histories stayed below 10⁻¹⁰ PAL, so the
+timing statistic here describes tiny variations in an anoxic atmosphere.
+
+| Seed | Final Gt C | Active genome items | Selected genome items | Population awaiting switch | Final O₂ (PAL) |
+|---|---:|---:|---:|---:|---:|
+| 01 | 0.000243 | 2.04 | 4.42 | 99.5% | 4.90 × 10⁻¹⁹ |
+| 05 | 0.001097 | 6.00 | 6.60 | 80.7% | 3.39 × 10⁻¹¹ |
+| 08 | 0.002580 | 11.71 | 11.90 | 12.1% | 6.94 × 10⁻¹¹ |
+| 15 | 0.000611 | 2.71 | 4.74 | 96.3% | 1.93 × 10⁻¹² |
+
+Genome means and pending shares use representative counts summed across
+habitats. A pending lineage counts in full until activation. Carbon is
+area weighted. All sampled lineages covered active structural requirements
+for the four organic blocks and iron at 87 snapshots per seed (relative
+tolerance 10⁻⁹). The largest absolute full-run [redox residual](#net-redox-budget)
+was 5.12 × 10⁻⁸ Tmol O₂ equivalents/yr in seed 15, concentrated around
+168–170 Myr elapsed. The full-cohort switch can stall evolution for
+slow producers. These four seeds do not establish ensemble calibration.
+
+### Earlier direct payment experiment (edcb50d)
+
+In this superseded version, `Planet.remodel` charged the standing population the
+structural costs from [BUILD](../js/cell.js) and iron cofactors. Stores
+above the old structural minimum are available first. Local water supplies
+the balance directly as building blocks, with ferrous iron used before
+ferric iron. Dismantling returns components to water, preserving iron
+oxidation states. Increasing capacity never fills reserves. This is an
+instantaneous material transfer with no separate ATP charge or synthesis
+from precursors.
+
+An unaffordable wild mutation leaves the genome unchanged. A new branch
+inherits the parent genome if it cannot pay for its changes. For player
+edits and older saved inventories we retain the genome and reduce the
+planetary population to the fraction that can be built, releasing excess
+material. This accounting applies to planetary inventories.
+
+Four 350,000× Hadean replays used the settings below. At all 87 sampled
+times per seed, every lineage covered each of the four organic structural
+requirements to within rounding. The full assay also includes stores and
+partial copies, so it can exceed the material needed for structure.
+
+| Seed | Final recorded Gt C | Recorded / full assay | Mean genome items | Lineages |
+|---|---:|---:|---:|---:|
+| 01 | 0.000306 | 81.6% | 3.72 | 185 |
+| 05 | 0.000388 | 83.3% | 3.34 | 188 |
+| 08 | 0.000908 | 80.9% | 5.37 | 197 |
+| 15 | 0.000790 | 80.9% | 5.44 | 213 |
+
+### Four-seed check at 350,000× before phenotype costs
+
+[Cell and water inventories after separating turnover](turnover-stocks.csv)
+use the same units and four selected seeds as the earlier
+[biomass audit](#material-stored-in-living-populations). Each founder
+population paid for its entire initial mass. Subsequent mutations and
+changes in water composition alter the assayed daughter composition.
+Surviving cells retain their booked mass until death, so `fullGtC`
+can diverge from `organicGtC` after settlement.
+
+| Seed | Final biomass (Gt C) | Final atmospheric O₂ (PAL) |
+|---|---:|---:|
+| 01 | 0.000495 | 1.45 × 10⁻¹⁰ |
+| 05 | 0.000667 | 8.98 × 10⁻⁴ |
+| 08 | 0.000814 | 9.12 × 10⁻¹⁰ |
+| 15 | 0.000694 | 3.32 × 10⁻¹⁰ |
+
+The four 4.2–1.7 Gya runs used 90 seconds per generation, PTC and
+0.25 Myr chemistry steps. All four ran without skipped steps and
+repeated byte for byte. Applying the [redox budget](#net-redox-budget)
+with both direct and short-lived burial, the largest absolute full-run
+residual was 2.69 × 10⁻¹² Tmol O₂ equivalents/yr. Standing stocks are
+now far below the modern marine comparison of 6 Gt C. The conversion
+and biomass have not been calibrated against the Archean. The historical
+ensembles below predate this change.
+
+### Why the biomass estimates diverge
+
+We replayed the four runs at `9dd6d3b` with passive tracers. The table
+compares recorded organic carbon at 1.7 Gya with two estimates for
+the same population. The full assay includes stores and material
+already invested in copying. The structural estimate counts only
+`ph.cost` for the four [building blocks](../js/cell.js), divided by
+each block's `per` and converted to carbon. Even the structural check
+allows excess carbon in one compound to offset deficits in another.
+
+| Seed | Recorded / full | Recorded / structural | Founder share | Mean genome items | Lineages below structural |
+|---|---:|---:|---:|---:|---:|
+| 01 | 17.4% | 21.5% | >99.999% | 14.8 | 186/187 |
+| 05 | 21.1% | 26.1% | 95.407% | 12.7 | 192/195 |
+| 08 | 21.9% | 26.9% | 96.439% | 14.8 | 202/202 |
+| 15 | 18.7% | 23.1% | 99.141% | 16.1 | 193/194 |
+
+Founder share tracks representative counts from settlement, splitting
+the tracer with each lineage and removing the same fraction as mortality.
+New recruits and births add zero to the tracer. The share and mean genome
+size use counts per window summed across habitats. Carbon totals use
+habitat area. All founders began with two genome items. This tracer
+measures how slowly the bookkeeping replaces initial cohorts. It says
+nothing about the lifespan of individual microbes.
+
+[World.catchUp](../js/world.js) offers mutations on the evolutionary
+clock even when almost no representative births occur. [Planet.freshen](../js/planet.js)
+updates the assay for the entire lineage. Existing cells keep their
+old inventory, and a new branch inherits a fraction of that inventory.
+For population N, assayed carbon per cell B and recorded carbon M,
+the gap is `D = N × B − M`. Each birth adds B to both estimates, so
+[Life.commit](../js/planet.js) leaves `D' = (1 − lost) × D` at fixed B.
+The rapidly recycled copies never replace any of the standing stock.
+
+We tracked each change N × ΔB through splits and mortality. Assay
+refreshes with a changed genome accounted for 96–99% of the final gap,
+including any simultaneous environmental changes. First assays after
+branching added 8–12% and refreshes with unchanged genomes offset 7–8%.
+All four output files matched the original simulations byte for byte.
+The structural shortfall alone accounts for 75.5–76.8% of the full gap.
+Amino acids account for 46–52% of that structural shortfall.
+
+## Learning from planetary populations
+
+Each offscreen biome trains its [selection model](../js/selection.js)
+once per generation with the births and deaths committed by
+[planetary chemistry](../js/planet.js). For each species, sum fractional
+births and deaths separately. Divide by cell-minutes of exposure, using
+the population at the start of each step times the accepted duration in
+seconds divided by 60. Bulk populations have no wait for division, so
+growth and mortality use the same exposure. The population represents a
+single window. Biome area and the biology multiplier scale chemical fluxes
+but do not multiply the statistical weight of observations.
+
+The update happens before extinct species are removed and before the next
+mutations are scored. Visible biomes continue to use the individual cells
+observed by [World](../js/world.js). The mutation proposal weights, trait
+definitions, minimum observation time and regression priors are unchanged.
+
+## Enzyme proposals using intracellular products
+
+All 21 planets evolved light-driven carbon fixation together with
+aerobic glucose respiration. On 17 planets, 44 lineages combined these
+with pigment antennae, reproduced, took up CO₂ and released O₂ while
+lacking glucose methanogenesis. Of these, 42 had births exceed losses
+in at least one such generation. None also carried the phototroph
+starter's amino acid synthesis enzyme. At 1.7 Gya, 38 active lineages
+remained across those 17 planets.
+
+At each planet's oxygen peak, 736 of 901 oxygen emitters carrying the
+oxygenic photosystem still carried glucose methanogenesis. Restricting
+the comparison to seeds 01, 02, 08, 11, 13, 17, 18 and 21 gives
+244 of 290 here and 364 of 433 previously. These are counts of species,
+not shares of gas production.
+
+The median qualifying midpoint was 2.499 Gya (inclusive quartiles
+2.4345 and 3.790 Gya). Sixteen were earlier than the target window,
+four within it and one later. The median rise was 2.29 × 10⁻¹⁰ PAL.
+Nineteen planets subsequently dropped below their qualifying endpoints.
+Seed 15 ended at 7.19 × 10⁻⁴ PAL. The other 20 ended below 4 × 10⁻¹⁰ PAL.
+All 21 completed without skipped chemistry steps.
+
+The [per-seed results](goe-internal-substrates.csv) use the same seeds,
+clock, chemistry settings and 350,000× multiplier as the run at
+`40fcb55` below. The new run used `c98bf2d`. A temporary observer in
+`Life.record` summed births, losses and net exchanges for each species ID
+over accepted chemistry substeps, using the population before each
+update. The first 810 Myr of seed 01 reproduced all 1,621 atmospheric
+oxygen samples with the observer removed.
+
+Count each species ID once per category per seed. A lineage can change
+categories as it evolves. `light` requires light-driven
+`co2+h2o>glc+o2`, and `paired` also requires `glc+o2>co2+h2o`.
+`mixed` and `nonMethane` distinguish presence and absence of the
+`glc>ch4+co2` enzyme among paired species. `starter` also requires
+an antenna and `glc+nh3>aa+h2o` in a nonMethane genome.
+
+For `active`, a nonMethane lineage must have positive births, net CO₂
+uptake and net O₂ release in the same generation. Births are fractional.
+These are whole-cell exchanges. They cannot establish how much flux
+passed through each individual enzyme. Of these active lineages,
+`antenna` carries pigment antennae, `fullActive` meets the starter
+criterion, `netGrowth` has births exceeding losses and `noMethaneRelease`
+has nonpositive net methane exchange in a qualifying interval.
+`firstGenMa` dates the start of the first qualifying generation.
+`longestMyr` and `name` describe the longest consecutive active span
+for one ID, including the final 70 Myr where applicable. `fullIntervals`
+counts qualifying species-generations lasting 90 Myr.
+
+At each planet's first atmospheric oxygen maximum, `peakOxy` counts
+net O₂ emitters carrying `co2+h2o>glc+o2` with either energy source.
+`peakMethane`, `peakPaired` and `peakNonMethane` count those with the
+methanogenesis enzyme, the paired enzymes and the nonMethane combination,
+respectively. The three `final` species counts use the last 0.5 Myr of
+the run. Oxygen levels are in present atmospheric levels (PAL).
+
+### Oxygen budgets and geological hydrogen
+
+The [oxygen budgets](oxygen-budgets.csv) use the same 21 seeds.
+Replays at `1cda2d6` matched all 5,000 post-step O₂ samples in each
+original. Eight peaks were below 3 × 10⁻⁹ PAL and thirteen exceeded
+10⁻⁴ PAL. For these diagnostics only, use 10⁻⁸ PAL in the gap between
+groups. Twelve planets fell below this level after their maximum.
+
+Compare the last 20 Myr of every history (`last`). For the twelve
+declines also compare the 20 Myr ending at peak oxygen (`pre`) with
+the 20 Myr following the first subsequent crossing below 10⁻⁸ PAL
+(`post`). Times are in Ma before present. Fluxes through `net` are
+Tmol O₂/yr, averaged over accepted substeps with biome area weights.
+Add net biological O₂ and N₂O photolysis, then subtract H₂, methane,
+sulfide and ferrous iron oxidation, organic weathering, other oxidative
+weathering and lightning. The balance is the rate of change of total
+atmosphere and ocean O₂. `bur` counts dissolved organic carbon buried
+on the sea floor in Tmol C/yr, excluding direct burial at death.
+`nitrateN` is net biological nitrate uptake in Tmol N/yr.
+
+Across the 20 anoxic endpoints, median H₂ and methane oxidation together
+consumed 88.5% of net biological O₂ in the final 20 Myr. This includes
+gases from all sources. Across the 12 declines, sea-floor organic carbon
+burial decreased in 11 and net biological O₂ decreased in seven.
+Comparisons across these windows do not isolate individual causes.
+
+The geological H₂ input starts at 3 Tmol/yr. [Claire et al. (2014),
+p. 369](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5)
+used this flux for a late Archean atmospheric scenario. Applying it to
+water at 4.2 Gya and subsequently reducing it with hydrogen escape and
+the shift in volcanism are modelling choices. At 1.77 Gya, the model
+supplied 1.38, 0.91, 0.72 and 1.68 Tmol H₂/yr on seeds 02, 03, 05
+and 13 respectively. A diagnostic replay matched each original through
+that date, then zeroed only the H₂ entries in `Planet.rock` for the
+final 70 Myr. All four accumulated oxygen (`noRockH2FinalPAL` compared
+with the original `endPAL`). This extreme test measures sensitivity.
+It does not estimate the geologically appropriate rate.
+
+### Net redox budget
+
+The [21-seed ledger](redox-budgets.csv) tracks the atmosphere, ocean
+(including all biome waters) and living cells together. Rock, mantle
+and space are outside this boundary. Geological supply counts on entry,
+even if the compound has yet to react. The calculation measures changes
+in the oxidising power of the surface system. It does not infer the
+redox state of the mantle or track a closed solid Earth.
+
+All rates are in **Tmol O₂ equivalents per year**, positive for oxidation
+of the surface system. Each seed has four rows. `all` covers 4.2–1.7 Gya,
+`afterFirstMyr` omits just the first Myr as a sensitivity check,
+`target` covers 2.375–2.285 Gya, and `last` covers 1.72–1.70 Gya.
+Each window uses the inventory at the start and end and the transfers
+between them. The full history includes initial equilibration.
+
+For each molecule, use the model's `RED` formula in [planet.js](../js/planet.js)
+to calculate oxygen demand relative to CO₂, water, sulfate, ferric iron,
+phosphate and N₂. With element symbols denoting atom counts, the demand is
+`(4C + H − 2O + 6S + 3Fe + 5P) / 4`. O₂ itself has demand −1.
+An import contributes minus its demand. An export contributes its demand.
+Internal reactions and transfers cancel. For example, H₂ escape adds
+0.5 per molecule and geological H₂ supply subtracts 0.5. Oxidising H₂
+inside the system incurs no additional charge.
+
+Sum accepted transfer amounts by compound, weighted by biome area,
+including all mineral reactants and products. Thus pyrite burial credits
+3.75 per FeS₂ after accounting for H₂ released. `ferrousBurial` includes
+siderite and vivianite. `dissolvedOrganic` includes glucose, amino acids,
+acetate, fatty acids and nucleotides buried at the sea floor. `dead`
+counts direct burial of those compounds at death and extinction.
+`iron` includes both hydrothermal and riverine Fe²⁺ inputs. The three
+weathering columns use actual O₂ uptake. The signed sum of `sources`
+and `sinks` gives `net`.
+
+For an independent check, compute minus the change in oxygen demand of
+all finite pools and cell contents per year. `O2change` includes both
+atmospheric and dissolved O₂. `gasChange` groups methane, ammonia,
+sulfide, hydrogen and nitrous oxide in air and water. `cellChange`
+includes biomass and intracellular stores. `residual` is the inventory
+change rate minus net external flux. A negative cell contribution means
+that cells accumulated reducing power. It can coexist with an increase
+in free oxygen.
+
+Replaying at `c0103b6` with a temporary transfer and inventory observer
+reproduced all 21 original planetary JSON files byte for byte. Across
+the 84 windows the largest absolute residual was 7.02 × 10⁻⁸ Tmol O₂
+equivalents/yr. The balance checks the simulated surface inventory.
+It does not validate the prescribed geological fluxes.
+
+| Window | Mean sources | Mean sinks | Mean net | Median net | Positive seeds |
+|---|---:|---:|---:|---:|---:|
+| 4.2–1.7 Gya | 1.175799 | −1.176638 | −0.0008385 | +0.001275 | 12 |
+| 4.199–1.7 Gya | 1.174392 | −1.176390 | −0.001998 | +0.0001233 | 12 |
+| 2.375–2.285 Gya | 0.686306 | −0.700513 | −0.014207 | −0.0008821 | 5 |
+| 1.72–1.70 Gya | 0.625048 | −0.621412 | +0.003636 | −0.00001295 | 8 |
+
+The median falls by about 90% when the first Myr is excluded. Across
+the full histories, initial depletion of dissolved organics contributes
+about +0.00103 on the inventory side. Changes in reducing power held
+by living cells drive much of the variation between seeds. Seed 15
+gained free oxygen while its cells accumulated 3.45 × 10¹⁹ mol O₂
+equivalents of reducing power. In the target window, nitrate inventory
+changes alone averaged −0.01199, including −0.3765 on seed 05.
+
+### Material stored in living populations
+
+The [cell and environmental inventories](biomass-stocks.csv) compare
+seed 01 with three high cellular inventories from the redox audit.
+These four selected replays at `1b42165` matched the original full JSON
+outputs byte for byte. Ages are Ma before present. Sampled after initial
+settlement and at 2.33 and 1.7 Gya, the stocks exclude rock and space.
+
+* `organicGtC` is carbon in cellular glucose, amino acids, acetate,
+  fatty acids and nucleotides, including intracellular stores. Use the
+  actual species mass arrays weighted by biome area, divided by
+  `squaresPerPopulation` and converted to mol, then 12 g C/mol.
+* `fullGtC` applies the same calculation to population times current
+  assayed daughter composition. This hypothetical requirement is
+  separate from the booked mass. `pop` sums population counts across
+  representative windows before area weighting.
+* Remaining columns give mol of each element (capitalised symbol)
+  or compound (lowercase ID) in cells and outside cells. Outside
+  includes air and all water, weighted by area and capacity. Include
+  the climate model's dissolved inorganic carbon inventory of
+  `3.2e18 * sqrt(pCO2 / 0.00028)` mol alongside atmospheric CO₂.
+  The solver's incremental buffer capacity is its derivative.
+
+At 1.7 Gya the four stocks ranged from 528 to 367,025 Gt C. For scale,
+[Bar-On et al. (2018)](https://doi.org/10.1073/pnas.1711842115)
+estimate about 6 Gt C in modern marine life and 550 Gt C in all modern
+life. These are comparisons, not Archean targets. The 350,000× factor
+multiplies both standing biomass and exchange rates. At settlement
+`Planet.found` limits the material withdrawn from water but leaves the
+population count unchanged. Metabolic activity then uses this count
+while death releases the mass actually accumulated. Conservation of
+the recorded stock therefore does not ensure a realistic biomass or
+consistency between mass and metabolising population.
+
+### Seed 15 and hydrogen consumption
+
+Only seed 15 retained more than 10⁻⁹ PAL at 1.7 Gya. A temporary
+observer recorded accepted fluxes as in the oxygen budget below.
+The complete JSON output matched the ensemble run byte for byte.
+Two separate replays matched every O₂ sample up to the intervention.
+Each comparison spans one generation.
+
+* At 2.040 Gya (2160 Myr elapsed), the ice population of *Cyanococcus
+  agilis* (ID 47) gained the Wood–Ljungdahl complex, which converts
+  CO₂ and H₂ into acetate and water. Its net H₂ release fell from 0.431
+  to 0.164 Tmol/yr over 5 Myr. Its O₂ output also fell, from 0.216 to
+  0.162 Tmol/yr. At two H₂ per O₂, the reduction in potential oxygen
+  demand exceeded the lost production by about 0.080 Tmol O₂/yr.
+  Restoring only this species' previous genome after evolution and
+  before refreshing assays gave 9.74 × 10⁻¹⁰ PAL after 5 Myr, compared
+  with 3.64 × 10⁻⁴ PAL in the original. After 90 Myr the values were
+  6.14 × 10⁻¹⁰ and 2.11 × 10⁻⁴ PAL.
+* At 1.950 Gya (2250 Myr elapsed), skipping the entire planetary
+  evolution update left 2.07 × 10⁻⁴ PAL after 2.5 Myr. The original
+  peaked at 2.08 × 10⁻³ PAL then. Compared with the preceding 10 Myr,
+  mean biological O₂ output rose from 4.77 to 4.92 Tmol/yr and methane
+  oxidation demand fell from 1.13 to 0.96 Tmol O₂/yr. This test does
+  not isolate a specific mutation at the second jump.
+
+By 1.7 Gya, oxygen was declining again. Hydrogen and methane oxidation
+together consumed about 86% of net biological oxygen output over the
+last 20 Myr. The simulation ends before the long-term outcome is known.
+
+## 350,000× ensemble after removing growth floors
+
+The [21 histories](goe-350000.csv) at commit `40fcb55` used posterior
+mean selection and seeds `hadean-01` through `hadean-21`. Run each seed
+in a separate process, substituting its name in the command below.
+
+```sh
+node tools/planet.mjs hadean-01.json --seeds hadean-01 --era hadean --scale 350000 --ptc --chemistry-step 0.25 --seconds 2500 --gen-s 90 --trace-o2
+```
+
+All runs span 4.2–1.7 Gya with 5,001 samples at 0.5 Myr intervals and
+zero skipped chemistry steps. The final 70 Myr follow 27 full generations.
+The CSV contains the output of `tools/goe.mjs` plus oxygen at 2.33 Gya
+(`pal2330`) and the first date of peak oxygen (`peakMa`).
+PAL denotes the model's present atmospheric oxygen level.
+
+The largest 90 Myr rise whose endpoint held for another 90 Myr had
+a median midpoint of **2.870 Gya**, 540 Myr earlier than the target
+centre. All 21 were earlier than the 2.23–2.43 Gya window. Ten fell
+between 2.4415 and 2.535 Gya, one at 2.870 Gya and ten between 3.430
+and 4.058 Gya. The inclusive quartiles were 2.4915 and 3.8755 Gya.
+
+The median qualifying rise was only 3.63 × 10⁻¹⁰ PAL. Thirteen rises
+were smaller than 10⁻⁸ PAL. All eight larger rises subsequently fell
+below their endpoints, as did ten of the smaller ones. These magnitude
+comparisons do not filter the timing metric. Median peak oxygen was
+0.0185 PAL, but every planet ended below 1.35 × 10⁻⁹ PAL.
+
+Across seeds, the median of each history's median oxygen from 3.5 to
+2.7 Gya was 1.30 × 10⁻¹⁰ PAL. At 2.33 Gya median oxygen was
+3.75 × 10⁻¹⁰ PAL. Seed 21 reached 4.68 × 10⁻⁴ PAL then and declined
+to 5.50 × 10⁻¹⁰ PAL by 1.7 Gya.
+
+### Why oxygen fell after the peak
+
+The [oxygen budgets](oxygen-decline.csv) cover eight selected histories
+from the ensemble above, spanning rapid and gradual losses. Replaying
+the model at `40fcb55` reproduced every atmospheric oxygen sample through
+each audited interval. For this diagnostic, compare the 20 Myr ending at
+each history's global peak with the interval from there to the first
+sample below 10⁻⁸ PAL. This cutoff marks the end of the decline for
+accounting only. It does not enter the GOE metric. The decline can include
+secondary peaks, especially in seed 18.
+
+Sum each process's accepted flux over the atmosphere, sea and biome
+waters, weighting local fluxes by area and cancelling internal transfers.
+Divide by the elapsed years. Columns from `bio` through `net` are signed
+Tmol O₂/yr. They include net biological exchange, oxidation of methane,
+hydrogen, sulfide, dissolved iron, organic carbon, ferrous minerals and
+pyrite, nitrous oxide photolysis, lightning, and the resulting balance.
+At 1 PAL = 3.717 × 10¹⁹ mol atmospheric O₂, each half-Myr balance
+matched the inventory change within 5 × 10⁻⁹ Tmol O₂/yr.
+
+During the declines, methane and hydrogen oxidation together consumed
+79–95% of net biological oxygen output (`gasShare`). The remaining
+sinks, including sulfide oxidation and weathering, took more than the
+remaining supply. Dissolved iron oxidation stayed level or slowed.
+The extra columns `bioch4` and `bioh2` give the oxygen needed to oxidize
+net biological methane and hydrogen emissions, in Tmol O₂/yr. They
+are diagnostics already represented in the gas budget. The columns
+`methanogens` and `splitters` give the corresponding contributions from
+species carrying glucose-to-methane and water-splitting reactions.
+These are species totals, so they cannot isolate individual enzymes.
+
+Two isolated perturbations tested the causes. Each matched the original
+oxygen trace up to the intervention. Subsequent evolution could diverge.
+
+- **Nitrate.** Double dissolved nitrate once in the deep sea and every
+  biome at 2.465 Gya in seed 08 and 2.700 Gya in seed 13. At the
+  original collapse dates (2.459 and 2.671 Gya), oxygen reached 0.0574
+  and 0.1083 PAL respectively, versus 7.96 × 10⁻¹¹ and 1.42 × 10⁻¹⁰
+  PAL originally. Seed 08 crossed below 10⁻⁸ PAL 5 Myr later. Seed 13
+  remained at 0.1083 PAL when the check ended at 2.670 Gya. Species
+  carrying nitrate-consuming reactions accounted for most of the
+  production loss in both original crashes. The reaction catalogue
+  allows oxygen release during nitrate reduction, including conversion
+  to ammonia and nitrous oxide. The pulse tests sensitivity to the
+  nitrate inventory. The geological plausibility of those pathways remains untested.
+- **Geological hydrogen.** Reduce hydrogen supplied by rock by 25% from
+  the peak onward in seeds 02 and 11. After 20 Myr, oxygen rose to
+  0.182 and 0.188 PAL, versus 0.114 and 0.124 in the originals.
+  At 3.480 Gya seed 02 was still anoxic (9.93 × 10⁻¹¹ PAL). Seed 11
+  retained 0.0090 PAL at 3.270 Gya, versus 7.55 × 10⁻⁷ originally.
+
+The histories below predate learning from offscreen populations.
+
+## Substrate limitation by pathway
+
+The [cell](../js/cell.js) records how far each reaction ran, its ATP
+payment or yield, and the material and ATP required for new cells. To
+identify internal transfers, match production with consumption in compound
+catalogue order, then match ATP. Only the matched fractions run together.
+For example, if a cell makes seven sulfides but uses five to reduce nitrate,
+the other two can still be produced without nitrate. This is a fixed
+allocation based on the measured exchange. Where several reactions compete
+for the same intermediate, the first measured gets priority. The model
+does not reallocate enzyme capacity or simulate intracellular stores
+during a bulk step.
+
+For each resulting pathway, [Life](../js/planet.js) computes the
+demand-weighted harmonic mean of its external input concentrations
+relative to the measurement, capping each ratio at one. An absent input
+stops that pathway. A pathway requiring no external solutes retains its
+measured rate. The same factor scales its solutes, solvent water, births
+and net ATP yield. Population growth follows the biomass flux.
+
+### Starvation from the ATP budget
+
+For each chemistry substep, sum ATP earned by the limited pathways
+less ATP spent on uphill reactions and copying. Charge maintenance and
+swimming once per cell per second, even if growth stops. The initial
+ATP reserve in the short cell assay cannot pay this recurring cost.
+
+The bulk model expresses a sustained shortfall as a loss rate per cell
+by dividing the missing ATP per second by the ATP cost of a daughter.
+Losses first offset any growth that the measured reactions cannot sustain.
+For example, a cell splitting water at full capacity earns no ATP from
+that reaction and still loses population. A cell covering upkeep exactly
+can persist without reproducing. This approximates population turnover
+without tracking the ATP reserves and health of individual cells.
+
+If the measured cell dies during the assay, use its observed inverse
+lifetime instead. Viral lysis is separate. The combined losses cannot
+exceed the starting population over a population step. Only accepted
+chemistry substeps contribute to mortality, recycling and burial.
+
+The cell assay samples a division cycle when possible. If measurement
+has yet to begin at 30 s, it samples the next 40 s. The planetary solver
+reuses this exchange and recomputes the limited ATP balance at each
+substep. In `Planet.freshen`, a new genome or a concentration shift of
+at least `0.01 + 0.2 × previous concentration` triggers a new assay.
+Temperature, pH and illumination alone do not invalidate the sample.
+
+With ATP-based starvation, the 350,000× `hadean-01` runs at 0.5 and
+0.25 Myr chemistry steps reached 1.7 Gya using `--ptc`. At 2.33 Gya,
+O₂ reached 1.09 × 10⁻¹⁰ and 2.58 × 10⁻¹⁰ PAL respectively. During
+2.34–2.31 Gya, water-splitting-only populations supplied no hydrogen
+in either run. Total biological H₂ release was still 4.80 and 3.82
+Tmol/yr as other populations evolved. The finer run had four samples
+above 10⁻⁶ PAL, peaked at 0.00140 PAL and ended at 2.52 × 10⁻¹⁰ PAL.
+These are single-seed integration
+checks. The controlled starvation tests hold the metabolism fixed.
+
+### Earlier pathway checks before ATP-based starvation
+
+Both 350,000× `hadean-01` checks with `--ptc --seconds 810` reached 3.39 Gya
+without skipped chemistry. The 0.5 and 0.25 Myr steps yielded 3.43 × 10¹⁹
+and 4.36 × 10¹⁹ mol of sedimentary organic carbon respectively. These
+short runs test integration. The evolving populations changed, so the
+[controlled tests](../tests/metabolism.test.mjs) isolate the effect of
+individual shortages. All results below used the earlier whole-cell
+limiter or predate it.
+
+## Biology multiplier with finite crustal inventories
+
+This [single-seed comparison](crust-pilot.csv) uses
+[physical rates and finite crustal inventories](physical-rates.md). All
+histories use `hadean-01`, run from 4.2 to 1.7 Gya and record O₂ every 0.5 Myr.
+The 0.25 Myr chemistry step subdivides each interval in two. No chemistry
+was skipped in the completed histories.
+
+The two lower multipliers used revision `1784377`. At 350,000×, the original
+0.5 Myr run exhausted its subdivision budget at 4.099 Gya. Subsequent
+attempts with the step growth fix (`c2587a9`) alone were stopped after
+prolonged slowdowns. The completed 350,000× pilot used the additional
+pseudo-transient continuation fallback available as `--ptc` in `d2d918d`.
+It damps Newton corrections during retries and checks convergence against
+the original implicit equation. The physical parameters are identical
+apart from biology. The numerical method can affect which evolutionary
+path a seed follows, so the comparison does not isolate biology exactly.
+
+| Biology | Chemistry step (Myr) | Midpoint (Gya) | O₂ at 2.33 Gya (PAL) | Peak O₂ (PAL) | Final organic carbon (mol C) |
+|---|---:|---:|---:|---:|---:|
+| 65,000× | 0.5 | 2.2445 | 2.88 × 10⁻¹⁴ | 2.32 × 10⁻¹³ | 4.57 × 10¹⁸ |
+| 150,000× | 0.5 | 2.4855 | 1.05 × 10⁻¹² | 1.93 × 10⁻¹² | 1.90 × 10¹⁹ |
+| 350,000× | 0.5 | 2.4635 | 1.80 × 10⁻¹¹ | 2.49 × 10⁻¹¹ | 2.56 × 10¹⁹ |
+| 65,000× | 0.25 | 2.2245 | 3.51 × 10⁻¹⁶ | 3.70 × 10⁻¹³ | 5.65 × 10¹⁸ |
+| 150,000× | 0.25 | 2.3865 | 4.09 × 10⁻¹² | 7.19 × 10⁻¹² | 1.16 × 10¹⁹ |
+| 350,000× | 0.25 | 2.4445 | 1.79 × 10⁻¹¹ | 2.51 × 10⁻¹¹ | 1.66 × 10²⁰ |
+
+Peak oxygen rose with the multiplier at both timesteps but remained at
+trace levels. At 350,000× the two midpoints were 19 Myr apart and both
+preceded the 2.23–2.43 Gya target window. Both histories subsequently
+dropped below the selected endpoint. The finer run ended with 6.5 times
+as much buried organic carbon even though peak oxygen agreed within 1%.
+These histories cannot establish an ensemble median or a fitted multiplier.
+
+In the CSV, `rustMolO2Yr2340` and `finalRustMolO2Yr` count uncatalysed
+Fe²⁺ oxidation in surface biomes only. Convert the runner's rounded `rust`
+using `NA * MIX(IX.o2) / AIR / 1e6`. The Fe²⁺ concentrations in µM refer
+to deep water. The suffixes 2330 and 2340 give ages in Ma.
+
+For the 350,000× pilot, use the following command and substitute the desired
+chemistry step. For the earlier histories, use their revision without `--ptc`.
+
+```sh
+node tools/planet.mjs /tmp/pilot.json --trace-o2 --era hadean --seeds hadean-01 --seconds 2500 --scale 350000 --chemistry-step 0.5 --ptc
+node tools/goe.mjs /tmp/pilot.json
+```
+
+### Why the two 350,000× histories bury different amounts of carbon
+
+The [burial audit](burial-audit.csv) tracks the same two histories. The
+largest sustained divergence occurs 630–810 Myr after startup (3.57–3.39
+Gya). Quantities below are in 10¹⁸ mol C over those 180 Myr.
+
+| Flux | 0.5 Myr | 0.25 Myr |
+|---|---:|---:|
+| Organic carbon released by net producers | 16.47 | 55.95 |
+| Organic carbon taken up by net consumers | 14.97 | 13.50 |
+| Net biological release | 1.50 | 42.45 |
+| Glucose buried from deep water | 0.96 | 28.40 |
+| Amino acids buried from deep water | 0.56 | 14.08 |
+| Direct burial of dead cells | 0.0027 | 0.0041 |
+| Increase in sedimentary organic carbon | 1.53 | 42.49 |
+
+The extra carbon comes mainly from increased CO₂ fixation. Net microbial
+CO₂ uptake rises from 9.05 to 49.29, while net methane release falls from
+7.49 to 6.79. In the finer run, *Alkalisphaera antiquus* in soda lakes and
+*Chlorococcus agilis* in the shallows release 16.95 and 13.46 respectively.
+Together they release less than 0.002 in the coarser run. Consumers take up
+a similar amount overall, leaving much more organic matter for burial.
+
+The first evolutionary split occurs earlier. Immediately before evolution
+at 180 Myr (4.02 Gya), all 111 genomes match by species ID, biome and name.
+The previous 90 Myr already show slightly different uptake (19.44 versus
+19.36) despite nearly identical release (20.36 in both). After evolution
+there are 128 versus 125 species, with 108 matching genomes among 124
+shared identities. Evolution uses the local environment and population
+shares when mutating and splitting species.
+
+For example, *A. antiquus* starts that boundary with a population of 7.86
+in both runs. In the coarse run it splits and gains a sulfide oxidation
+reaction using nitrate. Its mean population over the next generation is
+3.79, but its mean population weighted by the metabolic activity factor
+in `Life.going()` is only 0.0006. The finer run retains 7.86 for both.
+The model applies one substrate limitation factor to the whole exchange,
+so a shortage affecting one reaction can suppress carbon fixation too.
+The two histories alone cannot isolate the effect of that mutation.
+
+#### Audit method
+
+The CSV uses elapsed Myr and mol C. For each accepted chemistry substep,
+sum each species' exchange of glucose, amino acids, fatty acids, acetate
+and nucleotides weighted by carbon count, active population, duration,
+biome area and the model's conversion to moles. Separate positive and
+negative net exchanges by species over each 30 Myr reporting period
+(10 Myr at the end), then aggregate. These fluxes exclude dead cells.
+The two named species columns are signed contributions to those totals.
+Burial also draws on existing dissolved organics and recycled biomass.
+
+To check timestep sensitivity, start from each run's own pre-chemistry
+state and solve the same 0.5 Myr interval with the other timestep. Restore
+the water concentrations before continuing the original run. Probe
+intervals end at elapsed Myr 89, 179, 210, 480, 660, 690, 750, 810, 1050,
+1350, 1830, 2220 and 2490. The CSV reports the largest absolute fractional
+change in seafloor burial relative to the original step in each group.
+Blank entries have no probes. Across the eight probes at 660–810 Myr the
+largest change was 0.0133%. These checks measure immediate differences.
+Small changes can still accumulate and alter later evolution, so this
+single seed cannot establish which timestep is more accurate.
+
+Both instrumented histories reproduce every original snapshot and O₂
+sample exactly. At each reporting interval the change in crustal organic
+carbon equals seafloor deposits plus direct burial from deaths and
+extinctions less oxidative weathering to within 2 × 10⁻¹⁴ of the closing
+stock before CSV rounding. This checks the sedimentary ledger only.
+
+All ensemble results below predate the [physical rate update](physical-rates.md).
+
+## Corrected metabolism and fixed physical chemistry
+
+The [completed histories](recalibration.csv) use the same clock, event rule and seeds as the baseline. The biology multiplier alone varied. Fitting stopped without changing the gameplay default. The 200,000× trial was cancelled.
+
+| Biology | Median Gya | Middle half Gya | Earlier / within / later | Median gain PAL | Fell below endpoint later |
+|---|---:|---:|---:|---:|---:|
+| 65,000× | 3.345 | 2.4685–3.705 | 16 / 4 / 1 | 2.39 × 10⁻⁷ | 21 / 21 |
+| 150,000× | 2.444 | 2.3155–3.1545 | 11 / 5 / 5 | 0.0715 | 17 / 21 |
+| 350,000× | 2.4875 | 2.357–3.615 | 12 / 6 / 3 | 0.0914 | 12 / 21 |
+
+Each row includes 21 seeds. The median of planet medians over 3.5–2.7 Gya was 1.43 × 10⁻⁷, 6.13 × 10⁻⁷ and 4.21 × 10⁻⁷ PAL respectively. The gain and timing medians can come from different histories. The 150,000× median date belongs to seed 07 with a gain of only 2.07 × 10⁻⁸ PAL. The first subsequent fall below the selected endpoint is recorded in `firstDropMa`. A blank means no fall observed through 1.7 Gya.
+
+All samples remain 0.5 Myr apart. Seeds 06 and 07 at 65,000× and 06, 10, 19 and 21 at 150,000× used `--chemistry-step 0.25` after stalls or integration failures. Step size can affect evolution. In a separate check seed 20 at 350,000× peaked at 0.056 PAL with half steps versus 2.7 × 10⁻⁷ PAL with the standard step used in the table. The CSV also includes smaller pilots at 100,000×, 225,000× and 500,000×. Seed 02 did not complete at 225,000×.
+
+## Metabolic correction
+
+The historical ensembles and plots below predate the metabolic correction. The current code limits each substrate's contribution to the rate measured under the sampled light, temperature and chemistry. An increase in acetate can relieve a shortage. It cannot multiply the light available to split water.
+
+The cell now sums the balanced reactions it actually runs, including solvent water. It subtracts the full contents of a daughter from the exchange for each birth. The exchange and body are frozen together. Water chemistry and biomass use the same accepted substeps, including mortality. Every reaction in the catalog is tested for elemental balance with water and biomass included.
+
+| Hadean seed at 65,000× | Earlier peak O₂ (PAL) | Corrected peak O₂ (PAL) | Net water consumed (% of initial ocean) |
+|---|---:|---:|---:|
+| 02 | 32.26 | 1.29 × 10⁻⁶ | 0.520 |
+| 16 | 8.58 | 1.68 × 10⁻⁶ | 0.655 |
+
+These are regression checks on the two outliers. No oxygen ceiling was imposed. The solvent inventory starts at 1.335 × 10¹⁸ m³ of water at 1,000 kg/m³. It tracks cellular and bulk reaction water, excluding geological transfers and mineral hydration. The geometry, atmospheric reference inventory and buffer assumptions remain fixed. The model stops on solvent overdraw and cannot simulate a dry planet.
+
+## Historical results with physical reservoirs, transport and iron oxidation
+
+**Neither 21-planet trial meets the 2.33 ± 0.10 Gya timing target.** The 10× model produces only trace oxygen. The 65,000× model sometimes produces large gains but also produces implausible oxygen inventories. The old model's apparent timing match did not survive the changes. The gameplay default remains 1× until a multiplier passes validation. No iron supply, sink or starting concentration was fitted.
+
+| Model and scale | Median (Gya) | Middle half (Gya) | Range (Gya) | Earlier / within / later |
+|---|---:|---:|---:|---:|
+| Historical baseline | 2.3185 | 2.193–2.4105 | 1.835–2.4685 | 5 / 9 / 7 |
+| Physical model, 10× | 3.5485 | 3.1245–3.975 | 1.905–4.1365 | 19 / 0 / 2 |
+| Physical model, 65,000× | 3.163 | 2.423–3.5345 | 2.123–4.125 | 14 / 4 / 3 |
+
+
+Both physical ensembles use the same 21 seeds as the historical baseline. All 42 histories have a qualifying gain, with no skipped chemistry or consecutive identical oxygen readings.
+
+### 10× biology
+
+The 30 Myr snapshot median is 3.555 Gya. The full-resolution median gain is 4.93 × 10⁻¹⁰ present atmospheric levels (PAL). Even the largest peak anywhere is only 4.68 × 10⁻⁹ PAL. No snapshot reaches the low-iron marker. Median final deep Fe²⁺ is 0.912 model units, about 2.05 mM.
+
+Over 3.5–2.7 Gya, the median of the planet medians is 7.31 × 10⁻¹⁰ PAL. This fixed interval often follows the selected gain in the physical model. For the 20 planets with a full 90 Myr preceding the start of their rise, the corresponding median is 4.18 × 10⁻¹⁰ PAL. The timing calculation includes even tiny gains, which should be interpreted cautiously near the solver's absolute tolerance.
+
+### 65,000× biology
+
+The [21 histories](physical-65000.csv) have a median gain of 5.28 × 10⁻⁷ PAL, spanning 5.70 × 10⁻¹¹ to 11.78 PAL. In 11 histories deep iron drops below the in-game marker at least once. Ten never do. Many large gains reverse. Seed 08, for example, gains 0.098 PAL around 2.3795 Gya and ends at only 6.03 × 10⁻¹⁰ PAL.
+
+The median of the planet medians is 3.33 × 10⁻⁷ PAL at 3.5–2.7 Gya, yet 14 planets exceed 10⁻⁶ PAL at some point in that interval. Only 18 planets have a complete 90 Myr before their selected rise. Their median pre-rise level is 9.40 × 10⁻⁸ PAL.
+
+**Inventory failure.** Seeds 02 and 16 peak at 32.26 and 8.58 PAL. Both exceed the entire fixed atmosphere in O₂ alone (one bar corresponds to about 4.76 PAL). These are physically invalid outputs. They are included to avoid selecting the sample by outcome. Excluding both gives the same 3.163 Gya median. The model needs a mass-balance and atmospheric pressure audit before a large multiplier could be adopted.
+
+**Numerical sensitivity.** The 30 Myr snapshot median is 2.655 Gya. The full-resolution result also depends on the solver. With repeated subdivision in place of adaptive step reuse, seed 07 returned 2.4445 Gya instead of 3.885 Gya. Both gains are below 5 × 10⁻⁷ PAL. Substituting the earlier solve changes the ensemble median to 2.6455 Gya, still outside the target. The most difficult steps still need thousands of substeps and can take minutes to process. Full-resolution timings should not be read as precise geological dates.
+
+### Single-factor search
+
+I varied only the multiplier on seeds 14 and 19. The initial trials were 0.1×, 10× and 1,000×. I tested the closest match on all 21 seeds, including the two pilot seeds. I also expanded the search to higher multipliers, then checked 65,000× and 80,000× between the weak gains at 50,000× and the substantial early gains at 100,000×. The second candidate, 65,000×, also qualified for a 21-seed check.
+
+| Multiplier | Seed 14 (Gya) | Seed 19 (Gya) | Pilot median (Gya) |
+|---:|---:|---:|---:|
+| 0.1 | 3.241 | 4.021 | 3.631 |
+| 10 | 2.625 | 1.905 | 2.265 |
+| 1,000 | 2.441 | 4.065 | 3.253 |
+| 10,000 | 3.255 | 3.5745 | 3.41475 |
+| 50,000 | 3.795 | 3.3065 | 3.55075 |
+| 65,000 | 2.123 | 2.423 | 2.273 |
+| 80,000 | 2.2295 | 3.776 | 3.00275 |
+| 100,000 | 3.4275 | 3.2855 | 3.3565 |
+
+The [pilot results](pilots.csv) show that a larger multiplier need not give an earlier event. The simulated populations evolve in response to their changed water chemistry. The two 65,000× histories gain 0.075 and 0.069 PAL. Both return to roughly 10⁻⁷ PAL by 1.7 Gya.
+
+At 100,000×, seed 14 rises by 0.082 PAL at 3.4275 Gya. At 3.39 Gya, deep Fe²⁺ is 1.43 model units. By 3.36 Gya, it has fallen below 10⁻¹⁰ units and atmospheric O₂ is 0.14 PAL. By the end, iron has recovered to 0.664 and oxygen has fallen to 1.22 × 10⁻⁷ PAL. The 90 Myr persistence rule allows a later reversal. The pilot is too small to infer a population median at the higher multipliers.
+
+These results give no reliable fitted scale. The next diagnostic is to separate net biological O₂ export and reduced inputs across generations, especially when oxygen falls again after iron depletion. The pilot does not establish that every possible multiplier fails.
+
+## Physical inventories and transport
+
+The one-bar atmosphere holds 1.77 × 10²⁰ mol as in the carbon cycle. The water pools partition [NOAA's ocean volume](https://oceanservice.noaa.gov/facts/oceanwater.html) of 1.335 × 10¹⁸ m³. The biomes share a 50 m layer over [3.6 × 10¹⁴ m²](https://oceanexplorer.noaa.gov/ocean-fact/explored/), weighted by map coverage. This is a representative surface layer for the model, including its vent and sediment habitats. The remaining 1.317 × 10¹⁸ m³ is the deep ocean. These modern Earth dimensions are approximations for early Earth.
+
+At 25 °C, the O₂ Ostwald coefficient (0.0318) converts 0.21 bar of atmospheric O₂ to 0.269 mol/m³ in equilibrium with air. That corresponds to 0.12 in open water. One concentration unit for O₂ or Fe²⁺ therefore represents 2.245 mol/m³. In mixed-layer inventory units, depth is 1 for the surface, 73.17 for deep water and 6132.43 for air. Neither the geological clock nor the iron setting changes these sizes. The default initial Fe²⁺ concentration of 0.4 corresponds to about 0.90 mM. The low-iron game announcement now checks the same 0.02 dissolved concentration as before.
+
+| Process | Physical input | Implied timescale |
+|---|---:|---:|
+| Open-water gas exchange | 4.2 m/day | 11.9 days for 50 m of water |
+| Mixed-layer renewal | 4 m/year | 12.5 years |
+| Deep-water turnover | Same volume flux | 915 years |
+
+The transfer velocity follows the representative example in [Zeebe and Wolf-Gladrow (2001)](https://pangea.stanford.edu/ftp/dunbar/PICRC-2022-IAEA-Training/Background/Zeebe%20and%20Wolf-Gladrow%202001%20-%20CO2%20In%20Seawater%20Ch%201%20-%20CO2%20in%20seawater%20-%20equilibrium%2C%20kinetics%2C%20isotopes.pdf). The upwelling estimate comes from [François and Gérard (1986)](https://orbi.uliege.be/bitstream/2268/27385/1/Francois_et_al-1986-Paleoceanography.pdf). Gas exchange retains biome exposure, ice, solubility and ionization effects. Only surface water exchanges gas directly with air. CO₂ retains the carbon cycle's buffered ocean store. Local rock sources still use their historical reference rates so that faster transport does not multiply the inferred sources. The nominal hydrothermal iron input remains 7 × 10¹¹ mol/year before submarine volcanism declines.
+
+The implicit solver spans many water turnovers per step. These coefficients constrain bulk balances, with no claim to resolve daily dynamics. Its usual convergence target is now 10⁻⁸ relative plus 10⁻¹⁴ absolute to allow for roundoff in fast, opposing transfers. The fallback acceptance limit remains 10⁻³ relative plus 10⁻⁹ absolute. A retry shortens a correction as a whole before one scarce reactant would go negative. The reservoir tests check conservation in an isolated air–water–sea system.
+
+## Calibration procedure
+
+The median target of 2.33 ± 0.10 Gya centres on the rapid rise reported by
+[Luo2016](https://doi.org/10.1126/sciadv.1600134). Other proposed milestones
+include onset around 2.43 Gya [Gumsley2017](https://doi.org/10.1073/pnas.1608824114)
+and permanent oxygenation around 2.22 Gya [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7).
+The tolerance and the two 90 Myr windows are modelling choices. We assess
+oxygen abundance separately given the uncertainty discussed in
+[Crockford2026](https://doi.org/10.1038/s43247-026-03518-8).
+See the [bibliography](../REFERENCES.md) for the underlying studies.
+
+`LIFE.scale` is the only multiplier between a gameplay population and its bulk chemical contribution. In this historical run the same conversion applied to founder uptake, growth, secretion, mortality and extinction. The [turnover update](#standing-biomass-and-geological-turnover) separates standing stocks from chemical throughput. The on-screen cells, mutation clock and geological fluxes are independent of it.
+
+Each simulation starts at 4.2 Gya and ends at 1.7 Gya after 27 full 90-second generations and 70 seconds of the next generation. The clock advances 1 Myr per second. The pilot varies only `--scale`. The option `--iron` now specifies a dissolved concentration rather than an atmospheric oxygen capacity.
+
+### Uncatalysed oxidation
+
+The existing reaction in each biome and the deep sea uses equations 4–5 of [François and Gérard (1986)](https://orbi.uliege.be/bitstream/2268/27385/1/Francois_et_al-1986-Paleoceanography.pdf). In molar units per minute,
+
+    −d[Fe²⁺]/dt = 1.09 × 10¹⁵ [Fe²⁺] [O₂] [OH⁻]²
+    −d[O₂]/dt   = −¼ d[Fe²⁺]/dt
+
+The coefficient uses a 25 °C reference, approximating mol/kg by mol/L. Local pH sets [OH⁻] using pKw = 14. The pH dependence is held at 8 above the quadratic regime reported by [Millero et al. (1987)](https://www.sciencedirect.com/science/article/pii/0016703787900937). Very acidic waters extrapolate the law. Salinity, temperature and complexation are not separately modelled in the rate. At constant 100 µM Fe²⁺ and pH 7.5 the dissolved oxygen e-folding time is 6.12 hours. That is a local lifetime. Atmospheric oxygen must reach the water first, and oxidation slows as iron runs out.
+
+The ordinary reaction machinery supplies stoichiometry and implicit integration. A mass-action law vanishes when either dissolved reactant runs out, so it bypasses the generic trace concentration taper. Biological oxidation, photochemistry and the other gameplay oxygen sinks retain their own kinetics.
+
+If subdividing a step eight times still fails, the solver uses continuation. It increases the coefficient of the rate term from a tiny value to the requested timestep while keeping the original inventory fixed. Only the final solution advances time. If continuation fails, shorter substeps are allowed, with at most 512 rejected trials, a limit of 16,384 accepted substeps per original step and a depth limit of 40. After 128 rejected trials, the solver reuses a successful step size, periodically allowing a larger step. A failed branch stops further identical retries. The command-line simulator stops on skipped chemistry.
+
+## Run a new ensemble with the current code
+
+Watch progress in another terminal with `tail -f /tmp/goe-physical.log`.
+
+```bash
+scale=65000  # use 10 for the other cohort
+out=$(mktemp -d)
+seq -w 1 21 | xargs -P 8 -I % node tools/planet.mjs "$out/%.json" --scale "$scale" --era hadean --seconds 2500 --trace-o2 --seeds hadean-% > /tmp/goe-physical.log 2>&1
+node tools/goe.mjs "$out"/*.json > "physical-$scale.csv"
+node --test --test-isolation=none tests/*.test.mjs
+```
+
+## Reading the results
+
+[Per-planet results for 10×](physical.csv) and [65,000×](physical-65000.csv) give ages in millions of years before present (Ma). Larger ages are earlier. The target applies to the median. For every possible start, subtract atmospheric O₂ at the start from O₂ 90 Myr later. Keep positive gains only when every sample for the next 90 Myr equals or exceeds the endpoint. Use the midpoint of the largest qualifying gain, breaking ties in favor of the earlier interval. Leave missing events blank. The latest observable midpoint is 1.835 Gya.
+
+- `midpointMa` uses all 5,001 samples from the model's 0.5 Myr steps. `snapshotMa` repeats the analysis on the usual three-significant-digit 30 Myr snapshots, ending at 1.710 Gya. The last 10 Myr cannot count as a full 30 Myr.
+- `firstLowIronMa` is the first snapshot with the ferrous reservoir below the game's 0.02 dissolved Fe²⁺ marker. It has no role in selecting the oxygenation date.
+- Oxygen values use present atmospheric levels (PAL), dividing atmospheric concentration by 0.15 as in `Planet.oxygen()`. The fixed interval includes 3.5 Gya and stops just before 2.7 Gya. `fractionAbove1e_6` measures time above 10⁻⁶ PAL in that interval. The other pre-event statistic covers the 90 Myr immediately before the selected rise begins.
+
+[Catling and Zahnle (2020)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7043912/) infer less than 10⁻⁶ PAL at ground level from Archean sulfur isotope evidence. This comparison assumes the simulation's single well-mixed atmosphere represents surface air. [Crockford et al. (2026)](https://www.nature.com/articles/s43247-026-03518-8) discuss uncertainty in oxygen levels during the transition. Neither abundance estimate enters the timing metric.
+
+## Historical baseline before changing reservoirs and kinetics
+
+[Baseline CSV](goe.csv) records the earlier model. Running today’s code produces different chemistry.
+
+The original seed list and partial histories were unavailable. This independent replication uses the default chemistry of `c095ffd` on `claude/clever-davinci-w7t3fv`, the numerical fix described below, Node 26.15.0 and 21 seeds from `hadean-01` through `hadean-21`. It excludes both the preliminary ten results and the experimental iron variant. Each seed runs in a separate process with the default shallows home, all biomes settled at time zero, 27 full 90 s generations and 70 s of the next. One second is 1 Myr. The final sample is at 1.700 Gya.
+
+### Results
+
+The median falls inside the 2.23–2.43 Gya target. The individual histories vary considerably.
+
+| Sampling | Median (Gya) | Middle 50% (Gya) | Range (Gya) | Earlier / within / later |
+|---|---:|---:|---:|---:|
+| Every 0.5 Myr | 2.3185 | 2.193–2.4105 | 1.835–2.4685 | 5 / 9 / 7 |
+| Every 30 Myr | 2.325 | 2.205–2.415 | 1.845–2.475 | 5 / 10 / 6 |
+
+
+All 21 histories have a qualifying rise. Two (13 and 19) reach their maximum at the last testable midpoint. Their later evolution is unknown. Removing both as a sensitivity check gives 2.326 Gya. Five histories have more than 300 Myr between the first low iron snapshot and the selected midpoint.
+
+The median of each planet's median O₂ over 3.5–2.7 Gya is **0.00372 PAL** (0.372% of modern O₂). Even the lowest single sample across that interval is 0.000904 PAL. In the 90 Myr before each selected rise, the ensemble median of planet medians is 0.00623 PAL, ranging from 0.00361 to 0.389 PAL. A sustained maximum gain can therefore occur in an already oxygenated atmosphere.
+
+### Solver diagnostics
+
+With the original solver, seed 08 stalled just after 2.040 Gya. Newton corrections for glucose in the soda biome kept overshooting zero and bouncing back. Halving the timestep eight times still left the solver skipping chemistry while the clock advanced. Seed 20 took 401.5 seconds. The initial 08 run was stopped after 17 minutes. A separate diagnostic that reused identical failed subdivisions indicated a 48 Myr plateau in 08. That replay matched the original seed 20 output byte for byte. It gave a preliminary ensemble median of 2.2835 Gya when combined with the 20 original runs.
+
+The corrected solver retries failed steps from the initial concentrations with a fresh Jacobian and progressively smaller corrections until the residual decreases. It preserves the original acceptance tolerance and subdivision fallback. All reported results above use fresh runs of this solver. All 21 completed with zero skipped substeps and no consecutive identical O₂ readings. Each history took 47.4–93.7 seconds with up to 12 concurrent workers. Seeds 08 and 20 took 80.3 and 47.8 seconds respectively. Solver changes can alter later evolution even in runs without skipped steps, since solving a full step and taking two half steps produce different numerical trajectories. Seed 07 moved from 1.8895 to 2.464 Gya. The CSV records skipped chemistry substeps and consecutive identical oxygen readings separately.

@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../js/world.js';
+import { System } from '../js/bulk.js';
+import { ReactionSum } from '../js/cell.js';
+import { IX, HOLDS, NF } from '../js/chem.js';
+import { MIX, NA } from '../js/climate.js';
+import { AIR, AIR_BUF, LIFE, MODERN_CRUST } from '../js/planet.js';
+
+function planet(era = 'hadean') {
+  const p = new World('hadean-01', 'shallows').planet;
+  p.begin(era);
+  return p;
+}
+const mol = (i, amount) => amount * NA * MIX(i) / AIR;
+const flow = (p, name) => p.flows.find(t => t.id === name);
+const close = (v, expected) => assert.ok(Math.abs(v - expected) <= Math.abs(expected) * 1e-8, v + ' vs ' + expected);
+
+test('weathering requires buried substrate and scales with its inventory', () => {
+  const p = planet();
+  assert.equal(p.crustMol.organic, 0);
+  assert.equal(p.crustMol.pyrite, 0);
+  close(p.crustMol.ferrous + p.crustMol.pyrite, MODERN_CRUST.ferrous + MODERN_CRUST.pyrite);
+  p.air.c[IX.o2] = 0.15;
+  for (const { transfer, stock } of p.weathering) {
+    p.crustMol[stock] = 0;
+    close(transfer.pace(IX.o2), 0);
+    p.crustMol[stock] = MODERN_CRUST[stock];
+    const full = transfer.pace(IX.o2);
+    assert.ok(full < 0);
+    p.crustMol[stock] /= 4;
+    close(transfer.pace(IX.o2), full / 4);
+  }
+});
+
+test('weathering cannot spend more rock than exists even with a short lifetime', () => {
+  const p = planet('oxic'), before = AIR_BUF.o2;
+  try {
+    AIR_BUF.o2 = 1e-8;
+    p.air.c[IX.o2] = 0.3;
+    for (const { stock } of p.weathering) p.crustMol[stock] = 1e15;
+    p.limitWeathering(0.5);
+    const system = new System([], [p.air, p.sea], p.weathering.map(w => w.transfer));
+    system.step(0.25);
+    system.step(0.25, true);
+    assert.ok(!system.skipped);
+    p.accountCrust();
+    for (const { stock, transfer, oxygen } of p.weathering) {
+      close(1e15 - p.crustMol[stock], -mol(IX.o2, transfer.moved[IX.o2]) / oxygen);
+      assert.ok(p.crustMol[stock] >= 0 && p.crustMol[stock] < 1e7);
+    }
+  } finally { AIR_BUF.o2 = before; }
+});
+
+test('sediment burial credits C atoms and Fe atoms once, weighted by biome area', () => {
+  const p = planet(), area = p.cover.open;
+  assert.ok(area > 0);
+  p.crustMol.ferrous = p.crustMol.ferric = 0;
+  const floor = flow(p, 'the sea floor');
+  floor.moved[IX.glc] = -2;
+  floor.moved[IX.fa] = -3;
+  floor.moved[IX.fe3] = -4;
+  flow(p, "open's bottom").moved[IX.fe3] = -5;
+  flow(p, 'pyrite').moved[IX.fe2] = -6;
+  flow(p, "open's pyrite from rust").moved[IX.fe3] = -7;
+  flow(p, "open's siderite").moved[IX.fe2] = -8;
+  flow(p, 'vivianite').moved[IX.fe2] = -9;
+  p.accountCrust();
+  close(p.crustMol.organic, 6 * mol(IX.glc, 2) + 16 * mol(IX.fa, 3));
+  close(p.crustMol.ferric, mol(IX.fe3, 4 + area * 5));
+  close(p.crustMol.ferrous, mol(IX.fe2, area * 8 + 9));
+  close(p.crustMol.pyrite, mol(IX.fe2, 6) + area * mol(IX.fe3, 7));
+});
+
+test('mortality and extinction bury only the unrecycled fraction of each body', () => {
+  const p = planet(), life = p.lives.open, mass = new Float64Array(NF);
+  mass[IX.aa] = 2;
+  mass[IX.ace] = 3;
+  const q = new ReactionSum().exchange(1, 0, new Float64Array(NF), 0);
+  const s = { home: { k: 'open' }, pop: 1, mass, dying: 0.5, ex: { live: true, q } };
+  p.living = () => [s];
+  const expected = (2 * 3 + 3 * 2) * LIFE.buried * p.cover.open * mol(IX.aa, 1) / (HOLDS[IX.aa] * p.squaresPerPopulation);
+  life.record(null, 0.25);
+  life.record(null, 0.25, true);
+  assert.equal(p.crustMol.organic, 0);
+  life.commit();
+  close(p.crustMol.organic, expected / 4);
+  p.lose(s);
+  close(p.crustMol.organic, expected);
+});
+
+test('full planet step conserves iron across crust and water except for mantle input', () => {
+  const p = planet('oxic');
+  const water = w => [IX.fe2, IX.fe3].reduce((v, i) => v + mol(i, w.c[i] * w.holds(i)), 0);
+  const total = () => p.crustMol.pyrite + p.crustMol.ferrous + p.crustMol.ferric + water(p.sea) +
+    Object.entries(p.cover).reduce((v, [k, area]) => v + area * water(p.water[k]), 0);
+  const before = total();
+  p.step(0.5, 2);
+  assert.ok(!p.bulk.skipped);
+  close(total() - before, mol(IX.fe2, flow(p, 'hydrothermal iron').moved[IX.fe2]));
+});
+
+test('save and restore inventories independently, with era defaults for older saves', () => {
+  for (const era of ['hadean', 'archean', 'oxic']) {
+    const p = planet(era), initial = { ...p.crustMol };
+    p.crustMol.organic = 123456789;
+    p.crustMol.pyrite = 0;
+    const saved = p.save(), restored = planet();
+    restored.load(saved);
+    assert.deepEqual(restored.crustMol, p.crustMol);
+    restored.crustMol.organic++;
+    assert.equal(saved.crustMol.organic, 123456789);
+    delete saved.crustMol;
+    restored.load(saved);
+    assert.deepEqual(restored.crustMol, initial);
+  }
+});

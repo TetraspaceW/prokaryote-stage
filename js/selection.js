@@ -19,12 +19,11 @@ class Gradient {
   constructor(prior, sd) { this.prior = prior; this.sd = sd; this.D = new Array(N * N).fill(0); this.v = new Array(N).fill(0); }
   fade() { this.D = this.D.map(x => x * FADE); this.v = this.v.map(x => x * FADE); }
   see(x, y, w) { const e = y - dot(this.prior, x); for (let i = 0; i < N; i++) { this.v[i] += w * x[i] * e; for (let j = 0; j < N; j++) this.D[i * N + j] += w * x[i] * x[j]; } }
-  // Best guess of the gradients, or with rng a random draw from everything still plausible
-  read(rng) {
+  // Solve for the posterior mean coefficients.
+  mean() {
     const L = new Float64Array(N * N), z = new Array(N);
     for (let i = 0; i < N; i++) for (let j = 0; j <= i; j++) { let s = this.D[i * N + j] + (i === j ? 1 / this.sd ** 2 : 0); for (let k = 0; k < j; k++) s -= L[i * N + k] * L[j * N + k]; L[i * N + j] = i === j ? Math.sqrt(s) : s / L[j * N + j]; }
     for (let i = 0; i < N; i++) { let s = this.v[i]; for (let k = 0; k < i; k++) s -= L[i * N + k] * z[k]; z[i] = s / L[i * N + i]; }
-    if (rng) for (let i = 0; i < N; i++) z[i] += rng.norm();
     for (let i = N - 1; i >= 0; i--) { let s = z[i]; for (let k = i + 1; k < N; k++) s -= L[k * N + i] * z[k]; z[i] = s / L[i * N + i]; }
     return z.map((x, i) => x + this.prior[i]);
   }
@@ -34,24 +33,21 @@ const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 export class Selection {
   constructor(d) {
     this.grow = new Gradient(TRAITS.map(t => +(t === 'formula')), 0.25); this.die = new Gradient(TRAITS.map(t => (t === 'base' ? 0.07 : 0)), 0.08);
-    this.waited = this.births = 0;
-    if (d) { [this.waited, this.births] = d.w; [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m; }
+    if (d) [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m;
   }
-  // seen: [{ x: traits, did: { t, tg, up, dead } }], in minutes lived, minutes spent growing, copies made and deaths
-  learn(seen, waited, births) {
+  // Each observation records cell-minutes, copies made and deaths.
+  learn(seen) {
     this.grow.fade(); this.die.fade();
-    this.waited = this.waited * FADE + waited; this.births = this.births * FADE + births;
     for (const { x, did } of seen) {
-      if (did.tg > 0.5) this.grow.see(x, did.up / did.tg, 1 / (0.04 * (1 + 4 / did.tg)));
-      if (did.t > 0.5) this.die.see(x, did.dead / did.t, did.t / 0.1); // deaths are counts, so evidence grows with time lived
+      if (did.t <= 0.5) continue;
+      this.grow.see(x, did.up / did.t, 1 / (0.04 * (1 + 4 / did.t)));
+      this.die.see(x, did.dead / did.t, did.t / 0.1);
     }
   }
-  // Minutes a full-grown cell waits for room to divide: the fuller the pool, the more survival matters
-  get wait() { return this.waited / (this.births + 1); }
-  // Births less deaths per minute, as a function of traits
-  judge(rng) {
-    const g = this.grow.read(rng), d = this.die.read(rng), wait = this.wait;
-    return x => 1 / (1 / Math.max(0.02, dot(g, x)) + wait) - Math.max(0, dot(d, x));
+  // Negative growth predictions penalize fitness.
+  judge() {
+    const g = this.grow.mean(), d = this.die.mean();
+    return x => dot(g, x) - Math.max(0, dot(d, x));
   }
-  save() { const r = a => a.map(x => +x.toPrecision(5)); return { w: r([this.waited, this.births]), m: [this.grow.D, this.grow.v, this.die.D, this.die.v].map(r) }; }
+  save() { const r = a => a.map(x => +x.toPrecision(5)); return { m: [this.grow.D, this.grow.v, this.die.D, this.die.v].map(r) }; }
 }

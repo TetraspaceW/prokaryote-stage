@@ -2,12 +2,12 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS, TYPES, centre } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
+import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
+import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
-// t: seconds to copy itself.
+// t: seconds to copy itself, or Infinity if a required input is unavailable.
 export function appraise(g, at) {
   const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
@@ -26,8 +26,8 @@ export function appraise(g, at) {
     }
     // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
     supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
-    let t = Math.max(ph.costATP / Math.max(0.004, atp), ph.cost.fe / Math.max(0.001, supply[FE2] + supply[FE3]));
-    for (const b of BUILD) if (ph.cost[b.k] > 0) t = Math.max(t, ph.cost[b.k] / Math.max(0.01, supply[b.i] * b.per));
+    let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
+    for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
     return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
@@ -42,27 +42,52 @@ export function appraise(g, at) {
 
 const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });
 
-// How far a reaction could go in this water, judged at its temperature, which a complex made here would be near
-const usable = (r, at) => {
-  const E = energyAt(r, at.T); let ok = E < 0 ? 1 : Math.max(lit(r, at.light, E), BOUGHT);
-  for (const [i] of r.reL) ok = Math.min(ok, at.c[i]);
+// Proposal weights only. The physiology and selection steps still decide what actually runs.
+const usable = (r, supply, ok) => {
+  for (const [i] of r.reL) ok = Math.min(ok, supply[i]);
   return ok;
 };
 
-function randomPart(rng, at, ring, type, rx) {
+// Follow existing pathways from the water in any genome order. Keep the strongest
+// route to each product so duplicating an enzyme or cycling cannot inflate supply.
+function substrates(items, at) {
+  if (!items.length) return at.c;
+  const supply = at.c.slice();
+  for (let pass = 0; pass < items.length; pass++) {
+    let changed = false;
+    for (const { p } of items) {
+      if (p.type !== 'enzyme') continue;
+      const r = RX[p.rx], E = energyOf(p);
+      const power = E < 0 ? 1 : byLight(p) ? lit(r, at.light, E) : BOUGHT;
+      const available = usable(r, supply, power * fit(p, at.T, at.pH));
+      for (const [i] of r.prL) if (available > supply[i]) {
+        supply[i] = available;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return supply;
+}
+
+function randomPart(rng, at, ring, type, items, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
-    const r = rx || rng.weighted(REACTIONS, q => usable(q, at) * (q.who ? 8 : 0.25) * (energyAt(q, at.T) < 0 ? 1 : 0.8)), E = energyAt(r, at.T);
+    const supply = rx ? at.c : substrates(items, at);
+    const r = rx || rng.weighted(REACTIONS, q => {
+      const energy = energyAt(q, at.T);
+      return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.who ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
+    }), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
   return makePart(type, o, rng);
 }
 
 // A simple cell like the protocell, though walled: two enzymes in a thin wall. Anything more has to evolve.
-function simpleGenome(rng, at, ring) {
-  const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
-  const power = REACTIONS.filter(r => energyAt(r, at.T) < 0 && r.who && usable(r, at) > 0.05), pair = rng() < 0.5;
-  add(power.length ? rng.weighted(power, r => usable(r, at) * Math.min(6, -energyAt(r, at.T) * ATP_PER_MJ / r.norm)) : null, pair ? 2 : 1);
+function simpleGenome(rng, at, ring, power) {
+  const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', items, rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
+  const pair = rng() < 0.5;
+  add(power.length ? rng.weighted(power, p => p.weight).r : null, pair ? 2 : 1);
   if (!pair) add(null, 1);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
 }
@@ -83,9 +108,18 @@ export function dress(sp, rng) {
 // worth(g): how well a genome should do, as learned from the pool
 export function newSpecies(rng, at, ring, home, worth) {
   let best = null, bs = -Infinity;
+  // All candidate cells are sampled in the same water.
+  const power = [];
+  for (const r of REACTIONS) {
+    if (!r.who) continue;
+    const E = energyAt(r, at.T);
+    if (!(E < 0)) continue;
+    const u = usable(r, at.c, 1);
+    if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
+  }
   for (let i = 0; i < 26; i++) {
-    const g = simpleGenome(rng, at, ring), s = worth(g);
-    if (s > bs) { bs = s; best = g; }
+    const g = simpleGenome(rng, at, ring, power), s = worth(g);
+    if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);
 }
@@ -99,11 +133,11 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
     const roll = rng(); let msg;
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is offered as often as losing one, so genomes grow only where it pays
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid', 'antenna'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
-      const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t);
+      const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t, g.items);
       g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
       // cluster: a cell that gains its first reaction centre gains pigment with it
-      if (centre(p) && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna')));
+      if (centre(p) && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna', g.items)));
       msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.68) { // losing one
       const k = rng.int(0, g.items.length - 1), p = g.items[k].p; g.items.splice(k, 1); msg = 'lost a ' + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
