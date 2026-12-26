@@ -5,6 +5,7 @@
 ## Timing and abundance in [the GOE calibration](tools/goe.md)
 
 - Onset, rapid transition and permanent oxygenation — [Gumsley2017](https://doi.org/10.1073/pnas.1608824114), [Luo2016](https://doi.org/10.1126/sciadv.1600134), [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7)
+- Modern biomass comparison — [BarOn2018](https://doi.org/10.1073/pnas.1711842115)
 - Atmospheric oxygen constraints — [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)

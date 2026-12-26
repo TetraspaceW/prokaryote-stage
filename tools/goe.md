@@ -177,6 +177,40 @@ gained free oxygen while its cells accumulated 3.45 × 10¹⁹ mol O₂
 equivalents of reducing power. In the target window, nitrate inventory
 changes alone averaged −0.01199, including −0.3765 on seed 05.
 
+### Material stored in living populations
+
+The [cell and environmental inventories](biomass-stocks.csv) compare
+seed 01 with three high cellular inventories from the redox audit.
+These four selected replays at `1b42165` matched the original full JSON
+outputs byte for byte. Ages are Ma before present. Sampled after initial
+settlement and at 2.33 and 1.7 Gya, the stocks exclude rock and space.
+
+* `organicGtC` is carbon in cellular glucose, amino acids, acetate,
+  fatty acids and nucleotides, including intracellular stores. Use the
+  actual species mass arrays weighted by biome area, divided by
+  `squaresPerPopulation` and converted to mol, then 12 g C/mol.
+* `fullGtC` applies the same calculation to population times current
+  assayed daughter composition. This hypothetical requirement is
+  separate from the booked mass. `pop` sums population counts across
+  representative windows before area weighting.
+* Remaining columns give mol of each element (capitalised symbol)
+  or compound (lowercase ID) in cells and outside cells. Outside
+  includes air and all water, weighted by area and capacity. Include
+  the climate model's dissolved inorganic carbon inventory of
+  `3.2e18 * sqrt(pCO2 / 0.00028)` mol alongside atmospheric CO₂.
+  The solver's incremental buffer capacity is its derivative.
+
+At 1.7 Gya the four stocks ranged from 528 to 367,025 Gt C. For scale,
+[Bar-On et al. (2018)](https://doi.org/10.1073/pnas.1711842115)
+estimate about 6 Gt C in modern marine life and 550 Gt C in all modern
+life. These are comparisons, not Archean targets. The 350,000× factor
+multiplies both standing biomass and exchange rates. At settlement
+`Planet.found` limits the material withdrawn from water but leaves the
+population count unchanged. Metabolic activity then uses this count
+while death releases the mass actually accumulated. Conservation of
+the recorded stock therefore does not ensure a realistic biomass or
+consistency between mass and metabolising population.
+
 ### Seed 15 and hydrogen consumption
 
 Only seed 15 retained more than 10⁻⁹ PAL at 1.7 Gya. A temporary
