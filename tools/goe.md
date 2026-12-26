@@ -50,6 +50,57 @@ Across seeds, the median of each history's median oxygen from 3.5 to
 3.75 × 10⁻¹⁰ PAL. Seed 21 reached 4.68 × 10⁻⁴ PAL then and declined
 to 5.50 × 10⁻¹⁰ PAL by 1.7 Gya.
 
+### Why oxygen fell after the peak
+
+The [oxygen budgets](oxygen-decline.csv) cover eight selected histories
+from the ensemble above, spanning rapid and gradual losses. Replaying
+the model at `40fcb55` reproduced every atmospheric oxygen sample through
+each audited interval. For this diagnostic, compare the 20 Myr ending at
+each history's global peak with the interval from there to the first
+sample below 10⁻⁸ PAL. This cutoff marks the end of the decline for
+accounting only. It does not enter the GOE metric. The decline can include
+secondary peaks, especially in seed 18.
+
+Sum each process's accepted flux over the atmosphere, sea and biome
+waters, weighting local fluxes by area and cancelling internal transfers.
+Divide by the elapsed years. Columns from `bio` through `net` are signed
+Tmol O₂/yr. They include net biological exchange, oxidation of methane,
+hydrogen, sulfide, dissolved iron, organic carbon, ferrous minerals and
+pyrite, nitrous oxide photolysis, lightning, and the resulting balance.
+At 1 PAL = 3.717 × 10¹⁹ mol atmospheric O₂, each half-Myr balance
+matched the inventory change within 5 × 10⁻⁹ Tmol O₂/yr.
+
+During the declines, methane and hydrogen oxidation together consumed
+79–95% of net biological oxygen output (`gasShare`). The remaining
+sinks, including sulfide oxidation and weathering, took more than the
+remaining supply. Dissolved iron oxidation stayed level or slowed.
+The extra columns `bioch4` and `bioh2` give the oxygen needed to oxidize
+net biological methane and hydrogen emissions, in Tmol O₂/yr. They
+are diagnostics already represented in the gas budget. The columns
+`methanogens` and `splitters` give the corresponding contributions from
+species carrying glucose-to-methane and water-splitting reactions.
+These are species totals, so they cannot isolate individual enzymes.
+
+Two isolated perturbations tested the causes. Each matched the original
+oxygen trace up to the intervention. Subsequent evolution could diverge.
+
+- **Nitrate.** Double dissolved nitrate once in the deep sea and every
+  biome at 2.465 Gya in seed 08 and 2.700 Gya in seed 13. At the
+  original collapse dates (2.459 and 2.671 Gya), oxygen reached 0.0574
+  and 0.1083 PAL respectively, versus 7.96 × 10⁻¹¹ and 1.42 × 10⁻¹⁰
+  PAL originally. Seed 08 crossed below 10⁻⁸ PAL 5 Myr later. Seed 13
+  remained at 0.1083 PAL when the check ended at 2.670 Gya. Species
+  carrying nitrate-consuming reactions accounted for most of the
+  production loss in both original crashes. The reaction catalogue
+  allows oxygen release during nitrate reduction, including conversion
+  to ammonia and nitrous oxide. The pulse tests sensitivity to the
+  nitrate inventory. The geological plausibility of those pathways remains untested.
+- **Geological hydrogen.** Reduce hydrogen supplied by rock by 25% from
+  the peak onward in seeds 02 and 11. After 20 Myr, oxygen rose to
+  0.182 and 0.188 PAL, versus 0.114 and 0.124 in the originals.
+  At 3.480 Gya seed 02 was still anoxic (9.93 × 10⁻¹¹ PAL). Seed 11
+  retained 0.0090 PAL at 3.270 Gya, versus 7.55 × 10⁻⁷ originally.
+
 The histories below predate learning from offscreen populations.
 
 ## Substrate limitation by pathway
