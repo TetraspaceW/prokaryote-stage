@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ReactionSum, exchange } from '../js/cell.js';
+import { ReactionSum, exchange, cruise, drawRate } from '../js/cell.js';
 import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
 import { AIR, OCEAN_MOLES } from '../js/planet.js';
@@ -352,5 +352,45 @@ test('biome flux totals include every species and reset between trials', () => {
     assert.equal(amounts.length, expected ? 1 : 0);
     close((amounts[0] ?? 0) * HOLDS[IX.o2] * p.squaresPerFlux, expected);
     species.pop();
+  }
+});
+
+test('trace input limitation uses the measured concentration and still requires material', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const body = new Float64Array(NF);
+  body[IX.ace] = 1;
+  const q = new ReactionSum().exchange(1, 1, body, 0);
+  const was = c.slice();
+  p.living = () => [{ pop: 1, mass: body, ex: { q, c: was } }];
+  const activity = concentration => {
+    c[IX.ace] = concentration;
+    return [...life.going()][0][1];
+  };
+  was[IX.ace] = 2e-24;
+  close(activity(1e-24), 0.5);
+  close(activity(2e-24), 1);
+  close(activity(3e-24), 1);
+  close(activity(0), 0);
+  was[IX.ace] = 0;
+  close(activity(0), 0);
+});
+
+test('a real assay cannot repeatedly withdraw more glucose than transport supplies', () => {
+  const p = planet(), w = p.world, life = p.lives.open;
+  const s = w.settlers('open', p.near.open).list[0];
+  p.freshen(s);
+  p.living = () => [s];
+  const { ph, q } = s.ex, at = w.expect(s.home.x, s.home.y);
+  const i = IX.glc, draw = drawRate(ph, i, cruise(ph, at), at.food);
+  assert.ok(q[i] < 0 && draw > 0);
+  // Keep all other inputs ample. Even when water matches the assay,
+  // demand cannot be met by drawing indefinitely on initial stores.
+  life.pool.c.fill(100);
+  for (const concentration of [1e-24, 2e-24, 0]) {
+    s.ex.c[i] = concentration;
+    life.pool.c[i] = concentration * life.pool.depth / life.pool.holds(i);
+    const [, , net] = [...life.going()][0];
+    if (concentration) close(-net[i] / (draw * concentration), 1);
+    else assert.equal(net[i], 0);
   }
 });

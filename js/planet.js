@@ -46,7 +46,7 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { BUILD, COPY_ATP, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { BUILD, COPY_ATP, cruise, drawRate, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
@@ -508,7 +508,7 @@ export class Planet {
       r.body[FE2] += Math.max(0, ph.cost.fe - r.body[FE2] - r.body[FE3]);
     }
     const q = exchange(active, at, r?.body, r?.copyATP);
-    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new Map() };
+    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light, food: at.food }, ph, q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
   }
@@ -796,7 +796,16 @@ class Life {
       fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
       atp: p.atp, rate: p.rate, extent: p.extent, limited: 0, baseRate: 0,
     }));
-    return assay.scratch = { q, paths, terms, net: new Float64Array(NF), base: new Float64Array(NF),
+    // Stores can support a short assay even with no external supply.
+    // Share the cell's transport capacity among all paths using each input.
+    // Synthetic exchanges without a phenotype provide their own rates.
+    const { ph, at } = assay;
+    const supply = ph && new Float64Array(NF);
+    if (ph) {
+      const speed = cruise(ph, at);
+      for (let i = 0; i < NF; i++) if (q[i] < 0) supply[i] = drawRate(ph, i, speed, at.food) / -q[i];
+    }
+    return assay.scratch = { q, paths, terms, supply, net: new Float64Array(NF), base: new Float64Array(NF),
       water: 0, activity: 0, starve: 0, limited: 0 };
   }
   #concentrations() {
@@ -822,19 +831,24 @@ class Life {
       let x = path.baseRate;
       const { fluxStart, end } = path;
       if (!trialBit || (path.limited & trialBit)) {
-        let time = 0, limited = 0;
+        let time = 0, limited = 0, capacity = 1;
         for (let k = start; k < fluxStart; k += 2) {
           const i = terms[k], n = terms[k + 1];
-          const needed = Math.max(was[i], 1e-12);
+          // Compare with the actual assay, even for trace substrates.
+          // A required external input cannot be supplied by an empty pool.
           const have = available[i];
-          if (have >= needed) time -= n;
+          if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
+          if (ex.supply) {
+            const supplied = have * ex.supply[i];
+            if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
+          }
+          if (have >= was[i]) time -= n;
           else {
             limited |= 1 << i;
-            if (have <= 0) { time = Infinity; break; }
-            time -= n / (have / needed);
+            time -= n / (have / was[i]);
           }
         }
-        x = time ? path.demand / time : 1;
+        x = time ? Math.min(capacity, path.demand / time) : 1;
         if (!trialBit) {
           path.baseRate = x;
           path.limited = limited;

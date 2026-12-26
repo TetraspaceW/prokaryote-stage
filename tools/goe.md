@@ -47,7 +47,85 @@ cell inventories to the corresponding waters once, then fund the saved
 populations at the current conversion. This can change water chemistry
 and reduce counts. New saves record the turnover conversion.
 
-### Production-driven turnover at 350,000×
+### Trace substrates and apparent growth
+
+The [bulk calculation](../js/planet.js) compares each input with its
+actual assayed concentration. The old minimum of 10⁻¹² could suppress
+activity even when the bulk concentration exceeded the measured one.
+A zero external supply blocks a pathway requiring that input. Reactions
+using material already produced internally do not need that external
+supply.
+
+Removing the minimum alone caused the implicit solve to fail in seed
+01 at 568 Myr elapsed. A short assay can draw on stores and report a
+demand that local water could never deliver continuously. For each
+external input, we now bound the fraction of assayed demand that can
+run by local concentration times [drawRate](../js/cell.js) divided by
+total assayed demand for that input. This shares the existing transport
+capacity proportionally across consuming pathways. It introduces no
+fitted concentration scale. The ordinary multi-input gathering penalty
+still applies whenever it is more restrictive.
+
+#### Assay check on the four original histories at 53452d7
+
+All four control simulations reproduced their output byte for byte.
+At 1.7 Gya we replayed the active phenotype of every surviving lineage
+at its cached assay conditions, following one daughter after division.
+We extended observation to 1,000 gameplay seconds or death. A second
+trial started with all solute stores empty and unchanged starting ATP.
+The counts below are lineages, without population weighting.
+
+| Seed | Tested | Positive assay rate | Unfinished component stalled | Died before dividing |
+|---|---:|---:|---:|---:|
+| 01 | 203 | 189 | 168 | 152 |
+| 05 | 201 | 176 | 148 | 122 |
+| 08 | 208 | 176 | 146 | 94 |
+| 15 | 204 | 182 | 162 | 141 |
+
+The last two columns refer to positive-rate lineages. None divided in
+1,000 seconds, though only four reported at least one copy per 1,000
+seconds. Of 723 positive rates, 711 still showed some progress with
+empty stores. Removing the starting material cut progress by at least
+99% in 123 cases. Initial stores explain only part of the discrepancy.
+
+For example, seed 01 lineage 81 advanced from 27.29% to 29.91% of a
+copy in seconds 30–70 by finishing its membrane. Its glucose store fell
+from 0.892 to 0.040 units, genome replication reached only 2.65 × 10⁻¹⁴
+of a copy and it died at 672.5 seconds. Its inferred rate fell from
+6.54 × 10⁻⁴ to 1.94 × 10⁻¹¹ copies/s without starting material.
+
+The [cell assay](../js/cell.js) still estimates growth from total
+material laid down during seconds 30–70 when a division cycle is
+unavailable. It can therefore infer a positive rate even if an essential
+component makes no progress. The uptake bound limits the planetary
+flux that can result. A sustainable division estimate would also have
+to account for the slowest required component and continuing ATP supply.
+
+#### Replays with the transport limit
+
+[Updated histories](trace-substrates.csv) use the same 350,000×, 90 Myr
+generations, 0.25 Myr chemistry steps and PTC as the control. At 1.7 Gya,
+702 of 803 surviving lineages had positive raw assay rates. Of those,
+575 had at least one unfinished component stall over the 40-second
+window and 463 died in the extended test. None divided. These are
+observations at the final environment, not a count of divisions over
+the history.
+
+| Seed | Final population awaiting switch | Final O₂ (PAL) |
+|---|---:|---:|
+| 01 | 100% | 5.12 × 10⁻¹⁹ |
+| 05 | 23.0% | 4.01 × 10⁻¹¹ |
+| 08 | 16.3% | 3.08 × 10⁻¹¹ |
+| 15 | 98.4% | 3.66 × 10⁻¹³ |
+
+The pending fraction weights lineages by their representative counts.
+Seed 08 peaked at 0.102 PAL at 3.988 Gya before losing most of its
+atmospheric oxygen. None sustained high oxygen through 1.7 Gya.
+All four histories reproduced byte for byte without skipped chemistry
+steps. The largest absolute full-run redox residual was 3.26 × 10⁻¹⁵
+Tmol O₂ equivalents/yr.
+
+### Earlier production-driven turnover at 350,000× (53452d7)
 
 [Four Hadean histories](production-turnover.csv) ran from 4.2 to 1.7 Gya
 with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No steps
