@@ -52,7 +52,7 @@ test('cell and geological chemistry share one formula catalogue with stable cell
   assert.equal(CHEM[IX.aa].name,'Amino acids');
   assert.equal(CHEM[IX.aa].as,'alanine');
   const oxidation = reactions[geology.processes.carbonWeathering.reaction];
-  assert.match(formula(oxidation,true), /title="Organic matter">CH₂O/);
+  assert.match(formula(oxidation,true), /title="Kerogen">CH₂O/);
 });
 
 test('invalid molecule definitions fail before reactions run', () => {

@@ -46,7 +46,7 @@ test('oxidative weathering couples modern fluxes to atmospheric O2 and routes pr
   assert.equal(flow(p, 'oxygen weathering rock'), undefined);
   assert.equal(flow(p, 'weathered pyrite'), undefined);
   for (const [name, demand, order, products] of [
-    ['sedimentary organic carbon oxidation', 68e12 / 12, 0.5, [[p.air, IX.co2, 1]]],
+    ['kerogen oxidation', 68e12 / 12, 0.5, [[p.air, IX.co2, 1]]],
     ['pyrite oxidation', 1.3e12 * 15 / 8, 0.5, [[p.sea, IX.so4, 8 / 15], [p.sea, IX.fe3, 4 / 15]]],
     ['ferrous mineral oxidation', 1e12, 1, [[p.sea, IX.fe3, 4]]],
   ]) {
@@ -78,7 +78,7 @@ test('weathering accounts for solvent from accepted extents across substeps', ()
     const r = mineral(p,name);
     return -annual(IX.o2, r.ran * r.of(IX.o2) / HOLDS[IX.o2]) * years;
   };
-  const c = oxygen('sedimentary organic carbon oxidation');
+  const c = oxygen('kerogen oxidation');
   const pyrite = oxygen('pyrite oxidation') / 3.75;
   const iron = oxygen('ferrous mineral oxidation') * 4;
   assert.ok(c > 0 && pyrite > 0 && iron > 0);

@@ -109,7 +109,7 @@
       "rate": {"type": "biology"}
     },
     "carbonWeathering": {
-      "sites": ["air"], "name": "sedimentary organic carbon oxidation", "stock": "organic", "reaction": "o2+organic>co2+h2o", "basis": "organic",
+      "sites": ["air"], "name": "kerogen oxidation", "stock": "organic", "reaction": "o2+organic>co2+h2o", "basis": "organic",
       "rate": {"type": "stockPower", "molYear": 5666666666666.667, "order": 0.5, "reference": 0.15, "driver": "o2", "floor": 1e-08}
     },
     "pyriteWeathering": {

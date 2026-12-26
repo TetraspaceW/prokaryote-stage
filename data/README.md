@@ -59,8 +59,8 @@ formula and element counts from the same `formula` string.
 
 * `name` is the label players see. A label may describe a group. For
   example, **Amino acids** uses alanine for the formula and energy. The
-  optional `as` field identifies the representative in the Guide. Organic
-  matter uses CH₂O to express the ratio of atoms per carbon in the model.
+  optional `as` field identifies the representative in the Guide.
+  The model represents **Kerogen** with the simplified formula CH₂O.
 * Entries with a `slot` participate in cell chemistry. Slot numbers preserve
   the ordering of saved cell stores and seeded reaction webs. Water occupies
   the last slot and has no finite cell store. Keep slot numbers fixed.

@@ -269,7 +269,7 @@ still describes the effect of hydrogen escape on reducing gas supply.
 
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
-| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Organic carbon oxidation |
+| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Pyrite precipitation from ferrous or ferric iron | Pyrite oxidation |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
 | `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | No remobilisation yet |
@@ -331,7 +331,7 @@ CaSiO₃ + CO₂ → CaCO₃ + SiO₂. These are model equivalents. Calcium and
 silicate supply are external, and the model does not track a separate
 inventory for each buried mineral. The finite stocks still track carbon,
 pyrite and the two iron pools. Sedimentation moves organic compounds
-intact and counts their carbon. Oxidation draws on that stock as CH₂O.
+intact and counts their carbon. Kerogen oxidation draws on that stock as CH₂O.
 Settling, adsorption and already dissolved river and vent inputs remain
 transfers. The water budget records solvent changes without changing the
 assumed ocean volume or concentrations.
