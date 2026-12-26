@@ -130,6 +130,11 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `climateFlux` | Evaluate the CO₂ `molYear` expression for a route between rock and air. The carbon step limiter uses the same fluxes. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
 
+The optional mineral field `"predict": "vivianite"` helps the solver
+choose a trial point near the iron–phosphate saturation boundary. The
+`perStep` expression still determines the actual rate. Remove the hint with
+`"predict": null` when changing that boundary.
+
 ### Expressions
 
 Use numbers, parentheses, `+ - * / ^`, unary minus, `exp`, `log` (natural),

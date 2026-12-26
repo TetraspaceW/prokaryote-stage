@@ -47,8 +47,14 @@ const shares = (a, b) => { let m = a.mask & b.mask, n = 0; while (m) { m &= m - 
 
 // How far a reaction could go in one biome, as webs judge it: by its light alone, since what a biome's water holds changes over a game
 // (planet.js); what a start can find there is checked once, when its web is chosen (usable, web.js)
-const runs = (r, b) => (r.E < 0 ? 1 : Math.max(lit(r, b.light), BOUGHT));
-export const waters = (T, pH) => { const l = BIOMES.map(b => [b, Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9]), sum = l.reduce((s, x) => s + x[1], 0); return l.map(([b, a]) => [b, a / sum]); };
+// Both tables are in biome order. Light suitability is shared by every
+// candidate web, only the weights of the neighbouring waters change.
+const runs = REACTIONS.map(r => BIOMES.map(b => r.E < 0 ? 1 : Math.max(lit(r, b.light), BOUGHT)));
+export const waters = (T, pH) => {
+  const weights = BIOMES.map(b => Math.exp(-0.5 * (((T - b.T) / 14) ** 2 + ((pH - b.pH) / 1.2) ** 2)) + 1e-9);
+  const sum = weights.reduce((s, a) => s + a, 0);
+  return weights.map(a => a / sum);
+};
 
 // Complexes improve steadily for 8 rings, then ever more slowly, since the web has no edge
 export const reach = ring => (ring > 8 ? 8 + 4 * Math.log1p((ring - 8) / 4) : ring || 0);
@@ -78,11 +84,15 @@ export function makePart(type, o, rng) {
     let r = o.rx && RX[o.rx];
     if (!r) {
       const near = o.near || [];
-      r = rng.weighted(REACTIONS, q => {
+      r = rng.weighted(REACTIONS, (q, i) => {
         let w = KNOWN_W(q);
         for (const n of near) { if (n === q) w *= 0.12; else w *= 1 + shares(n, q) * 0.45; }
         if (q.E < 0) w *= 1.5;
-        if (o.water) w *= 0.1 + Math.min(1, 3 * o.water.reduce((s, [b, a]) => s + a * runs(q, b), 0));
+        if (o.water) {
+          let light = 0;
+          for (let j = 0; j < o.water.length; j++) light += o.water[j] * runs[i][j];
+          w *= 0.1 + Math.min(1, 3 * light);
+        }
         return w;
       });
     }

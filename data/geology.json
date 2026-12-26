@@ -132,7 +132,7 @@
       "rate": {"type": "extent", "perStep": "yearsRate(2) * max(0, fe2 - FeCO3 / max(1e-30, dic * carbonateFraction))"}
     },
     "vivianite": {
-      "from": "site", "to": "crust", "sites": ["@biomes", "sea"], "name": "vivianite", "stock": "ferrous", "basis": "fe2", "terms": {"fe2": -3, "pho": -2},
+      "from": "site", "to": "crust", "sites": ["@biomes", "sea"], "name": "vivianite", "predict": "vivianite", "stock": "ferrous", "basis": "fe2", "terms": {"fe2": -3, "pho": -2},
       "rate": {"type": "extent", "perStep": "yearsRate(10 / 365.25) / 2 * max(0, pho - sqrt(vivianiteK / max(1e-30, fe2^3)) / phosphateFraction)"}
     },
     "deepScavenging": {

@@ -305,7 +305,7 @@ export class System {
     for (; n < 16 && (e = this.residual(h)) > 1; n++) {
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was = e;
-      this.correct(); // approach depletion without going below a thousandth of the current value
+      this.correct(n >= 4 ? this.predict : undefined);
     }
     // Newton convergence certifies the implicit endpoint only. Before
     // committing any flow (or trying expensive fallbacks), check whether
@@ -366,8 +366,12 @@ export class System {
     }
     return true;
   }
-  correct() {
+  correct(predict) {
     const dx = this.solve();
+    // A kink in a rate law can make Newton alternate across the kink.
+    // On slow convergence let the process suggest a better trial point.
+    // This never changes the residual, acceptance test, or recorded flux.
+    predict?.(dx);
     for (let k = 0; k < this.order.length; k++) {
       const c = this.order[k].c;
       for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]);

@@ -181,7 +181,8 @@ function definition(id, d, model, groups) {
       break;
     case 'extent':
       if (!reaction) {
-        def(['from','to','sites','terms'],['basis','stock']);
+        def(['from','to','sites','terms'],['basis','stock','predict']);
+        if ('predict' in d) check(d.predict === 'vivianite',id+'.predict');
         check(d.from === 'site' && d.to === 'crust' && record(d.terms) &&
           Object.values(d.terms).some(n => n < 0) && (!d.stock || compound(d.basis) && d.terms[d.basis] < 0),id);
         for (const [key,n] of Object.entries(d.terms))

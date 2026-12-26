@@ -41,6 +41,7 @@ test('expressions have arithmetic precedence and only expose declared inputs', (
 
 test('invalid mod references and conflicting sites fail before simulation', () => {
   for (const change of [
+    {processes:{vivianite:{predict:"unknown"}}},
     {ocean:{mixedMetres:-1}}, {history:{land:'elapsed'}}, {unknown:0},
     {stocks:{ferrous:null}}, {processes:{hydrogen:{sites:['@vents','smoker']}}},
     {processes:{methane:{sites:['missing']}}}, {processes:{hydrogen:{stock:'missing'}}},
@@ -179,4 +180,36 @@ test('removing organicBurial stops all organic deposits, including after extinct
     assert.ok(!p.bulk.skipped);
     assert.equal(p.crustMol.organic, 0);
   `);
+});
+
+test('the opening worker waits for the mod and receives the selected geology', () => {
+  runMod(new URL('../', import.meta.url), 'constant-mantle', `
+    const { prepareOpening, discardOpening } = await import('./js/opening.js');
+    let worker;
+    globalThis.Worker = class {
+      constructor(url) { worker = this; this.url = url; }
+      postMessage(data) { this.request = data; }
+      terminate() {}
+    };
+    prepareOpening({ seed:'hadean-01', start:'fermenter' });
+    assert.equal(worker.url.searchParams.get('geology'), 'constant-mantle');
+    assert.equal(worker.request, undefined);
+    worker.onmessage({ data: { ready:true } });
+    assert.equal(worker.request.seed, 'hadean-01');
+    discardOpening();
+    p.prepareStep(0.5);
+    assert.equal(p.useOpening({ seed:p.world.seed, modName:'' }), false);
+  `);
+});
+
+test('the vivianite solver hint follows the selected sites and rate law', t => {
+  fixture(t, { processes: { vivianite: { sites: ['mud'] } } }, `
+    assert.deepEqual(p.predictions.map(item => item.pool.id), ['mud']);
+  `);
+  for (const vivianite of [null, {rate:{perStep:'0'}}, {predict:null}]) {
+    fixture(t, { processes: { vivianite } }, `
+      assert.equal(p.predictions.length, 0);
+      assert.equal(p.bulk.predict, undefined);
+    `);
+  }
 });

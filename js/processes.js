@@ -243,7 +243,27 @@ function track(p,t,d,i) {
   p.deposits.push({ transfer:t, stock:d.stock, i, mol:area * globalMol * HOLDS[i] * count });
 }
 
+const saturatedPhosphate = (iron, fraction) => Math.sqrt(VIV / Math.max(1e-30, iron ** 3)) / fraction;
+// Vivianite switches on at P = K Fe^(-3/2). A full Newton correction
+// from below saturation can jump far into precipitation. In the other
+// direction its tangent can still predict precipitation even after the
+// proposed point has crossed back below saturation. In either case try
+// the active side of the boundary, then solve the original equations.
+function predictVivianite(c, pH, dx, offset) {
+  const iron = c[FE2], next = iron + dx[offset + FE2], p = c[PHO] + dx[offset + PHO];
+  if (!(next > 0 && p > 0)) return;
+  const fraction = phosphate(pH), limit = saturatedPhosphate(iron, fraction);
+  const active = c[PHO] > limit;
+  if (active === (p > saturatedPhosphate(next, fraction))) return;
+  if (active && p <= limit * (1 - 1.5 * dx[offset + FE2] / iron)) return;
+  const atBoundary = Math.cbrt(VIV / (p * fraction) ** 2);
+  dx[offset + FE2] = atBoundary * (1 + 8 * Number.EPSILON) - iron;
+}
+
 function precipitate(p,d,pool,name,env) {
+  // A mod may replace the rate law while inheriting the solver hint.
+  if (d.predict === 'vivianite' && ['fe2','pho','vivianiteK','phosphateFraction'].every(k => d.k.used.includes(k)))
+    p.predictions.push({ pool, pH: env.pH, predict: predictVivianite });
   const carbon = pool === p.sea ? p.air : pool;
   const mineral = Object.entries(d.terms).map(([k,n]) => k === 'carbon.co2' ? [CO2,n,carbon] : [IX[k],n]);
   const k = kinetic(d,env), { reads,modifiers } = dependencies(p,pool,d.k);
@@ -302,7 +322,7 @@ function batchTransfers(p,items,b,name,env) {
 }
 
 export function install(p,Life) {
-  for (const k of ['flows','burns','weathering','sourceRates','deposits','sinks','escapes','rusting','trades','carbonFlows']) p[k] = [];
+  for (const k of ['flows','burns','weathering','sourceRates','deposits','sinks','escapes','rusting','trades','carbonFlows','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
     sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),0) : 1]));

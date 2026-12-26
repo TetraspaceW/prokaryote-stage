@@ -62,6 +62,7 @@ const { ocean } = geology;
 const mapValues = (obj, f) => Object.fromEntries(Object.entries(obj).map(([k,v]) => [k,f(v)]));
 export const DEPTH = 1;
 const SETTLE = 12;
+const STEP = 0.5; // minimum time between planetary updates
 export const LOW_IRON = 0.02;
 const OXIC = 0.02;
 const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4, H2 = IX.h2, H2S = IX.h2s, N2 = IX.n2, N2O = IX.n2o, PHO = IX.pho;
@@ -141,9 +142,12 @@ export class Planet {
   processes() {
     const { air, sea } = this;
     install(this, Life);
-    const { flows, burns, lives } = this;
+    const { flows, burns, lives, predictions } = this;
     this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], [...flows, ...burns]); // all at once, each step
     this.bulk.ptc = true; // same fallback as the calibration ensemble
+    if (predictions.length) this.bulk.predict = dx => {
+      for (const { pool, pH, predict } of predictions) predict(pool.c, pH(), dx, this.bulk.at.get(pool) * NF);
+    };
     this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
     const populations = Object.values(lives);
     this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
@@ -334,18 +338,65 @@ export class Planet {
       this.crustMol[stock] = Math.max(0, next);
     }
   }
-  step(dt, chemistrySteps = 1) {
-    this.due += dt; if (this.due < 0.5) return;
-    const h = this.due; this.due = 0; this.t += h;
-    // Transfers, reactions and life all at once (System)
-    const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
+  prepareStep(h) {
+    this.t += h;
+    const c = this.climate;
     this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
     this.updateSources(h);
     this.deaths(h);
-    // A convergence check can subdivide the chemistry without changing the
-    // climate or population clock. Accumulate all accepted fluxes until births.
-    this.bulk.step(h / chemistrySteps);
-    for (let i = 1; i < chemistrySteps && !this.bulk.skipped; i++) this.bulk.step(h / chemistrySteps, true);
+  }
+  // Run on the worker's disposable copy of a new world. Only the stiff
+  // first solve is speculative. The live game commits its fluxes, climate
+  // and births at the usual time, against the live species objects.
+  solveOpening() {
+    this.prepareStep(STEP);
+    const initial = this.bulk.order.map(p => p.c.slice());
+    this.bulk.step(STEP);
+    if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
+    return {
+      seed: this.world.seed, modName, initial, pools: this.bulk.order.map(p => p.c),
+      moved: this.flows.map(f => f.moved), ran: this.burns.map(r => r.ran),
+      life: Object.values(this.lives).map(l => l.opening()),
+    };
+  }
+  useOpening(result) {
+    const lives = Object.values(this.lives);
+    // Changed water or populations must be solved afresh. Check everything
+    // before writing to any pool or accepting any population change.
+    if (this.t !== STEP || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
+    if (!lives.every((l, i) => l.matches(result.life[i]))) return false;
+    this.bulk.order.forEach((p, i) => p.c.set(result.pools[i]));
+    this.flows.forEach((f, i) => f.moved?.set(result.moved[i]));
+    this.burns.forEach((r, i) => { r.ran = result.ran[i]; });
+    lives.forEach((l, i) => l.acceptOpening(result.life[i]));
+    return true;
+  }
+  async waitForOpening(chemistry) {
+    this.waiting = true;
+    this.opening = await chemistry;
+    this.catchup = 0;
+    this.waiting = false;
+  }
+  step(dt, chemistrySteps = 1) {
+    this.due += dt;
+    if (this.waiting || this.due < STEP) return;
+    // If the player started before the worker finished, repay the
+    // elapsed time in ordinary half-Myr steps spaced across frames.
+    if (this.catchup > 0 && (this.catchup -= dt) > 0) return;
+    const opening = this.opening;
+    const h = this.catchup != null ? STEP : this.due;
+    this.due -= h;
+    this.catchup = this.due >= STEP ? 0.1 : null;
+    this.prepareStep(h);
+    const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
+    if (opening) this.opening = null;
+    if (!opening || !this.useOpening(opening)) {
+      // A convergence check can subdivide the chemistry without changing the
+      // climate or population clock. Accumulate all accepted fluxes until births.
+      this.bulk.step(h / chemistrySteps);
+      for (let i = 1; i < chemistrySteps && !this.bulk.skipped; i++) this.bulk.step(h / chemistrySteps, true);
+    }
     for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * t.share * HOLDS[i] * RED[i] / HOLDS[O2] / AIR; // the crust's store, as concentration of the whole air
     for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.ran;
@@ -513,11 +564,13 @@ export class Planet {
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { ...(modName ? { modName } : {}), t: Math.round(this.t), lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
     if ((d.modName ?? '') !== modName) throw Error('Save uses different geology');
+    this.due = d.due ?? 0;
+    this.catchup = this.due >= STEP ? 0 : null;
     this.lifeScale = d.lifeScale ?? LIFE.scale;
     this.waterMol = d.waterMol ?? OCEAN_MOLES;
     if (d.oxic) this.oxic(); else this.oxicStart = false;
@@ -542,6 +595,24 @@ class Life {
   #limited = 0;
   #active = [];
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
+  // Species IDs are local to the thread. Founder order within a biome
+  // is seeded and shared by the two copies.
+  opening() {
+    return { water: this.water, rows: this.P.living(this.k).map(s => ({
+      pop: s.pop, capacity: s.capacity, dying: s.dying, accepted: this.#accepted.get(s),
+    })) };
+  }
+  matches({ rows }) {
+    const living = this.P.living(this.k);
+    return rows.length === living.length && living.every((s, i) =>
+      s.pop === rows[i].pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying);
+  }
+  acceptOpening({ water, rows }) {
+    this.water = water;
+    this.P.living(this.k).forEach((s, i) => {
+      if (rows[i].accepted) this.#accepted.set(s, rows[i].accepted);
+    });
+  }
   #prepare(assay) {
     if (assay.scratch?.q !== assay.q) {
       assay.scratch = new CellBudget(assay.q);

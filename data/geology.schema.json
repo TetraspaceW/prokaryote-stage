@@ -59,7 +59,7 @@
         "reaction":{"$ref":"#/$defs/text"}, "massAction":{"type":"boolean"}, "report":{"const":"rust"},
         "stock":{"$ref":"#/$defs/text"}, "basis":{"$ref":"#/$defs/text"}, "countElement":{"$ref":"#/$defs/text"},
         "terms":{"type":"object","additionalProperties":{"type":"number","not":{"const":0}}},
-        "water":{"type":"number"}, "rate":{"$ref":"#/$defs/rate"}
+        "predict":{"const":"vivianite"}, "water":{"type":"number"}, "rate":{"$ref":"#/$defs/rate"}
       }
     },
     "channel":{
