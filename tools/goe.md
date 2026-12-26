@@ -1,5 +1,26 @@
 # Planetary transport and biological calibration
 
+## Numerical integration check
+
+The [local chemistry update](physical-rates.md#rapid-food-depletion-during-settlement)
+changes how a transient in one inland habitat affects the duration of
+the other habitats' chemistry steps. For a paired comparison at
+`a481d5a`, we kept the post-migration geology, 650× biological throughput
+and seeds `hadean-01` through `hadean-21`. These runs precede changes
+to the cost of copying protein complexes.
+
+The median date shifted from 2.6245 to **2.394 Gya**. Eight events were
+early, six in the target window and seven late. The middle half ranged
+from 2.084 to 3.0745 Gya. All 21 histories reached 1.7 Gya without
+skipping chemistry. An independent scan of the half-Myr samples
+confirmed all dates.
+
+Only eight histories stayed above 10⁻⁶ PAL throughout 2.22–1.7 Gya.
+The lowest median across worlds over that period was 1.33 × 10⁻⁹ PAL.
+The median at 1.7 Gya recovered to 4.62 × 10⁻⁴ PAL. The world at the
+middle date, seed 04, gained just 1.13 × 10⁻¹¹ PAL. This is a timing
+match with an anoxic middle world.
+
 ## Higher hydrothermal iron supply experiment
 
 [Thompson et al. (2019), p. 4](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/thompsonetal2019.pdf#page=4)
