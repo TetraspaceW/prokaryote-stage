@@ -61,6 +61,48 @@ now far below the modern marine comparison of 6 Gt C. The conversion
 and biomass have not been calibrated against the Archean. The historical
 ensembles below predate this change.
 
+### Why the biomass estimates diverge
+
+We replayed the four runs at `9dd6d3b` with passive tracers. The table
+compares recorded organic carbon at 1.7 Gya with two estimates for
+the same population. The full assay includes stores and material
+already invested in copying. The structural estimate counts only
+`ph.cost` for the four [building blocks](../js/cell.js), divided by
+each block's `per` and converted to carbon. Even the structural check
+allows excess carbon in one compound to offset deficits in another.
+
+| Seed | Recorded / full | Recorded / structural | Founder share | Mean genome items | Lineages below structural |
+|---|---:|---:|---:|---:|---:|
+| 01 | 17.4% | 21.5% | >99.999% | 14.8 | 186/187 |
+| 05 | 21.1% | 26.1% | 95.407% | 12.7 | 192/195 |
+| 08 | 21.9% | 26.9% | 96.439% | 14.8 | 202/202 |
+| 15 | 18.7% | 23.1% | 99.141% | 16.1 | 193/194 |
+
+Founder share tracks representative counts from settlement, splitting
+the tracer with each lineage and removing the same fraction as mortality.
+New recruits and births add zero to the tracer. The share and mean genome
+size use counts per window summed across habitats. Carbon totals use
+habitat area. All founders began with two genome items. This tracer
+measures how slowly the bookkeeping replaces initial cohorts. It says
+nothing about the lifespan of individual microbes.
+
+[World.catchUp](../js/world.js) offers mutations on the evolutionary
+clock even when almost no representative births occur. [Planet.freshen](../js/planet.js)
+updates the assay for the entire lineage. Existing cells keep their
+old inventory, and a new branch inherits a fraction of that inventory.
+For population N, assayed carbon per cell B and recorded carbon M,
+the gap is `D = N × B − M`. Each birth adds B to both estimates, so
+[Life.commit](../js/planet.js) leaves `D' = (1 − lost) × D` at fixed B.
+The rapidly recycled copies never replace any of the standing stock.
+
+We tracked each change N × ΔB through splits and mortality. Assay
+refreshes with a changed genome accounted for 96–99% of the final gap,
+including any simultaneous environmental changes. First assays after
+branching added 8–12% and refreshes with unchanged genomes offset 7–8%.
+All four output files matched the original simulations byte for byte.
+The structural shortfall alone accounts for 75.5–76.8% of the full gap.
+Amino acids account for 46–52% of that structural shortfall.
+
 ## Learning from planetary populations
 
 Each offscreen biome trains its [selection model](../js/selection.js)
