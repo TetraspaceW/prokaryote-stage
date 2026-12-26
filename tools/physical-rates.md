@@ -241,8 +241,8 @@ produces one O₂ per two H₂.
 
 ## Oxidative weathering
 
-Each entry in `WEATHERING` uses the same mineral transfer as precipitation.
-It removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
+Each `stockPower` entry in [geology.json](../data/geology.json) runs a balanced
+reaction. Oxidation removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
 sulfate and ferric particles to the deep ocean. Water follows the accepted
 reaction extent. The formulas use the game's representations of sulfate
 and rust. FeO stands for the ferrous component of minerals.
@@ -315,6 +315,26 @@ modelled. Bulk inventory serves as a proxy for exposed material.
 | Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |
 | Ammonium adsorption | [15 Gt sediment/yr](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2024GB008155) times a [10 mL/g partition coefficient](https://www.iemjournal.com.my/index.php/iem/article/view/209) gives 1.5 × 10¹¹ m³/yr equivalent removal. Applying a local adsorption measurement to global burial assumes retained adsorbate. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
+
+### Mineral and solvent accounting
+
+The game balances the mineral reactions using the same element counts as
+cell chemistry. The neutral equivalents for dissolved Fe²⁺ and Ca²⁺ are
+Fe(OH)₂ and Ca(OH)₂. Sulfate and phosphate use H₂SO₄ and H₃PO₄. With this
+convention gypsum binds two waters of hydration without a net change in
+solvent. Hydroxyapatite releases nine waters per formula unit, siderite
+releases one and vivianite consumes two. Pyrite releases two waters when
+formed from ferrous iron or three when formed from rust.
+
+Land and seafloor weathering both use the net reaction
+CaSiO₃ + CO₂ → CaCO₃ + SiO₂. These are model equivalents. Calcium and
+silicate supply are external, and the model does not track a separate
+inventory for each buried mineral. The finite stocks still track carbon,
+pyrite and the two iron pools. Sedimentation moves organic compounds
+intact and counts their carbon. Oxidation draws on that stock as CH₂O.
+Settling, adsorption and already dissolved river and vent inputs remain
+transfers. The water budget records solvent changes without changing the
+assumed ocean volume or concentrations.
 
 ## Geological inputs and vents
 

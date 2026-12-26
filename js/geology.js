@@ -1,5 +1,5 @@
 // Load the same plain JSON from a static site or from the command-line tools.
-import { IX, RX, CHEM } from './chem.js';
+import { IX, RX, CHEM, NF, mineral, abioticReaction } from './chem.js';
 import { BIOME } from './biomes.js';
 import { expression } from './expression.js';
 
@@ -41,7 +41,8 @@ if (selection) check(/^[a-zA-Z0-9_-]+$/.test(selection), 'mod name');
 export const geology = selection ? patch(defaults, await read('../mods/' + selection + '.json')) : defaults;
 export const modName = selection || '';
 
-const compound = id => typeof id === 'string' && Object.hasOwn(IX, id);
+const solutes = CHEM.slice(0,NF);
+const compound = id => typeof id === 'string' && Object.hasOwn(IX, id) && IX[id] < NF;
 const number = x => Number.isFinite(x) && x >= 0;
 const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
@@ -74,7 +75,7 @@ function formula(value, names, id, helpers = false) {
 }
 
 function selectCompounds(d, id) {
-  const groups = { all: CHEM, gases: CHEM.filter(c => c.gas), nonGases: CHEM.filter(c => !c.gas) };
+  const groups = { all: solutes, gases: solutes.filter(c => c.gas), nonGases: solutes.filter(c => !c.gas) };
   check(('compound' in d) !== ('compounds' in d), id + '.compound');
   const list = 'compound' in d ? [d.compound] : Array.isArray(d.compounds) ? d.compounds :
     text(d.compounds) && Object.hasOwn(groups,d.compounds) && groups[d.compounds].map(c => c.id);
@@ -86,7 +87,20 @@ function selectCompounds(d, id) {
   return of;
 }
 
-function definition(id, d, model, groups) {
+// Keep the cell indices intact. A mod's rocks exist only in its own
+// catalogue, after water, with no membrane, energy or concentration slot.
+const element = e => typeof e === 'string' && /^[A-Z][a-z]?$/.test(e);
+function catalogue(molecules) {
+  const chem = [...CHEM];
+  for (const [id,m] of Object.entries(molecules)) {
+    fields(m,id,['name','formula']);
+    check(!Object.hasOwn(IX,id) && text(m.name),id);
+    chem.push(mineral(id,m.name,m.formula));
+  }
+  return chem;
+}
+
+function definition(id, d, model, groups, chem, reactions) {
   const r = d?.rate, type = r?.type, reaction = d?.reaction;
   check(record(d) && record(r) && text(type), id + '.rate');
   const siteList = d.sites ?? [];
@@ -101,17 +115,42 @@ function definition(id, d, model, groups) {
   const def = (required, optional = []) => fields(d,id,['rate',...required],['name','sites',...optional]);
   const rate = (required, optional = []) => fields(r,id+'.rate',['type',...required],optional);
   const constants = Object.keys(model.constants);
-  const kineticRate = v => formula(v,[...constants,...Object.keys(IX),...kinetic],id,true);
-  const stock = () => check(text(d.stock) && Object.hasOwn(model.stocks,d.stock),id+'.stock');
+  const kineticRate = v => formula(v,[...constants,...solutes.map(c => c.id),...kinetic],id,true);
   if ('name' in d) check(text(d.name),id+'.name');
   if ('batch' in d) check(text(d.batch),id+'.batch');
-  if ('stock' in d) stock();
+  if ('stock' in d) check(text(d.stock) && Object.hasOwn(model.stocks,d.stock),id+'.stock');
   if (reaction) {
-    def(['reaction','sites'],['basis','massAction','report']);
-    check(text(reaction) && Object.hasOwn(RX,reaction) && ['firstOrder','extent','yield'].includes(type),id+'.reaction');
+    check(text(reaction) && reaction.length <= 1024 && ['firstOrder','extent','yield','stockPower','climateFlux'].includes(type),id+'.reaction');
+    const rx = reactions[reaction] ??= (Object.hasOwn(RX,reaction) ? RX[reaction] : abioticReaction(reaction,chem));
+    check(rx && (rx.reL.length || rx.prL.length),id+'.reaction ('+reaction+')');
+    result.rx = rx;
+    const options = {
+      firstOrder:['basis','massAction','report'], extent:['basis','massAction','route','stock','predict'],
+      yield:['massAction'], stockPower:['basis','stock','route'], climateFlux:['basis'],
+    };
+    def(['reaction','sites'],options[type]);
     if ('massAction' in d) check(typeof d.massAction === 'boolean',id+'.massAction');
     if ('report' in d) check(d.report === 'rust',id+'.report');
-    if (type === 'firstOrder') check(RX[reaction].reL.some(([i]) => i === IX[d.basis]),id+'.basis');
+    if ('route' in d) {
+      check(record(d.route),id+'.route');
+      for (const [key,pool] of Object.entries(d.route)) {
+        check(rx.reL.concat(rx.prL).some(([i]) => i === IX[key]) &&
+          (pool === 'carbon' && key === 'co2' || finite(pool) && sites.every(finite)),id+'.route.'+key);
+      }
+    }
+    if (type === 'firstOrder') check(rx.reL.some(([i]) => i === IX[d.basis]),id+'.basis');
+    if (type === 'stockPower' || type === 'extent' && (d.stock || 'basis' in d)) {
+      const side = type === 'stockPower' ? rx.re : rx.pr;
+      const term = side.find(([i]) => chem[i].abiotic && chem[i].id === d.basis);
+      check(term,id+'.basis');
+      result.units = term[1];
+      if (d.stock) {
+        const stock = model.stocks[d.stock], solid = chem[term[0]];
+        check(!stock.molecule || stock.molecule === solid.id,id+'.stock');
+        result.atoms = solid.a[stock.element];
+        check(positive(result.atoms) && Number.isSafeInteger(result.units * result.atoms),id+'.stock');
+      }
+    }
   }
   function equilibrium(spec) {
     check(['equal','solubility','carbonate'].includes(spec.equilibrium),id+'.equilibrium');
@@ -128,6 +167,11 @@ function definition(id, d, model, groups) {
         (!d.stock || d.from === 'crust') && compound(d.compound) && number(r.molYear),id);
       if ('override' in r) check(r.override === 'volc' && d.to === 'sea' && d.compound === 'fe2' && !d.stock,id);
       result.i = IX[d.compound];
+      if (d.stock) {
+        const s = model.stocks[d.stock];
+        check(!s.molecule && positive(CHEM[result.i].a[s.element]),id+'.stock');
+        result.atoms = CHEM[result.i].a[s.element];
+      }
       result.factor = expression(r.factor ?? '1',forcing);
       break;
     case 'exchange':
@@ -147,12 +191,15 @@ function definition(id, d, model, groups) {
       break;
     case 'firstOrder':
       if (!reaction) {
-        def(['from','to'],['compound','compounds','exclude','batch','stock','countElement']);
+        def(['from','to'],['compound','compounds','exclude','batch','stock']);
         result.of = selectCompounds(d,id);
         const site = k => k === 'site' && sites.every(local);
         check(((finite(d.from) || site(d.from)) && (rock(d.to) || d.to === 'space') ||
           finite(d.from) && (site(d.to) || finite(d.to) && d.to !== d.from)) && (!d.stock || d.to === 'crust'),id);
-        if ('countElement' in d) check(d.stock && result.of.every(i => CHEM[i].a[d.countElement] > 0),id);
+        if (d.stock) {
+          const s = model.stocks[d.stock];
+          check(!s.molecule && result.of.every(i => CHEM[i].a[s.element] > 0),id+'.stock');
+        }
       }
       check(('lifetimeYears' in r) !== ('perStep' in r),id+'.rate');
       if ('lifetimeYears' in r) {
@@ -167,39 +214,34 @@ function definition(id, d, model, groups) {
       }
       break;
     case 'stockPower':
-      def(['from','to','stock','terms','water']);
       rate(['driver','molYear','reference','order','floor']);
-      check(d.from === 'crust' && finite(d.to) && Number.isFinite(d.water) && record(d.terms) &&
+      check(reaction && d.stock && sites.length === 1 && finite(sites[0]) &&
         number(r.molYear) && positive(r.reference) && positive(r.order) && positive(r.floor) && r.floor <= 1,id);
-      check(compound(r.driver) && d.terms[d.to+'.'+r.driver] < 0,id+'.driver');
-      for (const [key,n] of Object.entries(d.terms)) {
-        const [pool,k] = key.split('.');
-        check(key === pool+'.'+k && finite(pool) && compound(k) && Number.isFinite(n) &&
-          (key === d.to+'.'+r.driver ? n < 0 : n > 0),id+'.'+key);
-      }
-      result.cost = -d.terms[d.to+'.'+r.driver];
+      check(result.rx.reL.length === 1 && result.rx.reL[0][0] === IX[r.driver] && !d.route?.[r.driver],id+'.driver');
+      result.cost = result.rx.reL[0][1] / (result.units * result.atoms);
       break;
     case 'extent':
-      if (!reaction) {
-        def(['from','to','sites','terms'],['basis','stock','predict']);
-        if ('predict' in d) check(d.predict === 'vivianite',id+'.predict');
-        check(d.from === 'site' && d.to === 'crust' && record(d.terms) &&
-          Object.values(d.terms).some(n => n < 0) && (!d.stock || compound(d.basis) && d.terms[d.basis] < 0),id);
-        for (const [key,n] of Object.entries(d.terms))
-          check((compound(key) || key === 'carbon.co2') && Number.isFinite(n) && n !== 0,id+'.'+key);
-      }
+      check(reaction,id+'.reaction');
+      if ('predict' in d) check(d.predict === 'vivianite',id+'.predict');
       rate(['perStep']);
       result.k = kineticRate(r.perStep);
       break;
     case 'yield':
       rate(['molKg','kgYear','product','factor']);
       check(reaction && sites.every(local) && number(r.molKg) && number(r.kgYear) &&
-        RX[reaction].prL.some(([i]) => i === IX[r.product]),id);
+        result.rx.prL.some(([i]) => i === IX[r.product]),id);
       result.k = kineticRate(r.factor);
       break;
     case 'climateFlux':
-      def(['from','to','compound']); rate(['molYear']);
-      check(d.compound === 'co2' && (d.from === 'air' && rock(d.to) || rock(d.from) && d.to === 'air'),id);
+      rate(['molYear']);
+      if (reaction) {
+        const rx = result.rx;
+        check(sites.length === 1 && sites[0] === 'air' && d.basis === 'co2' &&
+          rx.reL.length === 1 && rx.reL[0][0] === IX.co2 && !rx.prL.length,id);
+      } else {
+        def(['from','to','compound']);
+        check(d.compound === 'co2' && (d.from === 'air' && rock(d.to) || rock(d.from) && d.to === 'air'),id);
+      }
       result.k = formula(r.molYear,[...constants,...climate],id);
       break;
     default: check(false,id+'.rate.type');
@@ -208,20 +250,22 @@ function definition(id, d, model, groups) {
 }
 
 export function compile(model) {
-  fields(model,'model',['groups','history','ocean','stocks','constants','processes'],['$schema']);
-  const { groups, history, ocean, stocks, constants, processes } = model;
+  fields(model,'model',['groups','history','ocean','molecules','stocks','constants','processes'],['$schema']);
+  const { groups, history, ocean, molecules, stocks, constants, processes } = model;
   fields(history,'history',['land','luminosity','crustOxygenMol']);
   check(positive(history.crustOxygenMol),'crustOxygenMol');
   fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','gasMetresDay','ferrousStart','sulfateStart']);
   for (const [k,v] of Object.entries(ocean)) check(k === 'ferrousStart' ? number(v) : positive(v),'ocean.'+k);
   check(ocean.m3 > ocean.area * ocean.mixedMetres,'ocean depth');
-  for (const table of [groups,stocks,constants,processes]) {
+  for (const table of [groups,molecules,stocks,constants,processes]) {
     check(record(table),'table');
     for (const id of Object.keys(table)) check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id),id);
   }
   for (const k of ['organic','pyrite','ferrous','ferric']) check(Object.hasOwn(stocks,k),k);
   for (const [id,s] of Object.entries(stocks)) {
-    fields(s,id,['modernMol','earlyMol']);
+    fields(s,id,['modernMol','earlyMol','element'],['molecule']);
+    check(element(s.element),id+'.element');
+    if ('molecule' in s) check(text(s.molecule) && Object.hasOwn(molecules,s.molecule),id+'.molecule');
     check(positive(s.modernMol) && number(s.earlyMol),id);
   }
   for (const [k,v] of Object.entries(groups)) check(k !== 'biomes' && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
@@ -229,12 +273,13 @@ export function compile(model) {
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,...Object.keys(IX)].includes(k),k);
   const selectors = { ...groups, biomes: Object.keys(BIOME) };
-  const definitions = Object.entries(processes).map(([id,d]) => definition(id,d,model,selectors));
+  const chem = catalogue(molecules), reactions = Object.create(null);
+  const definitions = Object.entries(processes).map(([id,d]) => definition(id,d,model,selectors,chem,reactions));
   check(definitions.filter(d => d.type === 'biology').length === 1,'population binding');
   const land = expression(history.land,['ageMa']), sun = expression(history.luminosity,['ageMa']);
-  return { definitions,
+  return { definitions, chem, reactions,
     land(ageMa) { const x = land({ ageMa }); check(x >= 0 && x < 1, 'land fraction'); return x; },
     luminosity(ageMa) { const x = sun({ ageMa }); check(x > 0, 'luminosity'); return x; },
   };
 }
-export const { definitions, land, luminosity } = compile(geology);
+export const { definitions, chem, reactions, land, luminosity } = compile(geology);

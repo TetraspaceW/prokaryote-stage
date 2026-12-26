@@ -1,6 +1,6 @@
 // Bind data-defined processes to the existing bulk solver. All unit
 // conversions and reservoir lookups are shared across process definitions.
-import { CHEM, IX, HOLDS, RX } from './chem.js';
+import { CHEM, IX, HOLDS } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { MIX, GEO, NA, perSecond, deep } from './climate.js';
 import { Transfer, Reaction } from './bulk.js';
@@ -147,26 +147,57 @@ function nonnegative(rate, id) {
   return rate;
 }
 
-function reaction(p, d, pool, env, area) {
-  const rx = RX[d.reaction], k = kinetic(d,env), r = d.rate;
-  const options = { ...dependencies(p,pool,d.k), massAction: d.massAction };
+// Keep every balance in reaction units. Convert rates expressed per
+// molecule of an individual reactant, product or crustal element here.
+function reaction(p, d, pool, env, area, name) {
+  const { rx, rate:r, stock } = d;
+  const route = {};
+  for (const [id,where] of Object.entries(d.route || {}))
+    route[IX[id]] = where === 'carbon' ? (pool === p.sea ? p.air : pool) : p[where];
+  const options = { route, massAction:d.massAction, units:d.units };
   let rate;
-  if (d.type === 'firstOrder') {
-    const [i,n] = rx.reL.find(([i]) => i === IX[d.basis]);
-    rate = q => q[i] * HOLDS[i] / n * nonnegative(k(q),d.id);
-  } else if (d.type === 'yield') {
-    const [,n] = rx.prL.find(([i]) => i === IX[r.product]);
-    const capacity = r.kgYear * r.molKg / (area * n * MOLES_PER_UNIT * YEARS(1)) * AIR;
-    rate = q => capacity * nonnegative(k(q),d.id);
-  } else rate = q => nonnegative(k(q),d.id) * UNIT;
-  const proc = new Reaction(d.reaction,pool,rate,options);
-  proc.id = d.id;
+  if (d.type === 'stockPower') {
+    const i = IX[r.driver], capacity = r.molYear / (globalMol * YEARS(1));
+    Object.assign(options, { perPatch:true, units:d.units * d.atoms, modifiers:[i], massAction:true });
+    rate = q => {
+      // Extrapolate linearly below the floor for a finite derivative at zero.
+      const x = clamp(q[i] / r.reference);
+      const supply = capacity * p.crustMol[stock] / MODERN_CRUST[stock] * p.supply[stock];
+      return scaleWeathering(supply, r.driver) * (x * Math.max(x,r.floor) ** (r.order - 1));
+    };
+  } else {
+    const k = kinetic(d,env);
+    Object.assign(options,dependencies(p,pool,d.k));
+    if (d.type === 'firstOrder') {
+      const [i,n] = rx.reL.find(([i]) => i === IX[d.basis]);
+      options.units = n;
+      rate = q => q[i] * HOLDS[i] * nonnegative(k(q),d.id);
+    } else if (d.type === 'yield') {
+      const [,n] = rx.prL.find(([i]) => i === IX[r.product]);
+      const capacity = r.kgYear * r.molKg / (area * n * MOLES_PER_UNIT * YEARS(1)) * AIR;
+      rate = q => capacity * nonnegative(k(q),d.id);
+    } else rate = q => nonnegative(k(q),d.id) * UNIT;
+    // A mod may replace the rate law while inheriting the solver hint.
+    if (d.predict === 'vivianite' && ['fe2','pho','vivianiteK','phosphateFraction'].every(k => d.k.used.includes(k)))
+      p.predictions.push({ pool, pH: env.pH, predict: predictVivianite });
+  }
+  const proc = new Reaction(rx,pool,rate,options);
+  proc.id = name;
+  if (stock) {
+    const withdrawal = d.type === 'stockPower';
+    const share = pool === p.sea || pool === p.air ? 1 : p.cover[pool.id] || 0;
+    const mol = (withdrawal ? -1 : 1) * d.units * d.atoms * share * globalMol;
+    p.deposits.push({ stock, change: () => proc.ran * proc.depth * mol });
+    if (withdrawal) p.weathering.push({ reaction:proc, stock, annual:r.molYear, driver:r.driver });
+  }
   if (d.report === 'rust') {
     if (pool === p.sea) p.seaRust = proc;
     else p.rusting.push([proc,p.cover[pool.id] || 0]);
   }
-  if (pool === p.air) p.sinks.push(proc);
-  p.burns.push(proc);
+  if (pool === p.air && d.type !== 'stockPower') p.sinks.push(proc);
+  // Preserve accumulation order for the stiff solve. Mineral reactions
+  // run alongside sedimentation, before the aqueous and gas reactions.
+  (rx.abiotic ? p.flows : p.burns).push(proc);
 }
 
 function exchange(p,d,b,name) {
@@ -201,7 +232,7 @@ function exchange(p,d,b,name) {
 }
 
 // Both the step limiter and the actual buffered transfers consume this list.
-function climateTransfer(p,d,name) {
+function carbonProcess(p,d,name) {
   const c = p.climate, incoming = d.to === 'air';
   const rate = d.k.bind({
     ...fixed, temperature: () => c.Tm, temperature0: () => c.ref.Tm, ice: () => c.ice,
@@ -209,38 +240,21 @@ function climateTransfer(p,d,name) {
     deep: () => deep(c.Tm), deep0: () => c.ref.Td,
   });
   const annual = () => (incoming ? 1 : -1) * nonnegative(rate(),d.id);
-  const t = new Transfer(name,p.air,p[incoming ? d.from : d.to],null,
-    { of:[CO2], flux: () => perSecond(CO2,annual()) * AIR });
+  const flux = () => perSecond(CO2,annual()) * AIR;
+  const t = d.rx ? new Reaction(d.rx,p.air,() => -flux() * HOLDS[CO2],
+    { perPatch:true, units:d.rx.reL[0][1], massAction:true }) :
+    new Transfer(name,p.air,p[incoming ? d.from : d.to],null,{ of:[CO2], flux });
+  t.id = name;
   t.annual = annual;
   p.carbonFlows.push(t);
-}
-
-function stockTransfer(p,d,name) {
-  const pool = p[d.to], r = d.rate, i = IX[r.driver], stock = d.stock;
-  const terms = Object.entries(d.terms).map(([key,n]) => {
-    const [where,id] = key.split('.');
-    return [IX[id],n,p[where]];
-  });
-  const capacity = r.molYear / (globalMol * YEARS(1));
-  const transfer = new Transfer(name,pool,p[d.from],null,{
-    mineral:terms, dependsOn:[i],
-    flux: () => {
-      // Extrapolate linearly below the floor for a finite derivative at zero.
-      const x = clamp(pool.c[i] / r.reference);
-      const supply = capacity * p.crustMol[stock] / MODERN_CRUST[stock] * p.supply[stock];
-      return scaleWeathering(supply, r.driver) * (x * Math.max(x,r.floor) ** (r.order - 1));
-    },
-  });
-  p.flows.push(transfer);
-  p.weathering.push({ transfer, stock, i, annual:r.molYear, driver:r.driver, cost:d.cost,
-    oxygen:i === O2 ? d.cost : 0, waterPerUnit:d.water / d.cost });
 }
 
 function track(p,t,d,i) {
   if (!d.stock) return;
   const area = t.a === p.sea || t.a === p.air ? 1 : p.cover[t.a.id] || 0;
-  const count = d.countElement ? CHEM[i].a[d.countElement] : 1;
-  p.deposits.push({ transfer:t, stock:d.stock, i, mol:area * globalMol * HOLDS[i] * count });
+  const count = CHEM[i].a[geology.stocks[d.stock].element];
+  const mol = area * globalMol * HOLDS[i] * count;
+  p.deposits.push({ transfer:t, stock:d.stock, change: () => -t.moved[i] * mol });
 }
 
 const saturatedPhosphate = (iron, fraction) => Math.sqrt(VIV / Math.max(1e-30, iron ** 3)) / fraction;
@@ -258,20 +272,6 @@ function predictVivianite(c, pH, dx, offset) {
   if (active && p <= limit * (1 - 1.5 * dx[offset + FE2] / iron)) return;
   const atBoundary = Math.cbrt(VIV / (p * fraction) ** 2);
   dx[offset + FE2] = atBoundary * (1 + 8 * Number.EPSILON) - iron;
-}
-
-function precipitate(p,d,pool,name,env) {
-  // A mod may replace the rate law while inheriting the solver hint.
-  if (d.predict === 'vivianite' && ['fe2','pho','vivianiteK','phosphateFraction'].every(k => d.k.used.includes(k)))
-    p.predictions.push({ pool, pH: env.pH, predict: predictVivianite });
-  const carbon = pool === p.sea ? p.air : pool;
-  const mineral = Object.entries(d.terms).map(([k,n]) => k === 'carbon.co2' ? [CO2,n,carbon] : [IX[k],n]);
-  const k = kinetic(d,env), { reads,modifiers } = dependencies(p,pool,d.k);
-  const t = new Transfer(name,pool,p[d.to],null,{
-    mineral, reads, dependsOn:modifiers, flux: () => nonnegative(k(pool.c),d.id) * UNIT * pool.depth,
-  });
-  p.flows.push(t);
-  track(p,t,d,IX[d.basis]);
 }
 
 function supply(p,d,b,area) {
@@ -355,14 +355,16 @@ export function install(p,Life) {
     }
     for (const items of schedule) {
       const { d,pool,name,area:total } = items[0], env = readers(p,pool);
-      if (d.reaction) {
-        if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total);
+      if (d.type === 'climateFlux') carbonProcess(p,d,name);
+      else if (d.rx) {
+        if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total,b && d.rx.abiotic ? b.id + "'s " + name : name);
       } else if (d.type === 'biology') p.flows.push(p.lives[b.id] = new Life(p,b.id));
       else if (d.type === 'exchange') exchange(p,d,b,name);
-      else if (d.type === 'climateFlux') climateTransfer(p,d,name);
-      else if (d.type === 'stockPower') stockTransfer(p,d,name);
-      else if (d.type === 'extent') precipitate(p,d,pool,b ? b.id + "'s " + name : name,env);
       else batchTransfers(p,items,b,name,env);
     }
   }
+  const ordered = [...p.flows, ...p.burns];
+  p.burns = ordered.filter(t => t instanceof Reaction);
+  p.flows = ordered.filter(t => !(t instanceof Reaction));
+  return ordered;
 }

@@ -1,6 +1,6 @@
 // Glue: the loop, input, camera, HUD and the screens around the pool.
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX, NF, formula } from './chem.js';
 import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, FE2, FE3, BUILD, fit, shape, byLight } from './cell.js';
@@ -17,7 +17,7 @@ import { Editor, esc, portrait } from './editor.js';
 import { processes, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
-import { modName } from './geology.js';
+import { modName, definitions } from './geology.js';
 const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + modName : '');
 if (modName) document.querySelector('#titlebox h1').textContent += ' · ' + modName;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -238,11 +238,20 @@ let onClose = null;
 function sheet(html, done) { app.paused = true; $('sheet').innerHTML = html; $('modal').hidden = false; onClose = done || null; ($('sheet').querySelector('.go') || $('sheet')).focus({ preventScroll: true }); $('sheet').scrollTop = 0; }
 function closeSheet() { if ($('modal').hidden) return; $('modal').hidden = true; app.paused = false; $('bPause').textContent = 'Pause'; const f = onClose; onClose = null; if (f) f(); }
 $('modal').addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === $('modal') && !onClose)) closeSheet(); if (e.target.closest('[data-new]')) { onClose = null; closeSheet(); toTitle(); } if (e.target.closest('#bSound')) e.target.textContent = sound.toggle() ? 'Sound is on' : 'Sound is off'; });
+function mineralGuide() {
+  const rows = definitions.filter(d => d.rx?.abiotic).map(d =>
+    `<tr><td>${esc(d.name || d.id)}</td><td>${esc(formula(d.rx))}</td></tr>`);
+  if (!rows.length) return '';
+  return `<details><summary>Geological reactions</summary>
+    <p>These reactions run without enzymes. The numbers count molecules or mineral formula units. Your cell can use the dissolved compounds, while the rock stays outside it.</p>
+    <table><tr><th>Process</th><th>Balanced reaction</th></tr>${rows.join('')}</table></details>`;
+}
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide: amino acids and glucose for its complexes and wall, fatty acids for its membrane, and nucleotides for its genome. Every cell makes fatty acids from acetate, but nucleotides it has to find, unless it evolves a complex that makes them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>
 <h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must be paid: by light, or with ATP. Light is a budget, so a reaction that needs twice the energy runs half as fast in the same light. A complex paid with light is a reaction centre. Its own pigment catches only a little of the light it could use; pigment antennae catch the rest, pooled for all the cell's reaction centres to share. ATP pays at the rate the cell banks it, so a pair of reactions that undo each other gains nothing. If negative, the cell banks it as ATP. A complex banks or is paid at least a quarter ATP for each molecule of its busiest compound, so a reaction that releases or needs less than that can neither bank anything nor go by itself: the cell pays a quarter ATP for each to drive it. A complex's energy is taken at the temperature it likes best: one whose reaction makes more molecules than it uses gains energy the hotter it likes it, and one that uses more than it makes loses it. Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust. Nearly every complex that moves electrons needs a little iron to build, so a copy waits for it where oxygen has rusted the water, though a cell that only ferments needs none.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${c.name}${{ aa: ' (as alanine)', fa: ' (as palmitic acid)', nuc: ' (as AMP)' }[c.id] || ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
+${mineralGuide()}
 <h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
 <div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
 }

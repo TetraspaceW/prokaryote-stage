@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Prokaryotic Stage geology model",
   "type": "object", "additionalProperties": false,
-  "required": ["history","groups","ocean","stocks","constants","processes"],
+  "required": ["history","groups","ocean","molecules","stocks","constants","processes"],
   "properties": {
     "$schema": {"type":"string"},
     "history": {
@@ -24,11 +24,22 @@
       "properties":{"pyriteConstant":{"$ref":"#/$defs/positive"},"settlingMetresDay":{"$ref":"#/$defs/positive"},"hydrogenMolM3":{"$ref":"#/$defs/positive"}},
       "additionalProperties":{"$ref":"#/$defs/number"}
     },
+    "molecules": {
+      "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_-]*$"},
+      "additionalProperties":{
+        "type":"object","additionalProperties":false,"required":["name","formula"],
+        "properties":{
+          "name":{"$ref":"#/$defs/text"},
+          "formula":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Z][A-Za-z0-9()·]*$"}
+        }
+      }
+    },
     "stocks": {
       "type":"object","required":["organic","ferrous","ferric","pyrite"],
       "additionalProperties":{
-        "type":"object","additionalProperties":false,"required":["modernMol","earlyMol"],
-        "properties":{"modernMol":{"$ref":"#/$defs/positive"},"earlyMol":{"$ref":"#/$defs/number"}}
+        "type":"object","additionalProperties":false,"required":["modernMol","earlyMol","element"],
+        "properties":{"element":{"$ref":"#/$defs/element"},"molecule":{"$ref":"#/$defs/text"},
+          "modernMol":{"$ref":"#/$defs/positive"},"earlyMol":{"$ref":"#/$defs/number"}}
       }
     },
     "processes": {
@@ -37,6 +48,7 @@
     }
   },
   "$defs": {
+    "element":{"type":"string","pattern":"^[A-Z][a-z]?$"},
     "text":{"type":"string","minLength":1},
     "expression":{"type":"string","minLength":1,"maxLength":1024},
     "value":{"oneOf":[{"type":"number"},{"$ref":"#/$defs/expression"}]},
@@ -57,9 +69,9 @@
         "compounds":{"oneOf":[{"$ref":"#/$defs/list"},{"enum":["all","gases","nonGases"]}]},
         "exclude":{"$ref":"#/$defs/list"}, "batch":{"$ref":"#/$defs/text"},
         "reaction":{"$ref":"#/$defs/text"}, "massAction":{"type":"boolean"}, "report":{"const":"rust"},
-        "stock":{"$ref":"#/$defs/text"}, "basis":{"$ref":"#/$defs/text"}, "countElement":{"$ref":"#/$defs/text"},
-        "terms":{"type":"object","additionalProperties":{"type":"number","not":{"const":0}}},
-        "predict":{"const":"vivianite"}, "water":{"type":"number"}, "rate":{"$ref":"#/$defs/rate"}
+        "stock":{"$ref":"#/$defs/text"}, "basis":{"$ref":"#/$defs/text"},
+        "route":{"type":"object","additionalProperties":{"enum":["sea","air","carbon"]}},
+        "predict":{"const":"vivianite"}, "rate":{"$ref":"#/$defs/rate"}
       }
     },
     "channel":{

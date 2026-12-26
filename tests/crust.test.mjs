@@ -13,6 +13,7 @@ function planet(era = 'hadean') {
   return p;
 }
 const mol = (i, amount) => amount * NA * MIX(i) / AIR;
+const mineral = (p, name) => p.burns.find(r => r.id === name);
 const flow = (p, name) => p.flows.find(t => t.id === name);
 const close = (v, expected) => assert.ok(Math.abs(v - expected) <= Math.abs(expected) * 1e-8, v + ' vs ' + expected);
 
@@ -22,14 +23,14 @@ test('weathering requires buried substrate and scales with its inventory', () =>
   assert.equal(p.crustMol.pyrite, 0);
   close(p.crustMol.ferrous + p.crustMol.pyrite, MODERN_CRUST.ferrous + MODERN_CRUST.pyrite);
   p.air.c[IX.o2] = 0.15;
-  for (const { transfer, stock } of p.weathering) {
+  for (const { reaction, stock } of p.weathering) {
     p.crustMol[stock] = 0;
-    close(transfer.pace(IX.o2), 0);
+    close(reaction.pace(IX.o2), 0);
     p.crustMol[stock] = MODERN_CRUST[stock];
-    const full = transfer.pace(IX.o2);
+    const full = reaction.pace(IX.o2);
     assert.ok(full < 0);
     p.crustMol[stock] /= 4;
-    close(transfer.pace(IX.o2), full / 4);
+    close(reaction.pace(IX.o2), full / 4);
   }
 });
 
@@ -40,13 +41,13 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
     p.air.c[IX.o2] = 0.3;
     for (const { stock } of p.weathering) p.crustMol[stock] = 1e15;
     p.limitWeathering(0.5);
-    const system = new System([], [p.air, p.sea], p.weathering.map(w => w.transfer));
+    const system = new System([], [p.air, p.sea], p.weathering.map(w => w.reaction));
     system.step(0.25);
     system.step(0.25, true);
     assert.ok(!system.skipped);
     p.accountCrust();
-    for (const { stock, transfer, oxygen } of p.weathering) {
-      close(1e15 - p.crustMol[stock], -mol(IX.o2, transfer.moved[IX.o2]) / oxygen);
+    for (const { stock, reaction } of p.weathering) {
+      close(1e15 - p.crustMol[stock], mol(IX.o2, reaction.ran * reaction.units / HOLDS[IX.o2]));
       assert.ok(p.crustMol[stock] >= 0 && p.crustMol[stock] < 1e7);
     }
   } finally { AIR_BUF.o2 = before; }
@@ -61,10 +62,12 @@ test('sediment burial credits C atoms and Fe atoms once, weighted by biome area'
   floor.moved[IX.fa] = -3;
   floor.moved[IX.fe3] = -4;
   flow(p, "open's bottom").moved[IX.fe3] = -5;
-  flow(p, 'pyrite').moved[IX.fe2] = -6;
-  flow(p, "open's pyrite from rust").moved[IX.fe3] = -7;
-  flow(p, "open's siderite").moved[IX.fe2] = -8;
-  flow(p, 'vivianite').moved[IX.fe2] = -9;
+  // Accepted whole balances, per unit depth. The rust reaction makes
+  // two pyrites and each vivianite holds three ferrous irons.
+  mineral(p, 'pyrite').ran = 6 * HOLDS[IX.fe2] / p.sea.depth;
+  mineral(p, "open's pyrite from rust").ran = 7 * HOLDS[IX.fe3] / 2;
+  mineral(p, "open's siderite").ran = 8 * HOLDS[IX.fe2];
+  mineral(p, 'vivianite').ran = 9 * HOLDS[IX.fe2] / (3 * p.sea.depth);
   p.accountCrust();
   close(p.crustMol.organic, 6 * mol(IX.glc, 2) + 16 * mol(IX.fa, 3));
   close(p.crustMol.ferric, mol(IX.fe3, 4 + area * 5));

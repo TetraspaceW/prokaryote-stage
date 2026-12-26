@@ -74,7 +74,7 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 ```json
 {
-  "stocks": {"reserve": {"modernMol": 1e18, "earlyMol": 5e17}},
+  "stocks": {"reserve": {"element": "Fe", "modernMol": 1e18, "earlyMol": 5e17}},
   "processes": {
     "hydrogenEscape": null,
     "extraIron": {
@@ -94,25 +94,73 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 * Global pools are `air`, `sea`, `crust`, `mantle` and `space`. A `site`
   endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
-  groups such as `@vents`, or `@biomes` for every biome. Reactions and mineral
-  terms can also use global sites such as `sea`. Each site may occur once.
+  groups such as `@vents`, or `@biomes` for every biome. Reactions can also run
+  in `air` or `sea`. Each site may occur once.
 * Use `compound` for one chemical. Exchange and first-order transfers also
   accept `compounds` with a list or `all`, `gases`, `nonGases`, and an optional
   `exclude` list. A shared `batch` groups disjoint channels on the same route
   into one solver transfer. Names and batch labels can include `{site}`.
-* A `reaction` selects balanced stoichiometry from [chem.js](../js/chem.js).
-  Its rate is evaluated against trial concentrations in the implicit solve.
-  `massAction` passes the corresponding solver option through. `report` set to
-  `rust` includes the reaction in rust diagnostics.
+* Use a transfer when a compound moves intact. Use a `reaction` when
+  compounds change identity. The solver evaluates kinetic laws at trial
+  concentrations. Set `massAction` to true if the law already stops when
+  a reactant runs out. Set `report` to `rust` to include it in rust diagnostics.
 * A crustal source with a `stock` scales with remaining moles divided by
   `modernMol`. It shares a withdrawal limit with weathering. Earlier eras
-  start with `earlyMol`, the oxic era with `modernMol`. Burial can credit
-  a stock by moles of compound or by atoms of `countElement` per molecule.
+  start with `earlyMol`, the oxic era with `modernMol`. Stock units are moles
+  of the specified `element`. For example, each vivianite adds three Fe to
+  the ferrous stock. An optional `molecule` restricts a stock to one mineral,
+  as for pyrite. The cell compounds in ordinary transfers must contain the
+  stock element and can only draw from or settle into unrestricted stocks.
 
 Dead cells return their full composition to biome water. Other organisms
 can consume the released compounds. Those reaching the deep sea are subject
 to `organicBurial`, which credits carbon to the organic stock. To turn
 off organic sedimentation, use `{"processes":{"organicBurial":null}}`.
+
+### Adding an abiotic reaction
+
+Use the compound IDs from [chem.js](../js/chem.js) and the geology file's
+`molecules` table. List each species once, including water where needed.
+The game finds the smallest whole-number coefficients that balance every
+element. It rejects missing species, wrong directions and ambiguous balances.
+The same coefficients determine the changes in each pool, the solvent budget
+and the amount credited to or withdrawn from rock.
+
+For example, `pyriteWeathering` runs in air with
+`"reaction": "h2o+o2+pyrite>fe3+so4"`. The game balances it as
+
+**14 H₂O + 15 O₂ + 4 FeS₂ → 4 Fe(OH)₃ + 8 H₂SO₄**
+
+The route `{"fe3":"sea","so4":"sea"}` sends both products to the ocean.
+The driver O₂ stays in air. Water always comes from the shared solvent.
+For siderite, `{"co2":"carbon"}` draws CO₂ from local water in a biome
+and from the buffered atmosphere in the deep sea. Only reactions between
+global pools can route a compound directly to `air` or `sea`.
+
+This example mod adds a new mineral and a reaction that turns two units
+of rust into one hematite and three waters. It credits two Fe to the
+ferric stock. The rate is in units of the product selected by `basis`.
+
+```json
+{
+  "molecules": {"hematite": {"name": "Hematite", "formula": "Fe2O3"}},
+  "processes": {
+    "dehydrate": {
+      "sites": ["mud"], "name": "hematite formation",
+      "reaction": "fe3>h2o+hematite", "basis": "hematite", "stock": "ferric",
+      "rate": {"type": "extent", "perStep": "0.001 * fe3"}
+    }
+  }
+}
+```
+
+Formulas use element symbols, integer subscripts, single-level groups such
+as `(PO4)2`, and optional hydration such as `·8H2O`. Open **Guide → Geological
+reactions** to see the resulting equations. These molecules are exclusive to
+geology. They have no cell stores, enzymes or local concentration fields.
+A mineral without a finite stock is an external source or destination.
+Atom balance alone does not establish whether a reaction runs in nature.
+The mod supplies its rate law.
 
 ### Rate types
 
@@ -124,10 +172,10 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `flux` | Distribute a crust or mantle budget in `molYear` across the combined mapped area of the selected sites, or send it to one global pool. Multiply by the optional `factor` before solving. |
 | `firstOrder` | Multiply the source inventory or reaction's `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
 | `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
-| `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. Signed `terms` such as `air.o2` and `sea.so4` and solvent `water` are moles per mole of stock consumed. |
-| `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. Mineral `terms` give signed stoichiometry. Negative consumes, positive releases. `carbon.co2` uses buffered carbon in deep water. Stock credits follow the consumed `basis`. |
+| `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
+| `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of a mineral product. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Distribute over the sites' total area. |
-| `climateFlux` | Evaluate the CO₂ `molYear` expression for a route between rock and air. The carbon step limiter uses the same fluxes. |
+| `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
 
 The optional mineral field `"predict": "vivianite"` helps the solver

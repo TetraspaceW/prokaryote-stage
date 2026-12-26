@@ -3,12 +3,12 @@
 // their numbers, through what one of their cells would give off and take up living there (exchange, cell.js). Biomes the
 // window has not been to yet are settled all the same, as the window would find them, and every biome's species evolve
 // between generations, in sight or not.
-// Beside life, everything that changes the planet's compounds is a transfer between pools or a reaction in one (bulk.js), and nothing
+// Beside life, everything that changes the planet's compounds is a transfer between pools or a reaction (bulk.js), and nothing
 // comes from nowhere or goes nowhere: what one pool loses, another gains, save what rock and volcanoes give, and what is buried in rock
 // or escapes to space. The processes are declared in data/geology.json and bound in processes.js. The initial state is
 // worked out from the same processes (ground).
 //   Pools: each biome's water; the sea at large, which every biome's water mixes through; the air every biome shares; and the crust,
-//   the mantle and space, which nothing here can use up or fill.
+//   the mantle and space. The crust has finite stocks of organic carbon, pyrite and iron.
 //   Geology, the only source of anything that life and sunlight do not make: volcanoes breathe out CO2 (climate.js) and hydrothermal
 //   water brings ferrous iron to the sea; each biome's own rock gives its water what rock there gives (data/geology.json), as vent fluid,
 //   volcanic gas, seeps, springs and rivers, sharing a global flux, and less of what is
@@ -54,7 +54,7 @@ import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.
 
 import { geology, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, IRON, DEEP_DEPTH,
-  solubility, ions, YEARS, globalMol, MOLES_PER_UNIT, scaleWeathering } from './processes.js';
+  solubility, ions, YEARS, MOLES_PER_UNIT, scaleWeathering } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, IRON, solubility, ions };
 export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABIOTIC } from './processes.js';
 
@@ -141,9 +141,9 @@ export class Planet {
   }
   processes() {
     const { air, sea } = this;
-    install(this, Life);
-    const { flows, burns, lives, predictions } = this;
-    this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], [...flows, ...burns]); // all at once, each step
+    const ordered = install(this, Life);
+    const { lives, predictions } = this;
+    this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], ordered); // all at once, each step
     this.bulk.ptc = true; // same fallback as the calibration ensemble
     if (predictions.length) this.bulk.predict = dx => {
       for (const { pool, pH, predict } of predictions) predict(pool.c, pH(), dx, this.bulk.at.get(pool) * NF);
@@ -322,16 +322,13 @@ export class Planet {
     const demand = mapValues(geology.stocks, () => 0);
     for (const { stock, annual, driver } of this.weathering) demand[stock] += scaleWeathering(annual, driver);
     for (const r of this.sourceRates) if (r.source.stock)
-      demand[r.source.stock] += r.source.rate.molYear * r.share * r.factor;
+      demand[r.source.stock] += r.source.rate.molYear * r.share * r.factor * r.source.atoms;
     for (const stock in demand)
       this.supply[stock] = Math.min(1, MODERN_CRUST[stock] / (demand[stock] * h / YEARS(1)));
   }
   accountCrust() {
     const delta = mapValues(geology.stocks, () => 0);
-    for (const { transfer, stock, cost, i } of this.weathering)
-      delta[stock] += transfer.moved[i] * HOLDS[i] * globalMol / cost;
-    for (const { transfer, stock, i, mol } of this.deposits)
-      delta[stock] -= transfer.moved[i] * mol;
+    for (const { stock, change } of this.deposits) delta[stock] += change();
     for (const stock in delta) {
       const before = this.crustMol[stock], next = before + delta[stock];
       if (!Number.isFinite(next) || next < -1e-12 * before) throw Error('Invalid crust inventory: ' + stock);
@@ -402,20 +399,20 @@ export class Planet {
     for (const [r, a] of this.rusting) rust += a * r.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.accountCrust();
-    this.accountWater();
     this.births();
-    this.carbon(h); this.climate.feel(); // and each biome's pH follows what life did to its carbon
+    this.carbon(h); this.accountWater(); this.climate.feel(); // and each biome's pH follows what life did to its carbon
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
   }
   // The carbon cycle over h seconds, with the climate settling as it goes, in steps that change the air's CO2 by no more than 5%
   carbon(h) {
     const c = this.climate, a = this.air.c; let left = h;
+    for (const t of this.carbonFlows) if (t.rx) t.ran = 0;
     while (left > 1e-9) {
       const annual = this.carbonFlows.reduce((sum,t) => sum + t.annual(), 0);
       const net = perSecond(CO2, annual) / buffered(a[CO2] * MIX(CO2));
       const step = Math.min(left, Math.max(h / 400, 0.05 * a[CO2] / Math.max(1e-30, Math.abs(net)))); left -= step;
-      for (const t of this.carbonFlows) t.run(step);
+      for (const t of this.carbonFlows) t.run(step, true);
       c.settle(this.t - left, a[CO2] * MIX(CO2), this.methane(), this.nitrous());
     }
   }
@@ -498,11 +495,10 @@ export class Planet {
   // accepted reaction extents and convert the same way as atmospheric O2.
   accountWater() {
     let net = 0;
-    for (const { transfer, waterPerUnit, i } of this.weathering)
-      net -= transfer.moved[i] * HOLDS[i] * waterPerUnit;
+    for (const t of this.carbonFlows) if (t.rx) net += t.depth * t.ran * t.water;
     for (const r of this.burns) {
       const area = r.pool === this.air || r.pool === this.sea ? 1 : this.cover[r.pool.id] || 0;
-      net += area * r.pool.depth * r.ran * r.water;
+      net += area * r.depth * r.ran * r.water;
     }
     for (const [k, life] of Object.entries(this.lives)) net += (this.cover[k] || 0) * life.water;
     const next = this.waterMol + net * MOLES_PER_UNIT / AIR;
