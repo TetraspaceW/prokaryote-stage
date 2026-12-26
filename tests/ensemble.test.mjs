@@ -99,12 +99,18 @@ test('a larger temporary pulse is reported independently of the qualifying event
 test('the game default reproduces the settings of a complete in-window calibration', () => {
   const config = options(['--out', '/tmp/test']);
   assert.equal(config.scale, LIFE.scale);
-  const csv = readFileSync(new URL('../tools/goe-persistence.csv', import.meta.url), 'utf8');
+  const csv = readFileSync(new URL('../tools/goe-continental.csv', import.meta.url), 'utf8');
   const [header, ...lines] = csv.trim().split(/\r?\n/).map(s => s.split(','));
   const rows = lines.map(fields => Object.fromEntries(header.map((k, i) =>
     [k, k === 'seed' ? fields[i] : fields[i] === '' ? null : Number(fields[i])])))
     .filter(r => r.scale === config.scale);
-  assert.deepEqual(rows.map(r => r.seed), config.seeds);
+  assert.deepEqual(rows.map(r => r.seed), [...config.seeds,
+    ...Array.from({ length: 21 }, (_, i) => 'hadean-' + (43 + i))]);
+  for (const group of [rows.slice(0, 21), rows.slice(21)]) {
+    const { medianInWindow, lateMinusEarlyPAL } = summarise(group);
+    assert.ok(medianInWindow);
+    assert.ok(lateMinusEarlyPAL.median > 0);
+  }
   assert.ok(rows.every(r => r.chemistryStepMyr === config.chemistryStepMyr && r.skippedSubsteps === 0));
   const summary = summarise(rows);
   assert.equal(summary.events, rows.length);

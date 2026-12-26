@@ -180,13 +180,14 @@ const RED = Float64Array.from(MEMORY, i => { const a = CHEM[i].a, n = k => a[k] 
 // 2.5e21 mol (Catling 2014), which is how much the store holds as an era begins.
 export const CRUST = { mol: 2.5e21 };
 const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of the air's oxygen
-// Volcanism moved onto land as continents stabilized: the share of large igneous provinces erupted on land rose from under a fifth to
-// over seven tenths around 2.5 Ga (Kump & Barley 2007). Under the sea, where gas leaves magma at high pressure as sulfide rather than
-// SO2 (Gaillard, Scaillet & Arndt 2011) and wide fields of cooler vents emit it off the ridges' axes, volcanism gives the more of what
-// is reduced, iron above all where the sea has little sulfate (Kump & Seyfried 2005); so vents give what is reduced, and the mantle
-// iron, in proportion to the share of volcanism still under the sea, of what it was as the era began. Volcanoes on land, whose gas
-// is the less reducing, stay as the land's rock has them.
-const LAND = ago => 0.2 + 0.5 / (1 + Math.exp((ago - 2500) / 20));
+// Kump & Barley (2007) suggest a change from <20% to >70% subaerial
+// eruptions. Use the onset of geographically widespread continental
+// eruptions in Liebmann et al. (2022) for the timing. Their record does
+// not measure global fluxes. Retain the original end members and 20 Myr
+// smoothing time. The sensitivity to this choice is reported in tools/goe.md.
+// Submarine volcanism supplies reduced vent gases and hydrothermal iron
+// (Gaillard et al. 2011, Kump & Seyfried 2005). Land sources are separate.
+const LAND = ago => 0.2 + 0.5 / (1 + Math.exp((ago - 2400) / 20));
 // Of what a biome's dead come apart into out of sight, LIFE.buried sinks and is buried before anything eats it, as sediment keeps
 // organic matter where it settles without oxygen; and with it stays the oxygen its making left.
 // Use the cell energy budget's two divisions/day as the reference pace

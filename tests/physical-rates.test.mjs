@@ -216,3 +216,17 @@ test('air exchange follows changes in water temperature and pH between solves', 
     assert.equal(t.eq(IX.h2s, 0.3), ratio * 0.3);
   }
 });
+
+test('continental emergence changes submarine inputs independently of atmospheric oxygen', () => {
+  const p = planet();
+  for (const [age, fraction] of [[4200, 1], [2400, 0.55 / 0.8], [1700, 0.3 / 0.8]]) {
+    for (const oxygen of [0, 0.15]) {
+      p.air.c[IX.o2] = oxygen;
+      p.t = (GEO.hadean - age) / GEO.myr - 0.5;
+      p.step(0.5);
+      close(p.k.sea, fraction);
+      const iron = flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth;
+      close(annual(IX.fe2, iron), 7e11 * fraction);
+    }
+  }
+});

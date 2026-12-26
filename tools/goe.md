@@ -1,9 +1,113 @@
 # Planetary transport and biological calibration
 
-## Oxygenation with resource-limited phages and producer competition
+## Current calibration
 
-The default biological throughput for new worlds is **650×**. A save with a
-recorded multiplier keeps it. The [calibration data](goe-persistence.csv)
+New worlds use **650× biological throughput**. Recorded multipliers in
+saves are preserved. The model uses a 2.4 Gya geological transition for
+submarine inputs. Neither the event date nor an atmospheric oxygen target
+enters the biological simulation.
+
+[Per-world data](goe-continental.csv) include both groups used to compare
+the geological assumptions. All integrations finished with no skipped
+chemistry. Ages are in Gya and PAL is the present atmospheric level of
+oxygen. Each early value is a world's median from 3.5 to 2.7 Gya, then
+the median across worlds.
+
+| Seeds | Median date | Middle half | Early / in target / late | Early PAL | Final PAL |
+|---|---:|---:|---:|---:|---:|
+| 01–21 | 2.304 | 2.1645–2.3845 | 2 / 13 / 6 | 1.37 × 10⁻¹¹ | 4.48 × 10⁻⁴ |
+| 43–63 | 2.409 | 2.352–2.805 | 10 / 8 / 3 | 1.31 × 10⁻¹¹ | 1.24 × 10⁻⁴ |
+| Combined | 2.3655 | 2.2629–2.4444 | 12 / 21 / 9 | 1.34 × 10⁻¹¹ | 1.64 × 10⁻⁴ |
+
+All three medians meet the target of 2.33 ± 0.10 Gya. The two groups
+were used in model development. The combined row includes the same
+42 worlds, each counted once.
+
+The [event rule](goe.mjs) selects the largest increase over 90 Myr whose
+endpoint holds for another 90 Myr and dates it at the midpoint. We use
+all 5,001 samples at 0.5 Myr spacing. Every history starts at 4.2 Gya
+and stops at 1.7 Gya, after 27 generations of 90 seconds and a final
+70 seconds, at 1 Myr per second. Dates describe individual histories.
+No oxygen threshold selects events, excludes a world or determines the
+median. Four of the 42 qualifying increases were smaller than 10⁻⁶ PAL.
+The median increase was 0.00251 PAL.
+
+### How much oxygen stayed?
+
+At 2.33 Gya, the median atmosphere held 0.00100 PAL. At every sample
+from 2.22 through 1.7 Gya, the median was at least 0.000164 PAL. The
+world supplying that median can change between samples. Measured within
+each world, the median of the final 300 Myr minima was 0.0000290 PAL.
+Thirty-five worlds stayed above their own early median for those last
+300 Myr. Twenty-five remained above 10⁻⁶ PAL for that entire interval.
+
+All 42 later dipped below the selected endpoint, and 26 stayed above
+the start of the selected interval. The median of the 90 Myr immediately
+before the rise was 1.07 × 10⁻¹⁰ PAL. Twenty-six had exceeded 10⁻⁶ PAL
+at least once during 3.5–2.7 Gya. Some histories have early pulses or
+substantial relapses. Values near zero depend on numerical precision.
+
+Seed 10 supplied the initial ensemble's median date. Its oxygen rose to
+0.0138 PAL, dropped below that endpoint at 2.0515 Gya, reached a later
+minimum of 0.000343 PAL and ended at 0.00141 PAL. Its early median was
+2.34 × 10⁻¹² PAL.
+
+### Reproduction
+
+Run the following in a fresh directory with Node 26. Follow progress with
+`tail -f /tmp/goe-continental.log`. Omitting `--seeds` runs only seeds 01–21.
+
+```bash
+node tools/ensemble.mjs --out /tmp/goe-continental --jobs 12 \
+  --seeds "$(printf 'hadean-%02d\n' {1..21} {43..63} | paste -sd,)" \
+  > /tmp/goe-continental.log 2>&1
+```
+
+### Why compare volcanic histories?
+
+The 650× fit below met the timing target on the initial 21 histories.
+It missed on the next independent group. Several events clustered near
+the existing 2.5 Gya change in submarine volcanism. Lowering biological
+throughput reduced late oxygen and still missed the pooled timing target.
+This motivated a check of the geological assumption.
+
+[Kump & Barley (2007)](https://doi.org/10.1038/nature06058) associate the
+rise of subaerial volcanism with a decrease in the volcanic oxygen sink
+around 2.5 Gya. [Liebmann et al. (2022)](https://doi.org/10.1111/ter.12594)
+reassessed the continental record. Eruptions above sea level around
+2.5 Gya were local, while six cratons record widespread activity in the
+2.4–2.2 Gya interval. The model represents the onset of that interval
+by centring the existing transition at 2.4 Gya. We chose this alternative
+after inspecting the first validation miss and before running the paired
+comparison.
+
+Only the geological date changed between the two 650× calculations.
+Both retain the original 20 Myr logistic time parameter and the original
+0.20 and 0.70 asymptotes for the subaerial fraction. The submarine share
+controls hydrothermal iron and reduced inputs from vents. The same curve
+applies at every oxygen level. The timing of the simulated GOE therefore
+depends in part on an imposed geological history.
+
+The fraction of classified continental eruptions above sea level is an
+imperfect proxy for the global partition of volcanic fluxes. The later
+record is sparse and variable. Neither paper gives the precise sigmoid
+used here. We kept the original amplitude because continental events alone
+cannot measure global submarine activity. All reservoir sizes, weathering
+laws and atmospheric reactions stayed fixed.
+
+Changing the geological date shifted the combined median from
+2.49325 to 2.3655 Gya. The individual dates moved later for 21 seeds,
+earlier for 13 and did not change for eight. One should not subtract
+100 Myr from an existing trajectory. Changing the supply of reduced
+material also changes the selection environment.
+
+## Comparison with the 2.5 Gya volcanic history
+
+Use revision `d0a4636` to reproduce this section. It has the same
+[population rules](physical-rates.md#competition-and-infection) as
+the current calibration.
+
+The [original 650× data](goe-persistence.csv)
 cover all 21 seeds from `hadean-01` through `hadean-21`, with no skipped
 chemistry. Simulate them in a fresh directory with Node 26 and follow the
 progress with `tail -f /tmp/goe-fit.log`.
