@@ -72,7 +72,10 @@ function usable(start) {
   const home = BIOMES.find(b => b.id === start.biome), have = new Set(findable(home, start.era !== 'oxic' ? home.start : home.c)); for (const p of start.parts) if (p.type === 'enzyme') for (const [i] of rxOf(p).prL) have.add(i);
   return p => grown(p, home) > 0.5 && (p.type !== 'enzyme' || rxOf(p).reL.every(([i]) => have.has(i)));
 }
-export function makeWeb(seedStr, start) {
+export function makeWeb(seedStr, start, selectedSeed) {
+  // A startup worker may already have done the search. All tiles are
+  // generated from the winning seed, independently of memoization.
+  if (selectedSeed != null) return new Web(selectedSeed, start);
   // Reroll until the neighbourhood of the start offers some of everything; keeps every world winnable.
   const near = [], fits = usable(start), pays = r => r.atp / r.norm; let best = null, bestScore = -1;
   for (let q = -3; q <= 3; q++) for (let r = -3; r <= 3; r++) if (hexDist(q, r) <= 3) near.push(kid(q, r));
@@ -85,6 +88,9 @@ export function makeWeb(seedStr, start) {
     let s = 0;
     for (const t of ['movement', 'secretion', 'attachment', 'micro', 'plasmid']) s += Math.min(1, n(t));
     s += Math.min(3, power) / 3 + Math.min(6, n('enzyme')) / 6;
+    // Variety contributes at most one point. Skip the much wider search
+    // when even perfect biome coverage cannot beat the current web.
+    if (s + 1 <= bestScore) continue;
     s += w.variety(10);
     if (s > bestScore) { best = w; bestScore = s; }
     if (s >= 7.99) break;

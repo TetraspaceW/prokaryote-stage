@@ -322,14 +322,35 @@ function makeReaction(set, q, dir) {
 export const REACTIONS = (() => {
   const out = [], order = [...CHEM.keys()].filter(i => i !== IX.h2o), n = order.length; // this order decides which web a seed grows
   const most = EL.filter(e => order.some(i => CHEM[i].a[e])).length; // elements in play
-  const rec = (start, set) => {
-    if (set.length && EL.every(e => set.filter(i => CHEM[i].a[e]).length !== 1 || e === 'H' || e === 'O')) { // an element in only one compound cannot balance
+  // Water supplies H and O. Track which other elements occur only once.
+  // Prune branches where none of the remaining compounds can balance one,
+  // or where the columns already have more than one independent balance.
+  const elements = EL.filter(e => e !== 'H' && e !== 'O');
+  const masks = order.map(i => elements.reduce((m, e, j) => CHEM[i].a[e] ? m | (1 << j) : m, 0));
+  const suffix = new Uint32Array(n + 1);
+  for (let i = n - 1; i >= 0; i--) suffix[i] = suffix[i + 1] | masks[i];
+  const rec = (start, set, seen, single) => {
+    if (single & ~suffix[start]) return;
+    let rows = 2;
+    for (let m = seen; m; m &= m - 1) rows++;
+    if (set.length > rows) return;
+    if (set.length && !single) {
       const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
-      if (q) for (const d of [1, -1]) { const r = makeReaction(s, q, d); if (r) out.push(r); }
+      if (q) {
+        for (const d of [1, -1]) { const r = makeReaction(s, q, d); if (r) out.push(r); }
+        // This balance still exists with a zero coefficient for every
+        // added compound. No extension can have a unique full balance.
+        return;
+      }
     }
-    if (set.length < most) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
+    if (set.length < most) for (let i = start; i < n; i++) {
+      const m = masks[i];
+      set.push(order[i]);
+      rec(i + 1, set, seen | m, (single & ~m) | (m & ~seen));
+      set.pop();
+    }
   };
-  rec(0, []);
+  rec(0, [], 0, 0);
   return out;
 })();
 export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));

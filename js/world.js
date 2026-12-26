@@ -112,7 +112,7 @@ function between(a, b) {
 }
 
 export class World {
-  constructor(seed, home, x, y) {
+  constructor(seed, home, x, y, era) {
     this.seed = seed;
     this.rng = Rng(hashStr(seed + '/world'));
     this.land = new Land(seed, home);
@@ -128,6 +128,8 @@ export class World {
     this.life = new Map(); // what lives in each biome: those the window has been to, and those the planet has settled since (planet.js)
     this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
+    // Set the era before filling the local grid, so we only sample it once.
+    if (era) this.planet.begin(era);
     const s = this.land.site(0, 0); this.ox = this.oy = NaN; this.focus(x === undefined ? s.x : x, y === undefined ? s.y : y);
   }
 
@@ -347,9 +349,10 @@ export class World {
   // from everyone else's, with a record of what pays there. pop, on each species: how many cells a window full of its biome holds.
   // The dissolved fraction is already in F. Start unseen water with
   // the particulate remainder of that same biome inventory.
-  populate(ring, remains) {
+  populate(ring, remains, preview = false) {
+    this.preview = preview;
     this.ring = ring; this.peopled = true; this.people(); this.settle();
-    this.planet.work(1e9);
+    if (!preview) this.planet.work(1e9);
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
       [k, portions(i => c[i] * (CLUMPS - 1) * HOLDS[i] * BIOME[k].food * GX * GY)]));
     this.furnish(this.window(), false);
@@ -770,10 +773,13 @@ export class World {
   step(dt) {
     this.t += dt; this.fieldT += dt; const eye = this.player || this.eye; if (eye) this.focus(eye.x, eye.y);
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.restRows(); this.fieldT = 0; }
-    const before = this.planet.t;
-    this.planet.step(dt);
-    if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
-    if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); } // the planet's slow work, ten times a second
+    // The title is a local aquarium. It has no geological history to run.
+    if (!this.preview) {
+      const before = this.planet.t;
+      this.planet.step(dt);
+      if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
+      if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); }
+    }
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;
     const all = this.buildHash();

@@ -5,6 +5,7 @@ import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, FE2, FE3, BUILD, fit, shape, byLight } from './cell.js';
 import { Game } from './game.js';
+import { prepareOpening, discardOpening } from './opening.js';
 import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
 import { HINTS, GUIDE_PLACES } from './copy.js';
@@ -256,15 +257,23 @@ setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener
 
 // ---------- title
 let chosen = 'fermenter', hello = 0;
+let warmup;
+const choice = () => ({ start: chosen, seed: $('inSeed').value.trim() || 'pool' });
+function warm() {
+  clearTimeout(warmup);
+  discardOpening();
+  warmup = setTimeout(() => prepareOpening(choice()), 250);
+}
+$('inSeed').addEventListener('input', warm);
 function useGame(m) { app.m = m; forgetSprites(); app.water.bind(m.world); }
 function toTitle() {
   app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
   // Just water: there is no lineage yet
-  useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename();
+  useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename(); warm();
 }
 // A crowd of evolved species around one well-equipped cell, as the picture behind the title
 function showcase() {
-  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) { const at = w.expect(s.home.x, s.home.y); mutate(s, r, at, 5, w.worth(w.life.get(s.home.k), at, s)); }
+  const w = app.m.world, r = Rng(41), X = w.ox + 160, Y = w.oy + 105; w.populate(5, null, true); w.cells = []; for (const s of w.species) for (let k = 0; k < 14; k++) { const at = w.expect(s.home.x, s.home.y); mutate(s, r, at, 5, w.worth(w.life.get(s.home.k), at, s)); }
   w.settle(); const l = w.species.filter(s => !s.kin).sort((a, b) => b.g.items.length - a.g.items.length);
   l.concat(l).forEach((s, i) => { const c = w.cells.find(c => c.sp === s && !c.posed); if (!c) return; c.posed = true; const a = i * 2.4, d = i ? 3.4 + 1.9 * Math.sqrt(i) * 1.5 : 0; c.x = X + Math.cos(a) * d * 1.5; c.y = Y + Math.sin(a) * d * 0.62; if (!i) app.star = c; });
   w.player = null; Object.assign(app.view, { x: X, y: Y + $('scene').height * 0.24 / (46 * app.dpr), ppu: 46 * app.dpr, cx: $('scene').width / 2, cy: $('scene').height / 2 });
@@ -295,11 +304,48 @@ function cards() {
   pick(startBtns().find(b => b.dataset.s === chosen) || startBtns()[0]);
   if ($('starts').scrollWidth > $('starts').clientWidth) { const b = $('starts').querySelector('[aria-checked=true]'); $('starts').scrollLeft = b.offsetLeft - $('starts').offsetLeft - 60; }
 }
-$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); pick(b); rename(); });
+$('starts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; sound.wake(); sound.play('tick'); if (chosen !== b.dataset.s) warm(); pick(b); rename(); });
 $('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = startBtns(), n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
-function begin(m) { useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); } }
-$('bStart').onclick = () => { sound.wake(); sound.play('split'); document.activeElement.blur(); begin(new Game({ start: chosen, seed: $('inSeed').value.trim() || 'pool', name: $('inName').value.trim() || 'Nameless microbe' })); save(); };
-$('bResume').onclick = () => { sound.wake(); let m = null; try { m = Game.load(stored()); } catch (e) { console.error(e); } if (m) { document.activeElement.blur(); begin(m); } else $('bResume').hidden = true; };
+function begin(m) {
+  clearTimeout(warmup);
+  useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; app.star = null;
+  const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); }
+}
+$('bStart').onclick = async () => {
+  const button = $('bStart');
+  if (button.disabled || app.mode !== 'title') return;
+  sound.wake(); document.activeElement.blur(); clearTimeout(warmup);
+  const options = { ...choice(), name: $('inName').value.trim() || 'Nameless microbe' };
+  const controls = $('title').querySelectorAll('input,button');
+  for (const c of controls) c.disabled = true;
+  button.textContent = 'Preparing world…';
+  button.setAttribute('aria-busy', 'true');
+  try {
+    const ready = prepareOpening(options);
+    const m = new Game({ ...options, webSeed: await ready.webSeed });
+    m.world.planet.waitForOpening(ready.chemistry);
+    begin(m); sound.play('split'); save();
+  } finally {
+    for (const c of controls) c.disabled = false;
+    button.textContent = 'New game';
+    button.removeAttribute('aria-busy');
+  }
+};
+function resume(save) {
+  if (!save) return false;
+  try {
+    discardOpening();
+    // A game can be saved even before its first planet update. Recreate
+    // that exact save on the worker, including any elapsed time.
+    const ready = save.planet.t === 0 && prepareOpening({ save });
+    const m = Game.load(save);
+    if (ready) m.world.planet.waitForOpening(ready.chemistry);
+    document.activeElement.blur();
+    begin(m);
+    return true;
+  } catch (e) { console.error(e); discardOpening(); return false; }
+}
+$('bResume').onclick = () => { sound.wake(); if (!resume(stored())) $('bResume').hidden = true; };
 $('bHelp').onclick = $('bHelp2').onclick = guide;
 
 // ---------- input
@@ -329,6 +375,6 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListen
 document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: $('fonts').href })); // preloaded in the page; added here so a slow font host cannot hold up the game
 app.ed = new Editor(app); resize();
 const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => (app.m && app.mode !== 'title' ? { game: app.m.save() } : {}));
-const boot = data => { toTitle(); if (data && data.game) { try { const m = Game.load(data.game); if (m) begin(m); } catch (e) { console.error(e); } } requestAnimationFrame(t => { prev = t; frame(t); }); };
+const boot = data => { if (!resume(data?.game)) toTitle(); requestAnimationFrame(t => { prev = t; frame(t); }); };
 if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 if (location.hash === '#debug') window.app = app;
