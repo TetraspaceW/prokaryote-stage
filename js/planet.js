@@ -287,7 +287,9 @@ export class Planet {
     this.world = world; this.land = world.land; this.t = 0; this.due = 0; this.turn = 0; this.next = SETTLE;
     this.told = {}; this.oxicStart = false; // told: the planet's news already told
     const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
-    this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); // what each biome's dead come apart into, of food, each second (Life)
+    // Gross returns from dead cells over the last planet step, before
+    // uptake by other cells. The window samples these without changing the pools.
+    this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
     this.climate.carbon = k => this.land.chem[k][CO2] / this.land.from[k][CO2]; // each biome's pH follows its own carbon
     this.pools(); this.processes(); this.ground();
@@ -588,7 +590,12 @@ export class Planet {
 
   buryBody(k, mass, fraction) {
     let carbon = 0;
-    for (const i of MADE) carbon += mass[i] * CHEM[i].a.C;
+    // The same deaths fund burial and local debris. Count the unburied
+    // share before consumers remove it, in bulk units per square.
+    for (const i of MADE) {
+      carbon += mass[i] * CHEM[i].a.C;
+      this.dead[k][i] += mass[i] * fraction * kept(i) / (this.squaresPerPopulation * HOLDS[i]);
+    }
     this.crustMol.organic += carbon * fraction * LIFE.buried * (this.cover[k] || 0) * globalMol / this.squaresPerPopulation;
   }
   // Hold inventories fixed for the solve. Even at full oxygen, weathering
@@ -951,15 +958,9 @@ class Life {
   // Only accepted substeps reach record(). Newton trials must never
   // change the population or the inventory of solvent.
   record(into, h = 0, more = false) {
-    if (!more) { this.#accepted.clear(); this.water = 0; }
-    // Clumps are instantaneous, in local units, also requested at startup.
-    const per = 1 / (DEPTH * this.P.world.F[0].length);
-    this.dead.fill(0);
+    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); }
+    if (!h) return;
     for (const [s, rate, , water, starve] of this.going()) {
-      if (!h) {
-        for (const i of MADE) this.dead[i] += ((s.dying ?? rate) + starve) * s.mass[i] * per / HOLDS[i];
-        continue;
-      }
       const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
       if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
@@ -973,11 +974,6 @@ class Life {
       // intrinsic mortality of a rare mutant in the same environment.
       a.intrinsic = (a.intrinsic || 0) + (starve + (s.dying ?? 0)) * step.seconds;
       this.water += step.seconds * water / this.P.squaresPerPopulation;
-      for (const i of MADE) {
-        const old = s.replacing ? s.replacing.old[i] : s.mass[i] / s.pop;
-        const released = step.retired * old + (step.dead - step.retired) * s.ex.q.body[i];
-        this.dead[i] += released * per / (h * TURNOVER * HOLDS[i]);
-      }
     }
   }
   commit(observed) {
