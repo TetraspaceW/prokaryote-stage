@@ -341,6 +341,14 @@ function watch(c, e, j, q, short, thrift, ext, a, dt) {
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
+function adaptation(ph, env) {
+  // comfort: how well its complexes work here. intact: how much of them keeps its shape, which only heat and pH take away. A cell
+  // can sit in cold water as long as what still works there keeps it fed.
+  let cf = 0, ci = 0, cw = 0;
+  for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
+  return { comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env) };
+}
+
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
 export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
@@ -357,16 +365,17 @@ export function live(c, env, dt, o = {}) {
     st[i] += d; env.give(i, -d);
     if (o.trace) { if (d > 0) CAME[i] += d; else WENT[i] -= d; }
   }
-  // comfort: how well its complexes work here. intact: how much of them keeps its shape, which only heat and pH take away. A cell
-  // can sit in cold water as long as what still works there keeps it fed.
-  let cf = 0, ci = 0, cw = 0;
-  for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
-  c.comfort = cw ? cf / cw : 1; c.intact = cw ? ci / cw : 1;
+  // Temperature, pH and light are constant throughout a pond assay.
+  // A swimming cell in the live world reassesses them at every step.
+  const habitat = env.habitat || adaptation(ph, env);
+  c.comfort = habitat.comfort; c.intact = habitat.intact;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
-  const pool = share(ph, env.light, env);
+  const pool = habitat.pool;
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, buy = buys(e), like = fit(e.p, env.T, env.pH), push = e.E <= 0 ? 1 : buy ? spare : pool;
+    const e = ph.enz[j], rx = e.rx, cached = env.enzymes?.[j];
+    const buy = cached ? cached.buy : buys(e), like = cached ? cached.like : fit(e.p, env.T, env.pH);
+    const push = e.E <= 0 ? 1 : buy ? spare : pool;
     const k = e.rate * like * push;
     let sat = 1, lim = Infinity, food = false;
     for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
@@ -436,10 +445,12 @@ export function live(c, env, dt, o = {}) {
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
 function pond(ph, at, v, dt) {
   const food = at.food ?? 1;
-  if (!food) return { T: at.T, pH: at.pH, light: at.light, conc: () => 0, avail: () => 0, give() {}, settle() {} };
+  const habitat = adaptation(ph, at);
+  const enzymes = ph.enz.map(e => ({ buy: buys(e), like: fit(e.p, at.T, at.pH) }));
+  if (!food) return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: () => 0, avail: () => 0, give() {}, settle() {} };
   const Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const s = Float64Array.from(at.c); // what is left around it
-  return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
+  return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
 // down the water around it as it feeds. at: T, pH, light, concentrations c and food, how much the water carries
@@ -528,12 +539,14 @@ function pathways(rows) {
 // exactly the body that the population gains, including its starting stores.
 export class ReactionSum {
   #rows = new Map();
+  #ordered = []; // preserve insertion order across different ATP yields
   run(rx, extent, atp = 0) {
     if (RX[rx.key] !== rx || !(extent >= 0 && Number.isFinite(extent)) || !Number.isFinite(atp)) throw Error('Invalid reaction extent');
     // The same reaction may run on light in one enzyme and ATP in another.
-    const key = rx.key + '/' + atp;
-    let v = this.#rows.get(key);
-    if (!v) this.#rows.set(key, v = vector());
+    let byATP = this.#rows.get(rx);
+    if (!byATP) this.#rows.set(rx, byATP = new Map());
+    let v = byATP.get(atp);
+    if (!v) { byATP.set(atp, v = vector()); this.#ordered.push(v); }
     for (const [i, n] of rx.re) v[i] -= n * extent;
     for (const [i, n] of rx.pr) v[i] += n * extent;
     v[ATP] += atp * extent;
@@ -543,7 +556,7 @@ export class ReactionSum {
     if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
         !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
         body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
-    const rows = Array.from(this.#rows.values(), v => v.map(n => n / span));
+    const rows = this.#ordered.map(v => v.map(n => n / span));
     if (rate) {
       const growth = vector();
       for (let i = 0; i < NF; i++) growth[i] = -rate * body[i];

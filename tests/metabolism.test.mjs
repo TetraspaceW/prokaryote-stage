@@ -198,9 +198,14 @@ test('skipping unused and saturated inputs preserves the entire biological Jacob
     assert.equal(life.unchanged(IX.ch4), true); // unused
     system.jacobian(1);
     const fast = system.J.slice();
+    // Force full evaluation of every species as well as every compound.
+    const flow = life.flow.bind(life);
     life.unchanged = () => false;
+    life.flow = add => flow(add);
     system.jacobian(1);
+    delete life.flow;
     delete life.unchanged;
+    system.residual(1);
     assert.deepEqual(fast, system.J);
     assert.equal(life.unchanged(IX.ace), acetate === 2);
   }

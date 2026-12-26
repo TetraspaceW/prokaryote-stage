@@ -180,27 +180,46 @@ export class System {
       const readers = procs.map((q, j) => q.reads.includes(p) ? j : -1).filter(j => j >= 0);
       return Array.from({ length: NF }, (_, i) => readers.filter(j => !procs[j].dependsOn || procs[j].dependsOn.includes(i)));
     });
-    this.got = procs.map(() => new Map()); this.try = procs.map(() => new Map()); // what each moves into each pool solved for, as found, and as tried
-    this.adds = procs.map((_, j) => [this.adder(this.got[j]), this.adder(this.try[j])]);
+    // Pair base and trial fluxes by destination so a process that starts
+    // or stops moving a compound still contributes its full derivative.
+    this.flows = procs.map(proc => {
+      const rows = [], destinations = new Map();
+      function adder(field) {
+        return (pool, i, v) => {
+          let row = destinations.get(pool);
+          if (!row) {
+            const k = at.get(pool);
+            if (k === undefined) return;
+            row = { offset: k * NF, base: new Float64Array(NF), trial: new Float64Array(NF) };
+            destinations.set(pool, row);
+            rows.push(row);
+          }
+          row[field][i] += v;
+        };
+      }
+      return { proc, rows, destinations, base: adder('base'), trial: adder('trial') };
+    });
     this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
+    // Dimensions do not change during a history. Refill the same factor
+    // blocks and local right-hand sides on every Newton solve.
+    const nc = this.nc;
+    this.leaf = leaves.map(() => ({
+      A: new Float64Array(NF * NF), Y: new Float64Array(NF * nc), C: new Float64Array(nc * NF),
+      piv: new Int32Array(NF), y: new Float64Array(NF),
+    }));
+    this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
+    this.coreRhs = new Float64Array(nc);
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
-  }
-  adder(into) { const at = this.at; return (pool, i, v) => { const k = at.get(pool); if (k === undefined) return; let a = into.get(k); if (!a) into.set(k, (a = new Float64Array(NF))); a[i] += v; }; }
-  run(j, which, only = -1) {
-    const m = which ? this.try[j] : this.got[j];
-    for (const a of m.values()) {
-      if (only < 0) a.fill(0);
-      else a[only] = 0;
-    }
-    // which is 0 for the base flux and 1 for a finite-difference trial.
-    this.procs[j].flow(this.adds[j][which], only, which);
-    return m;
   }
   // R, and F = c - c0 - h R / holds, at the concentrations as they stand
   residual(h) {
     const { order, R, F, c0, H } = this; R.fill(0);
-    for (let j = 0; j < this.procs.length; j++) for (const [k, a] of this.run(j, 0)) for (let i = 0; i < NF; i++) R[k * NF + i] += a[i];
+    for (const f of this.flows) {
+      for (const row of f.rows) row.base.fill(0);
+      f.proc.flow(f.base, -1, false);
+      for (const { offset, base } of f.rows) for (let i = 0; i < NF; i++) R[offset + i] += base[i];
+    }
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c;
@@ -220,9 +239,17 @@ export class System {
           // Some processes know that increasing i leaves all their fluxes unchanged.
           if (this.procs[j].unchanged?.(i)) continue;
           // A single-compound trial writes and reads only that slot in the scratch arrays.
-          const single = this.procs[j].independent, end = single ? i + 1 : NF;
-          const was = this.got[j], m = this.run(j, 1, single ? i : -1); for (const q of was.keys()) if (!m.has(q)) m.set(q, new Float64Array(NF)); // one that stops when tried
-          for (const [q, a] of m) { const b = was.get(q); for (let n = single ? i : 0; n < end; n++) { const dv = a[n] - (b ? b[n] : 0); if (dv) J[(q * NF + n) * N + col] -= h * dv / d / H[q * NF + n]; } }
+          const f = this.flows[j], single = f.proc.independent;
+          const first = single ? i : 0, end = single ? i + 1 : NF;
+          for (const row of f.rows) {
+            if (single) row.trial[i] = 0;
+            else row.trial.fill(0);
+          }
+          f.proc.flow(f.trial, single ? i : -1, true, i);
+          for (const { offset, base, trial } of f.rows) for (let n = first; n < end; n++) {
+            const dv = trial[n] - base[n];
+            if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
+          }
         }
         c[i] = v;
       }
@@ -258,7 +285,7 @@ export class System {
     // increase until the recursion reaches a larger interval or it fails.
     if (this.substeps % 32 === 0) this.maxStep *= 2;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
-    for (let j = 0; j < this.procs.length; j++) this.procs[j].record(this.got[j].get(this.at.get(this.procs[j].a || this.procs[j].pool)), h, more);
+    for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
     return F;
   }
   split(h, more, depth) {
@@ -363,48 +390,53 @@ export class System {
   // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are
   // folded in, S = D - Σ C A⁻¹B (C, how the core feels the leaf)
   factor() {
-    const { J, N, nl, nc } = this, L = nl * NF, S = new Float64Array(nc * nc);
+    const { J, N, nl, nc, S } = this, L = nl * NF;
     for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) S[a * nc + b] = J[(L + a) * N + L + b];
-    this.leaf = [];
     for (let l = 0; l < nl; l++) {
-      const o = l * NF, A = new Float64Array(NF * NF), Y = new Float64Array(NF * nc), C = new Float64Array(nc * NF);
+      const o = l * NF, { A, Y, C, piv } = this.leaf[l];
       for (let r = 0; r < NF; r++) { for (let q = 0; q < NF; q++) A[r * NF + q] = J[(o + r) * N + o + q]; for (let b = 0; b < nc; b++) Y[r * nc + b] = J[(o + r) * N + L + b]; }
       for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) C[a * NF + r] = J[(L + a) * N + o + r];
-      const piv = lu(A, NF); luSolve(A, piv, NF, Y, nc);
+      lu(A, NF, piv); luSolve(A, piv, NF, Y, nc);
       for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) { const Ca = C[a * NF + r]; if (Ca) for (let b = 0; b < nc; b++) S[a * nc + b] -= Ca * Y[r * nc + b]; }
-      this.leaf.push({ A, piv, Y, C });
     }
-    this.S = S; this.Sp = lu(S, nc);
+    lu(S, nc, this.Sp);
   }
   // Solve J dx = -F with them: each leaf on its own, then the core with what the leaves leave it, then the leaves again
   solve() {
-    const { F, N, nl, nc } = this, L = nl * NF, g = new Float64Array(nc), dx = new Float64Array(N), ys = [];
+    const { F, N, nl, nc } = this, L = nl * NF, g = this.coreRhs, dx = new Float64Array(N);
     for (let a = 0; a < nc; a++) g[a] = F[L + a];
-    this.leaf.forEach(({ A, piv, C }, l) => {
-      const y = F.slice(l * NF, l * NF + NF); luSolve(A, piv, NF, y, 1); ys.push(y);
+    this.leaf.forEach(({ A, piv, C, y }, l) => {
+      for (let i = 0; i < NF; i++) y[i] = F[l * NF + i];
+      luSolve(A, piv, NF, y, 1);
       for (let a = 0; a < nc; a++) { let s = 0; for (let r = 0; r < NF; r++) s += C[a * NF + r] * y[r]; g[a] -= s; }
     });
     for (let a = 0; a < nc; a++) g[a] = -g[a]; luSolve(this.S, this.Sp, nc, g, 1);
     for (let a = 0; a < nc; a++) dx[L + a] = g[a];
-    this.leaf.forEach(({ Y }, l) => { const y = ys[l]; for (let r = 0; r < NF; r++) { let s = y[r]; for (let b = 0; b < nc; b++) s += Y[r * nc + b] * g[b]; dx[l * NF + r] = -s; } });
+    this.leaf.forEach(({ Y, y }, l) => { for (let r = 0; r < NF; r++) { let s = y[r]; for (let b = 0; b < nc; b++) s += Y[r * nc + b] * g[b]; dx[l * NF + r] = -s; } });
     return dx;
   }
 }
 // LU factors of the n by n matrix A, in place, with partial pivoting; and solving with them for the m columns of B, in place
-function lu(A, n) {
-  const piv = new Int32Array(n);
+function lu(A, n, piv) {
   for (let k = 0; k < n; k++) {
     let p = k, m = Math.abs(A[k * n + k]); for (let r = k + 1; r < n; r++) { const v = Math.abs(A[r * n + k]); if (v > m) { m = v; p = r; } }
     piv[k] = p; if (p !== k) for (let q = 0; q < n; q++) { const t = A[k * n + q]; A[k * n + q] = A[p * n + q]; A[p * n + q] = t; }
     const d = A[k * n + k]; if (!d) continue;
     for (let r = k + 1; r < n; r++) { const f = (A[r * n + k] /= d); if (f) for (let q = k + 1; q < n; q++) A[r * n + q] -= f * A[k * n + q]; }
   }
-  return piv;
 }
 function luSolve(A, piv, n, B, m) {
   for (let k = 0; k < n; k++) { const p = piv[k]; if (p !== k) for (let q = 0; q < m; q++) { const t = B[k * m + q]; B[k * m + q] = B[p * m + q]; B[p * m + q] = t; } }
   for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) { const f = A[r * n + k]; if (f) for (let q = 0; q < m; q++) B[r * m + q] -= f * B[k * m + q]; }
-  for (let k = n - 1; k >= 0; k--) { const d = A[k * n + k]; for (let q = 0; q < m; q++) { let v = B[k * m + q]; for (let r = k + 1; r < n; r++) v -= A[k * n + r] * B[r * m + q]; B[k * m + q] = d ? v / d : 0; } }
+  // Traverse right-hand sides together, skipping zero coefficients.
+  for (let k = n - 1; k >= 0; k--) {
+    const d = A[k * n + k];
+    for (let r = k + 1; r < n; r++) {
+      const f = A[k * n + r];
+      if (f) for (let q = 0; q < m; q++) B[k * m + q] -= f * B[r * m + q];
+    }
+    for (let q = 0; q < m; q++) B[k * m + q] = d ? B[k * m + q] / d : 0;
+  }
 }
 
 // A pool of many patches side by side, each with its own concentrations, as the window's water is, square by square (world.js):

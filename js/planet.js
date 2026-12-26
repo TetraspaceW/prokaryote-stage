@@ -696,54 +696,75 @@ class Life {
   #accepted = new Map();
   #flux = new Float64Array(NF);
   #available = new Float64Array(NF);
-  #limited = new Uint8Array(NF);
+  // One bit per compound (NF = 18). For larger sets a bit collision
+  // only triggers an extra evaluation, never skipping a needed one.
+  #limited = 0;
   maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
+  // Convert the frozen exchange tuples once per assay. Keep the path
+  // and compound order unchanged for reproducible finite differences.
+  #prepare(assay) {
+    const { q } = assay;
+    if (assay.scratch?.q === q) return assay.scratch;
+    const term = ([i, n]) => ({ i, n });
+    const paths = q.paths.map(p => ({ ...p, inputs: p.inputs.map(term), flux: p.flux.map(term) }));
+    return assay.scratch = { q, paths, net: new Float64Array(NF), base: new Float64Array(NF),
+      water: 0, activity: 0, starve: 0, limited: 0 };
+  }
+  #concentrations() {
+    const p = this.pool, available = this.#available;
+    for (let i = 0; i < NF; i++) available[i] = p.c[i] * p.holds(i) / p.depth;
+    return available;
+  }
   // Measure shortages separately for each balanced pathway. Gathering
   // times add within a pathway, weighted by the amount of each input
   // (the synthesizing unit approximation, Kooijman 2010).
   // A surplus never buys more enzyme capacity or light. Only pathways
   // carrying biomass contribute to births. ATP is net of enzyme and
   // copying costs. The starting ATP reserve is not recurring income.
-  *going(limited) {
-    // Every species reads the same trial concentrations. Convert them once
-    // per biome, including the organic material held in clumps.
-    const p = this.pool, available = this.#available;
-    for (let i = 0; i < NF; i++) available[i] = p.c[i] * p.holds(i) / p.depth;
+  #evaluate(s, ex, available) {
+    const { q, paths, net } = ex, was = s.ex.c;
+    if (q.died) { ex.starve = 1 / q.died; return 0; }
+    net.fill(0);
+    let mask = 0;
+    let water = 0, born = 0, turnover = 0, atp = 0;
+    for (const path of paths) {
+      let time = 0;
+      const { inputs, flux } = path;
+      for (let k = 0; k < inputs.length; k++) {
+        const { i, n } = inputs[k];
+        const needed = Math.max(was[i], 1e-12);
+        if (available[i] < needed) mask |= 1 << i;
+        if (available[i] <= 0) { time = Infinity; break; }
+        time -= n / Math.min(1, available[i] / needed);
+      }
+      const x = time ? path.demand / time : 1;
+      for (let k = 0; k < flux.length; k++) {
+        const { i, n } = flux[k];
+        net[i] += x * n;
+      }
+      water += x * path.water;
+      atp += x * path.atp;
+      born += x * path.rate;
+      turnover += x * path.extent;
+    }
+    const activity = q.rate ? born / q.rate : q.extent ? turnover / q.extent : 0;
+    // Express the deficit in lost copies per cell per second. With
+    // insufficient ATP for measured growth, losses offset those births
+    // before the remaining deficit reduces the existing population.
+    const starve = q.copyATP ? Math.max(0, q.upkeep - atp) / q.copyATP : 0;
+    ex.activity = Math.min(1, activity);
+    ex.water = water;
+    ex.starve = starve;
+    return mask;
+  }
+  *going() {
+    const available = this.#concentrations();
     for (const s of this.P.living(this.k)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
-      const { q, c: was } = s.ex;
-      if (q.died) { yield [s, 0, q, 0, 1 / q.died]; continue; }
-      // The trial flux is valid until the next evaluation of this species.
-      const net = s.ex.scratch ??= new Float64Array(NF);
-      net.fill(0);
-      let water = 0, born = 0, turnover = 0, atp = 0;
-      for (const path of q.paths) {
-        let time = 0;
-        const { inputs, flux } = path;
-        for (let k = 0; k < inputs.length; k++) {
-          const term = inputs[k], i = term[0];
-          const needed = Math.max(was[i], 1e-12);
-          if (limited && available[i] < needed) limited[i] = 1;
-          if (available[i] <= 0) { time = Infinity; break; }
-          time -= term[1] / Math.min(1, available[i] / needed);
-        }
-        const x = time ? path.demand / time : 1;
-        for (let k = 0; k < flux.length; k++) {
-          const term = flux[k];
-          net[term[0]] += x * term[1];
-        }
-        water += x * path.water;
-        atp += x * path.atp;
-        born += x * path.rate;
-        turnover += x * path.extent;
-      }
-      const activity = q.rate ? born / q.rate : q.extent ? turnover / q.extent : 0;
-      // Express the deficit in lost copies per cell per second. With
-      // insufficient ATP for measured growth, losses offset those births
-      // before the remaining deficit reduces the existing population.
-      const starve = q.copyATP ? Math.max(0, q.upkeep - atp) / q.copyATP : 0;
-      yield [s, Math.min(1, activity), net, water, starve];
+      const ex = this.#prepare(s.ex);
+      this.#evaluate(s, ex, available);
+      yield [s, ex.activity, ex.net, ex.water, ex.starve];
     }
   }
   mortality(s, x, starve) {
@@ -753,18 +774,30 @@ class Life {
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
-  unchanged(i) { return !this.#limited[i]; }
-  flow(add, only, trial) {
-    const w = this.pool, n = this.P.squaresPerPopulation;
+  unchanged(i) { return !(this.#limited & (1 << i)); }
+  flow(add, only, trial, compound) {
+    const w = this.pool, n = this.P.squaresPerPopulation, available = this.#concentrations();
     // Sum in species order before handing each compound to the solver once.
     const total = this.#flux.fill(0);
-    const limited = trial ? null : this.#limited.fill(0);
-    for (const [s, x, net, , starve] of this.going(limited)) {
-      const d = this.mortality(s, x, starve);
+    if (!trial) this.#limited = 0;
+    for (const s of this.P.living(this.k)) {
+      if (!(s.ex && s.mass && s.pop > 0)) continue;
+      const ex = this.#prepare(s.ex);
+      // Unaffected species contribute their residual flux unchanged. Add
+      // these in place so that rounding is identical to a full evaluation.
+      if (trial && !(ex.limited & (1 << compound))) {
+        for (let i = 0; i < NF; i++) total[i] += ex.base[i];
+        continue;
+      }
+      const mask = this.#evaluate(s, ex, available);
+      if (!trial) { ex.limited = mask; this.#limited |= mask; }
+      const d = this.mortality(s, ex.activity, ex.starve);
       for (let i = 0; i < NF; i++) {
         const lost = d * s.mass[i];
-        const v = s.pop * net[i] + (lost ? lost * kept(i) : 0);
-        if (v) total[i] += v / (n * HOLDS[i]);
+        const v = s.pop * ex.net[i] + (lost ? lost * kept(i) : 0);
+        const amount = v ? v / (n * HOLDS[i]) : 0;
+        if (!trial) ex.base[i] = amount;
+        total[i] += amount;
       }
     }
     for (let i = 0; i < NF; i++) if (total[i]) add(w, i, total[i]);
