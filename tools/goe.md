@@ -74,6 +74,44 @@ methanogenesis enzyme, the paired enzymes and the nonMethane combination,
 respectively. The three `final` species counts use the last 0.5 Myr of
 the run. Oxygen levels are in present atmospheric levels (PAL).
 
+### Oxygen budgets and geological hydrogen
+
+The [oxygen budgets](oxygen-budgets.csv) use the same 21 seeds.
+Replays at `1cda2d6` matched all 5,000 post-step O₂ samples in each
+original. Eight peaks were below 3 × 10⁻⁹ PAL and thirteen exceeded
+10⁻⁴ PAL. For these diagnostics only, use 10⁻⁸ PAL in the gap between
+groups. Twelve planets fell below this level after their maximum.
+
+Compare the last 20 Myr of every history (`last`). For the twelve
+declines also compare the 20 Myr ending at peak oxygen (`pre`) with
+the 20 Myr following the first subsequent crossing below 10⁻⁸ PAL
+(`post`). Times are in Ma before present. Fluxes through `net` are
+Tmol O₂/yr, averaged over accepted substeps with biome area weights.
+Add net biological O₂ and N₂O photolysis, then subtract H₂, methane,
+sulfide and ferrous iron oxidation, organic weathering, other oxidative
+weathering and lightning. The balance is the rate of change of total
+atmosphere and ocean O₂. `bur` counts dissolved organic carbon buried
+on the sea floor in Tmol C/yr, excluding direct burial at death.
+`nitrateN` is net biological nitrate uptake in Tmol N/yr.
+
+Across the 20 anoxic endpoints, median H₂ and methane oxidation together
+consumed 88.5% of net biological O₂ in the final 20 Myr. This includes
+gases from all sources. Across the 12 declines, sea-floor organic carbon
+burial decreased in 11 and net biological O₂ decreased in seven.
+Comparisons across these windows do not isolate individual causes.
+
+The geological H₂ input starts at 3 Tmol/yr. [Claire et al. (2014),
+p. 369](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5)
+used this flux for a late Archean atmospheric scenario. Applying it to
+water at 4.2 Gya and subsequently reducing it with hydrogen escape and
+the shift in volcanism are modelling choices. At 1.77 Gya, the model
+supplied 1.38, 0.91, 0.72 and 1.68 Tmol H₂/yr on seeds 02, 03, 05
+and 13 respectively. A diagnostic replay matched each original through
+that date, then zeroed only the H₂ entries in `Planet.rock` for the
+final 70 Myr. All four accumulated oxygen (`noRockH2FinalPAL` compared
+with the original `endPAL`). This extreme test measures sensitivity.
+It does not estimate the geologically appropriate rate.
+
 ### Seed 15 and hydrogen consumption
 
 Only seed 15 retained more than 10⁻⁹ PAL at 1.7 Gya. A temporary
