@@ -112,6 +112,71 @@ final 70 Myr. All four accumulated oxygen (`noRockH2FinalPAL` compared
 with the original `endPAL`). This extreme test measures sensitivity.
 It does not estimate the geologically appropriate rate.
 
+### Net redox budget
+
+The [21-seed ledger](redox-budgets.csv) tracks the atmosphere, ocean
+(including all biome waters) and living cells together. Rock, mantle
+and space are outside this boundary. Geological supply counts on entry,
+even if the compound has yet to react. The calculation measures changes
+in the oxidising power of the surface system. It does not infer the
+redox state of the mantle or track a closed solid Earth.
+
+All rates are in **Tmol O₂ equivalents per year**, positive for oxidation
+of the surface system. Each seed has four rows. `all` covers 4.2–1.7 Gya,
+`afterFirstMyr` omits just the first Myr as a sensitivity check,
+`target` covers 2.375–2.285 Gya, and `last` covers 1.72–1.70 Gya.
+Each window uses the inventory at the start and end and the transfers
+between them. The full history includes initial equilibration.
+
+For each molecule, use the model's `RED` formula in [planet.js](../js/planet.js)
+to calculate oxygen demand relative to CO₂, water, sulfate, ferric iron,
+phosphate and N₂. With element symbols denoting atom counts, the demand is
+`(4C + H − 2O + 6S + 3Fe + 5P) / 4`. O₂ itself has demand −1.
+An import contributes minus its demand. An export contributes its demand.
+Internal reactions and transfers cancel. For example, H₂ escape adds
+0.5 per molecule and geological H₂ supply subtracts 0.5. Oxidising H₂
+inside the system incurs no additional charge.
+
+Sum accepted transfer amounts by compound, weighted by biome area,
+including all mineral reactants and products. Thus pyrite burial credits
+3.75 per FeS₂ after accounting for H₂ released. `ferrousBurial` includes
+siderite and vivianite. `dissolvedOrganic` includes glucose, amino acids,
+acetate, fatty acids and nucleotides buried at the sea floor. `dead`
+counts direct burial of those compounds at death and extinction.
+`iron` includes both hydrothermal and riverine Fe²⁺ inputs. The three
+weathering columns use actual O₂ uptake. The signed sum of `sources`
+and `sinks` gives `net`.
+
+For an independent check, compute minus the change in oxygen demand of
+all finite pools and cell contents per year. `O2change` includes both
+atmospheric and dissolved O₂. `gasChange` groups methane, ammonia,
+sulfide, hydrogen and nitrous oxide in air and water. `cellChange`
+includes biomass and intracellular stores. `residual` is the inventory
+change rate minus net external flux. A negative cell contribution means
+that cells accumulated reducing power. It can coexist with an increase
+in free oxygen.
+
+Replaying at `c0103b6` with a temporary transfer and inventory observer
+reproduced all 21 original planetary JSON files byte for byte. Across
+the 84 windows the largest absolute residual was 7.02 × 10⁻⁸ Tmol O₂
+equivalents/yr. The balance checks the simulated surface inventory.
+It does not validate the prescribed geological fluxes.
+
+| Window | Mean sources | Mean sinks | Mean net | Median net | Positive seeds |
+|---|---:|---:|---:|---:|---:|
+| 4.2–1.7 Gya | 1.175799 | −1.176638 | −0.0008385 | +0.001275 | 12 |
+| 4.199–1.7 Gya | 1.174392 | −1.176390 | −0.001998 | +0.0001233 | 12 |
+| 2.375–2.285 Gya | 0.686306 | −0.700513 | −0.014207 | −0.0008821 | 5 |
+| 1.72–1.70 Gya | 0.625048 | −0.621412 | +0.003636 | −0.00001295 | 8 |
+
+The median falls by about 90% when the first Myr is excluded. Across
+the full histories, initial depletion of dissolved organics contributes
+about +0.00103 on the inventory side. Changes in reducing power held
+by living cells drive much of the variation between seeds. Seed 15
+gained free oxygen while its cells accumulated 3.45 × 10¹⁹ mol O₂
+equivalents of reducing power. In the target window, nitrate inventory
+changes alone averaged −0.01199, including −0.3765 on seed 05.
+
 ### Seed 15 and hydrogen consumption
 
 Only seed 15 retained more than 10⁻⁹ PAL at 1.7 Gya. A temporary
