@@ -15,6 +15,31 @@ measurements and early-Earth estimates have different domains. Where the
 model lacks a reservoir or reaction intermediate, the approximation is
 described below. No rate was fitted to an oxygenation date.
 
+## Rapid food depletion during settlement
+
+New founders can exhaust a lake's food before the end of the first
+half-million-year interval. Near starvation the implicit solver could
+alternate between a growing population and a dying one. Each retry
+refactored the matrices for all the oceans, the atmosphere and the
+other habitats.
+
+When one disconnected water body dominates a stalled solve,
+[the solver](../js/bulk.js) tries
+[short biological steps](../js/planet.js) in that habitat. It integrates
+the population and material exchanges together, using the trial
+atmosphere to estimate local gas exchange and rain. The global solve
+still books these transfers once. It must converge with the integrated
+biological flux and reproduce the predicted substrate concentrations
+within the local tolerance. Otherwise the solver discards the trial
+and retries with coupled steps. This changes the numerical integration
+order and can change later evolutionary trajectories.
+
+During swimming, a [worker](../js/chemistry-worker.js) solves a copy
+of the inputs. Elapsed time stays pending until the result is accepted.
+The game discards stale results after changes in the population or
+genome. The [opening and worker tests](../tests/opening.test.mjs)
+compare the inventories and populations with synchronous play.
+
 ## Background population clock
 
 The fastest copy in a cell assay takes 45 seconds. The model assigns two

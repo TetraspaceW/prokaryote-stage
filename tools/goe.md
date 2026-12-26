@@ -1,5 +1,22 @@
 # Planetary transport and biological calibration
 
+## Higher hydrothermal iron supply experiment
+
+[Thompson et al. (2019), p. 4](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/thompsonetal2019.pdf#page=4)
+estimate an on-axis hydrothermal Fe²⁺ flux of 8 ± 3 Tmol/yr at 2.5 Ga.
+This estimate excludes off-axis delivery. We tried the central value
+as the early supply in the existing submarine volcanism history.
+The experiment also allowed viable marine migrants to compete in
+occupied habitats once per generation. It used 2,000× biology and
+an intermediate version of the local chemistry solver.
+
+Across development seeds 01–21 the median date was 2.5645 Gya. Twelve
+events were early, four in the window and five late. The median final
+abundance reached 0.00820 PAL but only six worlds stayed above 10⁻⁶ PAL
+throughout 2.22–1.7 Gya. The middle event by date (seed 20) was just
+6.36 × 10⁻¹⁸ PAL. We rejected this combination. Several inputs differed
+from the baseline, so this experiment cannot isolate the effect of iron.
+
 ## Default geology after the data migration
 
 The [new default at 3dce17a](https://github.com/TetraspaceW/prokaryote-stage/commit/3dce17a)
