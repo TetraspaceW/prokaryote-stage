@@ -91,7 +91,7 @@ function timing(rows, key) {
 export function summarise(rows) {
   if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
   const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
-    'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
+    'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALFromEndpoint', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
     'lateMinusEarlyPAL', 'lateOverEarly'];
   // Dates alone can describe vanishingly small changes. Show the existing
   // 10^-6 PAL abundance reference separately, never as a timing criterion.
@@ -102,6 +102,7 @@ export function summarise(rows) {
     aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r.medianPAL3500to2700).length,
     gainsAbove1e_6PAL: rows.filter(r => r.risePAL > 1e-6).length,
     sustainedAbove1e_6PAL2220to1700: rows.filter(r => r.minPAL2220to1700 > 1e-6).length,
+    sustainedAbove1e_6PALFromEndpoint: rows.filter(r => r.minPALFromEndpoint > 1e-6).length,
     finalOverEndpoint: distribution(rows.filter(r => r.endpointPAL > 0).map(r => r.finalPAL / r.endpointPAL)),
     ...Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))])),
     toEnd: {

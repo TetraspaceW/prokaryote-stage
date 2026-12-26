@@ -57,6 +57,23 @@ test('ensemble uses a 0.5 Myr trace for both chemistry steps and preserves pre-r
   }
 });
 
+test('persistence from the event includes the endpoint and is distinct from the fixed interval', () => {
+  const data = fixture(), run = data.runs[0];
+  const measureRun = () => measure(data, run.seed, data);
+  assert.equal(measureRun().minPALFromEndpoint, null);
+  run.oxygen.fill(0.015, 4820); // last possible endpoint
+  run.oxygen.fill(0.03, 4821);
+  const row = measureRun(), stats = summarise([row]);
+  assert.equal(row.midpointMa, 1835);
+  assert.equal(row.minPALFromEndpoint, row.endpointPAL);
+  assert.equal(row.minPALAfterRetention, null);
+  assert.equal(stats.sustainedAbove1e_6PALFromEndpoint, 1);
+  assert.equal(stats.sustainedAbove1e_6PAL2220to1700, 0);
+  run.oxygen.fill(0.015, 4500);
+  run.oxygen[5000] = 0;
+  assert.equal(measureRun().minPALFromEndpoint, 0);
+});
+
 test('a world can lose most of its oxygen and still stay above its early baseline', () => {
   const data = fixture(), run = data.runs[0];
   const start = 2 * (4200 - 2220);
