@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CellBudget, ReactionSum, exchange, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
 import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
-import { AIR, OCEAN_MOLES } from '../js/planet.js';
+import { AIR, TURNOVER, OCEAN_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
 import { World } from '../js/world.js';
 
@@ -128,8 +128,9 @@ test('accepted substeps move the same material into water and biomass', () => {
   const s = { pop: 2, mass: body.map(v => v * 2), dying: 0.1, ex: { live: true, q, c: c.slice() } };
   p.living = () => [s];
   let dissolved = 0;
-  const accept = (h, more) => {
-    life.flow((_, i, v) => { if (i === IX.fe2) dissolved += h * v * HOLDS[i] * p.squaresPerPopulation; });
+  const accept = (seconds, more) => {
+    const h = seconds / TURNOVER;
+    life.flow((_, i, v) => { if (i === IX.fe2) dissolved += h * v * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, h);
     life.record(null, h, more);
   };
   life.flow(() => {}); // unaccepted Newton trial
@@ -139,7 +140,7 @@ test('accepted substeps move the same material into water and biomass', () => {
   assert.equal(s.pop, 2);
   life.commit();
   close(s.mass[IX.fe2] + dissolved, 6);
-  close(s.pop, 2 + 2 * 0.2 * (0.1 + 0.4 * 0.25) - 2 * 0.1 * 0.5);
+  close(s.pop, 2 * Math.exp(0.1 * 0.1 - 0.05 * 0.4));
   close(s.mass[IX.fe2], 3 * s.pop);
 });
 
@@ -281,14 +282,14 @@ test('a light-powered water splitter survives measurement but starves in bulk', 
   assert.ok(q[IX.h2] > 0 && q.upkeep > 0);
   const { p, life, s } = population(q, c);
   // Repeated population steps must not restore the assay's initial reserve.
-  const steps = 420; // 210 Myr at fixed water composition
+  const steps = 2; // extinction within the first step, no activity in the next
   for (let n = 0; n < steps; n++) {
     p.deaths(0.5);
     life.record(null, 0.5);
     life.commit();
   }
-  assert.ok(s.pop < 1);
-  close(s.pop, (1 - 0.5 * q.upkeep / q.copyATP) ** steps);
+  assert.equal(s.pop, 0);
+  assert.equal(life.water, 0);
 });
 
 test('starvation follows limited ATP production on accepted substeps, independently of other activity', () => {
@@ -303,13 +304,13 @@ test('starvation follows limited ATP production on accepted substeps, independen
   life.flow(() => {}); // rejected trial
   for (const [acetate, more] of [[0.5, false], [0.25, true]]) {
     life.pool.c[IX.ace] = acetate;
-    life.flow((_, i, v) => { if (i === IX.fe2) released += v * 0.25 * HOLDS[i] * p.squaresPerPopulation; });
+    life.flow((_, i, v) => { if (i === IX.fe2) released += v * 0.25 * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, 0.25);
     life.record(null, 0.25, more);
   }
   close(s.pop, 1);
   life.commit();
   // The first substep just covers upkeep. The second lacks 1 ATP/s.
-  close(s.pop, 1 - 0.25 / 10);
+  close(s.pop, 0);
   close(s.mass[IX.fe2], 3 * s.pop);
   close(s.mass[IX.fe2] + released, 3);
 });
@@ -317,16 +318,16 @@ test('starvation follows limited ATP production on accepted substeps, independen
 test('enzyme and copying costs are charged once before calculating the ATP deficit', () => {
   const body = new Float64Array(NF);
   body[IX.fe2] = 1;
-  for (const [income, expected] of [[6, 1.1], [5, 1.05], [4, 1], [3, 0.95]]) {
+  for (const [income, expected] of [[6, 0.2], [5, 0.1], [4, 0], [3, -0.1]]) {
     const sum = new ReactionSum();
     sum.run(RX['ace>ch4+co2'], 1, income);
     sum.run(RX['h2o>h2+o2'], 1, -2);
     // 2 ATP/s to run the enzyme, 2 for maintenance and 2 for growth.
     const q = sum.exchange(1, 0.2, body, 2, 0, 10);
     const { life, s } = population(q);
-    life.record(null, 0.5);
+    life.record(null, 0.5 / TURNOVER);
     life.commit();
-    close(s.pop, expected);
+    close(s.pop, Math.exp(0.5 * expected));
     close(s.mass[IX.fe2], s.pop);
   }
 });
@@ -460,9 +461,10 @@ test('maintenance deficits cannot be booked as birth and death pairs or buried c
   life.record(null, 0.5);
   life.commit(l);
   assert.equal(l.did.get(s).up, 0);
-  close(l.did.get(s).dead, 0.05);
-  close(burial.reduce((a, b) => a + b, 0), 0.05);
-  close(s.mass[IX.aa], 0.95);
+  close(l.did.get(s).dead, 1);
+  close(l.did.get(s).t, 10 / 60);
+  close(burial.reduce((a, b) => a + b, 0), 1);
+  close(s.mass[IX.aa], 0);
 });
 
 test('ATP left in a startup store cannot sustain an unpowered reaction', () => {

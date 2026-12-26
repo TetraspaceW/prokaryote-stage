@@ -46,7 +46,7 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { CellBudget, biomass, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { CellBudget, feedingSquares, biomass, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
@@ -565,6 +565,16 @@ export class Planet {
     if (this.t >= this.next) { // as the window would find it, were it to go there now
       this.next = this.t + SETTLE; const k = BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
       if (k) w.life.set(k, w.catchUp(w.settlers(k, this.near[k])));
+      for (const [id, biome] of w.life) {
+        if (biome.list.some(s => s.pop >= 0.5)) continue;
+        // A lineage may still have individual survivors in the local patch.
+        const visible = this.inView(id);
+        if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;
+        if (biome.did.size) w.learn(biome);
+        for (const s of biome.list) this.lose(s);
+        biome.list.length = 0;
+        w.immigrate(id, biome, visible);
+      }
     }
     const l = this.everyone();
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
@@ -645,23 +655,39 @@ export class Planet {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex);
-      life.maxDeath = 1 / h;
+      // Allocate unoccupied feeding patches in proportion to current occupancy.
+      // Each cell draws on the same number of grid squares as in pond().
+      const occupied = here.reduce((n, s) => n + s.pop * feedingSquares(s.ex.ph), 0);
+      const space = occupied ? Math.max(1, w.F[0].length / occupied) : 1;
+      const duration = h * TURNOVER;
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
-      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), made = new Float64Array(l.strains.length), held = new Map();
+      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), growth = new Float64Array(l.strains.length), held = new Map(), exposed = [];
       for (const [s, born, , , starve] of life.going()) {
         const e = s.ex, fits = [];
-        l.strains.forEach((v, j) => { let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
+        l.strains.forEach((v, j) => { if (!v.pop) return; let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
-        const kill = fits.reduce((a, [j, m]) => a + m.beta * l.strains[j].pop, 0);
-        if (m && born > starve && s.pop >= n) { // held by its virus, which kills as many as are born, and more till it is down to the balance
-          s.dying = born - starve + (1 - (n / s.pop) ** (1 - Math.exp(-(born + fade[j]) * h))) / h;
+        s.capacity = s.pop * space;
+        s.dying = 0;
+        if (m && born > starve && n <= s.capacity && (s.pop >= n || (born - starve) * duration >= Math.log(n / s.pop))) {
+          // A growing host can reach phage equilibrium within this step.
+          // Thereafter new hosts replace lysed ones at the same rate.
+          s.capacity = n;
           held.set(j, Math.max(held.get(j) || 0, (born - starve) / m.beta));
-        } else s.dying = kill;
-        // and those that burst, shared among the viruses as often as each gets in: all each makes but the one that got in
-        const burst = kill ? Math.min(s.dying, Math.max(0, life.maxDeath - starve)) * s.pop * h / kill : 0;
-        for (const [j, m] of fits) made[j] += burst * m.beta * l.strains[j].pop * (m.b - 1);
+        } else {
+          // Below the invasion threshold a free virus lineage dies out.
+          for (const [i, f] of fits) growth[i] += f.beta * s.pop * (f.b - 1);
+          if (fits.length) exposed.push([s, fits]);
+        }
       }
-      l.strains.forEach((v, j) => { v.pop = held.has(j) ? v.pop * (held.get(j) / v.pop) ** (1 - Math.exp(-fade[j] * h)) : v.pop * Math.exp(-fade[j] * h) + made[j]; });
+      // A fading strain cannot infect at its initial density for half a
+      // million years. Average its exponential approach to equilibrium.
+      const mean = l.strains.map((v, j) => {
+        const target = held.get(j) ?? 0, excess = v.pop - target;
+        const x = (held.has(j) ? fade[j] : Math.max(0, fade[j] - growth[j])) * duration;
+        v.pop = target + excess * Math.exp(-x);
+        return target + excess * (x ? -Math.expm1(-x) / x : 1);
+      });
+      for (const [s, fits] of exposed) for (const [j, m] of fits) s.dying += mean[j] * m.beta;
     }
   }
   // Water is a shared solvent, outside the per-cell solute arrays. Use
@@ -686,7 +712,7 @@ export class Planet {
     for (const [k, l] of this.world.life) {
       // Visible biomes already record the individual cells in World.step.
       this.lives[k].commit(this.inView(k) ? null : l);
-      if (kin?.mass && kin.home.k === k && kin.pop < KIN_FEW) this.recruit(kin, KIN_FEW - kin.pop);
+      if (kin?.mass && kin.home.k === k && this.inView(k) && kin.pop < KIN_FEW) this.recruit(kin, KIN_FEW - kin.pop);
     }
   }
   // Between generations the species of biomes out of sight evolve, as those in sight do (World.evolve), having grown and shrunk as
@@ -707,10 +733,12 @@ export class Planet {
       // the ones that produced these observations.
       const visible = this.inView(k);
       if (!visible && l.did.size) w.learn(l);
+      if (visible) continue; // World.evolve already handled local survivors
+      l.list = l.list.filter(s => s.pop >= 0.5 || this.lose(s));
+      w.catchUp(l);
+      if (!l.list.length) w.immigrate(k, l, false);
+      drift(w.rng, l, k);
       const here = this.living(k), all = here.reduce((a, s) => a + s.pop, 0);
-      if (l.list.some(s => s.pop >= 0.5)) l.list = l.list.filter(s => s.pop >= 0.5 || this.lose(s));
-      if (visible) continue; // World.evolve already learned and mutated here
-      w.catchUp(l); drift(w.rng, l, k);
       if (split) for (const s of here) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's
         const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s));
         this.part(s, d, 0.5); l.list.push(d);
@@ -772,7 +800,6 @@ class Life {
   #active = [];
   #kept = new Float64Array(NF);
   #buried;
-  maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   #prepare(assay) {
     if (assay.scratch?.q !== assay.q) {
@@ -795,20 +822,30 @@ class Life {
       yield [s, ex.rate, ex.net, ex.water, ex.starve];
     }
   }
-  mortality(s, rate, starve) {
-    // Before the first population step assume turnover balances births.
-    return Math.min(this.maxDeath, (s.dying ?? rate) + starve);
+  // Integrate constant per-cell rates over the biological time represented
+  // by this chemistry substep. At capacity, further births displace cells.
+  // Keep the endpoint separate from gross counts (billions of turnovers).
+  census(s, rate, starve, h) {
+    const a = this.#accepted.get(s), start = a?.pop ?? s.pop;
+    const duration = h * TURNOVER, net = rate - starve - (s.dying ?? 0);
+    const limit = s.capacity ?? Math.max(s.pop, this.P.world.F[0].length);
+    const initial = Math.min(start, limit);
+    let pop = initial, seconds = initial * duration;
+    if (initial && net) {
+      const fill = net > 0 ? (Math.log(limit) - Math.log(initial)) / net : Infinity;
+      const t = Math.min(duration, fill);
+      pop = t === fill ? limit : initial * Math.exp(net * t);
+      seconds = (t === fill ? limit - initial : initial * Math.expm1(net * t)) / net + (duration - t) * pop;
+    }
+    const born = rate * seconds, dead = Math.max(0, born + (start - pop));
+    const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
+    const left = Math.min(pop, Math.max(0, old - dead));
+    return { pop, seconds, born, dead, retired: old - left, left };
   }
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
   unchanged(i) { return !(this.#limited & (1 << i)); }
-  // Retire the old cohort first. Only accepted substeps consume it.
-  // All subsequent deaths return the composition of the incoming cohort.
-  displaced(s, d, rate, h) {
-    const left = (s.replacing?.left ?? 1) - (this.#accepted.get(s)?.retired || 0);
-    return Math.min(Math.max(0, left) / h, d + rate * (TURNOVER - 1));
-  }
   flow(add, trial, compound, h = 1) {
     const w = this.pool, n = this.P.squaresPerFlux;
     const available = trial ? this.#available : this.#concentrations();
@@ -841,20 +878,15 @@ class Life {
       }
       const mask = ex.evaluate(s.ex.c, available, trialBit);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
-      const d = this.mortality(s, ex.rate, ex.starve);
-      // Paired births and deaths cancel except for burial and the
-      // difference between old and incoming material. Keep these terms
-      // separate so turnover does not swamp the standing stock change.
-      const birthRate = ex.rate;
-      const retire = this.displaced(s, d, birthRate, h), old = s.replacing?.old;
+      const { seconds, dead, retired, pop } = this.census(s, ex.rate, ex.starve, h);
+      const change = pop - (this.#accepted.get(s)?.pop ?? s.pop);
+      const old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
-        const built = birthRate * ex.q.body[i];
-        const chemistry = ex.chemistry[i];
-        const buried = built * (1 - retains[i]) * (1 - 1 / TURNOVER);
-        const incoming = s.pop * ex.q.body[i], previous = old ? s.pop * old[i] : s.mass[i];
-        const stock = (d * incoming + retire * (previous - incoming)) * retains[i] - s.pop * built;
-        const v = s.pop * (chemistry - buried) + stock / TURNOVER;
-        const amount = v ? v / (n * HOLDS[i]) : 0;
+        const body = ex.q.body[i], previous = old ? old[i] : s.mass[i] / s.pop;
+        // Net stock plus burial avoids subtracting enormous paired fluxes.
+        const stock = retired * (previous - body) * retains[i] - body * (change + dead * (1 - retains[i]));
+        const v = seconds * ex.chemistry[i] + stock;
+        const amount = v ? v / (h * TURNOVER * n * HOLDS[i]) : 0;
         if (!trial) ex.base[i] = amount;
         total[i] += amount;
       }
@@ -870,22 +902,29 @@ class Life {
     const per = 1 / (DEPTH * this.P.world.F[0].length);
     this.dead.fill(0);
     for (const [s, rate, , water, starve] of this.going()) {
-      const d = this.mortality(s, rate, starve);
-      for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i];
-      if (!h) continue;
+      if (!h) {
+        for (const i of MADE) this.dead[i] += ((s.dying ?? rate) + starve) * s.mass[i] * per / HOLDS[i];
+        continue;
+      }
+      const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
-      if (!a) this.#accepted.set(s, a = { born: 0, lost: 0, minutes: 0, retired: 0 });
-      a.minutes += s.pop * h / 60;
-      a.retired += h * this.displaced(s, d, rate, h);
-      a.born += s.pop * h * rate;
-      a.lost += d * h;
-      this.water += s.pop * h * water / this.P.squaresPerFlux;
+      if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
+      a.pop = step.pop; a.left = step.left;
+      a.minutes += step.seconds / 60;
+      a.retired += step.retired;
+      a.born += step.born;
+      a.dead += step.dead;
+      this.water += step.seconds * water / this.P.squaresPerPopulation;
+      for (const i of MADE) {
+        const old = s.replacing ? s.replacing.old[i] : s.mass[i] / s.pop;
+        const released = step.retired * old + (step.dead - step.retired) * s.ex.q.body[i];
+        this.dead[i] += released * per / (h * TURNOVER * HOLDS[i]);
+      }
     }
   }
   commit(observed) {
-    for (const [s, { born, lost, minutes, retired }] of this.#accepted) {
+    for (const [s, { born, dead: deaths, minutes, retired, pop, left }] of this.#accepted) {
       const body = s.ex.q.body;
-      const deaths = lost * s.pop;
       if (observed) {
         // Population is per representative window.
         // Do not train the proposed genome on its parent’s metabolism.
@@ -895,21 +934,19 @@ class Life {
         did.up += born;
         did.dead += deaths;
       }
-      if (!born && !lost) continue;
-      const r = s.replacing, count = s.pop, departed = retired * count;
-      const recycled = Math.max(0, born * (TURNOVER - 1) + deaths - departed);
-      if (recycled) this.P.buryBody(this.k, body, recycled);
-      if (r) this.P.buryBody(this.k, r.old, departed);
-      else this.P.buryBody(this.k, s.mass, retired);
-      const remaining = Math.max(0, (r?.left ?? 1) - retired);
-      s.pop += born - deaths;
-      const incoming = Math.max(0, s.pop - remaining * count);
+      if (!born && !deaths) continue;
+      const r = s.replacing;
+      if (deaths > retired) this.P.buryBody(this.k, body, deaths - retired);
+      if (r) this.P.buryBody(this.k, r.old, retired);
+      else this.P.buryBody(this.k, s.mass, retired / s.pop);
+      const incoming = Math.max(0, pop - left);
       for (let i = 0; i < NF; i++) {
-        const survivor = r ? remaining * count * r.old[i] : remaining * s.mass[i];
+        const survivor = r ? left * r.old[i] : (left / s.pop) * s.mass[i];
         s.mass[i] = survivor + incoming * body[i];
       }
+      s.pop = pop;
       if (r) {
-        r.left = s.pop > 0 ? remaining * count / s.pop : 0;
+        r.left = pop > 0 ? left / pop : 0;
         if (!r.left) {
           s.replacing = s.parentRecord = null;
           s.ex = null;

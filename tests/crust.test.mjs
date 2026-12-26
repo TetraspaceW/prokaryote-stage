@@ -5,7 +5,7 @@ import { System } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { MIX, NA } from '../js/climate.js';
-import { AIR, AIR_BUF, LIFE, MODERN_CRUST } from '../js/planet.js';
+import { AIR, AIR_BUF, LIFE, TURNOVER, MODERN_CRUST } from '../js/planet.js';
 
 function planet(era = 'hadean') {
   const p = new World('hadean-01', 'shallows').planet;
@@ -80,8 +80,9 @@ test('mortality and extinction bury only the unrecycled fraction of each body', 
   const s = { home: { k: 'open' }, pop: 1, mass, dying: 0.5, ex: { live: true, q } };
   p.living = () => [s];
   const expected = (2 * 3 + 3 * 2) * LIFE.buried * p.cover.open * mol(IX.aa, 1) / (HOLDS[IX.aa] * p.squaresPerPopulation);
-  life.record(null, 0.25);
-  life.record(null, 0.25, true);
+  const half = -Math.log(0.75) / TURNOVER; // two intervals at hazard 0.5 kill one quarter
+  life.record(null, half);
+  life.record(null, half, true);
   assert.equal(p.crustMol.organic, 0);
   life.commit();
   close(p.crustMol.organic, expected / 4);

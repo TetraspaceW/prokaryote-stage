@@ -446,12 +446,13 @@ export function live(c, env, dt, o = {}) {
 }
 
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
+export const feedingSquares = ph => ph ? Math.max(1, ph.L / 2.5) : 1;
 function pond(ph, at, v, dt) {
   const food = at.food ?? 1;
   const habitat = adaptation(ph, at);
   const enzymes = ph.enz.map(e => ({ buy: buys(e), like: fit(e.p, at.T, at.pH) }));
   if (!food) return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: () => 0, avail: () => 0, give() {}, settle() {} };
-  const Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
+  const Q = HOLDS.map(h => h * food * feedingSquares(ph)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const s = Float64Array.from(at.c); // what is left around it
   return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }

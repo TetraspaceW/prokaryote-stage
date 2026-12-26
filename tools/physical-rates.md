@@ -13,6 +13,38 @@ measurements and early-Earth estimates have different domains. Where the
 model lacks a reservoir or reaction intermediate, the approximation is
 described below. No rate was fitted to an oxygenation date.
 
+## Background population clock
+
+The fastest copy in a cell assay takes 45 seconds. The model assigns two
+such copies per physical day. One million years therefore spans
+32,872,500,000 assay seconds. This conversion is independent of the
+biological multiplier, which scales the total amount of living material
+and its fluxes. Individual cells in the playable window still run at
+game speed.
+
+For each accepted chemistry substep, the population solver integrates
+constant per-cell birth and death rates over that biological duration.
+The integral of living cells over time sets metabolic exchange, solvent
+use and the cell-minutes recorded for selection. Deaths release each
+body once, with the existing burial fraction. A population that dies out
+partway through a step cannot continue consuming resources.
+
+Two approximations limit growth over these long intervals.
+
+- The solver divides a window's feeding squares among species in proportion
+  to their occupied area at the start of the population step. It uses the
+  same feeding footprint as the single-cell assay. This is a spatial model
+  assumption with no independent calibration. Once the available space fills,
+  subsequent births displace residents.
+- Where a matching phage can persist, its host equilibrium can impose a
+  lower limit on abundance. Free virus decay and infection exposure use
+  the same biological time conversion.
+
+At settlement checks (every 12 Myr) and between generations, an empty
+biome can receive an immigrant through the game's existing species generator.
+Founders take their body materials from the biome. A snapshot taken just
+after settlement may count a lineage that dies in the next chemistry step.
+
 ## Air
 
 Values are e-folding times unless specified. Several removal routes can act

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TURNOVER } from '../js/planet.js';
 import { World } from '../js/world.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, NF } from '../js/chem.js';
@@ -27,19 +28,25 @@ test('offscreen selection receives committed copies, deaths and cell-minutes onc
   p.lifeScale = 350000;
   life.record(); // initial clumps
   life.flow(() => {}); // solver trial
-  life.record(null, 0.25);
+  life.record(null, 0.25 / TURNOVER);
   life.pool.c[IX.fe2] = 0.5;
-  life.record(null, 0.25, true);
+  life.record(null, 0.25 / TURNOVER, true);
   assert.equal(l.did.size, 0);
   p.births();
   p.births(); // no new accepted chemistry
-  assert.deepEqual(l.did.get(s), { t: 1, up: 4.5, dead: 3 });
-  assert.equal(s.pop, 121.5);
-  assert.equal([...l.did.values()].reduce((sum, d) => sum + d.up, 0), 9);
+  const growth = 120 * Math.expm1(0.05 * 0.25);
+  const steady = (120 + growth) * 0.25;
+  const did = l.did.get(s);
+  assert.ok(Math.abs(did.t - (growth / 0.05 + steady) / 60) < 1e-12);
+  assert.ok(Math.abs(did.up - (2 * growth + 0.05 * steady)) < 1e-12);
+  assert.ok(Math.abs(did.dead - (growth + 0.05 * steady)) < 1e-12);
+  assert.ok(Math.abs(s.pop - 120 - growth) < 1e-12);
+  assert.equal([...l.did.values()].reduce((sum, d) => sum + d.up, 0), 2 * did.up);
 });
 
 test('headless biomes learn from extinct and surviving species before mutation', () => {
   const { w, p, l, life, s } = setup();
+  l.list[1].capacity = 120;
   // One species loses its whole population in the accepted step.
   s.ex.q = new ReactionSum().exchange(1, 0, new Float64Array(NF), 0, 0.5);
   s.dying = 0;
@@ -52,9 +59,10 @@ test('headless biomes learn from extinct and surviving species before mutation',
   w.catchUp = biome => {
     assert.equal(biome.list.includes(s), false);
     assert.equal(biome.did.size, 0);
-    // Intercept weights for two observations of one cell-minute each.
-    assert.equal(biome.sel.grow.D[0], 10);
-    assert.equal(biome.sel.die.D[0], 20);
+    // One cell-minute before extinction, plus the entire surviving cohort.
+    const minutes = 120 * 0.5 * TURNOVER / 60;
+    assert.equal(biome.sel.grow.D[0], 5 + 25 / (1 + 4 / minutes));
+    assert.equal(biome.sel.die.D[0], (1 + minutes) * 10);
     checked = true;
     return catchUp(biome);
   };
@@ -68,9 +76,9 @@ test('visible biomes retain only their local cell observations', () => {
   w.share = { open: 0.2 };
   const local = { t: 2, up: 1, dead: 1 };
   l.did.set(s, { ...local });
-  life.record(null, 0.5);
+  life.record(null, 0.5 / TURNOVER);
   p.births();
-  assert.equal(s.pop, 123);
+  assert.equal(s.pop, 120 * Math.exp(0.025));
   assert.equal(l.did.size, 1);
   assert.deepEqual(l.did.get(s), local);
   w.learn(l);
@@ -87,4 +95,68 @@ test('repeated mutation contests use the same learned growth and mortality weigh
   const score = w.worth(l, at, s)(s.g);
   assert.ok(Number.isFinite(score));
   assert.equal(w.worth(l, at, s)(s.g), score);
+});
+
+test('an extinct biome admits a funded immigrant instead of evolving dead genomes', () => {
+  const { w, l, p } = setup();
+  const former = [...l.list];
+  for (const s of former) p.lose(s);
+  w.ring = 1;
+  p.evolve();
+  assert.equal(l.list.length, 1);
+  const [s] = l.list;
+  assert.ok(!former.includes(s));
+  assert.ok(s.pop > 0 && s.mass.some(x => x > 0));
+  assert.equal(s.home.k, 'open');
+});
+
+test('a vacated local patch receives new cells during swimming', () => {
+  const w = new World('arrivals', 'shallows'), p = w.planet;
+  p.begin('hadean');
+  w.rewater();
+  w.populate(0);
+  const k = Object.keys(w.share).sort((a, b) => w.share[b] - w.share[a])[0];
+  const l = w.life.get(k), former = [...l.list];
+  w.cells = [];
+  for (const s of former) p.lose(s);
+  p.t = p.next;
+  p.work(Infinity);
+  assert.ok(w.cells.some(c => c.sp.home.k === k && c.sp.pop > 0 && !former.includes(c.sp)));
+  assert.ok(w.species.every(s => !former.includes(s)));
+});
+
+test('biological reproduction fills finite habitat and continues replacing cells', () => {
+  const { life, s, l } = setup();
+  s.capacity = 240;
+  s.dying = 0;
+  life.record(null, 0.5);
+  life.commit(l);
+  const d = l.did.get(s);
+  assert.equal(s.pop, 240);
+  assert.equal(s.mass[IX.fe2], 240);
+  assert.ok(d.up > 1e10);
+  assert.equal(d.up - d.dead, 120);
+  assert.ok(Math.abs(d.up / d.t - 6) < 1e-12);
+});
+
+test('free phages without hosts decay on biological time', () => {
+  const w = new World('decay', 'shallows'), p = w.planet;
+  const l = w.settlers('open', p.near.open);
+  w.life.set('open', l);
+  l.list.length = 0;
+  assert.ok(l.strains.some(v => v.pop > 0));
+  p.deaths(0.5);
+  assert.ok(l.strains.every(v => v.pop === 0));
+});
+
+test('an extinct cohort cannot resume feeding in a later chemistry substep', () => {
+  const { l, life, s } = setup();
+  s.ex.q = new ReactionSum().exchange(1, 0, s.ex.q.body, 0, 1);
+  s.dying = 0;
+  life.record(null, 0.25);
+  s.ex.q = new ReactionSum().exchange(1, 0.1, s.ex.q.body, 0);
+  life.record(null, 0.25, true);
+  life.commit(l);
+  assert.equal(s.pop, 0);
+  assert.deepEqual(l.did.get(s), { t: 2, up: 0, dead: 120 });
 });

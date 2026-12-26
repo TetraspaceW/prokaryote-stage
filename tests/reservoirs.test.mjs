@@ -197,7 +197,7 @@ test('short-lived copies return material and bury carbon once per accepted inter
   sum.run(RX['co2+h2o>glc+o2'], 1);
   const q = sum.exchange(1, 1, body, 0);
   pool.c.fill(1);
-  const s = { pop: 2, mass: body.map(v => v * 2), dying: 0, ex: { q, c: pool.c.slice() } };
+  const s = { pop: 2, capacity: 2, mass: body.map(v => v * 2), dying: 0, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
   const f = new Float64Array(pool.c.length);
   life.flow(() => {}); // unaccepted trial
@@ -207,16 +207,16 @@ test('short-lived copies return material and bury carbon once per accepted inter
   }
   assert.equal(p.crustMol.organic, 0);
   life.commit();
-  close(s.pop, 3);
-  close(s.mass[IX.glc], 3);
-  close(s.mass[IX.fe2], 3);
+  close(s.pop, 2);
+  close(s.mass[IX.glc], 2);
+  close(s.mass[IX.fe2], 2);
   close(f[IX.o2], 6);
   close(f[IX.co2], -6);
   close(life.water * p.squaresPerFlux, -6);
-  close(f[IX.fe2], -1 / TURNOVER);
+  close(f[IX.fe2], 0);
   const buried = p.crustMol.organic * p.squaresPerFlux * AIR * HOLDS[IX.o2] / (p.cover.open * NA * MIX(IX.o2));
-  close(buried, 6 * LIFE.buried * (1 - 1 / TURNOVER));
-  close(6 * (f[IX.glc] + 1 / TURNOVER) + buried, -f[IX.co2]);
+  close(buried, 6 * LIFE.buried);
+  close(6 * f[IX.glc] + buried, -f[IX.co2]);
 });
 
 test('legacy body inventories return to water before refounding, current saves keep them', () => {
@@ -240,8 +240,8 @@ test('gross production replaces standing biomass once across accepted substeps',
   mass[IX.fe2] = 2;
   mass[IX.glc] = 4;
   pool.c.fill(1);
-  const q = new ReactionSum().exchange(1, 3 / (TURNOVER - 1), body, 0);
-  const s = { pop: 2, mass, dying: 0, ex: { q, c: pool.c.slice() } };
+  const q = new ReactionSum().exchange(1, 3 / TURNOVER, body, 0);
+  const s = { pop: 2, mass, dying: 3 / TURNOVER, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
   const flux = body.map(() => 0);
   const h = 0.25;
@@ -252,7 +252,7 @@ test('gross production replaces standing biomass once across accepted substeps',
   }
   assert.equal(s.mass[IX.glc], 4);
   life.commit();
-  close(s.pop, 2 + 3 / (TURNOVER - 1));
+  close(s.pop, 2);
   close(s.mass[IX.fe2], s.pop * 3);
   close(s.mass[IX.fe2] + flux[IX.fe2], 2);
   assert.equal(s.mass[IX.glc], 0);
@@ -275,7 +275,7 @@ test('a mutation uses parental metabolism until production replaces the last old
   assert.notEqual(s.g, g);
   p.living = () => [s];
   life.pool.c.fill(1);
-  s.dying = 0;
+  s.capacity = pop;
   const body = s.ex.q.body;
   const advance = rate => {
     s.ex.q = new ReactionSum().exchange(1, rate, body, 0);
@@ -286,7 +286,7 @@ test('a mutation uses parental metabolism until production replaces the last old
   advance(0);
   assert.deepEqual(s.mass, mass);
   assert.equal(s.ex.active, g);
-  advance(0.25 / (TURNOVER - 1));
+  advance(0.25 / TURNOVER);
   close(s.replacing.left * s.pop, 0.75 * pop);
   assert.equal(s.ex.active, g);
   close(s.mass[IX.aa], mass[IX.aa] * 0.75 + (s.pop - 0.75 * pop) * body[IX.aa]);
@@ -328,7 +328,7 @@ test('accepted production, turnover, death and burial conserve each element toge
   const initial = body.map(n => 2 * n);
   initial[IX.aa] += 1;
   initial[IX.fe3] = 1;
-  const s = { pop: 2, mass: initial.slice(), dying: 0.2, ex: { q, c: life.pool.c.slice() } };
+  const s = { pop: 2, mass: initial.slice(), dying: 0.2 / TURNOVER, ex: { q, c: life.pool.c.slice() } };
   p.living = () => [s];
   const change = new Float64Array(CHEM.length);
   const bury = p.buryBody.bind(p);

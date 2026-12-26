@@ -338,6 +338,17 @@ export class World {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null)); s.pop = r.int(11, 16); return s;
   }
+  // A newcomer pays for its body from the biome before any cells appear.
+  immigrate(k, l, visible) {
+    const s = this.newKind(this.rng, k, l, visible ? this.sites[k] : this.planet.near[k]);
+    l.list.push(s);
+    this.planet.freshen(s);
+    if (visible) {
+      this.gather();
+      for (let i = Math.round(s.pop * this.presence(s)); i > 0; i--) this.addCell(s);
+    }
+    return s;
+  }
   // Finish constructing a selected genome before selecting its successor.
   mutate(s, at, ring, worth, tries) {
     if (s.replacing) return null;
@@ -418,7 +429,7 @@ export class World {
 
   // Between generations everyone else evolves too, each biome by itself.
   evolve(ring) {
-    const r = this.rng, news = [], first = [], came = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
+    const r = this.rng, news = [], first = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
     const kin = this.species.find(s => s.kin), p = this.player, at = p && !p.dead && this.land.regionAt(p.x, p.y).b.id;
     if (kin && at && at !== kin.home.k && at in this.share && this.life.has(at)) { const was = BIOME[kin.home.k].name.toLowerCase(), d = this.rehome(kin, at); first.push(item(d, `split off from ${kin.name}, staying in the ${was}`)); }
     countViruses(this);
@@ -426,11 +437,11 @@ export class World {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
       const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); for (const s of gone) this.planet.lose(s); first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = this.mutate(s, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
-      if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); came.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
+      if (!l.list.length) { const s = this.immigrate(k, l, true); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
     const all = this.cells.length; // the player's kind splits as any does, and the half without the player goes its own way
     for (const s of this.species) if (n[s.id] >= Math.max(2, SPLIT_MIN * all) && r() < n[s.id] / all / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + BIOME[d.home.k].name.toLowerCase() : ''))); }
-    this.gather(); for (const s of came) for (let i = Math.max(1, Math.round(s.pop * this.presence(s))); i > 0; i--) this.addCell(s); // even into full water, or they could never arrive
+    this.gather();
     LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
     for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], c.sp.ph.cost[b.k] * 0.9); c.grow = 0; }

@@ -29,7 +29,7 @@ const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
   const w = new World(seed, HOME), P = w.planet; P.bulk.ptc = ptc; P.begin(ERA); w.rewater(); const t0 = performance.now(), rows = [];
-  const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(f).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
+  const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(s => s.pop > 0 && f(s)).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
   const snap = gen => ({
     t: P.t, gen, waterMol: P.waterMol, crustMol: { ...P.crustMol }, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air.c[i])])), fe2: P.sea.c[IX.fe2], red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0), crust: r3(P.k.crust), sea: r3(P.k.sea),
     climate: { ago: Math.round(P.climate.ago(P.t)), T: +(P.climate.Tm - 273.15).toFixed(2), co2: +P.climate.p.toPrecision(4), ch4: +P.climate.m.toPrecision(3), ice: +P.climate.ice.toFixed(3), edge: Math.round(P.climate.edge), dT: Object.fromEntries(Object.entries(P.climate.at).map(([k, v]) => [k, +v.dT.toFixed(2)])) },
@@ -38,7 +38,7 @@ for (const seed of SEEDS) {
     aer: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => (s.replacing?.from || s.g).items.some(it => it.p.rx && /\+o2>/.test(it.p.rx)))])),
     cells: Object.fromEntries(BIOMES.map(b => [b.id, Math.round(kinds(b.id, () => true, true))])),
   });
-  for (const b of BIOMES) { P.t = P.next; P.work(1e9); } P.t = 0; rows.push(snap(1)); // every biome settled from the start
+  for (const b of BIOMES) { P.t = P.next; P.work(1e9); } P.next -= P.t; P.t = 0; rows.push(snap(1)); // every biome settled from the start
   const oxygen = args.includes('--trace-o2') ? [P.air.c[IX.o2]] : undefined;
   for (let gen = 1; gen <= GENS; gen++) {
     const duration = Math.min(GEN_S, seconds - P.t);
@@ -46,7 +46,7 @@ for (const seed of SEEDS) {
       P.step(0.5, 0.5 / chemistryStepMyr);
       if (!P.bulk.order.every(pool => pool.c.every(Number.isFinite))) throw Error(seed + ' non-finite chemistry at t=' + P.t);
       if (P.bulk.skipped) throw Error(seed + ' failed to integrate chemistry at t=' + P.t);
-      if (t % 10 === 0) P.work(1e9);
+      if (t % 10 === 0 || P.t >= P.next) P.work(1e9);
       oxygen?.push(P.air.c[IX.o2]);
       if ((t + 0.5) % 30 === 0 || P.t === seconds) rows.push(snap(gen + (t + 0.5) / GEN_S));
     }
