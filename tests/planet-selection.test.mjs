@@ -61,8 +61,9 @@ test('headless biomes learn from extinct and surviving species before mutation',
     assert.equal(biome.did.size, 0);
     // One cell-minute before extinction, plus the entire surviving cohort.
     const minutes = 120 * 0.5 * TURNOVER / 60;
-    assert.equal(biome.sel.grow.D[0], 5 + 25 / (1 + 4 / minutes));
-    assert.equal(biome.sel.die.D[0], (1 + minutes) * 10);
+    // The squared first pivot is the accumulated intercept weight.
+    assert.ok(Math.abs(biome.sel.grow.R[0][0] ** 2 / (5 + 25 / (1 + 4 / minutes)) - 1) < 1e-14);
+    assert.ok(Math.abs(biome.sel.die.R[0][0] ** 2 / ((1 + minutes) * 10) - 1) < 1e-14);
     checked = true;
     return catchUp(biome);
   };
