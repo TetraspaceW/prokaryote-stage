@@ -19,7 +19,7 @@ const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spa
 const KINDS = 8; // species to a biome to begin with
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
-export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map(), waited: 0, births: 0 });
+export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
 // Share of the water swapped with the open water around it each second. Glucose, amino acids and nucleotides mix slowly, since they
 // come mostly in patches (upwell); fatty acids come in none, so they come back as fast as the rest.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
@@ -372,12 +372,12 @@ export class World {
   worth(l, at, sp, rng = this.rng) { const judge = l.sel.judge(rng); return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g))); }
   // The biome a cell's life counts for: a wild one's home, or wherever a relative of the player is
   lifeOf(c) { return this.life.get(c.sp.kin ? this.land.regionAt(c.x, c.y).b.id : c.sp.home.k) || LOST; }
-  record(l, sp) { let d = l.did.get(sp); if (!d) l.did.set(sp, d = { t: 0, tg: 0, up: 0, dead: 0 }); return d; }
+  record(l, sp) { let d = l.did.get(sp); if (!d) l.did.set(sp, d = { t: 0, up: 0, dead: 0 }); return d; }
   // Every species' record since last time, the ones that died out included, or the biome would only hear from survivors
   learn(l) {
     const seen = [];
     for (const [sp, did] of l.did) { const own = this.cells.filter(c => c.sp === sp), at = own.length ? this.felt(own) : this.expect(sp.home.x, sp.home.y); seen.push({ x: traits(sp.g, at, this.threat(l, sp.g, sp), exposure(l, sp.g)), did }); }
-    l.sel.learn(seen, l.waited, l.births); l.did.clear(); l.waited = l.births = 0;
+    l.sel.learn(seen); l.did.clear();
   }
 
   // Half of a species goes its own way: the cells around the one farthest from the rest, adapting to where they are now.
@@ -663,11 +663,11 @@ export class World {
       if (c.dead || c.rest) continue;
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt;
       if (c.tick > 0.2) {
-        const l = this.lifeOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = laid(c), full = c.grow >= 1;
+        const l = this.lifeOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = laid(c);
         live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
-        did.t += min; if (full) l.waited += min; else { did.tg += min; did.up += (laid(c) - had) / c.sp.ph.cost.all; }
+        did.t += min; did.up += (laid(c) - had) / c.sp.ph.cost.all;
         this.think(c, c.tick); c.tick = 0;
-        if (c.grow >= 1) { kids.push(this.divide(c)); l.births++; c.sp.born = (c.sp.born || 0) + 1; }
+        if (c.grow >= 1) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; }
       }
       this.moveCell(c, dt);
       if (c.hp <= 0 && !c.dead) this.lyse(c);

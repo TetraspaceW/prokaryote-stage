@@ -34,28 +34,21 @@ const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
 export class Selection {
   constructor(d) {
     this.grow = new Gradient(TRAITS.map(t => +(t === 'formula')), 0.25); this.die = new Gradient(TRAITS.map(t => (t === 'base' ? 0.07 : 0)), 0.08);
-    this.waited = this.births = 0;
-    if (d) { [this.waited, this.births] = d.w; [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m; }
+    if (d) [this.grow.D, this.grow.v, this.die.D, this.die.v] = d.m;
   }
-  // seen: [{ x: traits, did: { t, tg, up, dead } }], in minutes lived, minutes spent growing, copies made and deaths
-  learn(seen, waited, births) {
+  // Each observation records cell-minutes, copies made and deaths.
+  learn(seen) {
     this.grow.fade(); this.die.fade();
-    this.waited = this.waited * FADE + waited; this.births = this.births * FADE + births;
     for (const { x, did } of seen) {
-      if (did.tg > 0.5) this.grow.see(x, did.up / did.tg, 1 / (0.04 * (1 + 4 / did.tg)));
-      if (did.t > 0.5) this.die.see(x, did.dead / did.t, did.t / 0.1); // deaths are counts, so evidence grows with time lived
+      if (did.t <= 0.5) continue;
+      this.grow.see(x, did.up / did.t, 1 / (0.04 * (1 + 4 / did.t)));
+      this.die.see(x, did.dead / did.t, did.t / 0.1);
     }
   }
-  // Minutes a full-grown cell waits for room to divide: the fuller the pool, the more survival matters
-  get wait() { return this.waited / (this.births + 1); }
-  // Negative growth predictions penalize fitness. Only positive growth incurs a division wait.
+  // Negative growth predictions penalize fitness.
   judge(rng) {
-    const g = this.grow.read(rng), d = this.die.read(rng), wait = this.wait;
-    return x => {
-      const growth = dot(g, x);
-      const adjusted = growth > 0 ? growth / (1 + growth * wait) : growth;
-      return adjusted - Math.max(0, dot(d, x));
-    };
+    const g = this.grow.read(rng), d = this.die.read(rng);
+    return x => dot(g, x) - Math.max(0, dot(d, x));
   }
-  save() { const r = a => a.map(x => +x.toPrecision(5)); return { w: r([this.waited, this.births]), m: [this.grow.D, this.grow.v, this.die.D, this.die.v].map(r) }; }
+  save() { const r = a => a.map(x => +x.toPrecision(5)); return { m: [this.grow.D, this.grow.v, this.die.D, this.die.v].map(r) }; }
 }

@@ -770,14 +770,11 @@ class Life {
       const body = s.ex.q.body;
       const deaths = lost * s.pop;
       if (observed) {
-        // Population is per representative window. The bulk model has
-        // no queue for division, so all cell-minutes count as growth time.
+        // Population is per representative window.
         const did = this.P.world.record(observed, s);
         did.t += minutes;
-        did.tg += minutes;
         did.up += born;
         did.dead += deaths;
-        observed.births += born;
       }
       this.P.buryBody(this.k, s.mass, lost);
       for (let i = 0; i < NF; i++) s.mass[i] += born * body[i] - lost * s.mass[i];

@@ -33,10 +33,9 @@ test('offscreen selection receives committed copies, deaths and cell-minutes onc
   assert.equal(l.did.size, 0);
   p.births();
   p.births(); // no new accepted chemistry
-  assert.deepEqual(l.did.get(s), { t: 1, tg: 1, up: 4.5, dead: 3 });
+  assert.deepEqual(l.did.get(s), { t: 1, up: 4.5, dead: 3 });
   assert.equal(s.pop, 121.5);
-  assert.equal(l.births, 9);
-  assert.equal(l.waited, 0);
+  assert.equal([...l.did.values()].reduce((sum, d) => sum + d.up, 0), 9);
 });
 
 test('headless biomes learn from extinct and surviving species before mutation', () => {
@@ -53,8 +52,6 @@ test('headless biomes learn from extinct and surviving species before mutation',
   w.catchUp = biome => {
     assert.equal(biome.list.includes(s), false);
     assert.equal(biome.did.size, 0);
-    assert.equal(biome.births, 0);
-    assert.equal(biome.sel.births, 6);
     // Intercept weights for two observations of one cell-minute each.
     assert.equal(biome.sel.grow.D[0], 10);
     assert.equal(biome.sel.die.D[0], 20);
@@ -69,15 +66,13 @@ test('headless biomes learn from extinct and surviving species before mutation',
 test('visible biomes retain only their local cell observations', () => {
   const { w, p, l, life, s } = setup();
   w.share = { open: 0.2 };
-  const local = { t: 2, tg: 1, up: 1, dead: 1 };
+  const local = { t: 2, up: 1, dead: 1 };
   l.did.set(s, { ...local });
-  l.births = 1;
   life.record(null, 0.5);
   p.births();
   assert.equal(s.pop, 123);
   assert.equal(l.did.size, 1);
   assert.deepEqual(l.did.get(s), local);
-  assert.equal(l.births, 1);
   w.learn(l);
   const learned = l.sel.save();
   p.evolve();
