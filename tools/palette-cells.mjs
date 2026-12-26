@@ -1,6 +1,6 @@
 // Sample cells for palette.mjs. Claim one seed at a time so workers share the expensive webs evenly.
 import { parentPort, workerData } from 'node:worker_threads';
-import { RX } from '../js/chem.js';
+import { IX, RX } from '../js/chem.js';
 import { BIOMES } from '../js/biomes.js';
 import { newSpecies, mutate, appraise } from '../js/species.js';
 import { STARTS } from '../js/parts.js';
@@ -8,14 +8,16 @@ import { makeWeb } from '../js/web.js';
 import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
-// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make (water too,
-// in its reactions), and what it stores.
+// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make,
+// and what it stores.
 const seen = parts => {
   const s = new Set(BLOCKS).add(ACE);
   for (const p of parts) {
     if (p.type === 'enzyme') for (const [i] of RX[p.rx].re.concat(RX[p.rx].pr)) s.add(i);
     if (p.type === 'micro') s.add(p.res);
   }
+  // Water is the universal solvent. Its presence in a reaction should never constrain another colour.
+  s.delete(IX.h2o);
   return [...s];
 };
 const cells = [];

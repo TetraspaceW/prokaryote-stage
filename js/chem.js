@@ -48,7 +48,7 @@ export const CHEM = [
   // heat of formation from the atoms. Rust's are set by how readily it takes an electron: from hydrogen, at 0.34 V, as ferrihydrite
   // does at pH 7 beside millimolar Fe²⁺. So rusting iron with oxygen earns about one ATP an iron, and fixing carbon with ferrous iron's
   // electrons is 0.3 V uphill, which light must pay. Iron is also in nearly every complex that moves electrons (ironOf, cell.js).
-  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#008000', col: '#86d312' },
+  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#008000', col: '#19cc19' },
   { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, solid: 1, look: '#800000', col: '#fd9691' },
   // Laughing gas, what denitrifiers give off when they stop one step short of nitrogen, and a greenhouse gas (climate.js). Its bonds are
   // its heat of formation from the atoms. Nitrogen's colour, as ammonia, nitrogen and nitrate have.
@@ -57,7 +57,7 @@ export const CHEM = [
   // 218 + 473 + 2 × 249 + 76.73 (NIST WebBook, nitrous acid, Chase 1998).
   { id: 'no2', name: 'Nitrite', short: 'HNO₂', a: { H: 1, N: 1, O: 2 }, E: 1.266, w: 4.1, gas: 0, look: '#0000ff', col: '#a28de2' },
   // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#0bdaa6' },
+  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#00ffff' },
 ];
 export const NF = CHEM.length - 1; // number of limited compounds: these have a field in the world and a store in the cell
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
