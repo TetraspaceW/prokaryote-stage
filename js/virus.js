@@ -32,6 +32,17 @@ export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduc
 // How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
 // (replicate), for as long as the virus holds off (hold)
 export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / 45 * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
+// As in replicate(), the host pays for every virion at the same
+// ATP cost per unit as for copying itself. Use the power left after
+// upkeep before reserving any materials for a daughter. A slow
+// infection can wait beyond the latent period to finish one particle.
+// This is an upper bound for the bulk model. Unlike an individual cell
+// it tracks neither stored ATP nor each infected cell's supply of amino
+// acids and nucleotides. It assumes those materials are available.
+export function poweredBurst(p, budget, maximum) {
+  const cost = costOf(p), power = Math.max(0, budget.supplyATP - budget.q.upkeep);
+  return Math.max(1, Math.min(maximum, Math.floor(p.hold * power / (COPY_ATP * (cost.aa + cost.nuc)))));
+}
 // The area a cell of phenotype ph sweeps each second for loose viruses of kind p, um2/s: as wide as the two of them side by side, as
 // fast as it swims and the virus jiggles (stepViruses); and how likely each touch is to get in (grip, and how the water suits it)
 export const sweeps = (p, ph, at) => 2 * (ph.radius + BODY(p)) * (cruise(ph, at) + Math.sqrt(2 * brownian(at.T, BODY(p)) / LAG));

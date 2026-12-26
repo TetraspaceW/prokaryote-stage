@@ -50,7 +50,7 @@ import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, M
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
-import { decay, burst, sweeps, grip, LASTS, drift } from './virus.js';
+import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
 
 export const DEPTH = 1; // the mixed layer defines one unit of water inventory per unit area
 // Physical inputs and their limitations are listed in tools/physical-rates.md.
@@ -653,8 +653,13 @@ export class Planet {
   // runs short: the kill-the-winner balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of
   // step with the rest, which average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it
   // and its virus come to it as fast as they can, the virus as numerous as kills it as fast as it is born.
-  // Estimate virus losses at the start of the population step. Starvation
-  // follows the ATP balance of each chemistry substep. Store only the
+  // Virus exposure uses the conditions at the start of this step.
+  // A single strain can encounter several host lineages. Equilibrium
+  // densities are still estimated per host, while an outbreak without
+  // a replenishing host uses all its susceptible lineages together.
+  // This approximation ignores competition between simultaneous
+  // outbreaks for the same host and changes in food during infection.
+  // Starvation follows the ATP balance of each chemistry substep. Store only the
   // virus contribution in s.dying to avoid counting starvation twice.
   deaths(h) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
@@ -666,10 +671,17 @@ export class Planet {
       const space = occupied ? Math.max(1, w.F[0].length / occupied) : 1;
       const duration = h * TURNOVER;
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
-      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), growth = new Float64Array(l.strains.length), held = new Map(), exposed = [];
+      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS);
+      const susceptible = l.strains.map(() => []), held = new Map(), exposed = [];
       for (const [s, born, , , starve] of life.going()) {
         const e = s.ex, fits = [];
-        l.strains.forEach((v, j) => { if (!v.pop) return; let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
+        l.strains.forEach((v, j) => {
+          if (!v.pop) return;
+          let m = e.meets.get(v);
+          if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area)));
+          // Cache only the well-fed maximum. ATP supply varies with the water.
+          if (m.beta) fits.push([j, { beta: m.beta, b: poweredBurst(v.p, e.scratch, m.b) }]);
+        });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         s.capacity = Number.isFinite(space) ? s.pop * space : (s.pop / occupied) * w.F[0].length;
         s.dying = 0;
@@ -679,8 +691,9 @@ export class Planet {
           s.capacity = n;
           held.set(j, Math.max(held.get(j) || 0, (born - starve) / m.beta));
         } else {
-          // Below the invasion threshold a free virus lineage dies out.
-          for (const [i, f] of fits) growth[i] += f.beta * s.pop * (f.b - 1);
+          // A strain may invade the combined cohort even if each host
+          // separately is below threshold. Each lysis uses one virion.
+          for (const [i, f] of fits) if (f.b > 1) susceptible[i].push([f.beta, s.pop * (f.b - 1)]);
           if (fits.length) exposed.push([s, fits]);
         }
       }
@@ -688,7 +701,14 @@ export class Planet {
       // million years. Average its exponential approach to equilibrium.
       const mean = l.strains.map((v, j) => {
         const target = held.get(j) ?? 0, excess = v.pop - target;
-        const x = (held.has(j) ? fade[j] : Math.max(0, fade[j] - growth[j])) * duration;
+        const x = fade[j] * duration;
+        // Treat the burst cascade as brief relative to a geological
+        // step. All progeny then decay for the same interval.
+        if (!held.has(j) && susceptible[j].length) {
+          const particles = outbreak(v.pop, susceptible[j], -Math.expm1(-x) / fade[j]);
+          v.pop = particles * Math.exp(-x);
+          return particles * (x ? -Math.expm1(-x) / x : 1);
+        }
         v.pop = target + excess * Math.exp(-x);
         return target + excess * (x ? -Math.expm1(-x) / x : 1);
       });
@@ -1001,6 +1021,30 @@ const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, e.ac
 // cells further off. Fitted, so that viruses hold the species they fit at about as many cells to a window full as the window's own
 // viruses leave, a hundred or so, rather than a few
 const PATCHY = 0.1;
+// If no host can support persistent infection, do not let the starting
+// density produce phages forever. Over a brief outbreak, neglect host
+// replacement. Integrated virion exposure is lifetime times the number
+// released, including surviving progeny of each host infected once.
+// For n total particles the infected fraction is 1 - exp(-beta * lifetime * n).
+// Solve n = initial + sum((burst - 1) * population * infected fraction)
+// by Newton iteration from its upper bound. The tangent intercept avoids
+// subtracting two nearly equal population sizes for small outbreaks.
+function outbreak(initial, hosts, lifetime) {
+  let n = initial;
+  for (const [, yieldPerPopulation] of hosts) n += yieldPerPopulation;
+  for (let k = 0; k < 64; k++) {
+    let intercept = initial, slope = 0;
+    for (const [beta, yieldPerPopulation] of hosts) {
+      const hazard = beta * lifetime, z = hazard * n, survive = Math.exp(-z);
+      intercept += yieldPerPopulation * Math.max(0, -Math.expm1(-z) - z * survive);
+      slope += yieldPerPopulation * hazard * survive;
+    }
+    const next = intercept / (1 - slope);
+    if (!(next > 0 && next < n)) break;
+    n = next;
+  }
+  return n;
+}
 // Oxygen burning something reduced in a pool of water, by both concentrations
 function oxidizeSulfide(w) {
   return new Reaction('h2s+o2>so4', w,

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { decay, LASTS, poweredBurst } from '../js/virus.js';
+import { BIOME } from '../js/biomes.js';
 import { TURNOVER } from '../js/planet.js';
 import { World } from '../js/world.js';
 import { ReactionSum } from '../js/cell.js';
-import { IX, NF } from '../js/chem.js';
+import { IX, NF, RX } from '../js/chem.js';
 
 function setup() {
   const w = new World('selection', 'shallows'), p = w.planet;
@@ -187,4 +189,36 @@ test('a persistent phage density below one per window survives the generation bo
   assert.ok(l.strains.includes(rare));
   assert.ok(!l.strains.includes(gone));
   assert.equal(rare.pop, 1e-7);
+});
+
+test('phages in a non-replacing host cohort run out of hosts after a finite outbreak', () => {
+  const { w, p, l, life } = setup();
+  const v = l.strains[0];
+  v.pop = 1;
+  l.strains = [v];
+  const site = p.near.open, at = w.climate(site.x, site.y);
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS;
+  const beta = fade / 200;
+  for (const s of l.list) {
+    const rx = new ReactionSum();
+    rx.run(RX['ace>ch4+co2'], 1, 2);
+    life.pool.c[IX.ace] = 1;
+    s.ex.q = rx.exchange(1, 0, s.ex.q.body, 0);
+    s.ex.meets = new Map([[v, { beta, b: 2 }]]);
+  }
+  // 240 hosts together exceed the invasion threshold of 200, but
+  // even infecting all of them can provide at most 241 virions.
+  p.deaths(0.5);
+  const survivors = l.list.reduce((sum, s) => sum + life.census(s, 0, 0, 0.5).pop, 0);
+  assert.equal(v.pop, 0);
+  assert.ok(survivors > 240 * Math.exp(-241 / 200) && survivors < 240);
+  assert.ok(Math.abs(survivors - 240 * Math.exp(-(241 - survivors) / 200)) < 1e-9);
+});
+
+test('phage burst is capped by ATP available after host upkeep', () => {
+  const p = { hold: 40, size: 0.5 };
+  const q = { upkeep: 1 };
+  assert.equal(poweredBurst(p, { q, supplyATP: 1 }, 8), 1);
+  assert.equal(poweredBurst(p, { q, supplyATP: 1.2 }, 8), 3);
+  assert.equal(poweredBurst(p, { q, supplyATP: 5 }, 8), 8);
 });
