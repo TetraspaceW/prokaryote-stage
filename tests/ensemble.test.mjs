@@ -39,6 +39,7 @@ test('ensemble uses a 0.5 Myr trace for both chemistry steps and preserves pre-r
     assert.equal(row.peakMa, 2285);
     assert.equal(row.firstDropMa, 2194.5);
     assert.equal(row.pal2330, 0.05);
+    assert.ok(Math.abs(row.persistentShare - 1) < 1e-12);
     assert.equal(row.medianPAL90BeforeStart, 1e-8);
     assert.equal(row.medianPAL3500to2700, 1e-8);
     assert.ok(Math.abs(row.risePAL - (0.1 - 1e-8)) < 1e-15);
@@ -73,4 +74,14 @@ test('missing events rank after observed events and never receive a made-up date
   assert.equal(summarise(rows.slice(-1)).observedMa.median, null);
   assert.equal(summarise(rows.slice(-1)).medianInWindow, false);
   assert.throws(() => summarise([rows[0], rows[0]]), /distinct/);
+});
+
+test('a larger temporary pulse is reported independently of the qualifying event', () => {
+  const data = fixture(), run = data.runs[0];
+  run.oxygen[200] = 0.15;
+  run.oxygen.fill(0.015, 1000);
+  const row = measure(data, run.seed, data);
+  assert.equal(row.largestRisePAL, 1);
+  assert.ok(Math.abs(row.persistentShare - 0.1) < 1e-12);
+  assert.ok(row.midpointMa < 4000);
 });

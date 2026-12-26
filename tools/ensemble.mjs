@@ -1,4 +1,4 @@
-// node tools/ensemble.mjs --out /tmp/goe --jobs 8 --scale 350000 --chemistry-step 0.5
+// node tools/ensemble.mjs --out /tmp/goe --jobs 8 --chemistry-step 0.5
 // Use --count 4 or --seeds hadean-02,hadean-15 for pilots. Add --analyse
 // with the same options to recompute statistics from completed histories.
 import { spawn } from 'node:child_process';
@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { LIFE } from '../js/planet.js';
 import { analyse } from './goe.mjs';
 
 const target = 2330, tolerance = 100; // Ma before present, so larger means earlier
@@ -19,7 +20,7 @@ export function options(args) {
   } });
   if (!v.out) throw Error('Supply --out DIRECTORY');
   if (v.count != null && v.seeds != null) throw Error('Use either --count or --seeds');
-  const count = Number(v.count ?? 21), scale = Number(v.scale ?? 350000);
+  const count = Number(v.count ?? 21), scale = Number(v.scale ?? LIFE.scale);
   const jobs = Number(v.jobs ?? Math.min(12, availableParallelism()));
   const chemistryStepMyr = Number(v['chemistry-step'] ?? 0.5);
   if (!Number.isSafeInteger(count) || count < 1) throw Error('Use a positive integer --count');
@@ -41,9 +42,16 @@ export function measure(data, seed, { scale, chemistryStepMyr }) {
   // analyse checks the full 0.5 Myr trace, even for half-step chemistry.
   const result = analyse(run);
   const peak = Math.max(...run.oxygen);
+  // Diagnostic only. A tiny qualifying rise can coexist with a much
+  // larger pulse that failed the second window.
+  let largest = 0;
+  for (let i = 180; i + 180 < run.oxygen.length; i++)
+    largest = Math.max(largest, run.oxygen[i] - run.oxygen[i - 180]);
   return {
     ...result, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
     pal2330: run.oxygen[2 * (4200 - target)] / 0.15,
+    largestRisePAL: largest / 0.15,
+    persistentShare: largest && result.risePAL != null ? result.risePAL * 0.15 / largest : null,
     peakMa: 4200 - run.oxygen.indexOf(peak) / 2,
   };
 }
@@ -69,7 +77,7 @@ export function summarise(rows) {
   const medianMa = dates.length > Math.ceil(rank) ? (dates[Math.floor(rank)] + dates[Math.ceil(rank)]) / 2 : null;
   const early = dates.filter(t => t > target + tolerance).length;
   const late = dates.filter(t => t < target - tolerance).length;
-  const fields = ['risePAL', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330', 'endpointPAL', 'peakPAL', 'finalPAL'];
+  const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330', 'endpointPAL', 'peakPAL', 'finalPAL'];
   return {
     worlds: rows.length, events: dates.length, missing: rows.filter(r => r.midpointMa == null).map(r => r.seed),
     early, within: dates.length - early - late, late, medianMa, targetMa: target, toleranceMa: tolerance,
