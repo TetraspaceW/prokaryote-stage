@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RX, REACTIONS } from '../js/chem.js';
+import { IX, RX, REACTIONS } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { facts, makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
@@ -22,14 +22,14 @@ test('oxygen acceptance takes precedence over donor and product names', () => {
 });
 
 test('a unique donor takes precedence over a known acceptor', () => {
-  assert.equal(RX['aa+no3>co2+h2o+nh3'].name, 'Amino acid dehydrogenase');
-  assert.equal(RX['aa+no3>co2+h2o+n2'].name, 'Amino acid dehydrogenase');
-  assert.equal(RX['ace+h2o>co2+h2'].name, 'Acetate dehydrogenase');
+  assert.equal(RX['aa+no3>co2+h2o+nh3'].name, 'Ammonia-forming amino acid dehydrogenase');
+  assert.equal(RX['aa+no3>co2+h2o+n2'].name, 'Carbon-dioxide-forming amino acid dehydrogenase');
+  assert.equal(RX['ace+h2o>co2+h2'].name, 'Hydrogen-forming acetate dehydrogenase');
   assert.equal(RX['co2+h2o+h2s+nuc>aa+pho+so4'].name, 'Carboxylating sulfide dehydrogenase');
 });
 
 test('ambiguous donors use the acceptor or a generic redox name', () => {
-  assert.equal(RX['co2+h2o>ch4+o2'].name, 'Carbon dioxide reductase');
+  assert.equal(RX['co2+h2o>ch4+o2'].name, 'Methane-forming carbon dioxide reductase');
   assert.equal(RX['co2+h2o+nuc>aa+o2+pho'].name, 'Oxidoreductase');
 });
 
@@ -86,12 +86,12 @@ test('a single redox partner uses oxidoreductase, except for oxygen-releasing ox
 });
 
 test('hydrogen and nitrogen donors have specific names, with oxygen acceptance first', () => {
-  assert.equal(RX['co2+h2>fa+h2o'].name, 'Hydrogenase');
-  assert.equal(RX['co2+h2o+n2>glc+no3'].name, 'Glucose-forming carbon dioxide reductase');
+  assert.equal(RX['co2+h2>fa+h2o'].name, 'Carbon-fixing hydrogenase');
+  assert.equal(RX['co2+h2o+n2>glc+no3'].name, 'Dinitrogen-oxidizing carbon dioxide reductase');
   assert.equal(RX['h2o+n2+o2>no3'].name, 'Dinitrogen oxidase');
 });
 
-test('fatty acid oxygenase requires a sole organic product', () => {
+test('oxygenase requires all products to be organic', () => {
   for (const id of ['glc', 'ace']) assert.match(RX['fa+o2>' + id].name, / fatty acid oxygenase$/);
   assert.equal(RX['fa+nh3+o2>aa+h2o'].name, 'Aminating fatty acid oxidase');
 });
@@ -103,19 +103,36 @@ test('a distinctive secondary transformation outranks a product', () => {
   assert.equal(RX['h2o+no3>nh3+o2'].name, 'Ammonia-forming nitrate reductase');
 });
 
-test('unique enzymes and reactions sharing every useful descriptor keep bare names', () => {
+test('an adjective can narrow a group without picking out just one reaction', () => {
+  for (const product of ['glc', 'ace', 'fa']) {
+    assert.equal(RX['ch4+so4>' + product + '+h2o+h2s'].name, 'Sulfate-reducing methane dehydrogenase');
+  }
+  assert.equal(RX['ch4+h2o>co2+h2'].name, 'Carbon-dioxide-forming methane dehydrogenase');
   assert.equal(RX['nh3+o2>h2o+n2'].name, 'Ammonia oxidase');
-  assert.equal(RX['aa+no3>co2+h2o+n2'].name, 'Amino acid dehydrogenase');
-  assert.equal(RX['aa+no3>co2+h2o+nh3'].name, 'Amino acid dehydrogenase');
 });
 
-test('every generated adjective resolves a collision with just one word', () => {
+test('every generated adjective narrows its group with just one word', () => {
   const generated = REACTIONS.filter(r => !r.who);
-  const adjective = /^\S+ing /i;
-  const base = r => r.name.replace(adjective, '').toLowerCase();
-  for (const r of generated.filter(r => adjective.test(r.name))) {
-    assert.doesNotMatch(base(r), adjective, r.key);
-    assert.ok(generated.some(q => q !== r && base(q) === base(r)), r.key);
-    assert.equal(REACTIONS.filter(q => q.name === r.name).length, 1, r.key);
+  for (const r of generated.filter(r => r.adjective)) {
+    assert.equal(r.name.toLowerCase(), r.adjective + ' ' + r.baseName);
+    assert.ok(generated.some(q => q.baseName === r.baseName && q.adjective !== r.adjective), r.key);
   }
+});
+
+test('secondary redox names follow the oxidation change across different substrates', () => {
+  assert.equal(RX['glc+h2o+n2>co2+nh3'].name, 'Dinitrogen-reducing glucose dehydrogenase');
+  assert.equal(RX['glc+no3>co2+h2o+nh3'].name, 'Nitrate-reducing glucose dehydrogenase');
+  assert.equal(RX['glc+nh3>ch4+h2o+n2'].name, 'Glucose-reducing ammonia dehydrogenase');
+  // Two nitrogen sources make the atom transfer ambiguous, even though both feed ammonia.
+  assert.equal(RX['h2o+n2+nuc>co2+nh3+pho'].name, 'Dinitrogen-consuming nucleotide dehydrogenase');
+});
+
+test('generated names retain the enzyme type and compound indices', () => {
+  const oxidase = RX['ch4+nh3+o2>aa+h2o'];
+  assert.equal(oxidase.enzymeType, 'oxidase');
+  assert.deepEqual(oxidase.namedCompounds, [IX.ch4]);
+  const ligase = RX['ch4+co2>ace'].ligase;
+  assert.equal(ligase.enzymeType, 'ligase');
+  assert.deepEqual(ligase.namedCompounds, [IX.ch4, IX.co2]);
+  assert.deepEqual(RX['co2+h2>fa+h2o'].namedCompounds, []);
 });
