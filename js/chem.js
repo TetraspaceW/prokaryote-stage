@@ -53,11 +53,13 @@ export const CHEM = [
   // Laughing gas, what denitrifiers give off when they stop one step short of nitrogen, and a greenhouse gas (climate.js). Its bonds are
   // its heat of formation from the atoms. Nitrogen's colour, as ammonia, nitrogen and nitrate have.
   { id: 'n2o', name: 'Nitrous oxide', short: 'N₂O', a: { N: 2, O: 1 }, E: 1.113, w: 3.3, sol: [0.59, 2700], gas: 1, look: '#0000ff', col: '#8294fc' },
-  // Unlimited: the cell sits in it.
+  // Use the acid formula as for nitrate. HNO2 atomization energy in kJ/mol:
+  // 218 + 473 + 2 × 249 + 76.73 (NIST WebBook, nitrous acid, Chase 1998).
+  { id: 'no2', name: 'Nitrite', short: 'HNO₂', a: { H: 1, N: 1, O: 2 }, E: 1.266, w: 4.1, gas: 0, look: '#0000ff', col: '#659bff' },
   // Unlimited: the cell sits in it.
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#12f3ba' },
 ];
-export const NF = 18; // number of limited compounds: these have a field in the world and a store in the cell
+export const NF = CHEM.length - 1; // number of limited compounds: these have a field in the world and a store in the cell
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
 export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
@@ -99,8 +101,11 @@ const KNOWN = {
   'h2s+o2>so4': ['Sulfide oxidase', 'Thiobacillus'],
   'h2s+no3>h2o+n2+so4': ['Sulfide–nitrate oxidase', 'Thiomargarita'],
   'h2o+h2s+no3>nh3+so4': ['Sulfide-dependent nitrate ammonifier', 'Thioploca'],
-  'nh3+o2>h2o+no3': ['Ammonia monooxygenase', 'Nitrospira'],
-  'nh3+no3>h2o+n2': ['Hydrazine synthase', 'Brocadia (anammox)'],
+  'nh3+o2>h2o+no2': ['Ammonia oxidation pathway', 'Nitrosopumilus'],
+  'no2+o2>no3': ['Nitrite oxidoreductase', 'Nitrospira'],
+  'nh3+o2>h2o+no3': ['Complete nitrification', 'Nitrospira'],
+  'nh3+no2>h2o+n2': ['Anammox pathway', 'Brocadia'],
+  'h2+no3>h2o+no2': ['Nitrate reductase', 'Paracoccus'],
   'h2+no3>h2o+n2': ['Denitrification chain', 'Paracoccus'],
   'h2+no3>h2o+nh3': ['Nitrate ammonifier', 'Wolinella'],
   'h2+n2>nh3': ['Nitrogenase', 'Azotobacter'],
@@ -198,8 +203,8 @@ function solve(set, may, big = false) {
   return v.map(x => Number(x / g));
 }
 
-const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, n2o: 3.2, o2: 3, so4: 2.5, fe3: 2.2, ch4: 2, h2s: 1.8, fe2: 1.5, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', n2o: 'nitrous oxide', no3: 'nitrate', h2o: 'water', h2: 'hydrogen', fe2: 'iron', fe3: 'rust' };
+const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, no2: 3.4, n2o: 3.2, o2: 3, so4: 2.5, fe3: 2.2, ch4: 2, h2s: 1.8, fe2: 1.5, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
+const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', n2o: 'nitrous oxide', no3: 'nitrate', no2: 'nitrite', h2o: 'water', h2: 'hydrogen', fe2: 'iron', fe3: 'rust' };
 
 // Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3, sulfur -2 and phosphorus
 // +5, as in amines, thiols and phosphate esters, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
@@ -292,10 +297,10 @@ function makeReaction(set, q, dir) {
   const mainP = pr[0][0];
   let name = known && known[0];
   if (!name) {
-    const donor = lim(re).find(x => !['no3', 'so4', 'o2', 'fe3', 'n2o'].includes(CHEM[x[0]].id)) || re[0];
+    const donor = lim(re).find(x => !['no3', 'no2', 'so4', 'o2', 'fe3', 'n2o'].includes(CHEM[x[0]].id)) || re[0];
     const R = ROOT[CHEM[donor[0]].id], P = ROOT[CHEM[mainP].id];
     if (has(re, 'o2')) name = R + ' oxidase';
-    else if (['no3', 'so4', 'fe3', 'n2o'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : has(re, 'so4') ? 'sulfate' : has(re, 'fe3') ? 'rust' : 'nitrous oxide') + ' oxidoreductase';
+    else if (['no3', 'no2', 'so4', 'fe3', 'n2o'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : has(re, 'no2') ? 'nitrite' : has(re, 'so4') ? 'sulfate' : has(re, 'fe3') ? 'rust' : 'nitrous oxide') + ' oxidoreductase';
     else if (has(re, 'h2')) name = R + '–' + P + ' reductase';
     else if (has(pr, 'h2')) name = R + ' dehydrogenase';
     else if (lim(re).length === 1 && lim(pr).length > 1) name = R + ' lyase';

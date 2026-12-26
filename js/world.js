@@ -265,7 +265,7 @@ export class World {
   }
   // Water of these make-ups, as saved
   restore(chem) {
-    for (const k in chem) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
+    for (const k in chem) { this.land.chem[k].fill(0); this.land.chem[k].set(chem[k]); }
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is

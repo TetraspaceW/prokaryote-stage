@@ -553,6 +553,7 @@ export class Planet {
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
     this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
     const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
+    this.sea.c.fill(0); // saves omit zero concentrations, including compounds added later
     fill(this.air, d.air); fill(this.sea, d.sea);
   }
 }
