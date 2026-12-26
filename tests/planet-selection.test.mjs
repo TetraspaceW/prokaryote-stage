@@ -218,7 +218,19 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
 test('phage burst is capped by ATP available after host upkeep', () => {
   const p = { hold: 40, size: 0.5 };
   const q = { upkeep: 1 };
-  assert.equal(poweredBurst(p, { q, supplyATP: 1 }, 8), 1);
-  assert.equal(poweredBurst(p, { q, supplyATP: 1.2 }, 8), 3);
-  assert.equal(poweredBurst(p, { q, supplyATP: 5 }, 8), 8);
+  assert.equal(poweredBurst(p, { q, atp: 1 }, 8), 1);
+  assert.equal(poweredBurst(p, { q, atp: 1.2 }, 8), 3);
+  assert.equal(poweredBurst(p, { q, atp: 5 }, 8), 8);
+});
+
+test('an ATP-rich host still needs capsid material and nucleotides for each phage', () => {
+  const p = { hold: 40, size: 0.5 }, ph = { cost: { nuc: 0.35 } };
+  const b = { q: { upkeep: 1, draw: [] }, atp: 5, chemistry: new Float64Array(NF), supply: new Float64Array(NF) };
+  assert.equal(poweredBurst(p, b, 8, ph), 1);
+  b.supply[IX.aa] = 1;
+  assert.equal(poweredBurst(p, b, 8, ph), 2);
+  b.chemistry[IX.nuc] = 1;
+  assert.equal(poweredBurst(p, b, 8, ph), 8);
+  b.chemistry[IX.aa] = -1;
+  assert.equal(poweredBurst(p, b, 8, ph), 1);
 });

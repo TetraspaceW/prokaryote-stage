@@ -680,7 +680,7 @@ export class Planet {
           let m = e.meets.get(v);
           if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area)));
           // Cache only the well-fed maximum. ATP supply varies with the water.
-          if (m.beta) fits.push([j, { beta: m.beta, b: poweredBurst(v.p, e.scratch, m.b) }]);
+          if (m.beta) fits.push([j, { beta: m.beta, b: poweredBurst(v.p, e.scratch, m.b, e.ph) }]);
         });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         s.capacity = Number.isFinite(space) ? s.pop * space : (s.pop / occupied) * w.F[0].length;

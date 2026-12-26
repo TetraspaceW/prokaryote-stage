@@ -32,16 +32,24 @@ export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduc
 // How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
 // (replicate), for as long as the virus holds off (hold)
 export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / 45 * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
-// As in replicate(), the host pays for every virion at the same
-// ATP cost per unit as for copying itself. Use the power left after
-// upkeep before reserving any materials for a daughter. A slow
-// infection can wait beyond the latent period to finish one particle.
-// This is an upper bound for the bulk model. Unlike an individual cell
-// it tracks neither stored ATP nor each infected cell's supply of amino
-// acids and nucleotides. It assumes those materials are available.
-export function poweredBurst(p, budget, maximum) {
-  const cost = costOf(p), power = Math.max(0, budget.supplyATP - budget.q.upkeep);
-  return Math.max(1, Math.min(maximum, Math.floor(p.hold * power / (COPY_ATP * (cost.aa + cost.nuc)))));
+// An infection diverts the cell's building blocks before it copies itself.
+// Like replicate(), allow dismantling the genome, but not the host's
+// structural protein. Bulk cells have no separate inventory of spare
+// amino acids, half-built daughters or stored ATP. Use recurring supply
+// during the latent period. A slow infection waits for one replacement
+// particle, which gives no net growth of the virus population.
+export function poweredBurst(p, budget, maximum, ph) {
+  const { q, chemistry, supply } = budget, cost = costOf(p);
+  const power = Math.max(0, budget.atp - q.upkeep);
+  const energy = p.hold * power / (COPY_ATP * (cost.aa + cost.nuc));
+  if (energy < 2 || maximum <= 1) return 1;
+  // Only measured cell assays have transport budgets. Synthetic reaction
+  // ledgers can still be used to study the energy bound in isolation.
+  if (!q.draw) return Math.min(maximum, Math.floor(energy));
+  const available = i => p.hold * Math.max(0, chemistry[i] + supply[i]);
+  const protein = available(AA) / cost.aa;
+  const genome = (ph.cost.nuc + available(NUC) * NUC_UNITS) / cost.nuc;
+  return Math.max(1, Math.min(maximum, Math.floor(Math.min(protein, genome, energy))));
 }
 // The area a cell of phenotype ph sweeps each second for loose viruses of kind p, um2/s: as wide as the two of them side by side, as
 // fast as it swims and the virus jiggles (stepViruses); and how likely each touch is to get in (grip, and how the water suits it)
