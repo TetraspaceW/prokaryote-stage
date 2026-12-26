@@ -219,11 +219,14 @@ export class System {
       if (this.residual(h) > UNSETTLED && !this.retry(h) && !(depth === 8 && this.continueStep(h))) {
         for (const p of order) p.c.set(p.c0);
         this.rejects++;
+        if (this.rejects >= 128) this.maxStep = h / 2;
         return this.split(h, more, depth);
       }
     }
     this.substeps++;
-    if (this.rejects >= 128) this.maxStep = this.substeps % 32 ? h : 2 * h;
+    // A pending sibling can be smaller than the raised limit. Keep the
+    // increase until the recursion reaches a larger interval or it fails.
+    if (this.substeps % 32 === 0) this.maxStep *= 2;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (let j = 0; j < this.procs.length; j++) this.procs[j].record(this.got[j].get(this.at.get(this.procs[j].a || this.procs[j].pool)), h, more);
     return F;

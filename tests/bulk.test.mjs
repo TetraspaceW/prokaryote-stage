@@ -67,7 +67,8 @@ test('a non-finite trial cannot count as Newton convergence', () => {
   assert.ok(Math.abs(pool.c[0] - 1 + 5 * Math.sqrt(pool.c[0])) < 1e-8);
 });
 
-test('reusing short steps integrates and records the entire interval', () => {
+// A pending right sibling must not undo a step increase after a left child.
+for (const offset of [0, 1]) test('short steps grow and cover the full interval with offset ' + offset, () => {
   const pool = new Pool('water'), steps = [];
   const supply = {
     pool, reads: [pool],
@@ -77,7 +78,7 @@ test('reusing short steps integrates and records the entire interval', () => {
   const system = new System([], [pool], [supply]);
   system.maxStep = 1 / 128;
   system.rejects = 128;
-  system.substeps = 0;
+  system.substeps = offset;
   system.step(0.5, false, 1);
   assert.equal(steps[0].h, 1 / 128);
   assert.ok(steps.some(s => s.h > 1 / 128));
