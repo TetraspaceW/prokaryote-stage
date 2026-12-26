@@ -1,0 +1,172 @@
+# Planetary transport and biological calibration
+
+All ensemble results below predate the [physical rate update](physical-rates.md).
+
+## Corrected metabolism and fixed physical chemistry
+
+The [completed histories](recalibration.csv) use the same clock, event rule and seeds as the baseline. The biology multiplier alone varied. Fitting stopped without changing the gameplay default. The 200,000× trial was cancelled.
+
+| Biology | Median Gya | Middle half Gya | Earlier / within / later | Median gain PAL | Fell below endpoint later |
+|---|---:|---:|---:|---:|---:|
+| 65,000× | 3.345 | 2.4685–3.705 | 16 / 4 / 1 | 2.39 × 10⁻⁷ | 21 / 21 |
+| 150,000× | 2.444 | 2.3155–3.1545 | 11 / 5 / 5 | 0.0715 | 17 / 21 |
+| 350,000× | 2.4875 | 2.357–3.615 | 12 / 6 / 3 | 0.0914 | 12 / 21 |
+
+Each row includes 21 seeds. The median of planet medians over 3.5–2.7 Gya was 1.43 × 10⁻⁷, 6.13 × 10⁻⁷ and 4.21 × 10⁻⁷ PAL respectively. The gain and timing medians can come from different histories. The 150,000× median date belongs to seed 07 with a gain of only 2.07 × 10⁻⁸ PAL. The first subsequent fall below the selected endpoint is recorded in `firstDropMa`. A blank means no fall observed through 1.7 Gya.
+
+All samples remain 0.5 Myr apart. Seeds 06 and 07 at 65,000× and 06, 10, 19 and 21 at 150,000× used `--chemistry-step 0.25` after stalls or integration failures. Step size can affect evolution. In a separate check seed 20 at 350,000× peaked at 0.056 PAL with half steps versus 2.7 × 10⁻⁷ PAL with the standard step used in the table. The CSV also includes smaller pilots at 100,000×, 225,000× and 500,000×. Seed 02 did not complete at 225,000×.
+
+## Metabolic correction
+
+The historical ensembles and plots below predate the metabolic correction. The current code limits each substrate's contribution to the rate measured under the sampled light, temperature and chemistry. An increase in acetate can relieve a shortage. It cannot multiply the light available to split water.
+
+The cell now sums the balanced reactions it actually runs, including solvent water. It subtracts the full contents of a daughter from the exchange for each birth. The exchange and body are frozen together. Water chemistry and biomass use the same accepted substeps, including mortality. Every reaction in the catalog is tested for elemental balance with water and biomass included.
+
+| Hadean seed at 65,000× | Earlier peak O₂ (PAL) | Corrected peak O₂ (PAL) | Net water consumed (% of initial ocean) |
+|---|---:|---:|---:|
+| 02 | 32.26 | 1.29 × 10⁻⁶ | 0.520 |
+| 16 | 8.58 | 1.68 × 10⁻⁶ | 0.655 |
+
+These are regression checks on the two outliers. No oxygen ceiling was imposed. The solvent inventory starts at 1.335 × 10¹⁸ m³ of water at 1,000 kg/m³. It tracks cellular and bulk reaction water, excluding geological transfers and mineral hydration. The geometry, atmospheric reference inventory and buffer assumptions remain fixed. The model stops on solvent overdraw and cannot simulate a dry planet.
+
+## Historical results with physical reservoirs, transport and iron oxidation
+
+**Neither 21-planet trial meets the 2.33 ± 0.10 Gya timing target.** The 10× model produces only trace oxygen. The 65,000× model sometimes produces large gains but also produces implausible oxygen inventories. The old model's apparent timing match did not survive the changes. The gameplay default remains 1× until a multiplier passes validation. No iron supply, sink or starting concentration was fitted.
+
+| Model and scale | Median (Gya) | Middle half (Gya) | Range (Gya) | Earlier / within / later |
+|---|---:|---:|---:|---:|
+| Historical baseline | 2.3185 | 2.193–2.4105 | 1.835–2.4685 | 5 / 9 / 7 |
+| Physical model, 10× | 3.5485 | 3.1245–3.975 | 1.905–4.1365 | 19 / 0 / 2 |
+| Physical model, 65,000× | 3.163 | 2.423–3.5345 | 2.123–4.125 | 14 / 4 / 3 |
+
+
+Both physical ensembles use the same 21 seeds as the historical baseline. All 42 histories have a qualifying gain, with no skipped chemistry or consecutive identical oxygen readings.
+
+### 10× biology
+
+The 30 Myr snapshot median is 3.555 Gya. The full-resolution median gain is 4.93 × 10⁻¹⁰ present atmospheric levels (PAL). Even the largest peak anywhere is only 4.68 × 10⁻⁹ PAL. No snapshot reaches the low-iron marker. Median final deep Fe²⁺ is 0.912 model units, about 2.05 mM.
+
+Over 3.5–2.7 Gya, the median of the planet medians is 7.31 × 10⁻¹⁰ PAL. This fixed interval often follows the selected gain in the physical model. For the 20 planets with a full 90 Myr preceding the start of their rise, the corresponding median is 4.18 × 10⁻¹⁰ PAL. The timing calculation includes even tiny gains, which should be interpreted cautiously near the solver's absolute tolerance.
+
+### 65,000× biology
+
+The [21 histories](physical-65000.csv) have a median gain of 5.28 × 10⁻⁷ PAL, spanning 5.70 × 10⁻¹¹ to 11.78 PAL. In 11 histories deep iron drops below the in-game marker at least once. Ten never do. Many large gains reverse. Seed 08, for example, gains 0.098 PAL around 2.3795 Gya and ends at only 6.03 × 10⁻¹⁰ PAL.
+
+The median of the planet medians is 3.33 × 10⁻⁷ PAL at 3.5–2.7 Gya, yet 14 planets exceed 10⁻⁶ PAL at some point in that interval. Only 18 planets have a complete 90 Myr before their selected rise. Their median pre-rise level is 9.40 × 10⁻⁸ PAL.
+
+**Inventory failure.** Seeds 02 and 16 peak at 32.26 and 8.58 PAL. Both exceed the entire fixed atmosphere in O₂ alone (one bar corresponds to about 4.76 PAL). These are physically invalid outputs. They are included to avoid selecting the sample by outcome. Excluding both gives the same 3.163 Gya median. The model needs a mass-balance and atmospheric pressure audit before a large multiplier could be adopted.
+
+**Numerical sensitivity.** The 30 Myr snapshot median is 2.655 Gya. The full-resolution result also depends on the solver. With repeated subdivision in place of adaptive step reuse, seed 07 returned 2.4445 Gya instead of 3.885 Gya. Both gains are below 5 × 10⁻⁷ PAL. Substituting the earlier solve changes the ensemble median to 2.6455 Gya, still outside the target. The most difficult steps still need thousands of substeps and can take minutes to process. Full-resolution timings should not be read as precise geological dates.
+
+### Single-factor search
+
+I varied only the multiplier on seeds 14 and 19. The initial trials were 0.1×, 10× and 1,000×. I tested the closest match on all 21 seeds, including the two pilot seeds. I also expanded the search to higher multipliers, then checked 65,000× and 80,000× between the weak gains at 50,000× and the substantial early gains at 100,000×. The second candidate, 65,000×, also qualified for a 21-seed check.
+
+| Multiplier | Seed 14 (Gya) | Seed 19 (Gya) | Pilot median (Gya) |
+|---:|---:|---:|---:|
+| 0.1 | 3.241 | 4.021 | 3.631 |
+| 10 | 2.625 | 1.905 | 2.265 |
+| 1,000 | 2.441 | 4.065 | 3.253 |
+| 10,000 | 3.255 | 3.5745 | 3.41475 |
+| 50,000 | 3.795 | 3.3065 | 3.55075 |
+| 65,000 | 2.123 | 2.423 | 2.273 |
+| 80,000 | 2.2295 | 3.776 | 3.00275 |
+| 100,000 | 3.4275 | 3.2855 | 3.3565 |
+
+The [pilot results](pilots.csv) show that a larger multiplier need not give an earlier event. The simulated populations evolve in response to their changed water chemistry. The two 65,000× histories gain 0.075 and 0.069 PAL. Both return to roughly 10⁻⁷ PAL by 1.7 Gya.
+
+At 100,000×, seed 14 rises by 0.082 PAL at 3.4275 Gya. At 3.39 Gya, deep Fe²⁺ is 1.43 model units. By 3.36 Gya, it has fallen below 10⁻¹⁰ units and atmospheric O₂ is 0.14 PAL. By the end, iron has recovered to 0.664 and oxygen has fallen to 1.22 × 10⁻⁷ PAL. The 90 Myr persistence rule allows a later reversal. The pilot is too small to infer a population median at the higher multipliers.
+
+These results give no reliable fitted scale. The next diagnostic is to separate net biological O₂ export and reduced inputs across generations, especially when oxygen falls again after iron depletion. The pilot does not establish that every possible multiplier fails.
+
+## Physical inventories and transport
+
+The one-bar atmosphere holds 1.77 × 10²⁰ mol as in the carbon cycle. The water pools partition [NOAA's ocean volume](https://oceanservice.noaa.gov/facts/oceanwater.html) of 1.335 × 10¹⁸ m³. The biomes share a 50 m layer over [3.6 × 10¹⁴ m²](https://oceanexplorer.noaa.gov/ocean-fact/explored/), weighted by map coverage. This is a representative surface layer for the model, including its vent and sediment habitats. The remaining 1.317 × 10¹⁸ m³ is the deep ocean. These modern Earth dimensions are approximations for early Earth.
+
+At 25 °C, the O₂ Ostwald coefficient (0.0318) converts 0.21 bar of atmospheric O₂ to 0.269 mol/m³ in equilibrium with air. That corresponds to 0.12 in open water. One concentration unit for O₂ or Fe²⁺ therefore represents 2.245 mol/m³. In mixed-layer inventory units, depth is 1 for the surface, 73.17 for deep water and 6132.43 for air. Neither the geological clock nor the iron setting changes these sizes. The default initial Fe²⁺ concentration of 0.4 corresponds to about 0.90 mM. The low-iron game announcement now checks the same 0.02 dissolved concentration as before.
+
+| Process | Physical input | Implied timescale |
+|---|---:|---:|
+| Open-water gas exchange | 4.2 m/day | 11.9 days for 50 m of water |
+| Mixed-layer renewal | 4 m/year | 12.5 years |
+| Deep-water turnover | Same volume flux | 915 years |
+
+The transfer velocity follows the representative example in [Zeebe and Wolf-Gladrow (2001)](https://pangea.stanford.edu/ftp/dunbar/PICRC-2022-IAEA-Training/Background/Zeebe%20and%20Wolf-Gladrow%202001%20-%20CO2%20In%20Seawater%20Ch%201%20-%20CO2%20in%20seawater%20-%20equilibrium%2C%20kinetics%2C%20isotopes.pdf). The upwelling estimate comes from [François and Gérard (1986)](https://orbi.uliege.be/bitstream/2268/27385/1/Francois_et_al-1986-Paleoceanography.pdf). Gas exchange retains biome exposure, ice, solubility and ionization effects. Only surface water exchanges gas directly with air. CO₂ retains the carbon cycle's buffered ocean store. Local rock sources still use their historical reference rates so that faster transport does not multiply the inferred sources. The nominal hydrothermal iron input remains 7 × 10¹¹ mol/year before submarine volcanism declines.
+
+The implicit solver spans many water turnovers per step. These coefficients constrain bulk balances, with no claim to resolve daily dynamics. Its usual convergence target is now 10⁻⁸ relative plus 10⁻¹⁴ absolute to allow for roundoff in fast, opposing transfers. The fallback acceptance limit remains 10⁻³ relative plus 10⁻⁹ absolute. A retry shortens a correction as a whole before one scarce reactant would go negative. The reservoir tests check conservation in an isolated air–water–sea system.
+
+## Calibration procedure
+
+The median target of 2.33 ± 0.10 Gya centres on the rapid rise reported by
+[Luo2016](https://doi.org/10.1126/sciadv.1600134). Other proposed milestones
+include onset around 2.43 Gya [Gumsley2017](https://doi.org/10.1073/pnas.1608824114)
+and permanent oxygenation around 2.22 Gya [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7).
+The tolerance and the two 90 Myr windows are modelling choices. We assess
+oxygen abundance separately given the uncertainty discussed in
+[Crockford2026](https://doi.org/10.1038/s43247-026-03518-8).
+See the [bibliography](../REFERENCES.md) for the underlying studies.
+
+`LIFE.scale` is the only multiplier between a gameplay population and its bulk chemical contribution. It multiplies the population represented per volume, including founder uptake, growth, secretion, mortality and extinction. The on-screen cells, mutation clock and geological fluxes are independent of it.
+
+Each simulation starts at 4.2 Gya and ends at 1.7 Gya after 27 full 90-second generations and 70 seconds of the next generation. The clock advances 1 Myr per second. The pilot varies only `--scale`. The option `--iron` now specifies a dissolved concentration rather than an atmospheric oxygen capacity.
+
+### Uncatalysed oxidation
+
+The existing reaction in each biome and the deep sea uses equations 4–5 of [François and Gérard (1986)](https://orbi.uliege.be/bitstream/2268/27385/1/Francois_et_al-1986-Paleoceanography.pdf). In molar units per minute,
+
+    −d[Fe²⁺]/dt = 1.09 × 10¹⁵ [Fe²⁺] [O₂] [OH⁻]²
+    −d[O₂]/dt   = −¼ d[Fe²⁺]/dt
+
+The coefficient uses a 25 °C reference, approximating mol/kg by mol/L. Local pH sets [OH⁻] using pKw = 14. The pH dependence is held at 8 above the quadratic regime reported by [Millero et al. (1987)](https://www.sciencedirect.com/science/article/pii/0016703787900937). Very acidic waters extrapolate the law. Salinity, temperature and complexation are not separately modelled in the rate. At constant 100 µM Fe²⁺ and pH 7.5 the dissolved oxygen e-folding time is 6.12 hours. That is a local lifetime. Atmospheric oxygen must reach the water first, and oxidation slows as iron runs out.
+
+The ordinary reaction machinery supplies stoichiometry and implicit integration. A mass-action law vanishes when either dissolved reactant runs out, so it bypasses the generic trace concentration taper. Biological oxidation, photochemistry and the other gameplay oxygen sinks retain their own kinetics.
+
+If subdividing a step eight times still fails, the solver uses continuation. It increases the coefficient of the rate term from a tiny value to the requested timestep while keeping the original inventory fixed. Only the final solution advances time. If continuation fails, shorter substeps are allowed, with at most 512 rejected trials, a limit of 16,384 accepted substeps per original step and a depth limit of 40. After 128 rejected trials, the solver reuses a successful step size, periodically allowing a larger step. A failed branch stops further identical retries. The command-line simulator stops on skipped chemistry.
+
+## Run a new ensemble with the current code
+
+Watch progress in another terminal with `tail -f /tmp/goe-physical.log`.
+
+```bash
+scale=65000  # use 10 for the other cohort
+out=$(mktemp -d)
+seq -w 1 21 | xargs -P 8 -I % node tools/planet.mjs "$out/%.json" --scale "$scale" --era hadean --seconds 2500 --trace-o2 --seeds hadean-% > /tmp/goe-physical.log 2>&1
+node tools/goe.mjs "$out"/*.json > "physical-$scale.csv"
+node --test --test-isolation=none tests/*.test.mjs
+```
+
+## Reading the results
+
+[Per-planet results for 10×](physical.csv) and [65,000×](physical-65000.csv) give ages in millions of years before present (Ma). Larger ages are earlier. The target applies to the median. For every possible start, subtract atmospheric O₂ at the start from O₂ 90 Myr later. Keep positive gains only when every sample for the next 90 Myr equals or exceeds the endpoint. Use the midpoint of the largest qualifying gain, breaking ties in favor of the earlier interval. Leave missing events blank. The latest observable midpoint is 1.835 Gya.
+
+- `midpointMa` uses all 5,001 samples from the model's 0.5 Myr steps. `snapshotMa` repeats the analysis on the usual three-significant-digit 30 Myr snapshots, ending at 1.710 Gya. The last 10 Myr cannot count as a full 30 Myr.
+- `firstLowIronMa` is the first snapshot with the ferrous reservoir below the game's 0.02 dissolved Fe²⁺ marker. It has no role in selecting the oxygenation date.
+- Oxygen values use present atmospheric levels (PAL), dividing atmospheric concentration by 0.15 as in `Planet.oxygen()`. The fixed interval includes 3.5 Gya and stops just before 2.7 Gya. `fractionAbove1e_6` measures time above 10⁻⁶ PAL in that interval. The other pre-event statistic covers the 90 Myr immediately before the selected rise begins.
+
+[Catling and Zahnle (2020)](https://pmc.ncbi.nlm.nih.gov/articles/PMC7043912/) infer less than 10⁻⁶ PAL at ground level from Archean sulfur isotope evidence. This comparison assumes the simulation's single well-mixed atmosphere represents surface air. [Crockford et al. (2026)](https://www.nature.com/articles/s43247-026-03518-8) discuss uncertainty in oxygen levels during the transition. Neither abundance estimate enters the timing metric.
+
+## Historical baseline before changing reservoirs and kinetics
+
+[Baseline CSV](goe.csv) records the earlier model. Running today’s code produces different chemistry.
+
+The original seed list and partial histories were unavailable. This independent replication uses the default chemistry of `c095ffd` on `claude/clever-davinci-w7t3fv`, the numerical fix described below, Node 26.15.0 and 21 seeds from `hadean-01` through `hadean-21`. It excludes both the preliminary ten results and the experimental iron variant. Each seed runs in a separate process with the default shallows home, all biomes settled at time zero, 27 full 90 s generations and 70 s of the next. One second is 1 Myr. The final sample is at 1.700 Gya.
+
+### Results
+
+The median falls inside the 2.23–2.43 Gya target. The individual histories vary considerably.
+
+| Sampling | Median (Gya) | Middle 50% (Gya) | Range (Gya) | Earlier / within / later |
+|---|---:|---:|---:|---:|
+| Every 0.5 Myr | 2.3185 | 2.193–2.4105 | 1.835–2.4685 | 5 / 9 / 7 |
+| Every 30 Myr | 2.325 | 2.205–2.415 | 1.845–2.475 | 5 / 10 / 6 |
+
+
+All 21 histories have a qualifying rise. Two (13 and 19) reach their maximum at the last testable midpoint. Their later evolution is unknown. Removing both as a sensitivity check gives 2.326 Gya. Five histories have more than 300 Myr between the first low iron snapshot and the selected midpoint.
+
+The median of each planet's median O₂ over 3.5–2.7 Gya is **0.00372 PAL** (0.372% of modern O₂). Even the lowest single sample across that interval is 0.000904 PAL. In the 90 Myr before each selected rise, the ensemble median of planet medians is 0.00623 PAL, ranging from 0.00361 to 0.389 PAL. A sustained maximum gain can therefore occur in an already oxygenated atmosphere.
+
+### Solver diagnostics
+
+With the original solver, seed 08 stalled just after 2.040 Gya. Newton corrections for glucose in the soda biome kept overshooting zero and bouncing back. Halving the timestep eight times still left the solver skipping chemistry while the clock advanced. Seed 20 took 401.5 seconds. The initial 08 run was stopped after 17 minutes. A separate diagnostic that reused identical failed subdivisions indicated a 48 Myr plateau in 08. That replay matched the original seed 20 output byte for byte. It gave a preliminary ensemble median of 2.2835 Gya when combined with the 20 original runs.
+
+The corrected solver retries failed steps from the initial concentrations with a fresh Jacobian and progressively smaller corrections until the residual decreases. It preserves the original acceptance tolerance and subdivision fallback. All reported results above use fresh runs of this solver. All 21 completed with zero skipped substeps and no consecutive identical O₂ readings. Each history took 47.4–93.7 seconds with up to 12 concurrent workers. Seeds 08 and 20 took 80.3 and 47.8 seconds respectively. Solver changes can alter later evolution even in runs without skipped steps, since solving a full step and taking two half steps produce different numerical trajectories. Seed 07 moved from 1.8895 to 2.464 Gya. The CSV records skipped chemistry substeps and consecutive identical oxygen readings separately.
