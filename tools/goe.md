@@ -47,6 +47,74 @@ node tools/planet.mjs /tmp/pilot.json --trace-o2 --era hadean --seeds hadean-01 
 node tools/goe.mjs /tmp/pilot.json
 ```
 
+### Why the two 350,000× histories bury different amounts of carbon
+
+The [burial audit](burial-audit.csv) tracks the same two histories. The
+largest sustained divergence occurs 630–810 Myr after startup (3.57–3.39
+Gya). Quantities below are in 10¹⁸ mol C over those 180 Myr.
+
+| Flux | 0.5 Myr | 0.25 Myr |
+|---|---:|---:|
+| Organic carbon released by net producers | 16.47 | 55.95 |
+| Organic carbon taken up by net consumers | 14.97 | 13.50 |
+| Net biological release | 1.50 | 42.45 |
+| Glucose buried from deep water | 0.96 | 28.40 |
+| Amino acids buried from deep water | 0.56 | 14.08 |
+| Direct burial of dead cells | 0.0027 | 0.0041 |
+| Increase in sedimentary organic carbon | 1.53 | 42.49 |
+
+The extra carbon comes mainly from increased CO₂ fixation. Net microbial
+CO₂ uptake rises from 9.05 to 49.29, while net methane release falls from
+7.49 to 6.79. In the finer run, *Alkalisphaera antiquus* in soda lakes and
+*Chlorococcus agilis* in the shallows release 16.95 and 13.46 respectively.
+Together they release less than 0.002 in the coarser run. Consumers take up
+a similar amount overall, leaving much more organic matter for burial.
+
+The first evolutionary split occurs earlier. Immediately before evolution
+at 180 Myr (4.02 Gya), all 111 genomes match by species ID, biome and name.
+The previous 90 Myr already show slightly different uptake (19.44 versus
+19.36) despite nearly identical release (20.36 in both). After evolution
+there are 128 versus 125 species, with 108 matching genomes among 124
+shared identities. Evolution uses the local environment and population
+shares when mutating and splitting species.
+
+For example, *A. antiquus* starts that boundary with a population of 7.86
+in both runs. In the coarse run it splits and gains a sulfide oxidation
+reaction using nitrate. Its mean population over the next generation is
+3.79, but its mean population weighted by the metabolic activity factor
+in `Life.going()` is only 0.0006. The finer run retains 7.86 for both.
+The model applies one substrate limitation factor to the whole exchange,
+so a shortage affecting one reaction can suppress carbon fixation too.
+The two histories alone cannot isolate the effect of that mutation.
+
+#### Audit method
+
+The CSV uses elapsed Myr and mol C. For each accepted chemistry substep,
+sum each species' exchange of glucose, amino acids, fatty acids, acetate
+and nucleotides weighted by carbon count, active population, duration,
+biome area and the model's conversion to moles. Separate positive and
+negative net exchanges by species over each 30 Myr reporting period
+(10 Myr at the end), then aggregate. These fluxes exclude dead cells.
+The two named species columns are signed contributions to those totals.
+Burial also draws on existing dissolved organics and recycled biomass.
+
+To check timestep sensitivity, start from each run's own pre-chemistry
+state and solve the same 0.5 Myr interval with the other timestep. Restore
+the water concentrations before continuing the original run. Probe
+intervals end at elapsed Myr 89, 179, 210, 480, 660, 690, 750, 810, 1050,
+1350, 1830, 2220 and 2490. The CSV reports the largest absolute fractional
+change in seafloor burial relative to the original step in each group.
+Blank entries have no probes. Across the eight probes at 660–810 Myr the
+largest change was 0.0133%. These checks measure immediate differences.
+Small changes can still accumulate and alter later evolution, so this
+single seed cannot establish which timestep is more accurate.
+
+Both instrumented histories reproduce every original snapshot and O₂
+sample exactly. At each reporting interval the change in crustal organic
+carbon equals seafloor deposits plus direct burial from deaths and
+extinctions less oxidative weathering to within 2 × 10⁻¹⁴ of the closing
+stock before CSV rounding. This checks the sedimentary ledger only.
+
 All ensemble results below predate the [physical rate update](physical-rates.md).
 
 ## Corrected metabolism and fixed physical chemistry
