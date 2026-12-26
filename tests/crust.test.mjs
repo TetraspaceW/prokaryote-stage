@@ -40,12 +40,12 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
     AIR_BUF.o2 = 1e-8;
     p.air.c[IX.o2] = 0.3;
     for (const { stock } of p.weathering) p.crustMol[stock] = 1e15;
-    p.limitWeathering(0.5);
+    p.updateSources(0.5);
     const system = new System([], [p.air, p.sea], p.weathering.map(w => w.reaction));
     system.step(0.25);
     system.step(0.25, true);
     assert.ok(!system.skipped);
-    p.accountCrust();
+    p.inventory.settle();
     for (const { stock, reaction } of p.weathering) {
       close(1e15 - p.crustMol[stock], mol(IX.o2, reaction.ran * reaction.units / HOLDS[IX.o2]));
       assert.ok(p.crustMol[stock] >= 0 && p.crustMol[stock] < 1e7);
@@ -68,7 +68,7 @@ test('sediment burial credits C atoms and Fe atoms once, weighted by biome area'
   mineral(p, "open's pyrite from rust").ran = 7 * HOLDS[IX.fe3] / 2;
   mineral(p, "open's siderite").ran = 8 * HOLDS[IX.fe2];
   mineral(p, 'vivianite').ran = 9 * HOLDS[IX.fe2] / (3 * p.sea.depth);
-  p.accountCrust();
+  p.inventory.settle();
   close(p.crustMol.organic, 6 * mol(IX.glc, 2) + 16 * mol(IX.fa, 3));
   close(p.crustMol.ferric, mol(IX.fe3, 4 + area * 5));
   close(p.crustMol.ferrous, mol(IX.fe2, area * 8 + 9));
@@ -110,7 +110,7 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   assert.ok(deep > 0);
   close(p.cover.open * carbon(pool) + deep, initial);
   flow(p, 'the sea floor').run(0.01);
-  p.accountCrust();
+  p.inventory.settle();
   assert.ok(p.crustMol.organic > 0);
   close(p.crustMol.organic, deep - carbon(p.sea));
 });

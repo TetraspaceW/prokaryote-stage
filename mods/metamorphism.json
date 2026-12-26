@@ -1,0 +1,16 @@
+{
+  "processes": {
+    "metamorphism": {
+      "name": "Metamorphic degassing",
+      "sites": ["air"],
+      "reaction": "organic>ch4+co2",
+      "route": {"organic": "crust.organic", "ch4": "air", "co2": "air"},
+      "basis": "organic",
+      "rate": {
+        "type": "flux", "molYear": 1e12,
+        "inputs": {"kerogen": "crust.organic"},
+        "factor": "sea * kerogen / 1.25e21"
+      }
+    }
+  }
+}

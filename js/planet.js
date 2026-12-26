@@ -52,15 +52,15 @@ import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climat
 import { Pool, System } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
 
-import { geology, land as LAND, modName } from './geology.js';
+import { Inventories } from './reservoirs.js';
+import { geology, chem, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, IRON, DEEP_DEPTH,
-  solubility, ions, YEARS, MOLES_PER_UNIT, scaleWeathering } from './processes.js';
+  solubility, ions, MOLES_PER_UNIT } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, IRON, solubility, ions };
 export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABIOTIC } from './processes.js';
 
-const { ocean } = geology;
-const mapValues = (obj, f) => Object.fromEntries(Object.entries(obj).map(([k,v]) => [k,f(v)]));
-export const DEPTH = 1;
+const { ocean, reservoirs } = geology;
+export const DEPTH = reservoirs.site.depth;
 const SETTLE = 12;
 const STEP = 0.5; // minimum time between planetary updates
 export const LOW_IRON = 0.02;
@@ -71,7 +71,7 @@ export const MEMORY = [...Array(NF).keys()];
 const GAS = MEMORY.filter(i => CHEM[i].gas);
 // What each compound could burn of oxygen, for each molecule, from its formula: what it would give up to have its carbon, hydrogen,
 // sulfur, iron and phosphorus as oxidized as they go (CO2, water, sulfate, rust, phosphate), and its nitrogen as N2. Oxygen's is -1.
-const RED = Float64Array.from(MEMORY, i => { const a = CHEM[i].a, n = k => a[k] || 0; return (4 * n('C') + n('H') - 2 * n('O') + 6 * n('S') + 3 * n('Fe') + 5 * n('P')) / 4; });
+const RED = Float64Array.from(chem, c => { const a = c.a, n = k => a[k] || 0; return (4 * n('C') + n('H') - 2 * n('O') + 6 * n('S') + 3 * n('Fe') + 5 * n('P')) / 4; });
 // The crust's reducing power, the hydrogen hourglass (Catling, Zahnle & McKay 2001; Zahnle, Catling & Claire 2013), in mol of oxygen it
 // could burn. Hydrogen that escapes to space never comes back, and what it could have burnt is gone from the planet, which on Earth
 // is the crust's to lose, the sea and air holding next to nothing beside it: so the store runs down by what escapes, and rock gives
@@ -99,7 +99,7 @@ export const LIFE = { scale: 650 };
 const MADE = [GLC, AA, FA, ACE, NUC];
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
-export const CLUMPS = 2.5, CLUMPED = [GLC, AA, NUC];
+export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps.map(k => IX[k]);
 // The player's lineage can recruit up to one representative per window
 // while visible, provided its home water can supply the missing biomass.
 export const KIN_FEW = 1;
@@ -117,7 +117,6 @@ function survey(land) {
 export class Planet {
   constructor(world) {
     this.lifeScale = LIFE.scale;
-    this.waterMol = OCEAN_MOLES;
     this.world = world; this.land = world.land; this.t = 0; this.due = 0; this.turn = 0; this.next = SETTLE;
     this.told = {}; this.oxicStart = false; // told: the planet's news already told
     const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
@@ -130,20 +129,35 @@ export class Planet {
   }
 
   pools() {
-    const P = (id, o) => new Pool(id, new Float64Array(NF), o);
-    const capacity = MEMORY.map(i => CLUMPED.includes(i) ? CLUMPS : 1);
-    const room = i => capacity[i];
+    this.inventory = new Inventories(reservoirs);
+    this.reservoirs = {};
+    this.core = [];
+    const room = i => CLUMPED.includes(i) ? CLUMPS : 1;
     this.water = Object.fromEntries(BIOMES.map(b => [b.id, new Pool(b.id, this.land.chem[b.id], { depth: DEPTH, room })]));
-    this.sea = P('sea', { depth: DEEP_DEPTH, pH: ocean.deepPH });
-    this.air = P('air', { depth: AIR, room: (i, v) => (i === CO2 ? buffered(v * MIX(CO2)) : 1) });
-    this.space = P('space', { endless: true }); // where hydrogen escapes to
-    this.mantle = P('mantle', { endless: true }); this.crust = P('crust', { endless: true });
+    const depths = { airDepth:AIR, deepDepth:DEEP_DEPTH };
+    for (const [id,r] of Object.entries(reservoirs)) {
+      if (r.type === 'biomes') continue;
+      const pool = this.reservoirs[id] = new Pool(id);
+      if (r.type === 'pool') {
+        this.core.push(pool);
+        pool.depth = depths[r.depth] ?? r.depth;
+        pool.pH = r.pH === 'deepPH' ? ocean.deepPH : r.pH ?? 7;
+        if (r.capacity || id === 'air') pool.room = (i,v) =>
+          (r.capacity?.[CHEM[i].id] ?? 1) * (id === 'air' && i === CO2 ? buffered(v * MIX(CO2)) : 1);
+      } else {
+        pool.endless = true; // named finite stocks are handled by inventory
+        pool.escape = r.escape;
+      }
+    }
+    for (const id of ['air','sea','crust','mantle','space']) this[id] = this.reservoirs[id];
   }
+  get crustMol() { return this.inventory.mol.crust ?? {}; }
+  get waterMol() { return this.inventory.mol.water.h2o; }
+  set waterMol(value) { this.inventory.mol.water.h2o = value; }
   processes() {
-    const { air, sea } = this;
     const ordered = install(this, Life);
     const { lives, predictions } = this;
-    this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], ordered); // all at once, each step
+    this.bulk = new System(BIOMES.map(b => this.water[b.id]), this.core, ordered); // all at once, each step
     this.bulk.ptc = true; // same fallback as the calibration ensemble
     if (predictions.length) this.bulk.predict = dx => {
       for (const { pool, pH, predict } of predictions) predict(pool.c, pH(), dx, this.bulk.at.get(pool) * NF);
@@ -157,8 +171,7 @@ export class Planet {
   // Distribute each annual flux among the eligible rock types by area.
   // The initial concentrations describe a transient, not a maintained state.
   ground() {
-    this.crustMol = mapValues(geology.stocks, s => this.oxicStart ? s.modernMol : s.earlyMol);
-    this.supply = mapValues(geology.stocks, () => 1);
+    this.inventory.reset(this.oxicStart,OCEAN_MOLES);
     this.store = STORE(); this.k = { crust: 1, sea: 1 }; // the crust's reducing power, and what rock gives of what is reduced (step)
     const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = this.x0 = new Float64Array(NF), s = this.sea.c;
     const Ts = Math.max(-1.8, c.ref.Tm - 273.15), even = i => solubility(i, Ts) * ions(i, this.sea.pH); // the sea then
@@ -178,6 +191,11 @@ export class Planet {
       s[i] = even(i) * x0[i];
     }
     this.air.c.set(x0);
+    for (const pool of this.core) {
+      if (pool !== this.sea && pool !== this.air) pool.c.fill(0);
+      const r = reservoirs[pool.id];
+      for (const [id,v] of Object.entries({ ...r.initial, ...(ox && r.oxic) })) pool.c[IX[id]] = v;
+    }
     this.updateSources(0);
   }
   // The sea's surface, in °C, as warm as the planet on average, but never below where sea water freezes; its pH, as the air's CO2 has
@@ -313,27 +331,13 @@ export class Planet {
       o2: this.air.c[O2], co2: this.air.c[CO2], sulfate: this.sea.c[SO4] };
     for (const r of this.sourceRates) {
       values.ventActivity = r.vent ? this.k.sea : 1;
-      r.factor = r.source.factor(values);
-      if (r.factor < 0) throw Error('Negative source factor: ' + r.source.id);
+      for (const [k,account] of r.inputs) values[k] = account.mol;
+      r.value = r.definition.factor(values);
+      const from = r.definition.source;
+      if (from?.reference) r.value *= this.inventory.accounts[from.stock].mol / from.reference;
+      if (r.value < 0) throw Error('Negative source factor: ' + r.definition.id);
     }
-    this.limitWeathering(h);
-  }
-  limitWeathering(h) {
-    const demand = mapValues(geology.stocks, () => 0);
-    for (const { stock, annual, driver } of this.weathering) demand[stock] += scaleWeathering(annual, driver);
-    for (const r of this.sourceRates) if (r.source.stock)
-      demand[r.source.stock] += r.source.rate.molYear * r.share * r.factor * r.source.atoms;
-    for (const stock in demand)
-      this.supply[stock] = Math.min(1, MODERN_CRUST[stock] / (demand[stock] * h / YEARS(1)));
-  }
-  accountCrust() {
-    const delta = mapValues(geology.stocks, () => 0);
-    for (const { stock, change } of this.deposits) delta[stock] += change();
-    for (const stock in delta) {
-      const before = this.crustMol[stock], next = before + delta[stock];
-      if (!Number.isFinite(next) || next < -1e-12 * before) throw Error('Invalid crust inventory: ' + stock);
-      this.crustMol[stock] = Math.max(0, next);
-    }
+    this.inventory.prepare(h);
   }
   prepareStep(h) {
     this.t += h;
@@ -351,7 +355,7 @@ export class Planet {
     this.bulk.step(STEP);
     if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
     return {
-      seed: this.world.seed, modName, initial, pools: this.bulk.order.map(p => p.c),
+      seed: this.world.seed, modName, initial, inventory:structuredClone(this.inventory.mol), pools: this.bulk.order.map(p => p.c),
       moved: this.flows.map(f => f.moved), ran: this.burns.map(r => r.ran),
       life: Object.values(this.lives).map(l => l.opening()),
     };
@@ -361,6 +365,8 @@ export class Planet {
     // Changed water or populations must be solved afresh. Check everything
     // before writing to any pool or accepting any population change.
     if (this.t !== STEP || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (!result.inventory || Object.values(this.inventory.accounts).some(a =>
+      result.inventory[a.id]?.[a.key] !== a.mol)) return false;
     if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
     if (!lives.every((l, i) => l.matches(result.life[i]))) return false;
     this.bulk.order.forEach((p, i) => p.c.set(result.pools[i]));
@@ -398,9 +404,10 @@ export class Planet {
     for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
-    this.accountCrust();
     this.births();
-    this.carbon(h); this.accountWater(); this.climate.feel(); // and each biome's pH follows what life did to its carbon
+    this.carbon(h);
+    for (const { i,mol } of this.escapedMol) this.store -= mol() * RED[i] / (HOLDS[O2] * MOLES_PER_UNIT);
+    this.inventory.settle(); this.accountWater(); this.climate.feel(); // and each biome's pH follows what life did to its carbon
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
   }
@@ -496,14 +503,9 @@ export class Planet {
   accountWater() {
     let net = 0;
     for (const t of this.carbonFlows) if (t.rx) net += t.depth * t.ran * t.water;
-    for (const r of this.burns) {
-      const area = r.pool === this.air || r.pool === this.sea ? 1 : this.cover[r.pool.id] || 0;
-      net += area * r.depth * r.ran * r.water;
-    }
+    for (const r of this.burns) net += r.area * r.depth * r.ran * r.water;
     for (const [k, life] of Object.entries(this.lives)) net += (this.cover[k] || 0) * life.water;
-    const next = this.waterMol + net * MOLES_PER_UNIT / AIR;
-    if (!(next >= 0 && Number.isFinite(next))) throw Error('Reaction exceeds available ocean water');
-    this.waterMol = next;
+    this.inventory.settleWater(net * MOLES_PER_UNIT / AIR);
   }
   inView(k) { return this.world.share && k in this.world.share; }
   // Commit the same growth and mortality that the solver integrated in water.
@@ -560,7 +562,11 @@ export class Planet {
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    const extra = Object.fromEntries(this.core.filter(p => p !== this.air && p !== this.sea).map(p => [p.id,Array.from(p.c)]));
+    const { crust, water, ...stocks } = this.inventory.mol;
+    if (Object.keys(water).length > 1) stocks.water = water;
+    const custom = Object.keys(extra).length || Object.keys(stocks).length ? { pools:extra, stocks:structuredClone(stocks) } : {};
+    return { ...custom, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
@@ -568,11 +574,13 @@ export class Planet {
     this.due = d.due ?? 0;
     this.catchup = this.due >= STEP ? 0 : null;
     this.lifeScale = d.lifeScale ?? LIFE.scale;
-    this.waterMol = d.waterMol ?? OCEAN_MOLES;
     if (d.oxic) this.oxic(); else this.oxicStart = false;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
     this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
+    for (const pool of this.core) if (d.pools?.[pool.id]) pool.c.set(d.pools[pool.id]);
+    for (const [id,values] of Object.entries(this.inventory.mol)) if (d.stocks?.[id]) Object.assign(values,d.stocks[id]);
     if (d.crustMol) Object.assign(this.crustMol, d.crustMol);
+    this.waterMol = d.waterMol ?? this.waterMol;
     const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
     fill(this.air, d.air); fill(this.sea, d.sea);
     this.updateSources(0);

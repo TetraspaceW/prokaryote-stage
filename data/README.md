@@ -101,6 +101,64 @@ and nitrous oxide energies come from their formation from atoms. The rust
 energy models reduction by hydrogen at 0.34 V at pH 7 with millimolar
 ferrous iron. Only the amount a cell can dissolve is available for uptake.
 
+## Reservoirs
+
+Define storage in `reservoirs`. Each route names a pool, a boundary or a
+specific stock such as `crust.pyrite`. The default model starts with four
+kinds of reservoir.
+
+| Type | Contents and units |
+|---|---|
+| `biomes` | The `site` entry configures the living water in every biome. Its `depth` is relative to the mixed layer. `capacity` multiplies the amount held per concentration unit for the listed `clumps`. |
+| `pool` | A global pool of dissolved or atmospheric compounds in simulation concentrations. Give a positive `depth`, `deepDepth` or `airDepth`. Optional `pH` defaults to 7. A per-compound `capacity` multiplies the amount held at a given concentration. |
+| `inventory` | A set of named, finite `stocks` in moles. Only named stocks can be used as endpoints. |
+| `boundary` | An external source or sink. A boundary may also have finite stocks. For example, `crust` supplies unlimited silicate, while `crust.ferrous` supplies finite iron. Set `escape` to true for a one-way loss to space. |
+
+Additional pools start empty. Set concentrations in `initial`, then override
+individual compounds with `oxic` for an oxic start. In the required `air`
+and `sea` pools these fields override the existing climate and gas equilibrium
+initialization. Atmospheric CO₂ retains its carbonate buffer. Water is the
+stock `water.h2o`. Its default `initialMol` of `oceanMoles` uses the ocean
+volume. Changing solvent inventory does not resize the ocean.
+
+A stock can hold one `molecule` or count an `element` across compounds.
+With both fields it counts the element in just that molecule. Use
+`initialMol` for all eras or supply `earlyMol` and `modernMol` for early
+and oxic starts. An optional `capacityMol` limits storage. A stock's
+composition must match every compound routed to or from it. For example,
+vivianite deposits three Fe per molecule in `crust.ferrous`.
+
+This patch adds a water pool and moves buried kerogen into a finite slab.
+
+```json
+{
+  "reservoirs": {
+    "basin": {"type": "pool", "depth": 4, "pH": 8, "initial": {"h2": 0.3}},
+    "slab": {"type": "inventory", "stocks": {
+      "kerogen": {"molecule": "organic", "initialMol": 0, "capacityMol": 1e20}
+    }}
+  },
+  "processes": {
+    "subduction": {
+      "from": "crust.organic", "to": "slab.kerogen", "compound": "organic",
+      "rate": {"type": "flux", "molYear": 1e12}
+    }
+  }
+}
+```
+
+All claims on a stock share its opening inventory or free space. Known
+maximum rates share a shortage proportionally. Concentration-dependent
+claims reserve equal shares of the remaining budget. A reaction stops at
+its tightest limit. Only accepted amounts are booked, including across
+chemistry substeps. Material deposited in stocks becomes available at the
+next planetary step. Solute concentrations change together in the implicit
+solve. Cellular water use is still accounted for after that solve.
+
+For older patches, move top-level `stocks` under `reservoirs.crust.stocks`.
+Replace a process's `stock` field with the qualified `from`, `to` or
+`route` endpoint. Existing game saves retain their crust and water balances.
+
 ## Process definitions
 
 Define flows and reactions in the `processes` table. The keys
@@ -109,10 +167,12 @@ entry in the [default model](geology.json) is
 
 ```json
 {
-  "hydrogenEscape": {
-    "from": "air", "to": "space", "compound": "h2",
-    "name": "hydrogen escaping",
-    "rate": {"type": "firstOrder", "lifetimeYears": 27000}
+  "processes": {
+    "hydrogenEscape": {
+      "from": "air", "to": "space", "compound": "h2",
+      "name": "hydrogen escaping",
+      "rate": {"type": "firstOrder", "lifetimeYears": 27000}
+    }
   }
 }
 ```
@@ -126,11 +186,13 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 ```json
 {
-  "stocks": {"reserve": {"element": "Fe", "modernMol": 1e18, "earlyMol": 5e17}},
+  "reservoirs": {"crust": {"stocks": {
+    "reserve": {"element": "Fe", "modernMol": 1e18, "earlyMol": 5e17}
+  }}},
   "processes": {
     "hydrogenEscape": null,
     "extraIron": {
-      "from": "crust", "to": "site", "stock": "reserve",
+      "from": "crust.reserve", "to": "site",
       "compound": "fe2", "sites": ["mud", "mat"],
       "rate": {"type": "flux", "molYear": 2e9, "factor": "1 - ice"}
     },
@@ -144,10 +206,9 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 ### Routes and chemistry
 
-* Global pools are `air`, `sea`, `crust`, `mantle` and `space`. A `site`
-  endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
+* A `site` endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
   groups such as `@vents`, or `@biomes` for every biome. Reactions can also run
-  in `air` or `sea`. Each site may occur once.
+  in any global concentration pool. Each site may occur once.
 * Use `compound` for one chemical. Exchange and first-order transfers also
   accept `compounds` with a list or `all`, `gases`, `nonGases`, and an optional
   `exclude` list. A shared `batch` groups disjoint channels on the same route
@@ -156,13 +217,9 @@ of ferrous iron and adds an oxidation reaction in mud.
   compounds change identity. The solver evaluates kinetic laws at trial
   concentrations. Set `massAction` to true if the law already stops when
   a reactant runs out. Set `report` to `rust` to include it in rust diagnostics.
-* A crustal source with a `stock` scales with remaining moles divided by
-  `modernMol`. It shares a withdrawal limit with weathering. Earlier eras
-  start with `earlyMol`, the oxic era with `modernMol`. Stock units are moles
-  of the specified `element`. For example, each vivianite adds three Fe to
-  the ferrous stock. An optional `molecule` restricts a stock to one mineral,
-  as for pyrite. The cell compounds in ordinary transfers must contain the
-  stock element and can only draw from or settle into unrestricted stocks.
+* A transfer from a stock with positive `modernMol` scales with remaining
+  moles divided by that reference. Use `initialMol` for a fixed flux up
+  to depletion. Reaction fluxes can name stock inputs explicitly.
 
 Dead cells return their full composition to biome water. Other organisms
 can consume the released compounds. Those reaching the deep sea are subject
@@ -182,11 +239,18 @@ For example, `pyriteWeathering` runs in air with
 
 **14 H₂O + 15 O₂ + 4 FeS₂ → 4 Fe(OH)₃ + 8 H₂SO₄**
 
-The route `{"fe3":"sea","so4":"sea"}` sends both products to the ocean.
-The driver O₂ stays in air. Water always comes from the shared solvent.
-For siderite, `{"co2":"carbon"}` draws CO₂ from local water in a biome
-and from the buffered atmosphere in the deep sea. Only reactions between
-global pools can route a compound directly to `air` or `sea`.
+The routes send both products to `sea`, take pyrite from `crust.pyrite`
+and draw solvent from `water.h2o`. An omitted solute route uses the reaction
+site, and omitted water uses the shared solvent. Every abiotic-only species
+requires an explicit route. For siderite, `{"co2":"carbon"}` draws CO₂ from
+local water in a biome and from the buffered atmosphere in the deep sea.
+A local reaction routed to a global pool contributes its area-weighted flux.
+
+Try [metamorphic degassing](../mods/metamorphism.json) with
+`?geology=metamorphism`. The example balances `organic>ch4+co2` as
+**2 CH₂O → CH₄ + CO₂**. Each two moles of kerogen consumed add one mole
+of each gas to the atmosphere. The illustrative rate follows the existing
+submarine activity factor and remaining kerogen. It is disabled by default.
 
 This example mod adds a new mineral and a reaction that turns two units
 of rust into one hematite and three waters. It credits two Fe to the
@@ -198,7 +262,7 @@ ferric stock. The rate is in units of the product selected by `basis`.
   "processes": {
     "dehydrate": {
       "sites": ["mud"], "name": "hematite formation",
-      "reaction": "fe3>h2o+hematite", "basis": "hematite", "stock": "ferric",
+      "reaction": "fe3>h2o+hematite", "basis": "hematite", "route": {"hematite": "crust.ferric"},
       "rate": {"type": "extent", "perStep": "0.001 * fe3"}
     }
   }
@@ -210,7 +274,7 @@ as `(PO4)2`, and optional hydration such as `·8H2O`. Open **Guide → Geologica
 reactions** to see the resulting equations. Point to a formula to see the
 molecule's name. A new mineral such as hematite has no cell store, enzyme
 or local concentration field.
-A mineral without a finite stock is an external source or destination.
+Route a mineral to a bare boundary for an external source or destination.
 Atom balance alone does not establish whether a reaction runs in nature.
 The mod supplies its rate law.
 
@@ -221,11 +285,11 @@ applies the actual step duration. All rates must be finite and nonnegative.
 
 | Type | Calculation |
 |---|---|
-| `flux` | Distribute a crust or mantle budget in `molYear` across the combined mapped area of the selected sites, or send it to one global pool. Multiply by the optional `factor` before solving. |
-| `firstOrder` | Multiply the source inventory or reaction's `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
+| `flux` | Transfer `molYear` moles of a compound or run that many moles of balanced reactions per year. For a reaction, optional `basis` expresses the rate in moles of that species. Distribute over the selected area and multiply by the optional `factor`. |
+| `firstOrder` | Multiply the transfer source or the reaction's dissolved or finite-stock `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
 | `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
 | `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
-| `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of a mineral product. Otherwise the rate counts whole balanced reactions. |
+| `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Distribute over the sites' total area. |
 | `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
@@ -245,6 +309,8 @@ and climate rates.
 
 * History uses `ageMa` in millions of years before present. The default
   `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
+* A `flux` can bind opening stock balances to variables in its `factor`
+  with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
   and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
   fraction relative to the era start `sea`, and `ventActivity` (that ratio
@@ -265,7 +331,7 @@ The [molecule schema](molecules.schema.json) and [geology schema](geology.schema
 describe the two default files. Run
 `GEOLOGY_MOD=your-name node js/geology.js` to check a merged model.
 The [process compiler](../js/processes.js) binds the formulas to the solver.
-New cell stores, equilibrium functions, pools and rate types require code.
+New cell stores, equilibrium functions and rate types require code.
 Check custom transfers for elemental and redox balance and test numerical
 stability. The [physical rate notes](../tools/physical-rates.md) document
 the assumptions behind the defaults.

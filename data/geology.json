@@ -25,28 +25,41 @@
     "ferrousStart": 0.4,
     "sulfateStart": 0.4
   },
-  "stocks": {
-    "organic": {
-      "element": "C",
-      "modernMol": 1.25e+21,
-      "earlyMol": 0
+  "reservoirs": {
+    "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc"], "capacity": 2.5},
+    "sea": {"type": "pool", "depth": "deepDepth", "pH": "deepPH"},
+    "air": {"type": "pool", "depth": "airDepth"},
+    "water": {"type": "inventory", "stocks": {
+      "h2o": {"molecule": "h2o", "initialMol": "oceanMoles"}
+    }},
+    "crust": {
+      "type": "boundary",
+      "stocks": {
+        "organic": {
+          "element": "C",
+          "modernMol": 1.25e+21,
+          "earlyMol": 0
+        },
+        "pyrite": {
+          "element": "Fe",
+          "molecule": "pyrite",
+          "modernMol": 1e+20,
+          "earlyMol": 0
+        },
+        "ferrous": {
+          "element": "Fe",
+          "modernMol": 1.8283024442653772e+22,
+          "earlyMol": 1.838302444265377e+22
+        },
+        "ferric": {
+          "element": "Fe",
+          "modernMol": 7.099650819231802e+21,
+          "earlyMol": 7.099650819231802e+21
+        }
+      }
     },
-    "pyrite": {
-      "element": "Fe",
-      "molecule": "pyrite",
-      "modernMol": 1e+20,
-      "earlyMol": 0
-    },
-    "ferrous": {
-      "element": "Fe",
-      "modernMol": 1.8283024442653772e+22,
-      "earlyMol": 1.838302444265377e+22
-    },
-    "ferric": {
-      "element": "Fe",
-      "modernMol": 7.099650819231802e+21,
-      "earlyMol": 7.099650819231802e+21
-    }
+    "mantle": {"type": "boundary"},
+    "space": {"type": "boundary", "escape": true}
   },
   "constants": {
     "referenceCarbon": 15e12,
@@ -65,7 +78,7 @@
       "rate": {"type": "flux", "molYear": 28e9}
     },
     "riverIron": {
-      "from": "crust", "to": "site", "compound": "fe2", "sites": ["mud", "mat", "spring", "acid"], "stock": "ferrous", "batch": "{site}'s rock",
+      "from": "crust.ferrous", "to": "site", "compound": "fe2", "sites": ["mud", "mat", "spring", "acid"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 3e9, "factor": "crust"}
     },
     "hydrogen": {
@@ -101,7 +114,7 @@
       "rate": {"type": "firstOrder", "lifetimeYears": "5 / 365.25"}
     },
     "rustSettling": {
-      "from": "site", "to": "crust", "name": "{site}'s bottom", "sites": ["@biomes"], "compound": "fe3", "stock": "ferric",
+      "from": "site", "to": "crust.ferric", "name": "{site}'s bottom", "sites": ["@biomes"], "compound": "fe3",
       "rate": {"type": "firstOrder", "perStep": "1 / settlingTime"}
     },
     "population": {
@@ -109,15 +122,15 @@
       "rate": {"type": "biology"}
     },
     "carbonWeathering": {
-      "sites": ["air"], "name": "kerogen oxidation", "stock": "organic", "reaction": "o2+organic>co2+h2o", "basis": "organic",
+      "sites": ["air"], "name": "kerogen oxidation", "reaction": "o2+organic>co2+h2o", "basis": "organic", "route": {"organic": "crust.organic", "h2o": "water.h2o"},
       "rate": {"type": "stockPower", "molYear": 5666666666666.667, "order": 0.5, "reference": 0.15, "driver": "o2", "floor": 1e-08}
     },
     "pyriteWeathering": {
-      "sites": ["air"], "name": "pyrite oxidation", "stock": "pyrite", "reaction": "h2o+o2+pyrite>fe3+so4", "basis": "pyrite", "route": {"fe3": "sea", "so4": "sea"},
+      "sites": ["air"], "name": "pyrite oxidation", "reaction": "h2o+o2+pyrite>fe3+so4", "basis": "pyrite", "route": {"fe3": "sea", "so4": "sea", "h2o": "water.h2o", "pyrite": "crust.pyrite"},
       "rate": {"type": "stockPower", "molYear": 65e10, "order": 0.5, "reference": 0.15, "driver": "o2", "floor": 1e-08}
     },
     "ferrousWeathering": {
-      "sites": ["air"], "name": "ferrous mineral oxidation", "stock": "ferrous", "reaction": "feo+h2o+o2>fe3", "basis": "feo", "route": {"fe3": "sea"},
+      "sites": ["air"], "name": "ferrous mineral oxidation", "reaction": "feo+h2o+o2>fe3", "basis": "feo", "route": {"fe3": "sea", "feo": "crust.ferrous", "h2o": "water.h2o"},
       "rate": {"type": "stockPower", "molYear": 4e12, "order": 1, "reference": 0.15, "driver": "o2", "floor": 1e-08}
     },
     "scavenging": {
@@ -125,19 +138,19 @@
       "rate": {"type": "firstOrder", "perStep": "4 * fe3 / settlingTime"}
     },
     "pyrite": {
-      "sites": ["@biomes", "sea"], "name": "pyrite", "stock": "pyrite", "reaction": "fe2+h2s>h2+h2o+pyrite", "basis": "pyrite", "massAction": true,
+      "sites": ["@biomes", "sea"], "name": "pyrite", "reaction": "fe2+h2s>h2+h2o+pyrite", "basis": "pyrite", "massAction": true, "route": {"h2o": "water.h2o", "pyrite": "crust.pyrite"},
       "rate": {"type": "extent", "perStep": "pyriteK * max(0, fe2 - FeS * 10^(7.5 - pH) / max(1e-300, h2s * (1 - 1 / sulfideIons))) * h2s / sulfideIons"}
     },
     "rust": {
-      "sites": ["@biomes", "sea"], "name": "pyrite from rust", "stock": "pyrite", "reaction": "fe3+h2s>h2+h2o+pyrite", "basis": "pyrite", "massAction": true,
+      "sites": ["@biomes", "sea"], "name": "pyrite from rust", "reaction": "fe3+h2s>h2+h2o+pyrite", "basis": "pyrite", "massAction": true, "route": {"h2o": "water.h2o", "pyrite": "crust.pyrite"},
       "rate": {"type": "extent", "perStep": "pyriteK * fe3 * h2s / sulfideIons"}
     },
     "siderite": {
-      "sites": ["@biomes", "sea"], "name": "siderite", "stock": "ferrous", "reaction": "co2+fe2>h2o+siderite", "basis": "siderite", "route": {"co2": "carbon"}, "massAction": true,
+      "sites": ["@biomes", "sea"], "name": "siderite", "reaction": "co2+fe2>h2o+siderite", "basis": "siderite", "massAction": true, "route": {"co2": "carbon", "h2o": "water.h2o", "siderite": "crust.ferrous"},
       "rate": {"type": "extent", "perStep": "yearsRate(2) * max(0, fe2 - FeCO3 / max(1e-30, dic * carbonateFraction))"}
     },
     "vivianite": {
-      "sites": ["@biomes", "sea"], "name": "vivianite", "stock": "ferrous", "predict": "vivianite", "reaction": "fe2+h2o+pho>vivianite", "basis": "vivianite", "massAction": true,
+      "sites": ["@biomes", "sea"], "name": "vivianite", "predict": "vivianite", "reaction": "fe2+h2o+pho>vivianite", "basis": "vivianite", "massAction": true, "route": {"h2o": "water.h2o", "vivianite": "crust.ferrous"},
       "rate": {"type": "extent", "perStep": "yearsRate(10 / 365.25) / 2 * max(0, pho - sqrt(vivianiteK / max(1e-30, fe2^3)) / phosphateFraction)"}
     },
     "deepScavenging": {
@@ -145,15 +158,15 @@
       "rate": {"type": "firstOrder", "perStep": "4 * fe3 * (1 / (settlingTime * depth))"}
     },
     "gypsum": {
-      "sites": ["sea"], "name": "gypsum precipitation", "reaction": "calcium+so4>gypsum", "basis": "so4", "massAction": true,
+      "sites": ["sea"], "name": "gypsum precipitation", "reaction": "calcium+so4>gypsum", "basis": "so4", "massAction": true, "route": {"calcium": "crust", "gypsum": "crust"},
       "rate": {"type": "firstOrder", "lifetimeYears": "0.028 * oceanVolume * 1000 / 1.5e12"}
     },
     "bandedIron": {
-      "from": "sea", "to": "crust", "compounds": ["fe3"], "batch": "the sea floor", "stock": "ferric",
+      "from": "sea", "to": "crust.ferric", "compounds": ["fe3"], "batch": "the sea floor",
       "rate": {"type": "firstOrder", "perStep": "1 / (settlingTime * depth)"}
     },
     "apatite": {
-      "sites": ["sea"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true,
+      "sites": ["sea"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true, "route": {"calcium": "crust", "apatite": "crust", "h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * (0.25 + (1 - 0.25) * clamp01(o2 / oxygenEquilibrium / 0.02))"}
     },
     "clay": {
@@ -161,7 +174,7 @@
       "rate": {"type": "firstOrder", "lifetimeYears": "oceanVolume / (1.5e13 * 0.01)"}
     },
     "organicBurial": {
-      "from": "sea", "to": "crust", "compounds": ["glc", "aa", "fa", "ace", "nuc"], "batch": "the sea floor", "stock": "organic",
+      "from": "sea", "to": "crust.organic", "compounds": ["glc", "aa", "fa", "ace", "nuc"], "batch": "the sea floor",
       "rate": {"type": "firstOrder", "lifetimeYears": 4125}
     },
     "hydrogenEscape": {
@@ -173,15 +186,15 @@
       "rate": {"type": "firstOrder", "perStep": "yearsRate(3 / 365.25) * oxidationScale * oxidation(o2)"}
     },
     "methaneOxidation": {
-      "sites": ["air"], "reaction": "ch4+o2>co2+h2o", "basis": "ch4", "massAction": true,
+      "sites": ["air"], "reaction": "ch4+o2>co2+h2o", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "yearsRate(9.1) * oxidationScale * oxidation(o2)"}
     },
     "hydrogenOxidation": {
-      "sites": ["air"], "reaction": "h2+o2>h2o", "basis": "h2", "massAction": true,
+      "sites": ["air"], "reaction": "h2+o2>h2o", "basis": "h2", "massAction": true, "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "yearsRate(8.3) * oxidationScale * oxidation(o2)"}
     },
     "methanePhotolysis": {
-      "sites": ["air"], "reaction": "ch4+h2o>co2+h2", "basis": "ch4", "massAction": true,
+      "sites": ["air"], "reaction": "ch4+h2o>co2+h2", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "lifetimeYears": 27000, "override": "ch4"}
     },
     "ammoniaPhotolysis": {
@@ -193,15 +206,15 @@
       "rate": {"type": "firstOrder", "lifetimeYears": 0.12, "factor": "shade(o2)"}
     },
     "oxygenLightning": {
-      "sites": ["air"], "reaction": "h2o+n2+o2>no3", "basis": "n2",
+      "sites": ["air"], "reaction": "h2o+n2+o2>no3", "basis": "n2", "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "nitrogenRate((5e12 / 14) / 2) * (max(0, o2) / 0.15)^0.5 / max(n2, 1e-9)"}
     },
     "carbonLightning": {
-      "sites": ["air"], "reaction": "h2o+n2>h2+no3", "basis": "n2",
+      "sites": ["air"], "reaction": "h2o+n2>h2+no3", "basis": "n2", "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "nitrogenRate(6.7e7 / 2) * (max(0, co2) / (0.1 / co2Mix))^1 / max(n2, 1e-9)"}
     },
     "aqueousIron": {
-      "sites": ["@biomes", "sea"], "reaction": "fe2+h2o+o2>fe3", "basis": "o2", "massAction": true, "report": "rust",
+      "sites": ["@biomes", "sea"], "reaction": "fe2+h2o+o2>fe3", "basis": "o2", "massAction": true, "report": "rust", "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "1.09e15 * (10^(min(8, pH) - 14))^2 * (fe2 * molPerM3 / 1000) * minutes / 4"}
     },
     "aqueousSulfide": {
@@ -209,23 +222,23 @@
       "rate": {"type": "extent", "perStep": "log(2) * yearsRate(26 / 24 / 365.25) / openOxygen * o2 * h2s"}
     },
     "photoIron": {
-      "sites": ["@biomes"], "reaction": "fe2+h2o>fe3+h2", "massAction": true,
+      "sites": ["@biomes"], "reaction": "fe2+h2o>fe3+h2", "massAction": true, "route": {"h2o": "water.h2o"},
       "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * sunlight * shade(airOxygen) * min(1, fe2 / 0.4) / 2"}
     },
     "acetateSynthesis": {
-      "sites": ["@vents"], "reaction": "co2+h2>ace+h2o",
+      "sites": ["@vents"], "reaction": "co2+h2>ace+h2o", "route": {"h2o": "water.h2o"},
       "rate": {"type": "yield", "kgYear": 18e12, "molKg": 1e-05, "product": "ace", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "aminoAcidSynthesis": {
-      "sites": ["@vents"], "reaction": "co2+h2+nh3>aa+h2o",
+      "sites": ["@vents"], "reaction": "co2+h2+nh3>aa+h2o", "route": {"h2o": "water.h2o"},
       "rate": {"type": "yield", "kgYear": 18e12, "molKg": 1e-06, "product": "aa", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "fattyAcidSynthesis": {
-      "sites": ["@vents"], "reaction": "co2+h2>fa+h2o",
+      "sites": ["@vents"], "reaction": "co2+h2>fa+h2o", "route": {"h2o": "water.h2o"},
       "rate": {"type": "yield", "kgYear": 18e12, "molKg": 6.782230728489995e-08, "product": "fa", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "methaneSynthesis": {
-      "sites": ["@vents"], "reaction": "co2+h2>ch4+h2o",
+      "sites": ["@vents"], "reaction": "co2+h2>ch4+h2o", "route": {"h2o": "water.h2o"},
       "rate": {"type": "yield", "kgYear": 18e12, "molKg": 0.0002, "product": "ch4", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "ammoniaSynthesis": {
@@ -237,11 +250,11 @@
       "rate": {"type": "climateFlux", "molYear": "referenceCarbon"}
     },
     "landWeathering": {
-      "sites": ["air"], "name": "weathering on land", "reaction": "co2+silicate>calcite+silica", "basis": "co2",
+      "sites": ["air"], "name": "weathering on land", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
       "rate": {"type": "climateFlux", "molYear": "(1 - floorFraction) * referenceCarbon / free0 * (1 - ice) * ((pressure / pressure0)^0.3 * exp(0.09 * (temperature - temperature0)) * max(0.01, 1 + 0.045 * (temperature - temperature0))^0.65)"}
     },
     "basaltWeathering": {
-      "sites": ["air"], "name": "weathering of the sea floor", "reaction": "co2+silicate>calcite+silica", "basis": "co2",
+      "sites": ["air"], "name": "weathering of the sea floor", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
       "rate": {"type": "climateFlux", "molYear": "floorFraction * referenceCarbon * ((pressure / pressure0)^0.25 * exp((90000 / 8.314) * (1 / (deep0 + 9) - 1 / (deep + 9))))"}
     }
   }

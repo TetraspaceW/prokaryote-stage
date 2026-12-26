@@ -130,20 +130,29 @@ export class Reaction {
     this.massAction = !!o.massAction;
     const water = side => side.find(([i]) => i === IX.h2o)?.[1] ?? 0;
     this.water = water(rx.pr) - water(rx.re);
-    this.outputs = rx.reL.concat(rx.prL).map(([i]) => i);
+    // Terms routed to a finite stock or an external boundary have no
+    // concentration row. Their amount follows the same accepted extent.
+    this.substrates = rx.reL.filter(([i]) => !o.excluded?.has(i));
+    this.outputs = this.substrates.concat(rx.prL.filter(([i]) => !o.excluded?.has(i))).map(([i]) => i);
     // For rates with declared modifiers, include the reactants as well:
     // even a constant rate can be limited by any missing substrate.
-    if (o.modifiers) this.dependsOn = [...rx.reL.map(([i]) => i), ...o.modifiers];
+    if (o.modifiers) this.dependsOn = [...this.substrates.map(([i]) => i), ...o.modifiers];
     this.rx = rx; this.key = rx.key; this.pool = pool; this.rate = rate;
-    this.channels = this.outputs.map(i => [i, this.of(i) / this.units, this.route[i] || pool]);
+    this.channels = this.outputs.map(i => {
+      const dest = this.route[i] || pool;
+      const share = dest === pool ? 1 : o.share ?? 1;
+      return [i, this.of(i) / this.units * share, dest];
+    });
     this.reads = [...new Set([pool, ...Object.values(this.route), ...(o.reads || [])])];
+    this.limit = Infinity; // maximum basis units per second from finite stocks
     this.now = 0; this.ran = 0; // how many times it ran, the last step
   }
   // A routed reactant draws on the same reservoir the rate law sees.
-  flow(add) {
+  flow(add, trial, column, h) {
     const p = this.pool;
     let x = this.rate(p.c, p);
-    if (!this.massAction) for (const [i] of this.rx.reL) {
+    if (!h || this.constrained) x = Math.min(x,this.limit);
+    if (!this.massAction) for (const [i] of this.substrates) {
       const v = Math.max(0, (this.route[i] || p).c[i]);
       x *= v / (v + GUARD);
     }
@@ -154,12 +163,10 @@ export class Reaction {
   // Explicit substeps of the buffered carbon cycle. Limit the whole
   // extent together, including products and solvent, if a substrate runs out.
   run(h, more = false) {
-    let x = this.rate(this.pool.c, this.pool) * h / this.units;
-    for (const [i,n] of this.rx.reL) {
-      const p = this.route[i] || this.pool;
-      x = Math.min(x, p.c[i] * p.holds(i) * HOLDS[i] / (n * this.depth));
-    }
-    for (const i of this.outputs) (this.route[i] || this.pool).add(i, this.of(i) * x * this.depth / HOLDS[i]);
+    let x = Math.min(this.rate(this.pool.c, this.pool),this.limit) * h / this.units;
+    for (const [i,n,p] of this.channels) if (n < 0)
+      x = Math.min(x, p.c[i] * p.holds(i) * HOLDS[i] / (-n * this.units * this.depth));
+    for (const [i,n,p] of this.channels) p.add(i, n * this.units * x * this.depth / HOLDS[i]);
     this.ran = (more ? this.ran : 0) + x;
   }
   // A failed step calls record with zero elapsed time. Its last trial
@@ -167,9 +174,9 @@ export class Reaction {
   record(into, h, more) { this.ran = (more ? this.ran : 0) + (h ? this.now * h : 0); }
   // How fast it would change compound i's concentration in its pool, each second, with the pool's concentrations c
   pace(i, c = this.pool.c) {
-    if (i >= NF) return 0;
-    const p = this.route[i] || this.pool;
-    return this.of(i) / this.units * this.rate(c, this.pool) * this.depth / HOLDS[i] / p.holds(i);
+    const channel = this.channels.find(([j]) => i === j);
+    if (!channel) return 0;
+    return channel[1] * Math.min(this.rate(c, this.pool),this.limit) * this.depth / HOLDS[i] / channel[2].holds(i);
   }
   // How much of compound i one run takes (negative) or makes
   of(i) { for (const [j, n] of this.rx.re) if (j === i) return -n; for (const [j, n] of this.rx.pr) if (j === i) return n; return 0; }
@@ -197,6 +204,7 @@ const UNSETTLED = 1e5; // a step that leaves no concentration further from solvi
 export class System {
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
+    this.reactions = procs.filter(p => p instanceof Reaction);
     this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
     // Keep process order for reproducible floating-point sums in each column.
     this.by = order.flatMap(p => {
@@ -308,6 +316,10 @@ export class System {
     // In a stiff transient, use the last successful step size and test a
     // larger one periodically instead of rediscovering the limit each time.
     if (h > this.maxStep) return this.split(h, more, depth);
+    // A short substep can spend more than its time-proportional share.
+    // Only accepted extents reduce the remaining whole-step budget.
+    for (const r of this.reactions) if (r.budget < Infinity)
+      r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, e;
@@ -337,6 +349,19 @@ export class System {
     if (!settled || refine) {
       for (const p of order) p.c.set(p.c0);
       return this.split(h, more, depth);
+    }
+    // A fast transient can have enormous trial rates while its implicit
+    // endpoint spends almost nothing. Activate a stock bound only if the
+    // converged rate needs it, then re-solve before recording any change.
+    let retry = false;
+    for (const r of this.reactions) if (!r.constrained && r.now * r.units > r.limit) {
+      r.constrained = true;
+      retry = true;
+    }
+    if (retry) {
+      for (const p of order) p.c.set(p.c0);
+      this.h = undefined;
+      return this.step(h,more,depth);
     }
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the

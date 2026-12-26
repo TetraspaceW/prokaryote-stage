@@ -107,9 +107,9 @@ test('mods cannot override a balance, route an absent product or mint iron from 
     weather({reaction:'h2o+o2+pyrite>99fe3+so4'}), weather({reaction:'o2+pyrite>fe3+so4'}),
     weather({reaction:'h2o+o2+pyrite>fe3+fe3+so4'}), weather({reaction:'h2o+o2+pyrite>fe2+fe3+so4'}),
     weather({reaction:'h2o+o2+pyrite+so4>fe3'}), weather({route:{h2:'air'}}),
-    weather({basis:'feo'}), weather({stock:'organic'}),
-    {processes:{hydrogenEscape:{to:'crust',stock:'ferrous'}}},
-    {processes:{siderite:{stock:'pyrite'}}},
+    weather({basis:'feo'}), weather({route:{pyrite:'crust.organic'}}),
+    {processes:{hydrogenEscape:{to:'crust.ferrous'}}},
+    {processes:{siderite:{route:{siderite:'crust.pyrite'}}}},
     {processes:{hydrogenEscape:{compound:'h2o'}}},
     {molecules:{h2o:{name:'Duplicate water',formula:'H2O'}}},
     {molecules:{fe3:{name:'Fake iron',formula:'Fe99'}}},
@@ -129,7 +129,7 @@ test('invalid mod references and conflicting sites fail before simulation', () =
   for (const change of [
     {processes:{vivianite:{predict:"unknown"}}},
     {ocean:{mixedMetres:-1}}, {history:{land:'elapsed'}}, {unknown:0},
-    {stocks:{ferrous:null}}, {processes:{hydrogen:{sites:['@vents','smoker']}}},
+    {reservoirs:{crust:{stocks:{ferrous:null}}}}, {processes:{hydrogen:{sites:['@vents','smoker']}}},
     {processes:{methane:{sites:['missing']}}}, {processes:{hydrogen:{stock:'missing'}}},
     {processes:{rust:{rate:{type:'unknown'}}}}, {processes:{carbonWeathering:{terms:{'sea.xyz':2}}}},
     {processes:{aqueousIron:{reaction:'bad'}}}, {processes:{hydrogenEscape:{to:'vacuum'}}},
@@ -193,9 +193,9 @@ test('one mod updates shared molecule data before cellular and planetary chemist
 
 test('a mod can add finite stocks, overlapping sources and local reactions', t => {
   fixture(t,{
-    stocks:{reserve:{element:'H',modernMol:1e12,earlyMol:1e12}},
+    reservoirs:{crust:{stocks:{reserve:{element:'H',modernMol:1e12,earlyMol:1e12}}}},
     processes:{
-      extra:{compound:'h2',stock:'reserve',from:'crust',to:'site',sites:['@vents'],rate:{type:'flux',molYear:1e12}},
+      extra:{compound:'h2',from:'crust.reserve',to:'site',sites:['@vents'],rate:{type:'flux',molYear:1e12}},
       local:{sites:['mud'],reaction:'h2+o2>h2o',basis:'h2',rate:{type:'firstOrder',perStep:'0.01 * o2'}},
     },
   },`
@@ -207,18 +207,18 @@ test('a mod can add finite stocks, overlapping sources and local reactions', t =
     assert.ok(v > 0);
     assert.equal(reaction.rate(q), 2*v);
     p.updateSources(0.5);
-    const draws = p.deposits.filter(d => d.stock === 'reserve');
+    const draws = p.flows.filter(t => t.id === 'extra');
     assert.equal(draws.length,2);
-    for (const d of draws) d.transfer.run(0.5);
-    p.accountCrust();
+    for (const t of draws) t.run(0.5);
+    p.inventory.settle();
     assert.ok(p.crustMol.reserve >= 0 && p.crustMol.reserve < 1);
     assert.equal(p.save().crustMol.reserve,p.crustMol.reserve);
   `);
 });
 
 test('a route, rather than a process ID, controls escape and reservoir accounting', t => {
-  fixture(t,{stocks:{hydrogen:{element:'H',modernMol:1e12,earlyMol:0}},processes:{
-    hydrogenEscape: { to:'crust', stock:'hydrogen', rate:{lifetimeYears:10} },
+  fixture(t,{reservoirs:{crust:{stocks:{hydrogen:{element:'H',modernMol:1e12,earlyMol:0}}}},processes:{
+    hydrogenEscape: { to:'crust.hydrogen', rate:{lifetimeYears:10} },
     loss: { from:'air', to:'space', compound:'ch4', rate:{type:'firstOrder', lifetimeYears:50} },
   }},`
     assert.equal(p.escapes.length,1);
@@ -227,13 +227,13 @@ test('a route, rather than a process ID, controls escape and reservoir accountin
     assert.equal(loss.b,p.space);
     p.air.c[IX.ch4] = 0.25;
     assert.equal(loss.pace(IX.ch4),-5000);
-    const sink = p.deposits.find(d => d.transfer?.id === 'hydrogen escaping').transfer;
+    const sink = p.flows.find(t => t.id === 'hydrogen escaping');
     assert.equal(sink.b,p.crust);
     p.air.c[IX.h2] = 0.25;
     assert.ok(Math.abs(sink.pace(IX.h2) + 25000) < 1e-10);
     const before = p.crustMol.hydrogen;
     sink.run(1e-7);
-    p.accountCrust();
+    p.inventory.settle();
     assert.ok(p.crustMol.hydrogen > before);
   `);
 });
@@ -244,7 +244,7 @@ test('removing or replacing processes changes the solver, including buffered car
     volcanicCarbon:null, basaltWeathering:null, landWeathering:null,
     extraCarbon:{from:'mantle',to:'air',compound:'co2',rate:{type:'climateFlux',molYear:'2 * referenceCarbon'}},
     gypsum:{rate:{lifetimeYears:10}},
-    extraMineral:{stock:'ferric',sites:['mud'],reaction:'fe3>h2o+hematite',basis:'hematite',
+    extraMineral:{route:{hematite:'crust.ferric'},sites:['mud'],reaction:'fe3>h2o+hematite',basis:'hematite',
       rate:{type:'extent',perStep:'fe3 * 0.001'}},
   }},`
     assert.equal(p.flows.some(t => /and the sea|rain|^pyrite$/.test(t.id)),false);
@@ -311,4 +311,196 @@ test('the vivianite solver hint follows the selected sites and rate law', t => {
       assert.equal(p.bulk.predict, undefined);
     `);
   }
+});
+
+test('metamorphic degassing uses finite kerogen and credits both atmospheric gases', () => {
+  runMod(new URL('../',import.meta.url), 'metamorphism', `
+    import { System } from './js/bulk.js';
+    import { HOLDS } from './js/chem.js';
+    import { globalMol } from './js/processes.js';
+    const r = p.burns.find(r => r.key === 'organic>ch4+co2');
+    assert.equal(r.rate(p.air.c),0);
+    p.begin('oxic');
+    const initial = r.rate(p.air.c);
+    p.k.sea = 0.5;
+    p.updateSources(0.5);
+    assert.equal(r.rate(p.air.c),initial / 2);
+    const rock = p.crustMol.organic;
+    const system = new System([], [p.air], [r]);
+    system.step(0.5);
+    p.inventory.settle();
+    assert.ok(!system.skipped);
+    const used = rock - p.crustMol.organic;
+    assert.ok(Math.abs(used / 2.5e17 - 1) < 1e-10);
+    for (const i of [IX.ch4,IX.co2]) {
+      const delta = (p.air.c[i] - p.air.c0[i]) * system.H[i] * HOLDS[i] * globalMol;
+      assert.ok(Math.abs(delta / used - 0.5) < 1e-9);
+    }
+  `);
+});
+
+test('competing reactions share finite inputs and stop at the first full destination', t => {
+  const process = { sites:['sea'],reaction:'h2o+o2+pyrite>fe3+so4',
+    route:{pyrite:'ore.pyrite',h2o:'ore.water',o2:'ore.oxygen',fe3:'bed.rust',so4:'bed.sulfur'},
+    rate:{type:'flux',molYear:1e12} };
+  fixture(t,{reservoirs:{
+    ore:{type:'inventory',stocks:{
+      pyrite:{molecule:'pyrite',initialMol:8e15},water:{molecule:'h2o',initialMol:28e15},
+      oxygen:{molecule:'o2',initialMol:15e15}}},
+    bed:{type:'inventory',stocks:{rust:{element:'Fe',initialMol:0},sulfur:{element:'S',initialMol:0,capacityMol:4e15}}},
+  },processes:{first:process,second:process}},`
+    import { System } from './js/bulk.js';
+    import { globalMol } from './js/processes.js';
+    const reactions = p.burns.filter(r => ['first','second'].includes(r.id));
+    const { ore,bed } = p.inventory.mol, before = p.waterMol;
+    const system = new System([], [p.sea], reactions);
+    const close = (a,b) => assert.ok(Math.abs(a-b) < 100,a+' vs '+b);
+    p.updateSources(0.5);
+    system.step(0.25); system.step(0.25,true);
+    p.inventory.settle(); p.accountWater();
+    assert.equal(p.waterMol,before);
+    assert.equal(reactions.length,2);
+    for (const r of reactions) close(r.ran * globalMol,0.25e15);
+    close(ore.pyrite,6e15); close(ore.oxygen,7.5e15); close(ore.water,21e15);
+    close(bed.rust,2e15); close(bed.sulfur,4e15);
+    p.updateSources(0.5); system.step(0.5); p.inventory.settle();
+    close(ore.pyrite,6e15);
+    bed.sulfur = 0;
+    p.updateSources(0.5); system.step(0.5); p.inventory.settle();
+    close(ore.oxygen,0); close(ore.pyrite,4e15); close(bed.rust,4e15);
+    bed.sulfur = 0;
+    p.updateSources(0.5); system.step(0.5); p.inventory.settle();
+    close(bed.sulfur,0);
+  `);
+});
+
+test('custom pools, external sources, subduction and stock balances survive saves and worker openings', t => {
+  fixture(t,{reservoirs:{
+    basin:{type:'pool',depth:4,pH:8,initial:{h2:0.3},oxic:{o2:0.2},capacity:{h2:2}},
+    source:{type:'boundary'},
+    slab:{type:'inventory',stocks:{fuel:{molecule:'organic',initialMol:1e15}}},
+  },processes:{
+    gas:{from:'source',to:'basin',compound:'h2',rate:{type:'flux',molYear:1e10}},
+    subduct:{from:'slab.fuel',to:'crust.organic',compound:'organic',rate:{type:'flux',molYear:1e12}},
+    oxidize:{sites:['basin'],reaction:'h2+o2>h2o',basis:'h2',route:{o2:'air'},
+      rate:{type:'firstOrder',perStep:'o2 * pH'}},
+  }},`
+    const basin = p.reservoirs.basin;
+    assert.equal(basin.holds(IX.h2),8);
+    assert.equal(basin.c[IX.h2],0.3);
+    p.air.c[IX.o2] = 0.1;
+    const r = p.burns.find(r => r.id === 'oxidize');
+    const rate = r.rate(basin.c);
+    assert.ok(rate > 0);
+    p.air.c[IX.o2] = 0.2;
+    assert.equal(r.rate(basin.c),rate*2);
+    p.air.c[IX.o2] = 0;
+    const result = structuredClone(p.solveOpening());
+    const live = new World('hadean-01','shallows').planet;
+    live.opening = result;
+    live.step(0.5);
+    assert.ok(!live.bulk.skipped);
+    assert.ok(live.inventory.mol.slab.fuel < 10);
+    assert.ok(live.crustMol.organic >= 1e15 - 10);
+    assert.ok(live.reservoirs.basin.c[IX.h2] > 0.3);
+    const saved = live.save();
+    const another = new World('hadean-01','shallows').planet;
+    another.begin('oxic');
+    assert.equal(another.reservoirs.basin.c[IX.o2],0.2);
+    another.load(saved);
+    assert.deepEqual(another.reservoirs.basin.c,live.reservoirs.basin.c);
+    assert.deepEqual(another.inventory.mol,live.inventory.mol);
+    const changed = new World('hadean-01','shallows').planet;
+    changed.inventory.mol.slab.fuel = 0;
+    changed.prepareStep(0.5);
+    assert.equal(changed.useOpening(result),false);
+  `);
+});
+
+test('bad endpoints, capacities and stock inputs are rejected before binding', () => {
+  for (const changes of [
+    {reservoirs:{pond:{type:'pool',depth:0}}},
+    {reservoirs:{pond:{type:'pool',depth:2,initial:{organic:1}}}},
+    {reservoirs:{crust:{stocks:{pyrite:{capacityMol:1}}}}},
+    {reservoirs:{crust:{stocks:{pyrite:{element:'P'}}}}},
+    {processes:{gypsum:{route:{calcium:null}}}},
+    {processes:{gypsum:{route:{gypsum:'sea'}}}},
+    {processes:{pyrite:{route:{pyrite:'crust.missing'}}}},
+    {processes:{pyriteWeathering:{route:{h2o:'space'}}}},
+    {processes:{hydrogen:{rate:{inputs:{fuel:'mantle'}}}}},
+  ]) assert.throws(() => compile(patch(geology,changes)), /Invalid geology/);
+});
+
+test('a finite silicate supply limits buffered climate weathering and both solid products', t => {
+  const route = {silicate:'bed.rock',calcite:'bed.chalk',silica:'bed.sand'};
+  fixture(t,{reservoirs:{bed:{type:'inventory',stocks:{
+    rock:{molecule:'silicate',initialMol:1e15},
+    chalk:{molecule:'calcite',initialMol:0},sand:{molecule:'silica',initialMol:0},
+  }}},processes:{landWeathering:{route},basaltWeathering:{route}}},`
+    p.updateSources(0.5);
+    p.carbon(0.5);
+    p.inventory.settle();
+    const bed = p.inventory.mol.bed;
+    assert.ok(bed.rock < 10);
+    assert.ok(Math.abs(bed.chalk - 1e15) < 10);
+    assert.equal(bed.sand,bed.chalk);
+  `);
+});
+
+test('kinetic stock limits use only accepted substeps and release no unearned products', t => {
+  fixture(t,{reservoirs:{bed:{type:'inventory',stocks:{
+    rock:{molecule:'organic',initialMol:1e16},
+    gas:{molecule:'ch4',initialMol:0},carbon:{molecule:'co2',initialMol:0},
+  }}},processes:{
+    release:{sites:['sea'],reaction:'organic>ch4+co2',basis:'organic',
+      route:{organic:'bed.rock',ch4:'bed.gas',co2:'bed.carbon'},
+      rate:{type:'firstOrder',perStep:'100 * fe2'}},
+  }},`
+    import { System } from './js/bulk.js';
+    const bed = p.inventory.mol.bed;
+    p.sea.c[IX.fe2] = 1;
+    p.updateSources(0.5);
+    const r = p.burns.find(r => r.id === 'release');
+    const system = new System([], [p.sea], [r]);
+    system.step(0.001);
+    system.step(0.499,true);
+    assert.equal(bed.rock,1e16);
+    p.inventory.settle();
+    assert.ok(bed.rock < 20);
+    assert.ok(Math.abs(bed.gas - 5e15) < 20);
+    assert.equal(bed.gas,bed.carbon);
+    p.updateSources(0.5);
+    system.step(0.5);
+    p.inventory.settle();
+    assert.ok(Math.abs(bed.gas - 5e15) < 20);
+  `);
+});
+
+test('local reactions credit a global pool by area and can route water into a separate stock', t => {
+  fixture(t,{reservoirs:{
+    atmosphere:{type:'pool',depth:5},
+    trap:{type:'inventory',stocks:{steam:{molecule:'h2o',initialMol:0}}},
+  },processes:{
+    burn:{sites:['mud'],reaction:'ch4+o2>co2+h2o',basis:'ch4',route:{co2:'atmosphere',h2o:'trap.steam'},
+      rate:{type:'firstOrder',perStep:1}},
+  }},`
+    import { System } from './js/bulk.js';
+    import { HOLDS } from './js/chem.js';
+    import { globalMol } from './js/processes.js';
+    const r = p.burns.find(r => r.id === 'burn');
+    const mud = p.water.mud, air = p.reservoirs.atmosphere;
+    const system = new System([mud],[air],[r]);
+    const before = p.waterMol;
+    mud.c[IX.ch4] = 0.1;
+    mud.c[IX.o2] = 0.5;
+    p.updateSources(0.5);
+    system.step(0.5);
+    p.inventory.settle(); p.accountWater();
+    const used = (0.1 - mud.c[IX.ch4]) * HOLDS[IX.ch4] * p.cover.mud * globalMol;
+    const carbon = air.c[IX.co2] * air.holds(IX.co2) * HOLDS[IX.co2] * globalMol;
+    assert.ok(used > 0);
+    assert.ok(Math.abs(carbon / used - 1) < 1e-7);
+    assert.ok(Math.abs(p.inventory.mol.trap.steam / used - 2) < 1e-7);
+    assert.equal(p.waterMol,before);
+  `);
 });
