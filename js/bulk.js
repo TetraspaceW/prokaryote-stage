@@ -175,6 +175,11 @@ export class Reaction {
 // the step). A step whose Newton's method gets nowhere near settling is undone and taken in two halves, and those likewise, so that
 // a short transient can take much smaller steps. Bound the total work as well as the depth. Retrying identical failed
 // subdivisions from unchanged pools can otherwise stall an entire simulation.
+// A net rate change of ~1e-10 copies per cell per assay second can
+// double a population over a geological step. A coarse difference can
+// cross that entire growth transition, or overstep a limiting substrate.
+// Try a finer local slope if the usual, less noisy estimate stalls.
+const FINE = 1e-11;
 const UNSETTLED = 1e5; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
 export class System {
   constructor(leaves, core, procs) {
@@ -249,20 +254,22 @@ export class System {
     return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
-  jacobian(h) {
+  jacobian(h, relative = 1e-7) {
     const { order, J, N, H } = this; J.fill(0);
     for (let r = 0; r < N; r++) J[r * N + r] = 1;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c, original = this.original;
       original.set(c);
-      for (let i = 0; i < NF; i++) c[i] += 1e-7 * Math.abs(c[i]) + 1e-200;
+      for (let i = 0; i < NF; i++) c[i] += relative * Math.abs(c[i]) + 1e-200;
       for (const f of this.independent[k]) {
         for (const row of f.rows) row.trial.fill(0);
         f.proc.flow(f.trial);
       }
       c.set(original);
       for (let i = 0; i < NF; i++) {
-        const v = c[i], d = 1e-7 * Math.abs(v) + 1e-200, col = k * NF + i; c[i] = v + d;
+        const v = c[i], col = k * NF + i;
+        c[i] += relative * Math.abs(v) + 1e-200;
+        const d = c[i] - v; // actual representable increment
         for (const j of this.by[col]) {
           // Some processes know that increasing i leaves all their fluxes unchanged.
           if (this.procs[j].unchanged?.(i)) continue;
@@ -292,7 +299,7 @@ export class System {
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, e;
     for (; n < 16 && (e = this.residual(h)) > 1; n++) {
-      if (h !== this.h || e > 0.03 * was) { this.jacobian(h); this.factor(); this.h = h; }
+      if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was = e;
       this.correct(); // approach depletion without going below a thousandth of the current value
     }
@@ -364,7 +371,7 @@ export class System {
     for (const p of order) p.c.set(p.c0);
     let e = this.residual(h);
     for (let n = 0; n < 48 && e > 1; n++) {
-      this.jacobian(h); this.factor(); this.h = h;
+      this.jacobian(h, FINE); this.factor(); this.h = h;
       const dx = this.solve();
       for (let k = 0; k < order.length; k++) base.set(order[k].c, k * NF);
       let next;
@@ -399,7 +406,7 @@ export class System {
       const e = this.residual(h);
       if (e <= 1 || (n === 71 && e <= UNSETTLED)) return true;
       if (!Number.isFinite(e) || n === 71) return false;
-      this.jacobian(h);
+      this.jacobian(h, FINE);
       const boost = n < 48 ? 2 ** (40 - n) : 0;
       for (let i = 0; i < this.N; i++) this.J[i * (this.N + 1)] += boost;
       this.factor();

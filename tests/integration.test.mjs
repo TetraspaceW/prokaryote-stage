@@ -59,3 +59,21 @@ test('an initially fed population lives until substrate depletion within one geo
   assert.ok(fineError < 0.01);
   assert.ok(fineError < coarseError);
 });
+
+test('a sharp transition in net growth converges without cascades of subdivisions', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const width = 1e-10;
+  const turnover = {
+    pool, reads: [pool], dependsOn: [0],
+    // Mimic a growth response whose entire transition is narrower than
+    // the first Newton perturbation. Its equilibrium is known exactly.
+    flow(add) { add(pool, 0, 0.6 - Math.tanh((pool.c[0] - 1) / width)); },
+    record() {},
+  };
+  const system = new System([], [pool], [turnover]);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  assert.equal(system.substeps, 1);
+  assert.ok(Math.abs(pool.c[0] - (1 + width * Math.atanh(0.6))) < 1e-15);
+});
