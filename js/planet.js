@@ -52,7 +52,7 @@ import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climat
 import { Pool, System } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
 
-import { geology, land as LAND, geologyId, modName } from './geology.js';
+import { geology, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, IRON, DEEP_DEPTH,
   solubility, ions, YEARS, globalMol, MOLES_PER_UNIT, scaleWeathering } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, IRON, solubility, ions };
@@ -513,11 +513,11 @@ export class Planet {
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { geologyId, t: Math.round(this.t), lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { ...(modName ? { modName } : {}), t: Math.round(this.t), lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
-    if (d.geologyId ? d.geologyId !== geologyId : modName) throw Error('Save uses different geology');
+    if ((d.modName ?? '') !== modName) throw Error('Save uses different geology');
     this.lifeScale = d.lifeScale ?? LIFE.scale;
     this.waterMol = d.waterMol ?? OCEAN_MOLES;
     if (d.oxic) this.oxic(); else this.oxicStart = false;

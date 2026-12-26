@@ -1,6 +1,5 @@
 {
   "$schema": "./geology.schema.json",
-  "version": 2,
   "groups": {
     "vents": [
       "alkaline",

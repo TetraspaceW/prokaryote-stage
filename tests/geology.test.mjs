@@ -27,9 +27,8 @@ test('default forcings and source factors reproduce the original curves exactly'
   assert.equal(rock('spring').pace(IX.h2), spring / 2);
   assert.equal(rock('smoker').pace(IX.fe2), 0);
   const save = p.save();
-  assert.equal(save.geologyId, '5d6023f2');
-  assert.throws(() => p.load({ ...save, geologyId:'different' }), /different geology/);
-  delete save.geologyId;
+  assert.ok(!('modName' in save));
+  assert.throws(() => p.load({ ...save, modName:'different' }), /different geology/);
   p.load(save);
 });
 
@@ -77,9 +76,9 @@ test('example mod supplies mantle hydrogen independently and still responds to v
     assert.equal(t.pace(IX.h2), start / 2);
     assert.equal(p.flows.find(t => t.id === "alkaline's rock").pace(IX.h2), 0);
     const saved = p.save();
-    assert.equal(saved.geologyId, 'e0c317f4');
+    assert.equal(saved.modName, 'constant-mantle');
     p.load(saved);
-    delete saved.geologyId;
+    delete saved.modName;
     assert.throws(() => p.load(saved), /different geology/);
   `);
 });

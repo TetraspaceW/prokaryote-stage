@@ -1,4 +1,4 @@
-import { geologyId, modName } from '../js/geology.js';
+import { geologyId, modName } from './geology.mjs';
 // node tools/ensemble.mjs --out /tmp/goe --jobs 8 --chemistry-step 0.5
 // Use --count 4 or --seeds hadean-02,hadean-15 for pilots. Add --analyse
 // with the same options to recompute statistics from completed histories.

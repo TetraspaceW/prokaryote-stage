@@ -1,7 +1,6 @@
 // Load the same plain JSON from a static site or from the command-line tools.
 import { IX, RX, CHEM } from './chem.js';
 import { BIOME } from './biomes.js';
-import { hashStr } from './util.js';
 import { expression } from './expression.js';
 
 async function read(path) {
@@ -40,11 +39,6 @@ const selection = typeof process !== 'undefined' && process.versions?.node ? pro
   new URLSearchParams(globalThis.location.search).get('geology');
 if (selection) check(/^[a-zA-Z0-9_-]+$/.test(selection), 'mod name');
 export const geology = selection ? patch(defaults, await read('../mods/' + selection + '.json')) : defaults;
-// Keep save slots for the two equivalent v1 configurations. Any other
-// change to the merged data still gets its own fingerprint.
-const fingerprint = hashStr(JSON.stringify(geology)).toString(16);
-const previousIds = { '7037a4cf': '5d6023f2', '8992380e': 'e0c317f4' };
-export const geologyId = previousIds[fingerprint] ?? fingerprint;
 export const modName = selection || '';
 
 const compound = id => typeof id === 'string' && Object.hasOwn(IX, id);
@@ -213,9 +207,8 @@ function definition(id, d, model, groups) {
 }
 
 export function compile(model) {
-  fields(model,'model',['version','groups','history','ocean','stocks','constants','processes'],['$schema']);
+  fields(model,'model',['groups','history','ocean','stocks','constants','processes'],['$schema']);
   const { groups, history, ocean, stocks, constants, processes } = model;
-  check(model.version === 2,'version');
   fields(history,'history',['land','luminosity','crustOxygenMol']);
   check(positive(history.crustOxygenMol),'crustOxygenMol');
   fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','gasMetresDay','ferrousStart','sulfateStart']);

@@ -2,10 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Prokaryotic Stage geology model",
   "type": "object", "additionalProperties": false,
-  "required": ["version","history","groups","ocean","stocks","constants","processes"],
+  "required": ["history","groups","ocean","stocks","constants","processes"],
   "properties": {
     "$schema": {"type":"string"},
-    "version": {"const":2},
     "history": {
       "type":"object", "additionalProperties":false, "required":["land","luminosity","crustOxygenMol"],
       "properties":{"land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"}}

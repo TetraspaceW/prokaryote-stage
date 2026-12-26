@@ -1,4 +1,4 @@
-import { geologyId, modName } from '../js/geology.js';
+import { geologyId, modName } from './geology.mjs';
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
 //   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc | --no-ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale multiplier] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]

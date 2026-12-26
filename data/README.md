@@ -30,10 +30,9 @@ use `{"processes":{"hydrothermalIron":null}}`. To change one nested process with
 keeping its old optional fields, delete its ID and add one under a new ID.
 There is no remote URL loading or JavaScript in mods.
 
-The default game retains the old browser save slot. Mods use separate slots
-keyed by the merged configuration fingerprint. Changing a mod can change its
-slot. Restore the previous file to resume its save. Pre-refactor saves load in
-the default game only. New saves check the fingerprint before restoring stocks.
+The default game keeps its browser save slot. Each mod has a separate slot
+keyed by name. Editing a mod changes the rules used when resuming its save.
+Use a different filename to start a separate experiment.
 
 Use the same mod name in Node. Run these commands from the repository root.
 
@@ -52,7 +51,7 @@ For the default tests, leave `GEOLOGY_MOD` unset.
 
 ## Process definitions
 
-Version 2 puts the flows and reactions in one `processes` table. The keys
+Define flows and reactions in the `processes` table. The keys
 identify entries for patching. For example, the complete hydrogen escape
 entry in the [default model](geology.json) is
 
@@ -90,10 +89,6 @@ of ferrous iron and adds an oxidation reaction in mud.
   }
 }
 ```
-
-Patches written for version 1 need to be updated. For example,
-`sources.hydrogen.factor` becomes `processes.hydrogen.rate.factor`.
-The bundled example and default retain their earlier save slots.
 
 ### Routes and chemistry
 

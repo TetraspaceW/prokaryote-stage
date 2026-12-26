@@ -16,8 +16,8 @@ import { Editor, esc, portrait } from './editor.js';
 import { processes, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
-import { geologyId, modName } from './geology.js';
-const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + geologyId : '');
+import { modName } from './geology.js';
+const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + modName : '');
 if (modName) document.querySelector('#titlebox h1').textContent += ' · ' + modName;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The shader draws off-screen and is copied into the scene: as its own page layer, a flipped WebGL
