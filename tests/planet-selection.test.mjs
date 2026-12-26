@@ -234,3 +234,15 @@ test('an ATP-rich host still needs capsid material and nucleotides for each phag
   b.chemistry[IX.aa] = -1;
   assert.equal(poweredBurst(p, b, 8, ph), 1);
 });
+
+test('in a full patch successful reproduction can displace a stagnant resident', () => {
+  const { w, p, l, s } = setup(), other = l.list[1];
+  l.strains = [];
+  const squares = w.F[0].length;
+  s.pop = other.pop = squares / 2;
+  other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
+  p.deaths(1 / TURNOVER);
+  assert.ok(s.capacity > s.pop);
+  assert.ok(other.capacity < other.pop);
+  assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
+});

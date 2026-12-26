@@ -82,7 +82,11 @@ function randomPart(rng, at, ring, type, items, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
     const supply = rx ? at.c : substrates(items, at);
-    const r = rx || rng.weighted(REACTIONS, q => {
+    // In wild proposals, an oxygen-evolving reaction is a modification
+    // of existing photochemistry. This is a coarse evolutionary hypothesis.
+    // The editor and the chemistry of every existing part stay unchanged.
+    const pool = items.some(({ p }) => centre(p)) ? REACTIONS : BEFORE_OXYGEN;
+    const r = rx || rng.weighted(pool, q => {
       const energy = energyAt(q, at.T);
       return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.who ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
     }), E = energyAt(r, at.T);
@@ -94,7 +98,9 @@ function randomPart(rng, at, ring, type, items, rx) {
 // Primary producers can build all four organic components from inorganic
 // substrates. The membrane's own lipogenesis uses acetate in either case.
 // The first carbon fixation step varies with the local electron donors.
+const BEFORE_OXYGEN = REACTIONS.filter(q => !q.prL.some(([i]) => i === IX.o2));
 const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
+const PHOTOSYSTEMS = [...FIXATION.slice(1), RX['co2+h2o>glc+o2']];
 function producerGenome(rng, at, ring) {
   const items = [];
   const route = rng.weighted(FIXATION, r => {
@@ -169,11 +175,20 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
     if (roll < 0.34 || g.items.length < 3) { // gaining a complex is offered as often as losing one, so genomes grow only where it pays
       const t = rng.weighted(['enzyme', 'movement', 'secretion', 'attachment', 'micro', 'plasmid', 'antenna'], x => ({ enzyme: 3, movement: 1.2, secretion: 0.9, attachment: 0.7, micro: 0.5, plasmid: 0.5, antenna: 0.6 }[x]));
       const same = g.items.find(x => x.p.type === t), p = same && rng() < 0.45 ? same.p : randomPart(rng, at, ring, t, g.items);
-      g.items.push(spot(rng, p));
+      // An alternative electron donor for the same light-driven carbon
+      // fixation can inherit the resident complex's pigment, size, rate
+      // and habitat preferences. Never edit the parent's shared part.
+      const old = t === 'enzyme' && PHOTOSYSTEMS.includes(RX[p.rx]) &&
+        g.items.find(x => centre(x.p) && PHOTOSYSTEMS.includes(RX[x.p.rx]) && p.rx !== x.p.rx);
+      // A substitution, unlike adding a new gene, has to hit that
+      // particular complex in the genome. Sample one locus per attempt.
+      if (old && rng.pick(g.items) !== old) continue;
+      if (old) old.p = { ...old.p, rx: p.rx, name: p.name };
+      else g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
       // cluster: a cell that gains its first reaction centre gains pigment with it
       if (centre(p) && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna', g.items)));
-      msg = same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
+      msg = old ? 'switched to ' + p.name.toLowerCase() : same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.68) { // losing one
       const k = rng.int(0, g.items.length - 1), p = g.items[k].p; g.items.splice(k, 1); msg = 'lost a ' + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.9) {
@@ -199,10 +214,14 @@ export function colony(source, home, at, rng) {
 }
 
 // A daughter species: kin in name, colour and genome, a few steps of selection towards its own home.
-export function branch(sp, rng, at, ring, home, taken, worth) {
+export function branch(sp, rng, at, ring, home, taken, worth, requireChange = false) {
   const genus = sp.name.split(' ')[0]; let name = sp.name;
   for (let i = 0; i < 99 && taken.includes(name); i++) name = genus + ' ' + speciesName(rng).split(' ')[1];
   const d = { id: nextId++, name, g: cloneG(sp.g), hue: (sp.hue + rng.pick([-1, 1]) * rng.int(20, 50) + 360) % 360, home: { ...home, T: at.T, pH: at.pH }, nerve: clamp(sp.nerve + rng.norm() * 0.15), born: 0, deaths: 0, kills: 0 };
+  const initial = d.g;
   for (let i = 0; i < 4; i++) mutate(d, rng, at, ring, worth);
+  // A geographical split can found an identical colony. A failed
+  // mutation in the same biome should not create a new competitor.
+  if (requireChange && initial === d.g) return null;
   return dress(d, rng);
 }

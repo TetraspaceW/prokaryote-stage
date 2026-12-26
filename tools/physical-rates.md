@@ -29,16 +29,50 @@ use and the cell-minutes recorded for selection. Deaths release each
 body once, with the existing burial fraction. A population that dies out
 partway through a step cannot continue consuming resources.
 
-Two approximations limit growth over these long intervals.
+### Competition and infection
 
-- The solver divides a window's feeding squares among species in proportion
-  to their occupied area at the start of the population step. It uses the
-  same feeding footprint as the single-cell assay. This is a spatial model
-  assumption with no independent calibration. Once the available space fills,
-  subsequent births displace residents.
-- Where a matching phage can persist, its host equilibrium can impose a
-  lower limit on abundance. Free virus decay and infection exposure use
-  the same biological time conversion.
+The solver estimates the number of competitors in a step as the residents
+plus the net offspring they could supply at their starting rates. For each
+lineage the additional claim is `population × max(0, births − starvation) ×
+duration`, with rates per cell per biological second. The claims use the
+same feeding footprint as the single-cell assay. When the total exceeds
+the grid, all claims shrink in the same proportion. This allows lineages
+to gain space in a full habitat. A claim only sets a ceiling. The actual
+chemistry still has to fund each birth, and the mass of displaced cells
+returns to the water and sediments. This approximation ignores changes
+in relative growth during a step and can leave some space unused.
+
+Phages can lower that ceiling. The well-fed burst is bounded by the host's
+ATP after upkeep and the protein and nucleotide supplies it can divert
+from copying during infection. As in the swimming simulation, the genome
+can supply nucleotides. The bulk calculation assumes no further reserve
+of partly built material. A single replacement virion gives zero net
+amplification. Without a replenishing host population the estimated
+outbreak uses each susceptible host at most once per strain. Several
+simultaneous strains can still compete for the same host. The rule is a
+model approximation. [Wilson et al. (1996)](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
+provide evidence for nutrient-dependent infection in one marine system.
+They do not determine the game's burst sizes or encounter rates.
+
+### Wild evolution
+
+An offscreen population able to reproduce without preformed organic
+building blocks or acetate competes in that same water for a whole-lineage
+replacement. The cell assay ranks candidates by complete, funded copies.
+This prevents a mutant that depends on the parent's organic output from
+replacing the entire parent population on the strength of that subsidy.
+This simplification can miss transitions to cross-feeding. Other lineages
+and local selection retain the learned growth and mortality scores.
+An unfinished replacement cannot branch offscreen and a failed mutation
+does not create another identical planetary population.
+
+Wild oxygen-evolving enzyme proposals require an existing light reaction
+centre. A mutation changing the donor for light-driven carbon fixation
+must hit the existing centre and inherits its other properties.
+[Cardona (2019)](https://doi.org/10.1098/rsob.180246) discusses the shared
+evolutionary history of reaction centres. The prerequisites, mutation
+probabilities and representation of a photosystem by a game part are
+hypotheses. They give no age or oxygen trigger for the innovation.
 
 At settlement checks (every 12 Myr) and between generations, an empty
 biome can receive an immigrant through the game's existing species generator.

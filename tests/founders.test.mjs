@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Rng } from '../js/util.js';
 import { IX, NF } from '../js/chem.js';
 import { BUILD, exchange } from '../js/cell.js';
-import { appraise, newSpecies } from '../js/species.js';
+import { appraise, newSpecies, mutate, branch } from '../js/species.js';
 import { World, biota } from '../js/world.js';
 
 for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85], ['fe2', 28, 7.6, 0.85]]) {
@@ -73,4 +73,42 @@ test('dispersal conserves area-weighted bodies and does not charge the destinati
   assert.deepEqual(water, p.water[k].c);
   for (let i = 0; i < NF; i++)
     assert.ok(Math.abs((before[i] - a.mass[i]) * p.cover.open - b.mass[i] * p.cover[k]) < 1e-10);
+});
+test('a phototroph can switch donors without duplicating its reaction centre', () => {
+  const c = new Float64Array(NF);
+  for (const key of ['co2', 'h2s', 'nh3', 'pho', 'fe3']) c[IX[key]] = 0.5;
+  const at = { c, T: 28, pH: 7.6, light: 0.85, food: 1 };
+  const rng = Rng('founderh2s'), worth = g => -appraise(g, at).t;
+  const sp = newSpecies(rng, at, 0, {}, worth, true), before = sp.g;
+  c[IX.h2s] = 0;
+  assert.equal(exchange(before, at).rate, 0);
+  assert.ok(mutate(sp, rng, at, 0, worth, 256));
+  assert.equal(sp.g.items.length, before.items.length);
+  assert.equal(before.items[0].p.rx, 'co2+h2o+h2s>glc+so4');
+  assert.equal(sp.g.items[0].p.rx, 'co2+h2o>glc+o2');
+  assert.equal(sp.g.items[0].p.rate, before.items[0].p.rate);
+  const q = exchange(sp.g, at);
+  assert.ok(q.rate > 0 && q[IX.o2] > 0 && q[IX.co2] < 0);
+});
+
+test('a failed mutation cannot split off an identical planetary competitor', () => {
+  const w = new World('no-change', 'open');
+  const [sp] = w.settlers('open', w.planet.near.open).list;
+  const at = w.expect(sp.home.x, sp.home.y);
+  const trySplit = required => branch(sp, Rng('no-change'), at, 1, sp.home, [sp.name], () => 0, required);
+  assert.equal(trySplit(true), null);
+  assert.deepEqual(trySplit(false).g, sp.g);
+});
+
+test('a producer competes on its own carbon supply without changing the water', () => {
+  const w = new World('competition', 'open');
+  const l = w.settlers('open', w.planet.near.open);
+  const at = { c: new Float64Array(NF).fill(0.5), T: 28, pH: 7.6, light: 0.85, food: 1 };
+  const bare = { ...at, c: new Float64Array(NF) };
+  for (const key of ['co2', 'h2s', 'nh3', 'pho', 'fe3']) bare.c[IX[key]] = 0.5;
+  const s = newSpecies(Rng('founderh2s'), bare, 0, { k: 'open' }, g => -appraise(g, bare).t, true);
+  const judge = w.worth(l, { ...at, c: at.c }, s);
+  assert.ok(judge(s.g) > 0);
+  assert.ok(judge({ ...s.g, items: s.g.items.slice(1) }) <= 0);
+  assert.ok(at.c.every(x => x === 0.5));
 });

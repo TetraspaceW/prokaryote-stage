@@ -665,15 +665,19 @@ export class Planet {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex);
-      // Allocate unoccupied feeding patches in proportion to current occupancy.
-      // Each cell draws on the same number of grid squares as in pond().
+      // Residents and their potential surviving offspring compete for
+      // feeding patches. Use the initial rates just to allocate space.
+      // Life.census still requires paid births and recycles displaced cells.
+      // Do not compound these initial rates over a geological step.
+      const duration = h * TURNOVER, rates = [...life.going()];
       const occupied = here.reduce((n, s) => n + s.pop * feedingSquares(s.ex.ph), 0);
-      const space = occupied ? Math.max(1, w.F[0].length / occupied) : 1;
-      const duration = h * TURNOVER;
+      const offspring = (s, born, starve) => s.pop * Math.max(0, born - starve) * duration;
+      const demand = rates.reduce((n, [s, born, , , starve]) => n + offspring(s, born, starve) * feedingSquares(s.ex.ph), 0);
+      const share = Math.min(1, w.F[0].length / (occupied + demand));
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
       const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS);
       const susceptible = l.strains.map(() => []), held = new Map(), exposed = [];
-      for (const [s, born, , , starve] of life.going()) {
+      for (const [s, born, , , starve] of rates) {
         const e = s.ex, fits = [];
         l.strains.forEach((v, j) => {
           if (!v.pop) return;
@@ -683,7 +687,7 @@ export class Planet {
           if (m.beta) fits.push([j, { beta: m.beta, b: poweredBurst(v.p, e.scratch, m.b, e.ph) }]);
         });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
-        s.capacity = Number.isFinite(space) ? s.pop * space : (s.pop / occupied) * w.F[0].length;
+        s.capacity = share * (s.pop + offspring(s, born, starve));
         s.dying = 0;
         if (m && born > starve && n <= s.capacity && (s.pop >= n || (born - starve) * duration >= (Math.log(n) - Math.log(s.pop)))) {
           // A growing host can reach phage equilibrium within this step.
@@ -764,8 +768,9 @@ export class Planet {
       if (!l.list.length) w.immigrate(k, l, false);
       drift(w.rng, l, k);
       const here = this.living(k), all = here.reduce((a, s) => a + s.pop, 0);
-      if (split) for (const s of here) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's
-        const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s));
+      if (split) for (const s of here) if (!s.replacing && s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's
+        const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s), true);
+        if (!d) continue;
         this.part(s, d, 0.5); l.list.push(d);
       }
     }

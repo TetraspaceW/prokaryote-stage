@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
-import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
+import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
 import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
@@ -11,6 +11,12 @@ import { Land, CHUNK, BIOME } from './biomes.js';
 import { Planet, CLUMPS, CLUMPED, DEPTH, KIN_FEW } from './planet.js';
 import { Transfer, Grid } from './bulk.js';
 import { bodyColor } from './pigment.js';
+
+function withoutFood(at) {
+  for (const b of BUILD) at.c[b.i] = 0;
+  at.c[IX.ace] = 0;
+  return at;
+}
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
@@ -347,10 +353,7 @@ export class World {
     // Each community starts with a primary producer. Compare candidates
     // without inherited organic food, then fund them from the real water.
     const producer = !l.list.length;
-    if (producer) {
-      for (const b of BUILD) at.c[b.i] = 0;
-      at.c[IX.ace] = 0;
-    }
+    if (producer) withoutFood(at);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
   // Dispersal into empty patches. Sample established populations by
@@ -431,7 +434,25 @@ export class World {
     let s = 0, n = 0; for (const o of l.list) { n += o.pop; if (o !== sp) for (const q of (o.ex?.ph || o.ph).sec) s += o.pop * q.power * this.bite(q.p.agent, g); }
     return s / (n || 1);
   }
-  worth(l, at, sp) { const judge = l.sel.judge(); return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g))); }
+  worth(l, at, sp) {
+    // A habitat-wide replacement must compete in the ancestral niche.
+    // For a self-sufficient producer, test each candidate without a
+    // handout of organic food from the very population it would replace.
+    // Use the same complete-copy budget as the planetary census.
+    if (sp && !this.planet.inView(sp.home.k)) {
+      const bare = withoutFood({ ...at, c: at.c.slice() });
+      const parent = exchange(sp.g, bare);
+      if (parent.rate > 0) {
+        const initial = sp.g;
+        return g => {
+          const q = g === initial ? parent : exchange(g, bare);
+          return q.died ? -1 / q.died : q.rate;
+        };
+      }
+    }
+    const judge = l.sel.judge();
+    return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g)));
+  }
   // The biome a cell's life counts for: a wild one's home, or wherever a relative of the player is
   lifeOf(c) { return this.life.get(c.sp.kin ? this.land.regionAt(c.x, c.y).b.id : c.sp.home.k) || LOST; }
   record(l, sp) { let d = l.did.get(sp); if (!d) l.did.set(sp, d = { t: 0, up: 0, dead: 0 }); return d; }
