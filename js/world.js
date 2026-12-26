@@ -264,8 +264,9 @@ export class World {
     for (let i = 0; i < GX; i++) { const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][k] = o.c[q]; this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; }
   }
   // Water of these make-ups, as saved
-  restore(chem) {
+  restore(chem, savedTurnover) {
     for (const k in chem) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
+    if (savedTurnover != null) this.planet.restoreBiomass(savedTurnover);
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is

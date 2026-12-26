@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../js/world.js';
-import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
+import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
@@ -63,10 +63,10 @@ test('founding and extinction convert the same body mass at every scale', () => 
     const p = planet(), pool = p.water.open, i = IX.fe2, before = pool.c[i];
     p.lifeScale = scale;
     const body = Float64Array.from(pool.c, () => 0);
-    body[i] = 0.01;
+    body[i] = 0.01 * TURNOVER;
     const s = { home: { k: 'open' }, ex: { q: { body } }, pop: 20 };
     p.found(s);
-    close(before - pool.c[i], scale * s.pop * body[i] / (p.world.F[0].length * HOLDS[i]));
+    close(before - pool.c[i], s.pop * body[i] / (p.squaresPerPopulation * HOLDS[i]));
     p.lose(s);
     close(pool.c[i], before);
   }
@@ -160,4 +160,74 @@ test('shorter chemistry steps accumulate flux on the same planet clock', () => {
   assert.deepEqual(calls, [[0.25, false], [0.25, true]]);
   assert.equal(p.t, 0.5);
   assert.ok(!p.bulk.skipped);
+});
+
+test('a limited founder can only metabolise with the cells it can build', () => {
+  const p = planet(), life = p.lives.open, pool = life.pool;
+  p.lifeScale = 350000;
+  close(p.squaresPerPopulation / p.squaresPerFlux, GEO.myr * 1e6 * 365.25 * 2 * 45);
+  const body = new Float64Array(pool.c.length), sum = new ReactionSum();
+  body[IX.fe2] = 4;
+  sum.run(RX['h2o>h2+o2'], 1);
+  const q = sum.exchange(1, 0, body, 0);
+  const s = { home: { k: 'open' }, pop: 100, ex: { q, c: pool.c.slice() } };
+  pool.c[IX.fe2] = 3 * body[IX.fe2] / (pool.holds(IX.fe2) * HOLDS[IX.fe2] * p.squaresPerPopulation);
+  p.found(s);
+  p.living = () => [s];
+  close(s.pop, 3);
+  close(s.mass[IX.fe2], 12);
+  let oxygen = 0;
+  life.flow((_, i, v) => { if (i === IX.o2) oxygen += v; });
+  close(oxygen * HOLDS[IX.o2] * p.squaresPerFlux, 3);
+  pool.c[IX.fe2] = 0;
+  p.recruit(s, 1);
+  close(s.pop, 3);
+  const empty = { home: s.home, pop: 100, ex: s.ex };
+  p.found(empty);
+  assert.equal(empty.pop, 0);
+  assert.ok(empty.mass.every(x => x === 0));
+});
+
+test('short-lived copies return material and bury carbon once per accepted interval', () => {
+  const p = planet(), life = p.lives.open, pool = life.pool;
+  p.lifeScale = 350000;
+  const body = new Float64Array(pool.c.length), sum = new ReactionSum();
+  body[IX.glc] = body[IX.fe2] = 1;
+  sum.run(RX['co2+h2o>glc+o2'], 1);
+  const q = sum.exchange(1, 1, body, 0);
+  pool.c.fill(1);
+  const s = { pop: 2, mass: body.map(v => v * 2), dying: 0, ex: { q, c: pool.c.slice() } };
+  p.living = () => [s];
+  const f = new Float64Array(pool.c.length);
+  life.flow(() => {}); // unaccepted trial
+  for (const more of [false, true]) {
+    life.flow((_, i, v) => { f[i] += 0.25 * v * HOLDS[i] * p.squaresPerFlux; });
+    life.record(null, 0.25, more);
+  }
+  assert.equal(p.crustMol.organic, 0);
+  life.commit();
+  close(s.pop, 3);
+  close(s.mass[IX.glc], 3);
+  close(s.mass[IX.fe2], 3);
+  close(f[IX.o2], 6);
+  close(f[IX.co2], -6);
+  close(life.water * p.squaresPerFlux, -6);
+  close(f[IX.fe2], -1 / TURNOVER);
+  const buried = p.crustMol.organic * p.squaresPerFlux * AIR * HOLDS[IX.o2] / (p.cover.open * NA * MIX(IX.o2));
+  close(buried, 6 * LIFE.buried * (1 - 1 / TURNOVER));
+  close(6 * (f[IX.glc] + 1 / TURNOVER) + buried, -f[IX.co2]);
+});
+
+test('legacy body inventories return to water before refounding, current saves keep them', () => {
+  const p = planet(), pool = p.water.open, mass = new Float64Array(pool.c.length);
+  const s = { mass, home: { k: 'open' }, pop: 2 };
+  p.everyone = () => [s];
+  mass[IX.fe2] = 2;
+  pool.c[IX.fe2] = 0;
+  p.restoreBiomass(p.save().turnover);
+  assert.equal(s.mass, mass);
+  assert.equal(pool.c[IX.fe2], 0);
+  p.restoreBiomass(1);
+  assert.equal(s.mass, null);
+  close(pool.c[IX.fe2] * pool.holds(IX.fe2) * HOLDS[IX.fe2] * p.squaresPerFlux, 2);
 });

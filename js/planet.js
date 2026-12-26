@@ -46,7 +46,7 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { exchange, express, fit } from './cell.js';
+import { exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
@@ -189,9 +189,11 @@ const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of
 const LAND = ago => 0.2 + 0.5 / (1 + Math.exp((ago - 2500) / 20));
 // Of what a biome's dead come apart into out of sight, LIFE.buried sinks and is buried before anything eats it, as sediment keeps
 // organic matter where it settles without oxygen; and with it stays the oxygen its making left.
-// scale is the number of representative populations per window of bulk water.
-// Apply the same conversion to biomass uptake, exchanges and release. The
-// visible window and its dead-cell clumps stay in single-window units.
+// Use the cell energy budget's two divisions/day as the reference pace
+// for a fastest copy. Slower cells keep their measured relative rates.
+// One geological second spans many seconds of representative activity.
+// scale fits total throughput. Only one cohort is alive at any instant.
+export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 export const LIFE = { buried: 0.1, scale: 1 };
 // What the air holds that is no gas, its chemistry's sulfate and nitrate, falls with rain on each biome as it covers the planet: in
 // days, which is all but at once here, a share of it each second
@@ -202,8 +204,8 @@ const MADE = new Set([GLC, AA, FA, ACE, NUC]);
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = 2.5, CLUMPED = [GLC, AA, NUC];
-// The player's kind lives out of sight too, all over the biome it began in (game.js), and while it lives on in sight it never dies out
-// there: never fewer than this to a window full of it
+// The player's lineage can recruit up to one representative per window
+// while visible, provided its home water can supply the missing biomass.
 export const KIN_FEW = 1;
 // Source fluxes in mol/year. The vents' iron budget is already supplied
 // through IRON.volc. Water at a vent is not a fresh rock source every turnover.
@@ -489,16 +491,39 @@ export class Planet {
   }
   // Cells and their body masses are stored in gameplay units. Convert to
   // bulk water units once wherever a living or dead cell crosses that boundary.
-  get squaresPerPopulation() { return this.world.F[0].length / this.lifeScale; }
+  get squaresPerFlux() { return this.world.F[0].length / this.lifeScale; }
+  get squaresPerPopulation() { return this.squaresPerFlux * TURNOVER; }
   // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
   // (cell.js). It is only ever what they took from their water to build themselves (found, births), less what their dead gave back
   // (Life), so nothing comes or goes but by chemistry.
-  // A species' first cells, there before anyone looked, built from their water, as far as it holds what they are made of
+  // Only funded cells can metabolise, compete or die.
   found(s) {
-    const p = this.water[s.home.k], n = this.squaresPerPopulation, b = s.ex.q.body; let f = 1;
-    for (let i = 0; i < NF; i++) if (b[i] > 0) f = Math.min(f, 0.999 * p.c[i] * p.holds(i) * n * HOLDS[i] / (s.pop * b[i]));
+    const requested = s.pop;
     s.mass = new Float64Array(NF);
-    for (let i = 0; i < NF; i++) { s.mass[i] = s.pop * b[i] * f; p.add(i, -s.mass[i] / (n * HOLDS[i])); }
+    s.pop = 0;
+    this.recruit(s, requested);
+  }
+  recruit(s, requested) {
+    const p = this.water[s.home.k], n = this.squaresPerPopulation, b = s.ex.q.body;
+    let count = requested;
+    for (let i = 0; i < NF; i++) if (b[i] > 0) count = Math.min(count, p.c[i] * p.holds(i) * n * HOLDS[i] / b[i]);
+    s.pop += count;
+    for (let i = 0; i < NF; i++) {
+      const amount = count * b[i];
+      s.mass[i] += amount;
+      p.add(i, -amount / (n * HOLDS[i]));
+    }
+  }
+  // Old saves used the throughput multiplier for biomass too. Return
+  // their actual inventory before founding the saved populations anew.
+  restoreBiomass(savedTurnover) {
+    if (savedTurnover === TURNOVER) return;
+    const n = this.squaresPerFlux * savedTurnover;
+    for (const s of this.everyone()) if (s.mass) {
+      const p = this.water[s.home.k];
+      for (let i = 0; i < NF; i++) p.add(i, s.mass[i] / (n * HOLDS[i]));
+      s.mass = null;
+    }
   }
   // A share f of species a's cells become species b's, bodies and all: half of them as one splits in two, or those that go elsewhere
   part(a, b, f) {
@@ -641,7 +666,7 @@ export class Planet {
     for (const [k, l] of this.world.life) {
       // Visible biomes already record the individual cells in World.step.
       this.lives[k].commit(this.inView(k) ? null : l);
-      if (kin && kin.home.k === k) kin.pop = Math.max(kin.pop, KIN_FEW);
+      if (kin?.mass && kin.home.k === k && kin.pop < KIN_FEW) this.recruit(kin, KIN_FEW - kin.pop);
     }
   }
   // Between generations the species of biomes out of sight evolve, as those in sight do (World.evolve), having grown and shrunk as
@@ -686,7 +711,7 @@ export class Planet {
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { t: Math.round(this.t), lifeScale: this.lifeScale, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { t: Math.round(this.t), lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
@@ -825,7 +850,7 @@ class Life {
   // Keep the residual's flags intact throughout all the trials.
   unchanged(i) { return !(this.#limited & (1 << i)); }
   flow(add, trial, compound) {
-    const w = this.pool, n = this.P.squaresPerPopulation;
+    const w = this.pool, n = this.P.squaresPerFlux;
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
     if (trial) available[compound] = w.c[compound] * w.holds(compound) / w.depth;
@@ -857,9 +882,16 @@ class Life {
       const mask = this.#evaluate(s, ex, available, trialBit);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
       const d = this.mortality(s, ex.activity, ex.starve);
+      // The assay already withdrew every daughter's body. Undo that debit
+      // before charging standing growth and burial of short-lived copies
+      // separately. This keeps small net stock changes out of large sums.
+      const birthRate = ex.activity * ex.q.rate;
       for (let i = 0; i < NF; i++) {
-        const lost = d * s.mass[i];
-        const v = s.pop * ex.net[i] + (lost ? lost * retains[i] : 0);
+        const built = birthRate * ex.q.body[i];
+        const chemistry = ex.net[i] + built;
+        const buried = built * (1 - retains[i]) * (1 - 1 / TURNOVER);
+        const stock = d * s.mass[i] * retains[i] - s.pop * built;
+        const v = s.pop * (chemistry - buried) + stock / TURNOVER;
         const amount = v ? v / (n * HOLDS[i]) : 0;
         if (!trial) ex.base[i] = amount;
         total[i] += amount;
@@ -885,7 +917,7 @@ class Life {
       const active = s.pop * x * h, q = s.ex.q;
       a.born += active * q.rate;
       a.lost += d * h;
-      this.water += s.pop * h * water / this.P.squaresPerPopulation;
+      this.water += s.pop * h * water / this.P.squaresPerFlux;
     }
   }
   commit(observed) {
@@ -899,6 +931,9 @@ class Life {
         did.up += born;
         did.dead += deaths;
       }
+      // Unresolved birth/death pairs recycle within the interval. Only
+      // the representative cohort changes population or trains selection.
+      if (born) this.P.buryBody(this.k, body, born * (TURNOVER - 1));
       this.P.buryBody(this.k, s.mass, lost);
       for (let i = 0; i < NF; i++) s.mass[i] += born * body[i] - lost * s.mass[i];
       s.pop += born - deaths;

@@ -47,12 +47,12 @@ test('acetate availability limits methanogenesis independently of water splittin
   for (const ratio of [1, 303, 0.5, 0]) {
     c[IX.ace] = ratio * 1e-9;
     const flux = new Float64Array(NF);
-    life.flow((_, i, v) => { flux[i] += v * HOLDS[i] * p.squaresPerPopulation; });
+    life.flow((_, i, v) => { flux[i] += v * HOLDS[i] * p.squaresPerFlux; });
     close(flux[IX.o2], 1);
     close(flux[IX.h2], 2);
     close(flux[IX.ch4] / 1e-9, Math.min(1, ratio));
     life.record(null, 1);
-    close(life.water * p.squaresPerPopulation, -2);
+    close(life.water * p.squaresPerFlux, -2);
   }
 });
 
@@ -147,7 +147,7 @@ test('water splitting debits solvent and recombination returns it', () => {
   const sum = new ReactionSum();
   sum.run(RX['h2o>h2+o2'], 1);
   const q = sum.exchange(1, 0, new Float64Array(NF), 0);
-  const pop = p.squaresPerPopulation * AIR * HOLDS[IX.o2] / p.cover.open;
+  const pop = p.squaresPerFlux * AIR * HOLDS[IX.o2] / p.cover.open;
   p.living = () => [{ pop, dying: 0, mass: new Float64Array(NF), ex: { live: true, q } }];
   life.record(null, 0.5, false);
   life.record(null, 0.5, true);
@@ -350,7 +350,7 @@ test('biome flux totals include every species and reset between trials', () => {
     const amounts = [];
     life.flow((_, i, v) => { if (i === IX.o2) amounts.push(v); });
     assert.equal(amounts.length, expected ? 1 : 0);
-    close((amounts[0] ?? 0) * HOLDS[IX.o2] * p.squaresPerPopulation, expected);
+    close((amounts[0] ?? 0) * HOLDS[IX.o2] * p.squaresPerFlux, expected);
     species.pop();
   }
 });

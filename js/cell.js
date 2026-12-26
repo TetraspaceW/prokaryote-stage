@@ -316,7 +316,8 @@ export const GROWS = 0.3;
 // Every cell makes the fatty acids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
 // with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each fatty acid, since most of acetate's carbon is burned for
 // the electrons that reduce the rest.
-export const LIPO_T = 45;
+export const MIN_COPY_SECONDS = 45;
+export const LIPO_T = MIN_COPY_SECONDS;
 const FA_MADE = LIPOGENESIS.prL.find(x => x[0] === FA)[1]; // fatty acids for each time the reaction runs
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
@@ -417,7 +418,7 @@ export function live(c, env, dt, o = {}) {
     replicate(c, env, dt);
     if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
-    const rate = dt / 45 * (o.growth ?? 1);
+    const rate = dt / MIN_COPY_SECONDS * (o.growth ?? 1);
     const ks = BUILD.map(b => Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per)));
     let n = ks.reduce((s, k) => s + k, 0), f = 1;
     if (ph.cost.fe && n > 0) { // iron goes in with the rest, ferrous iron first; without it, the rest waits

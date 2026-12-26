@@ -1,5 +1,66 @@
 # Planetary transport and biological calibration
 
+## Standing biomass and geological turnover
+
+One simulated second advances the planet by one million years. The
+[cell model](../js/cell.js) allows a fastest copy in 45 gameplay
+seconds and uses two divisions per day as its energy reference. We
+assume that fastest gameplay pace corresponds to the reference pace.
+This is a modelling assumption about active cells. Individual cells
+can divide more slowly or fail to grow. The 90-second evolution interval
+does not set the biochemical rate.
+
+A million years at that reference pace spans
+`T = 10⁶ × 365.25 × 2 × 45 = 32,872,500,000` seconds of representative
+cell activity. `LIFE.scale` remains the only fitted conversion. At a
+fixed multiplier S and window area A in grid squares, reactions and
+solvent exchange use S/A. The stock of living cells uses S/(A × T).
+Body mass, founder uptake, extinctions and direct losses of standing
+biomass all use that stock conversion. Changing the multiplier changes
+both stock and flux together in this fixed ratio.
+
+The exchange assay already charges substrates for each copy. For each
+representative birth, one daughter joins the standing population and
+the other T − 1 copies represent births and deaths within the interval.
+These paired births and deaths return all solutes except the existing
+burial fraction of organic matter. Only accepted substeps contribute
+to deposits. Population and selection count the representative births
+and deaths once. This assumes short-lived copies die with their measured
+daughter composition. It does not resolve the ages of individual cells.
+
+Founder counts are limited by the scarcest required solute. Replenishing
+the player's background lineage uses the same resource check. When
+loading a save with a different stock conversion, return its recorded
+cell inventories to the corresponding waters once, then fund the saved
+populations at the current conversion. This can change water chemistry
+and reduce counts. New saves record the turnover conversion.
+
+### Four-seed check at 350,000×
+
+[Cell and water inventories after separating turnover](turnover-stocks.csv)
+use the same units and four selected seeds as the earlier
+[biomass audit](#material-stored-in-living-populations). Each founder
+population paid for its entire initial mass. Subsequent mutations and
+changes in water composition alter the assayed daughter composition.
+Surviving cells retain their booked mass until death, so `fullGtC`
+can diverge from `organicGtC` after settlement.
+
+| Seed | Final biomass (Gt C) | Final atmospheric O₂ (PAL) |
+|---|---:|---:|
+| 01 | 0.000495 | 1.45 × 10⁻¹⁰ |
+| 05 | 0.000667 | 8.98 × 10⁻⁴ |
+| 08 | 0.000814 | 9.12 × 10⁻¹⁰ |
+| 15 | 0.000694 | 3.32 × 10⁻¹⁰ |
+
+The four 4.2–1.7 Gya runs used 90 seconds per generation, PTC and
+0.25 Myr chemistry steps. All four ran without skipped steps and
+repeated byte for byte. Applying the [redox budget](#net-redox-budget)
+with both direct and short-lived burial, the largest absolute full-run
+residual was 2.69 × 10⁻¹² Tmol O₂ equivalents/yr. Standing stocks are
+now far below the modern marine comparison of 6 Gt C. The conversion
+and biomass have not been calibrated against the Archean. The historical
+ensembles below predate this change.
+
 ## Learning from planetary populations
 
 Each offscreen biome trains its [selection model](../js/selection.js)
@@ -614,7 +675,7 @@ oxygen abundance separately given the uncertainty discussed in
 [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8).
 See the [bibliography](../REFERENCES.md) for the underlying studies.
 
-`LIFE.scale` is the only multiplier between a gameplay population and its bulk chemical contribution. It multiplies the population represented per volume, including founder uptake, growth, secretion, mortality and extinction. The on-screen cells, mutation clock and geological fluxes are independent of it.
+`LIFE.scale` is the only multiplier between a gameplay population and its bulk chemical contribution. In this historical run the same conversion applied to founder uptake, growth, secretion, mortality and extinction. The [turnover update](#standing-biomass-and-geological-turnover) separates standing stocks from chemical throughput. The on-screen cells, mutation clock and geological fluxes are independent of it.
 
 Each simulation starts at 4.2 Gya and ends at 1.7 Gya after 27 full 90-second generations and 70 seconds of the next generation. The clock advances 1 Myr per second. The pilot varies only `--scale`. The option `--iron` now specifies a dissolved concentration rather than an atmospheric oxygen capacity.
 
