@@ -109,6 +109,14 @@ the subsequent lineages and the history of oxygen sinks, so the final
 abundance need not increase in proportion. Use `--scale 750` and a new
 output directory for this comparison.
 
+A [550× comparison](goe-persistence-550.csv) followed the independent
+timing miss. On the initial and independent groups respectively the
+medians were 2.4925 and 2.4385 Gya. The combined median of 2.44375 Gya
+was 13.75 Myr early. On these same 42 seeds the median final oxygen
+dropped from 2.41 × 10⁻⁴ PAL at 650× to 4.07 × 10⁻⁵ PAL at 550×.
+Only 16 stayed above 10⁻⁶ PAL throughout the final 300 Myr at 550×.
+Lowering biological throughput alone did not reproduce both outcomes.
+
 ## Previous biological clock ensemble
 
 [Per-world measurements](goe-biological-clock.csv) cover seeds
