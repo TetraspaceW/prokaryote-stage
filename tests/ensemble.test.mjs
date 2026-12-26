@@ -91,7 +91,7 @@ test('a larger temporary pulse is reported independently of the qualifying event
 test('the game default reproduces the settings of a complete in-window calibration', () => {
   const config = options(['--out', '/tmp/test']);
   assert.equal(config.scale, LIFE.scale);
-  const csv = readFileSync(new URL('../tools/goe-biological-clock.csv', import.meta.url), 'utf8');
+  const csv = readFileSync(new URL('../tools/goe-persistence.csv', import.meta.url), 'utf8');
   const [header, ...lines] = csv.trim().split(/\r?\n/).map(s => s.split(','));
   const rows = lines.map(fields => Object.fromEntries(header.map((k, i) =>
     [k, k === 'seed' ? fields[i] : fields[i] === '' ? null : Number(fields[i])])))
@@ -101,6 +101,9 @@ test('the game default reproduces the settings of a complete in-window calibrati
   const summary = summarise(rows);
   assert.equal(summary.events, rows.length);
   assert.ok(summary.medianInWindow);
+  assert.ok(summary.lateMinusEarlyPAL.median > 0);
+  assert.ok(summary.minPALFinal300.median > summary.medianPAL3500to2700.median);
+  assert.ok(rows.every(r => r.retainedGainPAL <= r.risePAL));
 });
 
 test('report a trace gain separately from absent gains, larger rises and later reversals', () => {

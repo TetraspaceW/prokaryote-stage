@@ -195,7 +195,7 @@ const LAND = ago => 0.2 + 0.5 / (1 + Math.exp((ago - 2500) / 20));
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 // Fitted to the 21 Hadean histories in tools/goe.md.
-export const LIFE = { buried: 0.1, scale: 25000 };
+export const LIFE = { buried: 0.1, scale: 650 };
 // What the air holds that is no gas, its chemistry's sulfate and nitrate, falls with rain on each biome as it covers the planet: in
 // days, which is all but at once here, a share of it each second
 const RAINED = MEMORY.filter(i => !CHEM[i].gas), RAIN = inverseYears(days(5));

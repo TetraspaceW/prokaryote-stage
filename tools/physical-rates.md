@@ -5,8 +5,9 @@ background reading on possible changes to oxidative weathering separately.
 
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
-inventory and area. The geological clock, population multiplier, 90-second
-generation, immediate burial fraction at death and local cell metabolism are unchanged.
+inventory and area. The [GOE fit](goe.md) sets the biological multiplier.
+The geological clock, 90-second generation, immediate burial fraction at
+death and local cell metabolism are unchanged.
 
 These are fixed physical reference conditions. Modern budgets, laboratory
 measurements and early-Earth estimates have different domains. Where the

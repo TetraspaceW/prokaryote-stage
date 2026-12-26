@@ -1,6 +1,81 @@
 # Planetary transport and biological calibration
 
-## Biological clock ensemble
+## Oxygenation with resource-limited phages and producer competition
+
+The default biological throughput for new worlds is **650×**. A save with a
+recorded multiplier keeps it. The [calibration data](goe-persistence.csv)
+cover all 21 seeds from `hadean-01` through `hadean-21`, with no skipped
+chemistry. Simulate them in a fresh directory with Node 26 and follow the
+progress with `tail -f /tmp/goe-fit.log`.
+
+```sh
+node tools/ensemble.mjs --out /tmp/goe-fit --jobs 12 > /tmp/goe-fit.log 2>&1
+```
+
+The half-Myr traces cover 4.2–1.7 Gya at 1 Myr per simulated second, with
+27 generations of 90 seconds and a final 70 seconds. [The event rule](goe.mjs)
+takes the greatest 90 Myr increase whose endpoint is maintained for at
+least another 90 Myr. The reported date is the midpoint. The target
+applies to the median of the 21 dates. No abundance cutoff selects events
+or removes histories. PAL denotes the present atmospheric level of oxygen.
+
+The median date was **2.3545 Gya**, 24.5 Myr earlier than the centre of the
+2.33 ± 0.10 Gya target. The middle half of the dates was 2.1725–2.529 Gya,
+with a full range of 1.9035–2.8805. Ten were early, four within the
+target and seven late. The median qualifying increase was 0.001889 PAL.
+Five increases were smaller than 10⁻⁶ PAL. These dates include rises
+that would be unconvincing as oxygenation events in isolation.
+
+### Persistence and early oxygen
+
+For each world, the median over 3.5–2.7 Gya measures early oxygen. The
+median of these values was 1.37 × 10⁻¹¹ PAL. Twelve worlds exceeded 10⁻⁶
+PAL at least once during that interval. For the 90 Myr immediately before
+the selected rise the corresponding median was 1.12 × 10⁻⁹ PAL. The
+absolute values near zero are sensitive to numerical precision.
+
+Two different summaries distinguish a sustained rise across the ensemble
+from persistence in a particular history.
+
+- Taking the median across the worlds at each sample, oxygen was
+  2.9 × 10⁻⁴ PAL at 2.33 Gya and never fell below 2.06 × 10⁻⁴ PAL from
+  2.22 Gya through 1.7 Gya. The median at 1.7 Gya was 6.02 × 10⁻⁴ PAL.
+  Different worlds can supply that median at different times.
+- Taking the minimum in each world over the last 300 Myr first, the
+  median was 6.07 × 10⁻⁵ PAL. Eleven worlds remained above 10⁻⁶ PAL
+  throughout this period, compared with zero in the previous 25,000×
+  biological-clock ensemble. Some worlds still returned to near-anoxia.
+
+Twenty worlds eventually fell below the qualifying endpoint. Eight
+stayed above the start of the selected interval. The signed
+`retainedGainPAL` subtracts the starting level from the lowest oxygen
+level from the endpoint through 1.7 Gya. Separately, the strongest rise
+that never undercut its endpoint (`toEndMidpointMa`) had a median date
+of 2.5345 Gya and median gain of only 4.87 × 10⁻¹⁰ PAL. It can select a
+different interval and does not determine the fit.
+
+Seed 17 supplied the median date. Its event raised oxygen to 0.0223 PAL.
+It fell below that endpoint at 2.129 Gya, reached a subsequent minimum
+of 0.00267 PAL and finished at 0.0122 PAL.
+
+### Model choices
+
+The [population model](physical-rates.md#competition-and-infection)
+now limits viral proliferation by host resources and the number of
+susceptible cells. Reproducing populations compete for space even in a
+full habitat. A mutant competing to replace a self-sufficient producer
+has to support growth on the same inorganic resources. Wild lineages can
+change the electron donor of an existing photosystem. The earlier
+precursor experiment is included as part of this combination.
+
+The mechanism choices were informed by pilot histories. The biological
+multiplier is the only fitted continuous parameter. Neither weathering,
+iron inventories, transport, nor the pre-existing shift in submarine
+volcanism around 2.5 Gya was changed in this fit. The latter influences
+the timing of the fall in reducing inputs. The simulated dates are
+conditional on these geological assumptions.
+
+## Previous biological clock ensemble
 
 [Per-world measurements](goe-biological-clock.csv) cover seeds
 `hadean-01` through `hadean-21`. Run the following in a fresh directory
@@ -17,8 +92,7 @@ generations plus 70 Myr. The [event calculation](goe.mjs) checks all
 The rule is independent of absolute oxygen. A later reversal is reported
 separately. PAL denotes the present atmospheric level of oxygen.
 
-The gameplay and command-line default is **25,000×**. Existing saves
-retain their saved multiplier. Each row below summarises a complete
+The previous gameplay and command-line default was **25,000×**. Each row below summarises a complete
 ensemble with no skipped chemistry. The [CSV](goe-biological-clock.csv)
 keeps one row per seed and multiplier. These comparisons use the same
 biological population model, with no experimental restriction on which
@@ -91,8 +165,8 @@ None began with oxygenic carbon fixation. Nineteen later had a carrier
 at a recorded census. The median date was 2.8745 Gya, with 14 early,
 four on target and three late. Median gain was 0.0403 PAL and 20 worlds
 later reversed. This trial did not resolve either the timing or the
-frequent reversals, so the extra proposal restriction is absent from
-the game. A genome carrying a pathway does not establish its actual flux.
+frequent reversals, so the proposal restriction was left out of that
+version of the game. A genome carrying a pathway does not establish its actual flux.
 
 ## What can be fitted?
 
