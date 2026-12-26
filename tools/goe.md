@@ -17,6 +17,39 @@ mutations are scored. Visible biomes continue to use the individual cells
 observed by [World](../js/world.js). The mutation proposal weights, trait
 definitions, minimum observation time and regression priors are unchanged.
 
+## 350,000× ensemble after removing growth floors
+
+The [21 histories](goe-350000.csv) at commit `40fcb55` used posterior
+mean selection and seeds `hadean-01` through `hadean-21`. Run each seed
+in a separate process, substituting its name in the command below.
+
+```sh
+node tools/planet.mjs hadean-01.json --seeds hadean-01 --era hadean --scale 350000 --ptc --chemistry-step 0.25 --seconds 2500 --gen-s 90 --trace-o2
+```
+
+All runs span 4.2–1.7 Gya with 5,001 samples at 0.5 Myr intervals and
+zero skipped chemistry steps. The final 70 Myr follow 27 full generations.
+The CSV contains the output of `tools/goe.mjs` plus oxygen at 2.33 Gya
+(`pal2330`) and the first date of peak oxygen (`peakMa`).
+PAL denotes the model's present atmospheric oxygen level.
+
+The largest 90 Myr rise whose endpoint held for another 90 Myr had
+a median midpoint of **2.870 Gya**, 540 Myr earlier than the target
+centre. All 21 were earlier than the 2.23–2.43 Gya window. Ten fell
+between 2.4415 and 2.535 Gya, one at 2.870 Gya and ten between 3.430
+and 4.058 Gya. The inclusive quartiles were 2.4915 and 3.8755 Gya.
+
+The median qualifying rise was only 3.63 × 10⁻¹⁰ PAL. Thirteen rises
+were smaller than 10⁻⁸ PAL. All eight larger rises subsequently fell
+below their endpoints, as did ten of the smaller ones. These magnitude
+comparisons do not filter the timing metric. Median peak oxygen was
+0.0185 PAL, but every planet ended below 1.35 × 10⁻⁹ PAL.
+
+Across seeds, the median of each history's median oxygen from 3.5 to
+2.7 Gya was 1.30 × 10⁻¹⁰ PAL. At 2.33 Gya median oxygen was
+3.75 × 10⁻¹⁰ PAL. Seed 21 reached 4.68 × 10⁻⁴ PAL then and declined
+to 5.50 × 10⁻¹⁰ PAL by 1.7 Gya.
+
 The histories below predate learning from offscreen populations.
 
 ## Substrate limitation by pathway
