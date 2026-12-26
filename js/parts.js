@@ -88,7 +88,7 @@ export function makePart(type, o, rng) {
     // Paid with light or with ATP, as likely one as the other, wherever the complex likes to be
     if (o.source) p.source = o.source;
     else if (r.E > 0) p.source = rng() < 0.5 ? 'atp' : 'light';
-    p.name = r.name;
+    p.name = enzymeName(p);
   } else if (type === 'micro') {
     p.res = o.res !== undefined ? o.res : rng.weighted([...Array(NF).keys()], i => ({ h2: 1.2, glc: 4, aa: 4, no3: 3, nh3: 2.5, o2: 2, so4: 1.6, ace: 2, co2: 1.6, h2s: 1.6, fa: 1.6 }[CHEM[i].id] || 0.5));
     p.cap = Math.round(rng.range(16, 24) * size * tier);
@@ -109,6 +109,14 @@ export function makePart(type, o, rng) {
 export const rxOf = p => RX[p.rx];
 // What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
 export const energyOf = p => energyAt(rxOf(p), p.T);
+function namingOf(p) {
+  const r = rxOf(p);
+  return r.ligase && p.source === 'atp' && energyOf(p) > 0 ? r.ligase : r;
+}
+export function enzymeName(p) {
+  const r = namingOf(p);
+  return p.source === 'light' && r.lightName ? r.lightName : r.name;
+}
 // Which surface complex this is to a virus. A virus fits one kind, and of that only one lineage's version, by its seed. And what to call that
 export const socket = p => p.type === 'enzyme' ? p.rx : p.type === 'movement' || p.type === 'attachment' ? p.kind : p.type === 'secretion' ? p.agent : null;
 export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name + ' secretor' : k[0].toUpperCase() + k.slice(1);
@@ -122,6 +130,8 @@ export function facts(p, html = false) {
   if (p.type === 'attachment') f.push(['Reach', p.reach.toFixed(1) + ' µm'], ['Grip', p.grip.toFixed(2)]);
   if (p.type === 'enzyme') {
     const E = energyOf(p), at = ' at ' + p.T + ' °C', own = ownEnergyAt(rxOf(p), p.T);
+    const { systematic } = namingOf(p);
+    if (systematic) f.push(['Inferred name', systematic]);
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
     if (neutralAt(rxOf(p), p.T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
     else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);

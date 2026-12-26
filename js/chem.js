@@ -67,8 +67,9 @@ export const neutralAt = (r, T) => Math.abs(ownEnergyAt(r, T)) < QUANTUM * r.nor
 export const energyAt = (r, T) => (neutralAt(r, T) ? QUANTUM * r.norm : ownEnergyAt(r, T));
 
 // Known metabolisms, keyed reactants>products.
+// Reaction name, example organism and optionally a name for light-powered complexes.
 const KNOWN = {
-  'co2+h2o>glc+o2': ['Oxygenic photosystem', 'Cyanobacteria'],
+  'co2+h2o>glc+o2': ['Oxygen-evolving glucose synthase', 'Cyanobacteria', 'Oxygenic photosystem'],
   'glc+o2>co2+h2o': ['Aerobic respiratory chain', 'Escherichia coli'],
   'co2+h2>ch4+h2o': ['Methyl-CoM reductase', 'Methanocaldococcus'],
   'co2+h2>ace+h2o': ['Wood–Ljungdahl complex', 'Acetobacterium woodii'],
@@ -87,7 +88,7 @@ const KNOWN = {
   'h2+no3>h2o+nh3': ['Nitrate ammonifier', 'Wolinella'],
   'h2+n2>nh3': ['Nitrogenase', 'Azotobacter'],
   'h2+o2>h2o': ['Knallgas hydrogenase', 'Aquifex'],
-  'co2+h2o+h2s>glc+so4': ['Purple sulfur photosystem', 'Allochromatium'],
+  'co2+h2o+h2s>glc+so4': ['Sulfide-driven glucose synthase', 'Allochromatium', 'Purple sulfur photosystem'],
   'co2+h2>glc+h2o': ['Reverse Krebs complex', 'Chlorobium'],
   'glc+nh3>aa+h2o': ['Transaminase', 'nearly all cells'],
   'co2+h2+nh3>aa+h2o': ['Reductive aminase', 'Methanococcus'],
@@ -96,7 +97,7 @@ const KNOWN = {
   'glc+no3>co2+h2o+n2': ['Nitrate respiratory chain', 'Pseudomonas'],
   'glc+so4>co2+h2o+h2s': ['Sulfate respiratory chain', 'Desulfotomaculum'],
   'ace>glc': ['Glyoxylate shunt', 'Escherichia coli'],
-  'h2o>h2+o2': ['Photosystem II core', 'Cyanobacteria'],
+  'h2o>h2+o2': ['Water-splitting complex', 'Cyanobacteria', 'Photosystem II core'],
   'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
   'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
   'glc+h2o>ace+co2+h2': ['Hydrogen-evolving fermentase', 'Clostridium'],
@@ -155,7 +156,7 @@ function solve(set, may, big = false) {
 }
 
 const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, o2: 3, so4: 2.5, ch4: 2, h2s: 1.8, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
+const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', co2: 'carbon dioxide', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', no3: 'nitrate', h2o: 'water', h2: 'hydrogen' };
 
 // Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3, sulfur -2 and phosphorus
 // +5, as in amines, thiols and phosphate esters, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
@@ -226,14 +227,199 @@ function reached(re, pr) {
 const exposed = reach => reach.some(d => !holds(d.i));
 const tollOf = reach => reach.filter(d => holds(d.i)).reduce((t, d) => t + d.n * FARADAY * (LOW - d.V), 0);
 
+// IUBMB common names for cards, with inferred systematic names in the details.
+// https://iubmb.qmul.ac.uk/enzyme/rules.html
+// These are net reactions. Neither atom mapping nor individual reaction steps are known.
+const root = i => ROOT[CHEM[i].id];
+const capital = s => s[0].toUpperCase() + s.slice(1);
+const names = (common, systematic) => ({ name: capital(common), systematic });
+
+// A net change identifies which elements donate and accept electrons. A second pass
+// handles cases where oxidation and reduction of the same element cancel out.
+function redoxPartners(re, pr, internal = false) {
+  const donors = new Set(), acceptors = new Set();
+  for (const e of EL) {
+    const change = charge(pr, e) - charge(re, e);
+    if (!internal && Math.abs(change) <= 1e-9) continue;
+    const states = pr.map(([j]) => OX[j][e]).filter(v => v !== undefined);
+    if (!states.length) continue;
+    const low = Math.min(...states), high = Math.max(...states);
+    for (const [i] of re) {
+      const state = OX[i][e];
+      if (state === undefined) continue;
+      if (internal ? state < low : change > 0 && state < high) donors.add(i);
+      if (internal ? state > high : change < 0 && state > low) acceptors.add(i);
+    }
+    // One reactant can supply both ends of a disproportionation.
+    if (internal) {
+      const sources = re.filter(([i]) => e in OX[i]);
+      if (sources.length === 1) {
+        const i = sources[0][0];
+        if (low < OX[i][e] && OX[i][e] < high) {
+          donors.add(i);
+          acceptors.add(i);
+        }
+      }
+    }
+  }
+  return { donors, acceptors };
+}
+
+// Rules 17–20. Give a pair only when both partners can be identified.
+function redoxNames({ donors, acceptors }, products) {
+  const [d] = donors, [a] = acceptors;
+  const pair = donors.size === 1 && acceptors.size === 1;
+  const systematic = pair ? root(d) + ':' + root(a) + ' oxidoreductase' : undefined;
+  if (acceptors.has(IX.o2)) {
+    // With a single organic product, all the oxygen ends up in it.
+    if (d === IX.fa && products.length === 1 && CHEM[products[0][0]].a.C)
+      return names('fatty acid oxygenase', systematic);
+    return names(donors.size === 1 ? root(d) + ' oxidase' : 'oxidase', systematic);
+  }
+  if (donors.size === 1) {
+    if (d === IX.h2) return names('hydrogenase', systematic);
+    // Prefer the reduced substrate when the donor is nitrogen or an oxyanion
+    // releases oxygen while its central atom is reduced.
+    if (pair && (d === IX.n2 || (d === a && (d === IX.so4 || d === IX.no3))))
+      return names(root(a) + ' reductase', systematic);
+  }
+  if (pair && d === a) return names(root(d) + ' oxidoreductase', systematic);
+  if (donors.size === 1) return names(root(d) + ' dehydrogenase', systematic);
+  if (acceptors.size === 1) return names(root(a) + ' reductase');
+  return names('oxidoreductase');
+}
+
+// Rules 24–26. Require one intact substrate and one remaining fragment
+// per group lost. Name the systematic reaction in the cleavage direction.
+function cleavageName(whole, pieces, reverse) {
+  if (whole.length !== 1 || whole[0][1] !== 1 || pieces.length !== 2 || pieces.some(([, n]) => n !== 1)) return;
+  const parent = root(whole[0][0]);
+  for (const [group, stem, loss, addition] of [
+    [IX.co2, 'carboxy', 'decarboxylase', 'carboxylase'],
+    [IX.h2o, 'hydro', 'dehydratase', 'hydratase'],
+    [IX.nh3, 'ammonia', 'ammonia-lyase', 'ammonia-lyase'],
+  ]) {
+    if (!pieces.some(([i]) => i === group)) continue;
+    const other = pieces.find(([i]) => i !== group)[0];
+    return names(reverse ? root(other) + ' ' + addition : parent + ' ' + loss, parent + ' ' + stem + '-lyase');
+  }
+}
+
+function reactionNames(re, pr) {
+  const gives = i => pr.some(([j]) => j === i);
+  const net = redoxPartners(re, pr);
+  if (net.donors.size || net.acceptors.size) return redoxNames(net, pr);
+
+  const inputs = re.filter(([i]) => i !== IX.h2o);
+  const substrate = inputs[0][0];
+  const product = pr.find(([i]) => CHEM[i].a.C && i !== IX.co2);
+
+  // Rule 23. Water alone is weak evidence. Require release of a bound group
+  // from a single substrate. Free phosphate as input does not imply a kinase.
+  if (inputs.length === 1 && re.length === 2) {
+    if (CHEM[substrate].a.P && gives(IX.pho))
+      return names(root(substrate) + ' phosphatase', root(substrate) + ' phosphohydrolase');
+    if (substrate === IX.aa && gives(IX.nh3))
+      return names('amino acid deaminase', 'amino acid aminohydrolase');
+  }
+
+  const lyase = cleavageName(re, pr, false) || cleavageName(pr, re, true);
+  const internal = redoxPartners(re, pr, true);
+  let result;
+  if (lyase) result = lyase;
+  else if (internal.donors.size && internal.acceptors.size) {
+    result = redoxNames(internal, pr);
+  } else if (re.length === 1 && pr.length === 1 && re[0][1] === 1 && pr[0][1] === 1) {
+    // Balanced one-to-one conversion implies identical molecular formulas.
+    result = names(root(substrate) + ' isomerase');
+  } else {
+    result = product ? names(root(product[0]) + ' synthase') : names(root(substrate) + ' conversion complex');
+  }
+
+  // Rules 30–31. Only use the ligase interpretation if the part actually
+  // spends ATP. The game has no ADP/AMP distinction to put in the name.
+  if (pr.length === 1 && pr[0][1] === 1 && inputs.length === re.length &&
+      re.reduce((total, [, n]) => total + n, 0) === 2) {
+    const x = root(re[0][0]), y = root(re[re.length - 1][0]);
+    result.ligase = names(x + '–' + y + ' ligase', x + ':' + y + ' ligase');
+  }
+  return result;
+}
+
+// Supplementary descriptions for common names. These are heuristics for net
+// reactions, in order of preference, not assertions about intermediate steps.
+function descriptions({ re, pr, name }) {
+  const from = re.map(([i]) => i), to = pr.map(([i]) => i);
+  const uses = i => from.includes(i), gives = i => to.includes(i);
+  const only = (side, element, id) => side.includes(id) && side.every(i => i === id || !CHEM[i].a[element]);
+  const organic = i => CHEM[i].a.C && i !== IX.co2;
+  const result = [];
+  if (name !== 'Nucleotide phosphatase' && uses(IX.nuc) && gives(IX.pho)) result.push('dephosphorylating');
+  if (uses(IX.pho) && gives(IX.nuc)) result.push('phosphorylating');
+  if (name !== 'Amino acid deaminase' && only(from, 'N', IX.aa) && gives(IX.nh3)) result.push('deaminating');
+  if (only(from, 'N', IX.nh3) && gives(IX.aa)) result.push('aminating');
+  if (uses(IX.co2) && to.some(organic)) result.push(from.some(organic) ? 'carboxylating' : 'carbon-fixing');
+  if (gives(IX.co2) && to.some(organic)) result.push('decarboxylating');
+
+  // Count molecules, not just distinct species, for joins and simple water addition/loss.
+  const single = side => side.length === 1 && side[0][1] === 1;
+  const plusWater = side => side.length === 2 && side.every(([, n]) => n === 1) && side.some(([i]) => i === IX.h2o);
+  if (single(pr) && re.length === 1 && re[0][1] === 2) result.push('dimerizing');
+  if (single(pr) && plusWater(re)) result.push('hydrating');
+  else if (single(re) && plusWater(pr)) result.push('dehydrating');
+  else if (uses(IX.h2o) && from.filter(organic).length === 1 && to.filter(organic).length > 1) result.push('hydrolysing');
+  else if (gives(IX.h2o) && from.filter(organic).length > 1 && to.filter(organic).length === 1) result.push('condensing');
+
+  if (uses(IX.h2s) && gives(IX.so4)) result.push('sulfide-oxidizing');
+  if (name !== 'Sulfate reductase' && uses(IX.so4) && gives(IX.h2s)) result.push('sulfate-reducing');
+  if (only(from, 'N', IX.nh3) && only(to, 'N', IX.no3)) result.push('ammonia-oxidizing');
+  if (name !== 'Nitrate reductase' && only(from, 'N', IX.no3) && only(to, 'N', IX.nh3)) result.push('nitrate-reducing');
+  if (only(from, 'C', IX.ch4) && only(to, 'C', IX.co2)) result.push('methane-oxidizing');
+  if (!name.endsWith('oxygenase') && uses(IX.o2) && to.every(organic)) result.push('oxygenating');
+  if (['C', 'N'].some(e => {
+    if (Math.abs(charge(pr, e) - charge(re, e)) > 1e-9) return false;
+    const states = from.filter(i => e in OX[i]).map(i => OX[i][e]);
+    return new Set(states).size === 1 && to.some(i => OX[i][e] < states[0]) && to.some(i => OX[i][e] > states[0]);
+  })) result.push('disproportionating');
+
+  // Fall back to observed products and gas uptake. Water is least informative.
+  for (const i of to) {
+    if (i === IX.pho) result.push('phosphate-releasing');
+    else if (i !== IX.h2o) result.push((i === IX.n2 ? 'nitrogen' : root(i).replaceAll(' ', '-')) + '-forming');
+  }
+  if (uses(IX.o2) && !name.endsWith('oxidase') && !name.endsWith('oxygenase')) result.push('oxygen-consuming');
+  if (uses(IX.h2) && name !== 'Hydrogenase') result.push('hydrogen-consuming');
+  if (gives(IX.h2o)) result.push('water-forming');
+  return result;
+}
+
+// Compare against all peers before naming any of them. A descriptor shared
+// by several peers cannot identify this reaction, even if only one uses it.
+function distinguishNames(reactions) {
+  const groups = new Map();
+  for (const r of reactions) {
+    if (r.who) continue;
+    if (!groups.has(r.name)) groups.set(r.name, []);
+    groups.get(r.name).push(r);
+  }
+  for (const [name, group] of groups) {
+    if (group.length < 2) continue;
+    const choices = group.map(descriptions), counts = new Map();
+    for (const list of choices) for (const word of list) counts.set(word, (counts.get(word) || 0) + 1);
+    group.forEach((r, i) => {
+      const word = choices[i].find(w => counts.get(w) === 1);
+      if (word) r.name = capital(word) + ' ' + name.toLowerCase();
+    });
+  }
+}
+
 function makeReaction(set, q, dir) {
   const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
   const re = side(-1), pr = side(1);
-  const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
   const known = KNOWN[key];
-  const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the names do
+  const kept = l => l.filter(x => x[0] < NF);
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
   if (!known && redox(re, pr) > 2) return null;
@@ -243,24 +429,13 @@ function makeReaction(set, q, dir) {
   const E = sum(re) - sum(pr);
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
   const mainP = pr[0][0];
-  let name = known && known[0];
-  if (!name) {
-    const donor = lim(re).find(x => !['no3', 'so4', 'o2'].includes(CHEM[x[0]].id)) || re[0];
-    const R = ROOT[CHEM[donor[0]].id], P = ROOT[CHEM[mainP].id];
-    if (has(re, 'o2')) name = R + ' oxidase';
-    else if (['no3', 'so4'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : 'sulfate') + ' oxidoreductase';
-    else if (has(re, 'h2')) name = R + '–' + P + ' reductase';
-    else if (has(pr, 'h2')) name = R + ' dehydrogenase';
-    else if (lim(re).length === 1 && lim(pr).length > 1) name = R + ' lyase';
-    else name = P + ' synthase';
-    name = name[0].toUpperCase() + name.slice(1);
-  }
+  const naming = known ? { name: known[0], lightName: known[2] } : reactionNames(re, pr);
   // norm: the busiest compound's share, so a rate counts molecules handled. mask: which compounds take part.
   // atp: what a downhill run banks. price: what an uphill run costs when ATP pays for it, the same rate of exchange, so no loop of the two gains anything.
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
   // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
-  return { key, name, mask: bits(kept), norm: most(kept), who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
+  return { key, ...naming, mask: bits(kept), norm: most(kept), who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
 }
 
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
@@ -286,6 +461,7 @@ export const REACTIONS = (() => {
   rec(0, []);
   return out.concat(BY_HAND.map(l => makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1)));
 })();
+distinguishNames(REACTIONS);
 export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
 // What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A fatty acid lays down as much
 // as the glucose it could be made from: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water. A nucleotide lays down as much as
