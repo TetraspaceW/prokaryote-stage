@@ -16,7 +16,7 @@ export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
-const KINDS = 8; // species to a biome to begin with
+const KINDS = 8, MAX_FOUNDERS = 16; // species per starting biome, and cells per starting species
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
@@ -145,7 +145,7 @@ export class World {
     let n = null; const r = this.rng;
     for (const c of this.cells.slice()) {
       if (c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
-      n = n || this.census(); const s = c.sp, k = s.pop * this.presence(s) / n[s.id];
+      n = n || this.census(); const s = c.sp, k = this.localCount(s) / n[s.id];
       for (let i = Math.floor(k + r()); i > 0; i--) {
         const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
         q.x = c.x < this.ox ? this.ox + W - 1 : c.x > this.ox + W ? this.ox + 1 : c.x; q.y = c.y < this.oy ? this.oy + H - 1 : c.y > this.oy + H ? this.oy + 1 : c.y;
@@ -181,7 +181,7 @@ export class World {
     const r = this.rng, part = w * h / (W * H), some = n => Math.floor(n * part + r()), c = this.clumps(x + w / 2, y + h / 2);
     for (let i = some(sum(c.well) / WELL_SIZE * WELL_AGE); i > 0; i--) this.spawnWell(true, r.range(x, x + w), r.range(y, y + h));
     for (let i = some(sum(c.flake) / FLAKE_SIZE * FLAKE_AGE); i > 0; i--) this.debris(r.range(x, x + w), r.range(y, y + h));
-    if (this.peopled && cells) { this.people(); for (const s of this.species) for (let i = some(s.pop * this.presence(s)); i > 0; i--) this.addCell(s, [x, y, w, h]); furnishViruses(this, [x, y, w, h], part); }
+    if (this.peopled && cells) { this.people(); for (const s of this.species) for (let i = some(this.localCount(s)); i > 0; i--) this.addCell(s, [x, y, w, h]); furnishViruses(this, [x, y, w, h], part); }
   }
 
   cellIx(x, y) { return clamp(Math.floor((y - this.oy) / GS), 0, GY - 1) * GX + clamp(Math.floor((x - this.ox) / GS), 0, GX - 1); }
@@ -243,7 +243,7 @@ export class World {
   // What the dead of the biome at x, y give back each second, in the window's amounts (PATCH): for patches, of each food that comes in
   // clumps (CLUMPED), and for flakes, of protein and of sugar
   clumps(x, y) {
-    const d = this.planet.dead[this.land.regionAt(x, y).b.id], per = PATCH * DEPTH * GX * GY;
+    const k = this.land.regionAt(x, y).b.id, d = this.planet.dead[k], per = PATCH * DEPTH * GX * GY * this.sampleFraction(k);
     const of = i => Math.max(0, d[i]) * HOLDS[i] * per;
     return { well: CLUMPED.map(i => of(i) * (1 - flaked(i))), flake: FLAKY.map(i => of(i) * flaked(i)) };
   }
@@ -321,6 +321,14 @@ export class World {
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
   presence(s) { return this.share[s.home.k] || 0; }
+  // A full biome can reach thousands of cells. Sample its cells, virions and
+  // debris together at up to the densest starting community per window.
+  // Geographic coverage and the underlying populations stay independent.
+  sampleFraction(k) {
+    const total = this.planet.living(k).reduce((n, s) => n + s.pop, 0);
+    return total > KINDS * MAX_FOUNDERS ? KINDS * MAX_FOUNDERS / total : 1;
+  }
+  localCount(s) { return s.pop * this.presence(s) * this.sampleFraction(s.home.k); }
   people() {
     if (!this.peopled) return; const was = this.share, share = this.share = {}, sites = this.sites = {}, L = this.land;
     for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].b.id; sites[q] = L.hood[k]; share[q] = (share[q] || 0) + L.W[k] / 9; } }
@@ -343,7 +351,7 @@ export class World {
       for (const b of BUILD) at.c[b.i] = 0;
       at.c[IX.ace] = 0;
     }
-    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, 16); return s;
+    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
   // A newcomer pays for its body from the biome before any cells appear.
   immigrate(k, l, visible) {
@@ -352,7 +360,7 @@ export class World {
     this.planet.freshen(s);
     if (visible) {
       this.gather();
-      for (let i = Math.round(s.pop * this.presence(s)); i > 0; i--) this.addCell(s);
+      for (let i = Math.round(this.localCount(s)); i > 0; i--) this.addCell(s);
     }
     return s;
   }
@@ -384,7 +392,7 @@ export class World {
     const p = this.spotFor(s, true, box); if (!p) return false;
     const c = newCell(s, p[0], p[1], this.rng); for (const b of BUILD) c[b.g] = s.ph.cost[b.k] * this.rng() * 0.7; this.cells.push(c); return true;
   }
-  settle() { for (const s of this.species) for (let i = Math.round(s.pop * this.presence(s)); i > 0; i--) this.addCell(s); furnishViruses(this, this.window(), 1); }
+  settle() { for (const s of this.species) for (let i = Math.round(this.localCount(s)); i > 0; i--) this.addCell(s); furnishViruses(this, this.window(), 1); }
   window() { return [this.ox, this.oy, W, H]; }
   census() { const n = {}; for (const c of this.cells) n[c.sp.id] = (n[c.sp.id] || 0) + 1; return n; }
 

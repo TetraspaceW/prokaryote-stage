@@ -47,7 +47,7 @@ const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.
 const changed = (r, p, g, list) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...retarget(r, p, g, list) }, r);
 
 const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS, bx: 0, by: 0, ba: 0 });
-const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
+const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k * w.sampleFraction(strain.k) + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
 // A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
 function arrive(w, r, l, k) {
   const hosts = l.list.map(s => [s.g, s.pop + 0.1, s.home]), kin = w ? w.cells.filter(c => c.sp.kin && w.land.regionAt(c.x, c.y).b.id === k) : [];
