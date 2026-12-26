@@ -7,6 +7,31 @@ saves are preserved. The model uses a 2.4 Gya geological transition for
 submarine inputs. Neither the event date nor an atmospheric oxygen target
 enters the biological simulation.
 
+### Organic sedimentation
+
+Dead cells now return all biomass to biome water. Unconsumed organics can
+reach the deep sea and enter the crust through `organicBurial`. We reran
+the same 21 development seeds with the [previous rule](goe-continental.csv)
+and with [seafloor burial alone](goe-sedimentation.csv). Both runs used
+650× throughput, a 4,125-year sedimentation lifetime and 0.5 Myr chemistry
+steps. All 42 histories finished without skipped chemistry.
+
+| Rule | Median event date | Within 2.33 ± 0.10 Gya | Median final O₂ (PAL) |
+|---|---:|---:|---:|
+| 10% at death plus seafloor burial | 2.304 Gya | 13/21 | 4.48 × 10⁻⁴ |
+| Seafloor burial alone | 2.354 Gya | 10/21 | 4.34 × 10⁻⁵ |
+
+Both median dates fall inside the target window. Individual event dates
+moved by up to 774 Myr. The final column compares the median atmospheric
+oxygen level at 1.7 Gya across worlds, in units of today's level.
+
+To reproduce the comparison, run `node tools/ensemble.mjs --out DIRECTORY`
+on commit `b73cc24` and on the sedimentation change, using a fresh directory
+for each. The default seeds are `hadean-01` through `hadean-21`.
+
+## Calibration with direct burial at death
+
+The development and validation results below used the earlier 10% rule.
 The median date was **2.3655 Gya in 42 development worlds** and
 **2.42825 Gya in 42 [validation worlds](#validation-on-fresh-seeds)**.
 Both meet the target of 2.33 ± 0.10 Gya. The validation median is close
@@ -444,7 +469,7 @@ replace residents. If I is the integral of population over cell time,
 gross births are b × I and deaths are gross births minus the change
 in population. Multiply each per-cell metabolic flux by I and apply the
 stock conversion once. This avoids applying T twice. The oldest cohort
-dies first and returns its actual composition less burial. The
+dies first and returns its full composition to the water. The
 [solver](../js/bulk.js) commits these transfers only on accepted steps.
 
 Each wild community has an anoxygenic producer screened in water
@@ -533,8 +558,8 @@ divisions. The local playable cell still has its own explicit stores.
 chemistry steps were skipped. At 87 samples per history every lineage
 covered all four organic structural requirements and iron to relative
 tolerance 10⁻⁹. The largest absolute full-run redox residual was
-1.86 × 10⁻¹⁵ Tmol O₂ equivalents/yr. The [material balance test](../tests/reservoirs.test.mjs)
-counts burial as export from the living and dissolved pools. The crust
+1.86 × 10⁻¹⁵ Tmol O₂ equivalents/yr. The material balance test at the time
+counted burial as export from the living and dissolved pools. The crust
 still tracks buried organic carbon rather than every sedimentary element.
 
 | Seed | Final biomass (Gt C) | Final lineages with funded production | Final O₂ (PAL) |

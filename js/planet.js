@@ -38,10 +38,10 @@
 // oxygen as hydrogen escapes to space and oxidizes the crust and volcanism moves onto land (LAND), which brings it on.
 // Food (sugar, amino acids, fatty acids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
-// acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried, some of the dead as they die
-// (LIFE). Life out of sight takes what it takes in proportion to how much of it its water has, as cells do (Life). Most of a biome's sugar, amino acids and
-// nucleotides is in the clumps of the dead (CLUMPS), which the window finds as welling patches and flakes, as often as its biome's life
-// makes them (world.js). The window is a sample of its biomes, far too little of them to change them.
+// acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
+// and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
+// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
+// and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME } from './biomes.js';
@@ -87,18 +87,15 @@ const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of
 // Submarine volcanism supplies reduced vent gases and hydrothermal iron
 // (Gaillard et al. 2011, Kump & Seyfried 2005). Land sources are separate.
 // The 2.4 Ga midpoint is set by history.land in data/geology.json.
-// Of what a biome's dead come apart into out of sight, LIFE.buried sinks and is buried before anything eats it, as sediment keeps
-// organic matter where it settles without oxygen; and with it stays the oxygen its making left.
 // Use the cell energy budget's two divisions/day as the reference pace
 // for a fastest copy. Slower cells keep their measured relative rates.
 // One geological second spans many seconds of representative activity.
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 // Fitted to the 21 Hadean histories in tools/goe.md.
-export const LIFE = { buried: 0.1, scale: 650 };
-// What only life and the chemistry here make, which rock never gives: food. What of it reaches the sea uneaten is buried there, at
-// ORGANIC_BURIAL, and some of the dead in each biome (LIFE).
-const MADE = new Set([GLC, AA, FA, ACE, NUC]);
+export const LIFE = { scale: 650 };
+// Food released by dead cells, sampled by the local window.
+const MADE = [GLC, AA, FA, ACE, NUC];
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = 2.5, CLUMPED = [GLC, AA, NUC];
@@ -269,8 +266,7 @@ export class Planet {
   lose(s) {
     const p = this.water[s.home.k], n = this.squaresPerPopulation;
     if (s.mass && p) {
-      this.buryBody(s.home.k, s.mass, 1);
-      for (let i = 0; i < NF; i++) p.add(i, s.mass[i] * kept(i) / (n * HOLDS[i]));
+      for (let i = 0; i < NF; i++) p.add(i, s.mass[i] / (n * HOLDS[i]));
     }
     s.mass = null; s.pop = 0;
   }
@@ -295,11 +291,6 @@ export class Planet {
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
   }
 
-  buryBody(k, mass, fraction) {
-    let carbon = 0;
-    for (const i of MADE) carbon += mass[i] * CHEM[i].a.C;
-    this.crustMol.organic += carbon * fraction * LIFE.buried * (this.cover[k] || 0) * globalMol / this.squaresPerPopulation;
-  }
   // Hold inventories fixed for the solve. Even at full oxygen, weathering
   // and river export together can consume at most the starting inventory.
   updateSources(h) {
@@ -532,7 +523,7 @@ export class Planet {
 
 // What a biome's species do to its water, all of it out of sight: each what its exchange has it do (freshen), for as many cells as it
 // has and as fast as the water lets them, and its dead, as many as are dying (deaths), coming apart into what they were built of and
-// their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE).
+// their stores (a species' mass), as cells in sight do (World.lyse).
 class Life {
   #accepted = new Map();
   #flux = new Float64Array(NF);
@@ -541,8 +532,6 @@ class Life {
   // only triggers an extra evaluation, never skipping a needed one.
   #limited = 0;
   #active = [];
-  #kept = new Float64Array(NF);
-  #buried;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   #prepare(assay) {
     if (assay.scratch?.q !== assay.q) {
@@ -618,11 +607,7 @@ class Life {
     const original = trial ? available[compound] : 0;
     if (trial) available[compound] = w.c[compound] * w.holds(compound) / w.depth;
     // Sum in species order before handing each compound to the solver once.
-    const total = this.#flux.fill(0), retains = this.#kept;
-    if (this.#buried !== LIFE.buried) {
-      for (let i = 0; i < NF; i++) retains[i] = kept(i);
-      this.#buried = LIFE.buried;
-    }
+    const total = this.#flux.fill(0);
     // Species and assays are fixed across all trials for a residual.
     const active = this.#active, trialBit = trial ? 1 << compound : 0;
     if (!trial) {
@@ -644,13 +629,14 @@ class Life {
       }
       const mask = ex.evaluate(s.ex.c, available, trialBit);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
-      const { seconds, dead, retired, pop } = this.census(s, ex.rate, ex.starve, h);
+      const { seconds, retired, pop } = this.census(s, ex.rate, ex.starve, h);
       const change = pop - (this.#accepted.get(s)?.pop ?? s.pop);
       const old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
         const body = ex.bodyAt(i), previous = old ? old[i] : s.mass[i] / s.pop;
-        // Net stock plus burial avoids subtracting enormous paired fluxes.
-        const stock = retired * (previous - body) * retains[i] - body * (change + dead * (1 - retains[i]));
+        // All dead biomass returns to water. Use the net population change
+        // and any change of composition to avoid subtracting gross turnover.
+        const stock = retired * (previous - body) - body * change;
         const v = seconds * ex.chemistry[i] + stock;
         const amount = v ? v / (h * TURNOVER * n * HOLDS[i]) : 0;
         if (!trial) ex.base[i] = amount;
@@ -674,10 +660,9 @@ class Life {
       }
       const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
-      if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
+      if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0 });
       a.pop = step.pop; a.left = step.left;
       a.minutes += step.seconds / 60;
-      a.retired += step.retired;
       a.born += step.born;
       a.dead += step.dead;
       // Births at the feeding-area limit displace residents. These
@@ -693,7 +678,7 @@ class Life {
     }
   }
   commit(observed) {
-    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic }] of this.#accepted) {
+    for (const [s, { born, dead: deaths, minutes, pop, left, intrinsic }] of this.#accepted) {
       const body = s.ex.q.body;
       if (observed) {
         // Population is per representative window.
@@ -707,9 +692,6 @@ class Life {
       }
       if (!born && !deaths) continue;
       const r = s.replacing;
-      if (deaths > retired) this.P.buryBody(this.k, body, deaths - retired);
-      if (r) this.P.buryBody(this.k, r.old, retired);
-      else this.P.buryBody(this.k, s.mass, retired / s.pop);
       const incoming = Math.max(0, pop - left);
       for (let i = 0; i < NF; i++) {
         const survivor = r ? left * r.old[i] : (left / s.pop) * s.mass[i];
@@ -728,8 +710,6 @@ class Life {
     this.#accepted.clear();
   }
 }
-// What of the dead goes back to the water: all but the share of what life alone makes that is buried with them (LIFE)
-const kept = i => (MADE.has(i) ? 1 - LIFE.buried : 1);
 // How often a cell of species s, its exchange e, takes in a loose virus of kind p, for each to a window full of the area: as often as it
 // sweeps into one that gets in (virus.js), of those it would meet were they and the cells spread evenly (PATCHY); and how many it
 // bursts into

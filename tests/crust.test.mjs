@@ -5,7 +5,7 @@ import { System } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { MIX, NA } from '../js/climate.js';
-import { AIR, AIR_BUF, LIFE, TURNOVER, MODERN_CRUST } from '../js/planet.js';
+import { AIR, AIR_BUF, TURNOVER, MODERN_CRUST } from '../js/planet.js';
 
 function planet(era = 'hadean') {
   const p = new World('hadean-01', 'shallows').planet;
@@ -72,22 +72,43 @@ test('sediment burial credits C atoms and Fe atoms once, weighted by biome area'
   close(p.crustMol.pyrite, mol(IX.fe2, 6) + area * mol(IX.fe3, 7));
 });
 
-test('mortality and extinction bury only the unrecycled fraction of each body', () => {
-  const p = planet(), life = p.lives.open, mass = new Float64Array(NF);
+test('mortality and extinction return whole bodies to the biome before seafloor burial', () => {
+  const p = planet(), life = p.lives.open, pool = life.pool;
+  pool.c.fill(0);
+  p.sea.c.fill(0);
+  const mass = new Float64Array(NF);
   mass[IX.aa] = 2;
   mass[IX.ace] = 3;
   const q = new ReactionSum().exchange(1, 0, new Float64Array(NF), 0);
-  const s = { home: { k: 'open' }, pop: 1, mass, dying: 0.5, ex: { live: true, q } };
+  const s = { home: { k: 'open' }, pop: 1, mass, dying: 0.5, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
-  const expected = (2 * 3 + 3 * 2) * LIFE.buried * p.cover.open * mol(IX.aa, 1) / (HOLDS[IX.aa] * p.squaresPerPopulation);
-  const half = -Math.log(0.75) / TURNOVER; // two intervals at hazard 0.5 kill one quarter
-  life.record(null, half);
-  life.record(null, half, true);
-  assert.equal(p.crustMol.organic, 0);
+  const inventory = (w, i) => w.c[i] * w.holds(i);
+  const released = i => inventory(pool, i) * HOLDS[i] * p.squaresPerPopulation;
+  const h = -Math.log(0.75) / TURNOVER; // two intervals at hazard 0.5 kill one quarter
+  for (const more of [false, true]) {
+    life.flow((w, i, v) => w.add(i, h * v), false, undefined, h);
+    life.record(null, h, more);
+  }
   life.commit();
-  close(p.crustMol.organic, expected / 4);
+  close(s.pop, 0.75);
+  close(released(IX.aa), 0.5);
+  close(released(IX.ace), 0.75);
+  assert.equal(p.crustMol.organic, 0);
   p.lose(s);
-  close(p.crustMol.organic, expected);
+  close(released(IX.aa), 2);
+  close(released(IX.ace), 3);
+  assert.equal(p.crustMol.organic, 0);
+
+  const carbon = w => 3 * mol(IX.aa, inventory(w, IX.aa)) + 2 * mol(IX.ace, inventory(w, IX.ace));
+  const initial = p.cover.open * carbon(pool);
+  flow(p, 'open and the sea').run(0.01);
+  const deep = carbon(p.sea);
+  assert.ok(deep > 0);
+  close(p.cover.open * carbon(pool) + deep, initial);
+  flow(p, 'the sea floor').run(0.01);
+  p.accountCrust();
+  assert.ok(p.crustMol.organic > 0);
+  close(p.crustMol.organic, deep - carbon(p.sea));
 });
 
 test('full planet step conserves iron across crust and water except for mantle input', () => {

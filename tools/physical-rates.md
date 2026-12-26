@@ -6,8 +6,8 @@ background reading on possible changes to oxidative weathering separately.
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
 inventory and area. The [GOE fit](goe.md) sets the biological multiplier.
-The geological clock, 90-second generation, immediate burial fraction at
-death and local cell metabolism are unchanged.
+The geological clock, 90-second generation and local cell metabolism
+are unchanged.
 
 These are fixed physical reference conditions. Modern budgets, laboratory
 measurements and early-Earth estimates have different domains. Where the
@@ -26,9 +26,10 @@ game speed.
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
 The integral of living cells over time sets metabolic exchange, solvent
-use and the cell-minutes recorded for selection. Deaths release each
-body once, with the existing burial fraction. A population that dies out
-partway through a step cannot continue consuming resources.
+use and the cell-minutes recorded for selection. Each death returns the full
+body to its biome's water, including the last cells at extinction. A
+population that dies out partway through a step cannot continue consuming
+resources.
 
 ### Competition and infection
 
@@ -40,7 +41,7 @@ same feeding footprint as the single-cell assay. When the total exceeds
 the grid, all claims shrink in the same proportion. This allows lineages
 to gain space in a full habitat. A claim only sets a ceiling. The actual
 chemistry still has to fund each birth, and the mass of displaced cells
-returns to the water and sediments. This approximation ignores changes
+returns to the water. This approximation ignores changes
 in relative growth during a step and can leave some space unused.
 
 Phages can lower that ceiling. The well-fed burst is bounded by the host's
@@ -245,7 +246,7 @@ still describes the effect of hydrogen escape on reducing gas supply.
 
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
-| `organic` | 1.25 × 10²¹ mol C | Burial at death and extinction, deep organic sedimentation | Organic carbon oxidation |
+| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Organic carbon oxidation |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Pyrite precipitation from ferrous or ferric iron | Pyrite oxidation |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
 | `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | No remobilisation yet |
@@ -287,7 +288,7 @@ modelled. Bulk inventory serves as a proxy for exposed material.
 | Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
 | Pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
-| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. Direct burial at death remains separate and the combined burial flux is unconstrained. |
+| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
 | Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |
 | Ammonium adsorption | [15 Gt sediment/yr](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2024GB008155) times a [10 mL/g partition coefficient](https://www.iemjournal.com.my/index.php/iem/article/view/209) gives 1.5 × 10¹¹ m³/yr equivalent removal. Applying a local adsorption measurement to global burial assumes retained adsorbate. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |

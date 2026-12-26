@@ -165,3 +165,18 @@ test('removing or replacing processes changes the solver, including buffered car
     assert.equal(custom[0].pace(IX.fe3),-0.001);
   `);
 });
+
+test('removing organicBurial stops all organic deposits, including after extinction', t => {
+  fixture(t,{processes:{organicBurial:null}},`
+    const pool = p.water.open;
+    const mass = new Float64Array(pool.c.length);
+    mass[IX.glc] = 1;
+    pool.c[IX.glc] = 0;
+    p.lose({home:{k:'open'}, mass, pop:1});
+    assert.ok(pool.c[IX.glc] > 0);
+    p.sea.c[IX.glc] = 0.01;
+    p.step(0.5);
+    assert.ok(!p.bulk.skipped);
+    assert.equal(p.crustMol.organic, 0);
+  `);
+});

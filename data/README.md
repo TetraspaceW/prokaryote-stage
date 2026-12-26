@@ -109,6 +109,11 @@ of ferrous iron and adds an oxidation reaction in mud.
   start with `earlyMol`, the oxic era with `modernMol`. Burial can credit
   a stock by moles of compound or by atoms of `countElement` per molecule.
 
+Dead cells return their full composition to biome water. Other organisms
+can consume the released compounds. Those reaching the deep sea are subject
+to `organicBurial`, which credits carbon to the organic stock. To turn
+off organic sedimentation, use `{"processes":{"organicBurial":null}}`.
+
 ### Rate types
 
 `perStep` uses the solver's simulation second as its time unit. The solver
