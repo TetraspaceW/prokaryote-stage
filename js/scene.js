@@ -1,6 +1,7 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
+import { flakeRadius } from './world.js';
 import { AGENTS, TYPES } from './parts.js';
 import { REGION } from './biomes.js';
 
@@ -69,7 +70,8 @@ export class Scene {
   // Debris rotates every frame but its mass changes slowly. Keep the
   // seeded shape and scale it until the outline needs a fresh stroke.
   flake(f, ppu) {
-    const r = 0.26 * Math.sqrt(f.m), c = this.c;
+    if (f.m <= 0) return;
+    const r = flakeRadius(f), c = this.c;
     let s = this.flakes.get(f);
     if (!s || Math.abs(r - s.r) > 0.08 * r || ppu > s.ppu * 1.2) {
       const cv = document.createElement('canvas');
@@ -81,7 +83,12 @@ export class Scene {
     }
     const width = s.cv.width * r / (s.r * s.ppu);
     c.save(); c.translate(f.x, f.y); c.rotate(f.a);
-    c.drawImage(s.cv, -width / 2, -width / 2, width, width); c.restore();
+    c.drawImage(s.cv, -width / 2, -width / 2, width, width);
+    if (f.dig > 0) {
+      c.globalAlpha = f.dig * 2; c.strokeStyle = '#fff'; c.lineWidth = 0.06;
+      c.beginPath(); c.arc(0, 0, r + 0.4 - f.dig, 0, TAU); c.stroke();
+    }
+    c.restore();
   }
 
   paintFlake(c, f, r) {
@@ -126,7 +133,7 @@ export class Scene {
     const c = this.c, p = v.ppu, s = q.sp.id === 'draft' ? draftSprite(q.sp, v.res || p) : bodySprite(q.sp, Math.min(6, Math.floor(q.grow * 6 + 1e-6)), v.res || p, me), x = this.sx(v, q.x), y = this.sy(v, q.y);
     if (!s) return; // its sprite comes in the next frame or two
     if (q.hold) { // a pilus pulled taut
-      let tx, ty; if (q.hold.cell) { tx = q.hold.cell.x; ty = q.hold.cell.y; } else { const k = q.hold.solid, a = Math.atan2(q.y - k.y, q.x - k.x); tx = k.x + Math.cos(a) * k.r * 0.96; ty = k.y + Math.sin(a) * k.r * 0.96; }
+      let tx, ty; if (q.hold.cell) { tx = q.hold.cell.x; ty = q.hold.cell.y; } else { const k = q.hold.solid || q.hold.flake, r = k.r ?? flakeRadius(k), a = Math.atan2(q.y - k.y, q.x - k.x); tx = k.x + Math.cos(a) * r * 0.96; ty = k.y + Math.sin(a) * r * 0.96; }
       c.setTransform(1, 0, 0, 1, 0, 0); c.lineCap = 'round'; for (const [cl, lw] of [['#4b2f12', 0.11], ['#ffb257', 0.06]]) { c.strokeStyle = cl; c.lineWidth = lw * p; c.beginPath(); for (const d of [-0.1, 0.1]) { c.moveTo(x + d * p, y); c.lineTo(this.sx(v, tx) + d * 2 * p, this.sy(v, ty)); } c.stroke(); }
     }
     if (me && o.halo) { c.setTransform(1, 0, 0, 1, x, y); c.rotate(q.dir); const a = (s.sh.l / 2 + s.sh.r + s.ww + 0.34) * p, b = (s.sh.r + s.ww + 0.34) * p; c.strokeStyle = 'rgba(240,249,238,.5)'; c.lineWidth = 0.05 * p; c.beginPath(); c.ellipse(0, 0, a, b, 0, 0, TAU); c.stroke(); }
