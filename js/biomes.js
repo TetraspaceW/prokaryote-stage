@@ -27,12 +27,10 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).
 // silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
-// air: how fast the water trades gases with the air every biome shares (planet.js), 1 for open, shallow, sunlit water; deep and buried
-// water barely does.
-// data/geology.json sources describe what the biome's own rock gives its water, geology's share of it (planet.js): rivers that bring weathered phosphate, mud that
-// leaches iron, vent fluid from serpentinizing rock (hydrogen, methane, ammonia) or from magma (sulfide, iron, hydrogen), seeps of gas
-// from buried mud, and volcanic gas that makes sulfuric acid. Everything else in a biome's water comes from the sea at large, the air,
-// sunlight or life.
+// air: relative gas transfer velocity where the water meets the sky (hydrology.js).
+// data/geology.json assigns each global geological input to its receiving habitats.
+// Rivers bring weathered phosphate, sulfate and iron, vents bring reduced gases, and seeps release gas from buried mud.
+// The deep ocean receives hydrothermal iron directly. Inland waters start with their local mineral inventories.
 // c is today's water. A game starts earlier, in the Archean, before oxygenic photosynthesis had put oxygen into anything: start is that
 // water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (web.js). Without oxygen there was
 // next to no sulfate, which comes from rock that oxygen weathers, and next to no nitrate, which cells make from ammonia with oxygen.

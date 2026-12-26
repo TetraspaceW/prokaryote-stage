@@ -12,10 +12,10 @@
     "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
     "ocean": {
       "type":"object","additionalProperties":false,
-      "required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","gasMetresDay","ferrousStart","sulfateStart"],
+      "required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","ventKgYear","gasMetresDay","ferrousStart","sulfateStart"],
       "properties":{
         "m3":{"$ref":"#/$defs/positive"}, "area":{"$ref":"#/$defs/positive"}, "mixedMetres":{"$ref":"#/$defs/positive"},
-        "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
+        "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "ventKgYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
         "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/positive"}
       }
     },
@@ -55,7 +55,7 @@
       "properties":{
         "element":{"$ref":"#/$defs/element"},"molecule":{"$ref":"#/$defs/id"},
         "earlyMol":{"$ref":"#/$defs/number"},"modernMol":{"$ref":"#/$defs/number"},
-        "initialMol":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"oceanMoles"}]},
+        "initialMol":{"oneOf":[{"$ref":"#/$defs/number"},{"enum":["oceanMoles","waterMoles"]}]},
         "capacityMol":{"$ref":"#/$defs/positive"}
       }
     },
@@ -104,7 +104,7 @@
         {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
         {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},
         {"properties":{"type":{"const":"stockPower"},"molYear":{"$ref":"#/$defs/number"},"order":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"},"floor":{"$ref":"#/$defs/positive","maximum":1}},"required":["molYear","order","driver","reference","floor"]},
-        {"properties":{"type":{"const":"yield"},"kgYear":{"$ref":"#/$defs/number"},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},
+        {"properties":{"type":{"const":"yield"},"kgYear":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"ventFlow"}]},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},
         {"properties":{"type":{"const":"climateFlux"},"molYear":{"$ref":"#/$defs/value"}},"required":["molYear"]},
         {"properties":{"type":{"const":"biology"}}}
       ]

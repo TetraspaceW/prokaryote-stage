@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CellBudget, ReactionSum, exchange, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
 import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
-import { AIR, TURNOVER, OCEAN_MOLES } from '../js/planet.js';
+import { AIR, TURNOVER, WATER_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
 import { World } from '../js/world.js';
 
@@ -154,7 +154,7 @@ test('water splitting debits solvent and recombination returns it', () => {
   life.record(null, 0.5, false);
   life.record(null, 0.5, true);
   p.accountWater();
-  close(OCEAN_MOLES - p.waterMol, 2 * NA * MIX(IX.o2));
+  close(WATER_MOLES - p.waterMol, 2 * NA * MIX(IX.o2));
   const saved = p.save();
   const restored = planet();
   restored.load(saved);
@@ -162,7 +162,7 @@ test('water splitting debits solvent and recombination returns it', () => {
   const burn = restored.burns.find(r => r.pool === restored.air && r.key === 'h2+o2>h2o');
   burn.ran = HOLDS[IX.o2];
   restored.accountWater();
-  close(restored.waterMol, OCEAN_MOLES);
+  close(restored.waterMol, WATER_MOLES);
 });
 
 test('a measured exchange cannot be changed independently of its body or water', () => {

@@ -118,8 +118,17 @@ Additional pools start empty. Set concentrations in `initial`, then override
 individual compounds with `oxic` for an oxic start. In the required `air`
 and `sea` pools these fields override the existing climate and gas equilibrium
 initialization. Atmospheric CO₂ retains its carbonate buffer. Water is the
-stock `water.h2o`. Its default `initialMol` of `oceanMoles` uses the ocean
-volume. Changing solvent inventory does not resize the ocean.
+stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
+ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
+totals take precedence. Changing the stock does not resize the water layers.
+
+[Hydrology](../js/hydrology.js) sets habitat areas and circulation
+independently of how often a biome appears on the swimming map. Marine
+waters exchange solutes with the deep sea. Inland waters exchange gases
+with the atmosphere and receive rain. Vents and seeps receive no rain or
+direct atmospheric gas exchange. Their CO₂ still mixes with the buffered
+air–ocean reservoir. The [physical rate notes](../tools/physical-rates.md#habitat-areas-and-water-exchange)
+give the areas and exchange rates.
 
 A stock can hold one `molecule` or count an `element` across compounds.
 With both fields it counts the element in just that molecule. Use
@@ -207,8 +216,10 @@ of ferrous iron and adds an oxidation reaction in mud.
 ### Routes and chemistry
 
 * A `site` endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
-  groups such as `@vents`, or `@biomes` for every biome. Reactions can also run
-  in any global concentration pool. Each site may occur once.
+  groups such as `@vents`, or `@biomes` for every biome. Use `@marine` for
+  habitats connected to the deep sea and `@exposed` for those open to
+  the sky. Reactions can also run in any global concentration pool.
+  Each site may occur once.
 * Use `compound` for one chemical. Exchange and first-order transfers also
   accept `compounds` with a list or `all`, `gases`, `nonGases`, and an optional
   `exclude` list. A shared `batch` groups disjoint channels on the same route
@@ -290,7 +301,7 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
 | `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
-| `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Distribute over the sites' total area. |
+| `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
 | `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
 
@@ -315,8 +326,12 @@ and climate rates.
   and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
   fraction relative to the era start `sea`, and `ventActivity` (that ratio
   at a vent and one elsewhere).
-* Exchange reads `renewal`, `gasVelocity`, `exposure`, `iceExposure` and
-  the gas ionization multiplier `dissolved`. Climate uses `temperature`,
+* Exchange reads the site's deep-water exchange rate `mixing` per simulation
+  second and its sky visibility `sky` (0 or 1). Other inputs are the open
+  ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`
+  and the gas ionization multiplier `dissolved`. The default rain transfer
+  divides its rate by `rainArea`, the exposed area relative to the ocean.
+* Climate uses `temperature`,
   `deep` (both K), `pressure` (CO₂), `ice`, their reference values
   `temperature0`, `deep0`, `pressure0`, and reference ice-free share `free0`.
 * Kinetic expressions read compound IDs in local simulation units, `pH`,

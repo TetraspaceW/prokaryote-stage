@@ -21,6 +21,7 @@
     "mixedMetres": 50,
     "deepPH": 7.5,
     "upwellingMetresYear": 4,
+    "ventKgYear": 18e12,
     "gasMetresDay": 4.2,
     "ferrousStart": 0.4,
     "sulfateStart": 0.4
@@ -30,7 +31,7 @@
     "sea": {"type": "pool", "depth": "deepDepth", "pH": "deepPH"},
     "air": {"type": "pool", "depth": "airDepth"},
     "water": {"type": "inventory", "stocks": {
-      "h2o": {"molecule": "h2o", "initialMol": "oceanMoles"}
+      "h2o": {"molecule": "h2o", "initialMol": "waterMoles"}
     }},
     "crust": {
       "type": "boundary",
@@ -70,27 +71,27 @@
   },
   "processes": {
     "upwelling": {
-      "from": "sea", "to": "site", "name": "{site} and the sea", "sites": ["@biomes"], "compounds": "all", "exclude": ["co2"],
-      "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "1 / renewal"}
+      "from": "sea", "to": "site", "name": "{site} and the sea", "sites": ["@marine"], "compounds": "all", "exclude": ["co2"],
+      "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "mixing"}
     },
     "riverPhosphate": {
-      "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat", "acid", "soda"], "batch": "{site}'s rock",
+      "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 28e9}
     },
     "riverIron": {
-      "from": "crust.ferrous", "to": "site", "compound": "fe2", "sites": ["mud", "mat", "spring", "acid"], "batch": "{site}'s rock",
+      "from": "crust.ferrous", "to": "site", "compound": "fe2", "sites": ["mud", "mat"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 3e9, "factor": "crust"}
     },
     "hydrogen": {
-      "from": "crust", "to": "site", "compound": "h2", "sites": ["@vents", "@springs"], "batch": "{site}'s rock",
+      "from": "crust", "to": "site", "compound": "h2", "sites": ["@vents"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 3e12, "factor": "crust * ventActivity"}
     },
     "sulfide": {
-      "from": "crust", "to": "site", "compound": "h2s", "sites": ["mat", "seep", "smoker", "spring", "acid"], "batch": "{site}'s rock",
+      "from": "crust", "to": "site", "compound": "h2s", "sites": ["mat", "seep", "smoker"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 5e10, "factor": "crust * ventActivity"}
     },
     "sulfate": {
-      "from": "crust", "to": "site", "compound": "so4", "sites": ["acid"], "batch": "{site}'s rock",
+      "from": "crust", "to": "site", "compound": "so4", "sites": ["shallows"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 23e11}
     },
     "methane": {
@@ -107,11 +108,11 @@
     },
     "gasExchange": {
       "from": "air", "to": "site", "name": "{site} and the air", "sites": ["@biomes"], "compounds": "gases",
-      "rate": {"type": "exchange", "equilibrium": "solubility", "perStep": "gasVelocity * exposure * iceExposure / dissolved", "overrides": {"co2": {"equilibrium": "carbonate", "perStep": "gasVelocity * exposure * iceExposure + 1 / renewal"}}}
+      "rate": {"type": "exchange", "equilibrium": "solubility", "perStep": "sky * gasVelocity * exposure * iceExposure / dissolved", "overrides": {"co2": {"equilibrium": "carbonate", "perStep": "sky * gasVelocity * exposure * iceExposure + mixing"}}}
     },
     "rain": {
-      "from": "air", "to": "site", "name": "{site}'s rain", "sites": ["@biomes"], "compounds": "nonGases",
-      "rate": {"type": "firstOrder", "lifetimeYears": "5 / 365.25"}
+      "from": "air", "to": "site", "name": "{site}'s rain", "sites": ["@exposed"], "compounds": "nonGases",
+      "rate": {"type": "firstOrder", "lifetimeYears": "5 / 365.25", "factor": "1 / rainArea"}
     },
     "rustSettling": {
       "from": "site", "to": "crust.ferric", "name": "{site}'s bottom", "sites": ["@biomes"], "compound": "fe3",
@@ -227,23 +228,23 @@
     },
     "acetateSynthesis": {
       "sites": ["@vents"], "reaction": "co2+h2>ace+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": 18e12, "molKg": 1e-05, "product": "ace", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-05, "product": "ace", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "aminoAcidSynthesis": {
       "sites": ["@vents"], "reaction": "co2+h2+nh3>aa+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": 18e12, "molKg": 1e-06, "product": "aa", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "aa", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "fattyAcidSynthesis": {
       "sites": ["@vents"], "reaction": "co2+h2>fa+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": 18e12, "molKg": 6.782230728489995e-08, "product": "fa", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 6.782230728489995e-08, "product": "fa", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "methaneSynthesis": {
       "sites": ["@vents"], "reaction": "co2+h2>ch4+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": 18e12, "molKg": 0.0002, "product": "ch4", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 0.0002, "product": "ch4", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "ammoniaSynthesis": {
       "sites": ["@vents"], "reaction": "h2+n2>nh3",
-      "rate": {"type": "yield", "kgYear": 18e12, "molKg": 1e-06, "product": "nh3", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "nh3", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
     "volcanicCarbon": {
       "from": "mantle", "to": "air", "name": "volcanic CO2", "compound": "co2",

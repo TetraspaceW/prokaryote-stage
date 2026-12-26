@@ -16,16 +16,17 @@ test('default forcings and source factors reproduce the original curves exactly'
     assert.equal(luminosity(t), 1 / (1 + 0.4 * t / 4570));
   }
   const p = new World('hadean-01','shallows').planet;
-  assert.equal(p.flows.length, 81);
+  assert.equal(p.flows.length, 75);
   assert.equal(p.burns.length, 106);
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
-  const h = rock('alkaline').pace(IX.h2), spring = rock('spring').pace(IX.h2);
-  assert.ok(h > 0 && spring > 0);
+  const h = rock('alkaline').pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
+  assert.ok(h > 0 && sulfide > 0);
+  assert.equal(rock('spring').pace(IX.h2), 0);
   p.k.crust = 0.5;
   p.k.sea = 0.25;
   p.updateSources(0.5);
   assert.equal(rock('alkaline').pace(IX.h2), h / 8);
-  assert.equal(rock('spring').pace(IX.h2), spring / 2);
+  assert.equal(rock('mat').pace(IX.h2s), sulfide / 2);
   assert.equal(rock('smoker').pace(IX.fe2), 0);
   const save = p.save();
   assert.ok(!('modName' in save));
@@ -502,5 +503,25 @@ test('local reactions credit a global pool by area and can route water into a se
     assert.ok(Math.abs(carbon / used - 1) < 1e-7);
     assert.ok(Math.abs(p.inventory.mol.trap.steam / used - 2) < 1e-7);
     assert.equal(p.waterMol,before);
+  `);
+});
+
+test('the same modded vent throughput drives plume exchange and synthesis', t => {
+  fixture(t,{ocean:{ventKgYear:9e12,upwellingMetresYear:2}},`
+    import { WATERS, VENT_FLOW } from './js/hydrology.js';
+    import { globalMol, YEARS } from './js/processes.js';
+    assert.equal(VENT_FLOW,9e12);
+    assert.equal(WATERS.open.exchangesPerYear,0.04);
+    const water = p.water.alkaline;
+    const plume = p.flows.find(t => t.a === water && t.b === p.sea);
+    water.c[IX.fe2] = 0;
+    p.sea.c[IX.fe2] = 1;
+    assert.ok(Math.abs(plume.pace(IX.fe2) * YEARS(1) - 360) < 1e-10);
+    let yieldMolYear = 0;
+    for (const r of p.burns.filter(r => r.key === 'co2+h2>ch4+h2o')) {
+      r.pool.c.fill(10);
+      yieldMolYear += r.rate(r.pool.c) * r.area * globalMol * YEARS(1);
+    }
+    assert.ok(Math.abs(yieldMolYear / (VENT_FLOW * 0.0002) - 1) < 1e-10);
   `);
 });

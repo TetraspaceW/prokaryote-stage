@@ -5,6 +5,7 @@ import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { MIX, GEO, NA, perSecond, deep } from './climate.js';
 import { Transfer, Reaction } from './bulk.js';
 import { clamp } from './util.js';
+import { INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
 import { solvent } from './reservoirs.js';
 import { geology, definitions } from './geology.js';
 
@@ -20,13 +21,14 @@ const days = d => d / 365.25;
 // One unit of depth is the area-weighted biome layer. Convert the atmosphere
 // to the same units using O2's 25 C Ostwald coefficient and the ideal gas law.
 // NOAA ocean volume and surface area, assuming a representative 50 m mixed layer.
-export const OCEAN = Object.freeze(ocean);
+export { OCEAN };
 // François and Gérard (1986), 4 m/year of upwelling. Zeebe & Wolf-Gladrow
 // (2001), 4.2 m/day gas transfer velocity in open water.
-export const RENEWAL = YEARS(OCEAN.mixedMetres / ocean.upwellingMetresYear);
+export const RENEWAL = YEARS(1 / WATERS.open.exchangesPerYear);
 export const KX = 1 / YEARS(OCEAN.mixedMetres / (ocean.gasMetresDay * 365.25));
 const mixed = OCEAN.area * OCEAN.mixedMetres;
 export const OCEAN_MOLES = OCEAN.m3 * 1000 / 0.01801528; // water at 1000 kg/m³
+export const WATER_MOLES = OCEAN_MOLES + INLAND_M3 * 1000 / 0.01801528;
 export const MOLES_PER_UNIT = NA * MIX(IX.o2) / HOLDS[IX.o2];
 const molPerM3 = 1e5 / (8.314462618 * 298.15) * CHEM[IX.o2].sol[0] * 0.21 / BIOME.open.c[IX.o2];
 export const AIR = NA * MIX(IX.o2) / (molPerM3 * mixed);
@@ -93,7 +95,7 @@ const fixed = mapValues({
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
-  renewal: RENEWAL, gasVelocity: KX, settlingTime,
+  renewal: RENEWAL, gasVelocity: KX, settlingTime, rainArea: RAIN_AREA,
 }, value => () => value);
 const concentrations = mapValues(IX, i => q => q[i]);
 
@@ -213,7 +215,8 @@ function reaction(p, d, pool, env, area, name) {
       rate = q => (route[i]?.c ?? q)[i] * HOLDS[i] * nonnegative(k(q),d.id);
     } else if (d.type === 'yield') {
       const [,n] = rx.prL.find(([i]) => i === IX[r.product]);
-      const capacity = r.kgYear * r.molKg / (area * n * MOLES_PER_UNIT * YEARS(1)) * AIR;
+      const throughput = r.kgYear === 'ventFlow' ? VENT_FLOW : r.kgYear;
+      const capacity = throughput * r.molKg / (area * n * MOLES_PER_UNIT * YEARS(1)) * AIR;
       rate = q => capacity * nonnegative(k(q),d.id);
     } else rate = q => nonnegative(k(q),d.id) * UNIT;
     // A mod may replace the rate law while inheriting the solver hint.
@@ -249,9 +252,12 @@ function exchange(p,d,b,name) {
     }
     for (const { i } of d.channels) coefficients[i] = rates[i]();
   }
+  const { exchangesPerYear, sky } = WATERS[k];
+  const mixing = exchangesPerYear / YEARS(1);
   const eqs = [];
   for (const { i,law,k: formula } of d.channels) {
-    const f = formula.bind({ ...fixed, exposure: () => b.air, iceExposure: () => at.air, dissolved: () => dissolved[i] });
+    const f = formula.bind({ ...fixed, mixing: () => mixing, sky: () => Number(sky),
+      exposure: () => b.air, iceExposure: () => at.air, dissolved: () => dissolved[i] });
     rates[i] = () => nonnegative(f(),d.id);
     if (law === 'carbonate') eqs[i] = v => p.carbonate(k,v);
     else if (law === 'solubility') eqs[i] = v => { refresh(); return ratios[i] * v; };

@@ -1,6 +1,7 @@
 import { IX, RX, CHEM, NF, abioticReaction } from './chem.js';
 import { catalogue } from './molecules.js';
 import { model as geology, check, fields, record } from './data.js';
+import { WATERS } from './hydrology.js';
 import { BIOME } from './biomes.js';
 import { endpoint, stockAt, solvent, validateReservoirs } from './reservoirs.js';
 import { expression } from './expression.js';
@@ -17,8 +18,8 @@ const forcing = ['crust','ventActivity','sea','ageMa','temperature','ice','o2','
 const climate = ['temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
 const kinetic = ['pH','depth','sunlight','airOxygen','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
-  'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime'];
-const exchange = ['renewal','gasVelocity','exposure','iceExposure','dissolved'];
+  'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea'];
+const exchange = ['renewal','mixing','sky','gasVelocity','exposure','iceExposure','dissolved'];
 const unary = ['yearsRate','nitrogenRate','ironRate','clamp01','shade','oxidation'];
 
 // Compile against a closed vocabulary. Bind reservoir readers after the planet
@@ -185,7 +186,7 @@ function definition(id, d, model, groups, chem, reactions) {
       break;
     case 'yield':
       rate(['molKg','kgYear','product','factor']);
-      check(reaction && sites.every(local) && number(r.molKg) && number(r.kgYear) &&
+      check(reaction && sites.every(local) && number(r.molKg) && (number(r.kgYear) || r.kgYear === 'ventFlow') &&
         result.rx.prL.some(([i]) => i === IX[r.product]),id);
       result.k = kineticRate(r.factor);
       break;
@@ -211,18 +212,20 @@ export function compile(model) {
   const { groups, history, ocean, molecules, reservoirs, constants, processes } = model;
   fields(history,'history',['land','luminosity','crustOxygenMol']);
   check(positive(history.crustOxygenMol),'crustOxygenMol');
-  fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','gasMetresDay','ferrousStart','sulfateStart']);
+  fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','ventKgYear','gasMetresDay','ferrousStart','sulfateStart']);
   for (const [k,v] of Object.entries(ocean)) check(k === 'ferrousStart' ? number(v) : positive(v),'ocean.'+k);
   check(ocean.m3 > ocean.area * ocean.mixedMetres,'ocean depth');
   for (const table of [groups,molecules,reservoirs,constants,processes]) {
     check(record(table),'table');
     for (const id of Object.keys(table)) check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id),id);
   }
-  for (const [k,v] of Object.entries(groups)) check(k !== 'biomes' && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
+  for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
   for (const k of ['settlingMetresDay','hydrogenMolM3','pyriteConstant']) check(positive(constants[k]),k);
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,...Object.keys(IX)].includes(k),k);
-  const selectors = { ...groups, biomes: Object.keys(BIOME) };
+  const biomes = Object.keys(BIOME);
+  const selectors = { ...groups, biomes, marine:biomes.filter(k => WATERS[k].exchangesPerYear),
+    exposed:biomes.filter(k => WATERS[k].sky) };
   const chem = catalogue(molecules), reactions = Object.create(null);
   validateReservoirs(reservoirs,chem);
   const definitions = Object.entries(processes).map(([id,d]) => definition(id,d,model,selectors,chem,reactions));

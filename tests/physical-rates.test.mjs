@@ -120,18 +120,25 @@ test('lightning fixes mol N, rain deposits the inventory once, both independent 
       close(f[IX.no3], -2 * f[IX.n2]);
     }
     const rain = p.flows.filter(t => t.id?.endsWith("'s rain"));
+    const destinations = rain.map(t => t.a.id);
+    for (const id of ['alkaline', 'smoker', 'seep']) assert.ok(!destinations.includes(id));
+    for (const id of ['open', 'soda', 'spring', 'acid']) assert.ok(destinations.includes(id));
     const removed = rain.reduce((v, t) => v + t.share * t.pace(IX.no3), 0);
     close(years * 365.25 * c[IX.no3] * AIR / removed, 5);
   } finally { AIR_BUF.o2 = before; }
 });
 
-test('geological budgets and maximum synthesis yields are shared across the map', () => {
+test('marine inputs and maximum synthesis yields retain the global budgets', () => {
   for (const id of ['hadean-01', 'hadean-16']) {
     const p = planet(id, 'oxic');
+    const rock = k => flow(p, k + "'s rock");
+    for (const k of ['soda', 'spring', 'acid'])
+      for (const name of Object.keys(ROCK_MOL_YR)) assert.equal(rock(k).pace(IX[name]), 0);
+    close(annual(IX.so4, p.cover.shallows * rock('shallows').pace(IX.so4)), ROCK_MOL_YR.so4);
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
       const total = Object.entries(p.cover).reduce((a, [k, area]) =>
-        a + area * flow(p, k + "'s rock").pace(i), 0);
+        a + area * rock(k).pace(i), 0);
       close(annual(i, total), mol);
     }
     close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth), 7e11);

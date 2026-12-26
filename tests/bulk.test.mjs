@@ -68,6 +68,35 @@ test('a non-finite trial cannot count as Newton convergence', () => {
   assert.ok(Math.abs(pool.c[0] - 1 + 5 * Math.sqrt(pool.c[0])) < 1e-8);
 });
 
+test('overflowing corrections retry before mineral rates see an invalid concentration', () => {
+  for (const correction of [NaN, 1e200]) {
+    const pool = new Pool('vent');
+    pool.c[IX.fe2] = 1;
+    const records = [];
+    const system = new System([], [pool], [{
+      pool, reads:[pool],
+      flow(add) {
+        const iron = pool.c[IX.fe2];
+        assert.ok(Number.isFinite(iron ** 3));
+        add(pool,IX.fe2,-iron);
+      },
+      record(into,h) { records.push(h); },
+    }]);
+    const solve = system.solve.bind(system);
+    // Force a divergent first correction, leaving the real retry intact.
+    system.solve = () => {
+      system.solve = solve;
+      const dx = solve();
+      dx[IX.fe2] = correction;
+      return dx;
+    };
+    system.step(1);
+    assert.ok(!system.skipped);
+    assert.deepEqual(records,[1]);
+    assert.ok(Math.abs(pool.c[IX.fe2] - 0.5) < 1e-8);
+  }
+});
+
 // A pending right sibling must not undo a step increase after a left child.
 for (const offset of [0, 1]) test('short steps grow and cover the full interval with offset ' + offset, () => {
   const pool = new Pool('water'), steps = [];

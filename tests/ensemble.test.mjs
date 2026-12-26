@@ -113,7 +113,7 @@ test('a larger temporary pulse is reported independently of the qualifying event
   assert.ok(row.midpointMa < 4000);
 });
 
-test('the game default reproduces the settings of a complete in-window calibration', () => {
+test('the archived map-based calibration uses the default biological scale and chemistry step', () => {
   const config = options(['--out', '/tmp/test']);
   assert.equal(config.scale, LIFE.scale);
   // Only the fields asserted below, from tools/goe-continental.csv at 275b76f.

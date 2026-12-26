@@ -47,7 +47,7 @@ export function validateReservoirs(table, chem) {
         const max = s.capacityMol ?? Infinity;
         if ('capacityMol' in s) check(positive(max),path+'.capacityMol');
         const fits = n => amount(n) && n <= max;
-        check(single ? fits(s.initialMol) || s.initialMol === 'oceanMoles' && max === Infinity :
+        check(single ? fits(s.initialMol) || ['oceanMoles','waterMoles'].includes(s.initialMol) && max === Infinity :
           fits(s.earlyMol) && fits(s.modernMol),path+'.inventory');
       }
     }
@@ -100,9 +100,10 @@ export class Inventories {
       }
     }
   }
-  reset(oxic, oceanMoles) {
+  reset(oxic, oceanMoles, waterMoles) {
+    const volumes = { oceanMoles, waterMoles };
     for (const { s, values, key } of Object.values(this.accounts))
-      values[key] = s.initialMol === 'oceanMoles' ? oceanMoles : s.initialMol ?? (oxic ? s.modernMol : s.earlyMol);
+      values[key] = volumes[s.initialMol] ?? s.initialMol ?? (oxic ? s.modernMol : s.earlyMol);
   }
   bind(path, process, coefficient, change) {
     const a = this.accounts[path];

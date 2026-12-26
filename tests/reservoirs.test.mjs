@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
+import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
+import { BIOMES } from '../js/biomes.js';
 import { ReactionSum } from '../js/cell.js';
 import { CHEM, IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
@@ -17,16 +19,64 @@ function planet() {
   return p;
 }
 
-test('the area-weighted surface and deep sea hold one ocean', () => {
+test('the marine surface and deep sea hold one ocean, with inland water counted separately', () => {
   const p = planet();
-  const surface = Object.entries(p.cover).reduce((a, [k, area]) => a + area * p.water[k].depth, 0);
+  const surface = Object.entries(p.cover).reduce((a, [k, area]) =>
+    a + (WATERS[k].exchangesPerYear ? area * p.water[k].depth : 0), 0);
   const volume = OCEAN.area * OCEAN.mixedMetres;
   close(surface, 1);
+  close(INLAND_M3, (3600 + 50 + 50) * 1e6 * OCEAN.mixedMetres);
+  close(p.waterMol * 0.01801528 / 1000, OCEAN.m3 + INLAND_M3);
   close((surface + p.sea.depth) * volume, 1.335e18);
   close(MIX(IX.o2) * 0.15 * NA, 3.717e19);
   const oceanO2 = solubility(IX.o2, 25) * 0.15 * (surface + p.sea.depth) / AIR * MIX(IX.o2) * NA;
   close(oceanO2, 0.21 * 1e5 / (8.314462618 * 298.15) * 0.0318 * OCEAN.m3);
   close(IRON.volc * 4 * MIX(IX.fe2) * NA / (GEO.myr * 1e6), 7e11);
+});
+
+test('map seeds and home regions determine where to swim, independently of planetary area', () => {
+  const a = new World('first', 'soda'), b = new World('second', 'open');
+  assert.equal(a.land.site(0, 0).b.id, 'soda');
+  assert.equal(b.land.site(0, 0).b.id, 'open');
+  assert.deepEqual(a.planet.cover, b.planet.cover);
+  assert.deepEqual(Object.keys(WATERS).sort(), BIOMES.map(b => b.id).sort());
+  assert.ok(a.planet.cover.open > 0.8);
+  for (const biome of BIOMES) assert.ok(a.planet.cover[biome.id] > 0);
+  a.populate(0);
+  assert.ok(a.share.soda > 0.5);
+  assert.ok(a.planet.cover.soda < 0.0001);
+});
+
+test('inland waters exchange gases with air without importing dissolved ocean iron', () => {
+  const p = planet(), i = IX.fe2;
+  const transport = p.flows.filter(t => t.b === p.sea || t.b === p.air && t.eq);
+  const system = new System(Object.values(p.water), [p.sea, p.air], transport);
+  for (const w of Object.values(p.water)) w.c[i] = 0;
+  p.air.c[IX.o2] = 0.15;
+  system.step(0.5);
+  assert.ok(!system.skipped && p.water.open.c[i] > 0);
+  for (const k of ['soda', 'spring', 'acid']) {
+    assert.equal(p.water[k].c[i], 0);
+    assert.ok(p.water[k].c[IX.o2] > 0);
+    assert.ok(!transport.some(t => t.a === p.water[k] && t.b === p.sea));
+  }
+  for (const k of ['alkaline', 'smoker', 'seep']) {
+    assert.ok(p.water[k].c[i] > 0);
+    const air = transport.find(t => t.a === p.water[k] && t.b === p.air);
+    assert.equal(air.moved[IX.o2], 0);
+  }
+});
+
+test('both vent types share a single plume entrainment budget', () => {
+  const p = planet(), i = IX.fe2;
+  p.sea.c[i] = 1;
+  let flux = 0;
+  for (const k of ['alkaline', 'smoker']) {
+    const w = p.water[k], flow = p.flows.find(t => t.a === w && t.b === p.sea);
+    w.c[i] = 0;
+    flux += flow.pace(i) * flow.share * OCEAN.area * OCEAN.mixedMetres / (GEO.myr * 1e6);
+  }
+  close(flux, 100 * VENT_FLOW / 1000);
 });
 
 test('iron changes only its starting concentration, and scale leaves pool sizes intact', () => {
