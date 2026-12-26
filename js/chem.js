@@ -116,7 +116,6 @@ const KNOWN = {
   'h2o>h2+o2': ['Photosystem II core', 'Cyanobacteria'],
   'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
   'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
-  'glc+h2o>ace+co2+h2': ['Hydrogen-evolving fermentase', 'Clostridium'],
   'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
   'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
   'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
@@ -141,7 +140,6 @@ const KNOWN = {
   'h2o>h2+o2': ['Photosystem II core', 'Cyanobacteria'],
   'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
   'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
-  'glc+h2o>ace+co2+h2': ['Hydrogen-evolving fermentase', 'Clostridium'],
   'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
   'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
   'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
@@ -153,20 +151,9 @@ const KNOWN = {
   'fe2+h2o+no3>fe3+n2': ['Nitrate-dependent iron oxidase', 'Acidovorax'],
   'fe3+nh3>fe2+h2o+n2': ['Feammox complex', 'Acidimicrobium A6'],
   'ch4+fe3>co2+fe2+h2o': ['Iron-dependent methane oxidase', 'Methanoperedens'],
-  // How the dead's amino acids are used up without oxygen: fermented to acetate and ammonia, as in the Stickland reaction, broken down
-  // to methane by the consortia that turn sugar to methane too, and to acetate, carbon dioxide and hydrogen, as hyperthermophiles do
-  // with the peptides they live on
   'aa+h2o>ace+nh3': ['Stickland complex', 'Clostridium sporogenes'],
   'aa+h2o>ch4+co2+nh3': ['Methanogenic consortium chain', 'anaerobic digesters'],
-  'aa+h2o>ace+co2+h2+nh3': ['Peptide-fermenting hydrogenase', 'Pyrococcus furiosus'],
 };
-// Real pathways with more than one way to balance, which the search below cannot pin down by itself: [compound, change]. Fermenting
-// sugar or an amino acid to acetate gives off the hydrogen of what is oxidized, which the search would take for two reactions side by
-// side (rule 1), though in the cell the electrons from one step make the hydrogen of the next.
-const BY_HAND = [
-  [['glc', -1], ['h2o', -2], ['ace', 2], ['co2', 2], ['h2', 4]],
-  [['aa', -1], ['h2o', -2], ['ace', 1], ['co2', 1], ['nh3', 1], ['h2', 2]],
-];
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const abs = x => (x < 0 ? -x : x);
@@ -343,7 +330,7 @@ export const REACTIONS = (() => {
     if (set.length < most) for (let i = start; i < n; i++) rec(i + 1, set.concat(order[i]));
   };
   rec(0, []);
-  return out.concat(BY_HAND.map(l => makeReaction(l.map(x => IX[x[0]]), l.map(x => x[1]), 1)));
+  return out;
 })();
 export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
 // What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A fatty acid lays down as much
