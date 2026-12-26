@@ -694,6 +694,8 @@ function firstOrder(key, pool, k, massAction = false) {
 // their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE).
 class Life {
   #accepted = new Map();
+  #available = new Float64Array(NF);
+  #limited = new Uint8Array(NF);
   maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   // Measure shortages separately for each balanced pathway. Gathering
@@ -702,8 +704,11 @@ class Life {
   // A surplus never buys more enzyme capacity or light. Only pathways
   // carrying biomass contribute to births. ATP is net of enzyme and
   // copying costs. The starting ATP reserve is not recurring income.
-  *going() {
-    const p = this.pool;
+  *going(limited) {
+    // Every species reads the same trial concentrations. Convert them once
+    // per biome, including the organic material held in clumps.
+    const p = this.pool, available = this.#available;
+    for (let i = 0; i < NF; i++) available[i] = p.c[i] * p.holds(i) / p.depth;
     for (const s of this.P.living(this.k)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
       const { q, c: was } = s.ex;
@@ -714,13 +719,19 @@ class Life {
       let water = 0, born = 0, turnover = 0, atp = 0;
       for (const path of q.paths) {
         let time = 0;
-        for (const [i, n] of path.inputs) {
-          const available = p.c[i] * p.holds(i) / p.depth;
-          if (available <= 0) { time = Infinity; break; }
-          time -= n / Math.min(1, available / Math.max(was[i], 1e-12));
+        const { inputs, flux } = path;
+        for (let k = 0; k < inputs.length; k++) {
+          const term = inputs[k], i = term[0];
+          const needed = Math.max(was[i], 1e-12);
+          if (limited && available[i] < needed) limited[i] = 1;
+          if (available[i] <= 0) { time = Infinity; break; }
+          time -= term[1] / Math.min(1, available[i] / needed);
         }
         const x = time ? path.demand / time : 1;
-        for (const [i, n] of path.flux) net[i] += x * n;
+        for (let k = 0; k < flux.length; k++) {
+          const term = flux[k];
+          net[term[0]] += x * term[1];
+        }
         water += x * path.water;
         atp += x * path.atp;
         born += x * path.rate;
@@ -738,9 +749,14 @@ class Life {
     // Before the first population step assume turnover balances births.
     return Math.min(this.maxDeath, s.dying == null ? s.ex.q.rate * x : s.dying + starve);
   }
-  flow(add) {
+  // Jacobian trials only increase a single concentration. If no pathway
+  // was limited by that input, all fluxes stay exactly as in the residual.
+  // Keep the residual's flags intact throughout all the trials.
+  unchanged(i) { return !this.#limited[i]; }
+  flow(add, only, trial) {
     const w = this.pool, n = this.P.squaresPerPopulation;
-    for (const [s, x, net, , starve] of this.going()) {
+    const limited = trial ? null : this.#limited.fill(0);
+    for (const [s, x, net, , starve] of this.going(limited)) {
       const d = this.mortality(s, x, starve);
       for (let i = 0; i < NF; i++) { const v = s.pop * net[i] + d * s.mass[i] * kept(i); if (v) add(w, i, v / (n * HOLDS[i])); }
     }

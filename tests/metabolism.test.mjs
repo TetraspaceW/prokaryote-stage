@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ReactionSum, exchange } from '../js/cell.js';
+import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
 import { AIR, OCEAN_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
@@ -176,6 +177,33 @@ test('a measured exchange cannot be changed independently of its body or water',
   assert.throws(() => { q.water = 0; }, TypeError);
   assert.throws(() => { q.paths[0].flux[0][1] = 0; }, TypeError);
   assert.throws(() => { q.paths[0].water = 0; }, TypeError);
+});
+
+test('skipping unused and saturated inputs preserves the entire biological Jacobian', () => {
+  const p = planet(), life = p.lives.open, c = life.pool.c;
+  const body = new Float64Array(NF);
+  body[IX.ace] = body[IX.glc] = 1;
+  const q = new ReactionSum().exchange(1, 1, body, 0);
+  c.fill(1);
+  const species = [1, 2].map(pop => ({ pop, mass: body, dying: 0, ex: { q, c: c.slice() } }));
+  p.living = () => species;
+  species[1].ex.c[IX.ace] = 2;
+  const system = new System([], [life.pool], [life]);
+  for (let i = 0; i < NF; i++) system.H[i] = life.pool.holds(i);
+  for (const acetate of [0, 1, 2 - 1e-8, 2]) {
+    c[IX.ace] = acetate;
+    system.residual(1);
+    assert.equal(life.unchanged(IX.ace), acetate === 2);
+    assert.equal(life.unchanged(IX.glc), true); // plentiful in clumps
+    assert.equal(life.unchanged(IX.ch4), true); // unused
+    system.jacobian(1);
+    const fast = system.J.slice();
+    life.unchanged = () => false;
+    system.jacobian(1);
+    delete life.unchanged;
+    assert.deepEqual(fast, system.J);
+    assert.equal(life.unchanged(IX.ace), acetate === 2);
+  }
 });
 
 test('one plentiful input cannot compensate for another shortage', () => {
