@@ -1,4 +1,4 @@
-// node tools/goe.mjs /tmp/goe-base/*.json > goe.csv
+// node tools/goe.mjs /tmp/goe-base/*.json > /tmp/goe-base/summary.csv
 import { readFileSync } from 'node:fs';
 import { LOW_IRON } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
