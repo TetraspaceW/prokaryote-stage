@@ -3,11 +3,11 @@ import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS, TYPES, centre } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
-// t: seconds to copy itself.
+// t: seconds to copy itself, or Infinity if a required input is unavailable.
 export function appraise(g, at) {
   const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
@@ -26,8 +26,8 @@ export function appraise(g, at) {
     }
     // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
     supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
-    let t = Math.max(ph.costATP / Math.max(0.004, atp), ph.cost.fe / Math.max(0.001, supply[FE2] + supply[FE3]));
-    for (const b of BUILD) if (ph.cost[b.k] > 0) t = Math.max(t, ph.cost[b.k] / Math.max(0.01, supply[b.i] * b.per));
+    let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
+    for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
     return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
@@ -85,7 +85,7 @@ export function newSpecies(rng, at, ring, home, worth) {
   let best = null, bs = -Infinity;
   for (let i = 0; i < 26; i++) {
     const g = simpleGenome(rng, at, ring), s = worth(g);
-    if (s > bs) { bs = s; best = g; }
+    if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);
 }

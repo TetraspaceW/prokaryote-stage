@@ -16,6 +16,8 @@ export const BUILD = [
   { i: FA, k: 'fa', g: 'gFa', per: GLC_PER_FA, keep: 0 },
   { i: NUC, k: 'nuc', g: 'gNuc', per: NUC_UNITS, keep: 0 },
 ];
+// An absent supply only blocks copying if the cell still needs that component.
+export const timeFor = (cost, supply) => cost <= 0 ? 0 : supply > 0 ? cost / supply : Infinity;
 export const laid = c => c.gAA + c.gGlc + c.gFa + c.gNuc; // how much of its next body a cell has copied
 export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = c.grow = 0; };
 // Iron, for the complexes that need it (ironOf, parts.js), which a cell takes in as ferrous iron, or more slowly from
@@ -405,7 +407,7 @@ export function live(c, env, dt, o = {}) {
     replicate(c, env, dt);
     if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
-    const rate = dt / 45 * (o.growth || 1);
+    const rate = dt / 45 * (o.growth ?? 1);
     const ks = BUILD.map(b => Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per)));
     let n = ks.reduce((s, k) => s + k, 0), f = 1;
     if (ph.cost.fe && n > 0) { // iron goes in with the rest, ferrous iron first; without it, the rest waits
@@ -433,7 +435,9 @@ export function live(c, env, dt, o = {}) {
 
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
 function pond(ph, at, v, dt) {
-  const food = at.food || 1, Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
+  const food = at.food ?? 1;
+  if (!food) return { T: at.T, pH: at.pH, light: at.light, conc: () => 0, avail: () => 0, give() {}, settle() {} };
+  const Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const s = Float64Array.from(at.c); // what is left around it
   return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }
@@ -445,10 +449,17 @@ export function forecast(g, at) {
   const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at), water = () => pond(ph, at, v, dt);
   const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
   const able = newCell(sp, 0, 0, () => 0.5), near = water(); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; run(able, near, { trace: true }); } // never so full of ATP that it rests
-  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = cruiseCost(ph, at); let t = 0, was = 0;
-  while (t < 60 && c.grow < 1) { if (t >= 40 && !was) was = c.grow; run(c, env, { work }); t += dt; }
-  if (c.grow < 1) t += (1 - c.grow) / Math.max(1e-5, (c.grow - was) / 20);
-  return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t: c.hp > 0 ? t : 1e9 };
+  const made = able.run.enz.map(e => e.made), c = newCell(sp, 0, 0, () => 0.5), env = water(), work = cruiseCost(ph, at);
+  let steps = 0, was;
+  while (steps < 60 / dt && c.grow < 1 && c.hp > 0) {
+    if (steps === 40 / dt) was = BUILD.map(b => c[b.g]);
+    run(c, env, { work }); steps++;
+  }
+  let t = steps * dt;
+  // Extrapolate the last 20 seconds of each unfinished component separately.
+  if (c.hp <= 0) t = Infinity;
+  else if (c.grow < 1) t += Math.max(...BUILD.map((b, i) => timeFor(ph.cost[b.k] - c[b.g], (c[b.g] - was[i]) / 20)));
+  return { ph, made, atp: made.reduce((a, b) => a + b, 0) - ph.keepUp - work, t, died: c.hp <= 0 };
 }
 
 // What a cell does to its water, in units/s of each compound it gives off (below zero, takes up), averaged over its life: it grows,
