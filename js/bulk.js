@@ -237,7 +237,7 @@ export class System {
     const { order, R, F, c0, H } = this; R.fill(0);
     for (const f of this.flows) {
       for (const row of f.rows) row.base.fill(0);
-      f.proc.flow(f.base);
+      f.proc.flow(f.base, false, undefined, h);
       for (const { offset, base } of f.rows) for (const i of f.outputs) R[offset + i] += base[i];
     }
     let worst = 0;
@@ -270,7 +270,7 @@ export class System {
           const end = single ? 1 : f.outputs.length;
           if (!single) {
             for (const row of f.rows) row.trial.fill(0);
-            f.proc.flow(f.trial, true, i);
+            f.proc.flow(f.trial, true, i, h);
           }
           for (const { offset, base, trial } of f.rows) for (let r = 0; r < end; r++) {
             const n = single ? i : f.outputs[r], dv = trial[n] - base[n];

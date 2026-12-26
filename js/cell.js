@@ -577,7 +577,7 @@ export class ReactionSum {
   }
 }
 
-export function exchange(g, at) {
+export function exchange(g, at, daughter, daughterATP) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
   let copies = 0, g0 = 0, t0 = 0, end = 120, whole = false, born = null, reactions;
   const count = t => { reactions = new ReactionSum(); t0 = t; g0 = c.grow; born = contents(c); };
@@ -589,8 +589,8 @@ export function exchange(g, at) {
     }
     if (!reactions && t >= 30) { count(t); end = t + 40; }
     live(c, env, dt, { work, reactions }); env.settle();
-    if (c.hp <= 0) return new ReactionSum().exchange(1, 0, contents(c), 0, t + dt);
+    if (c.hp <= 0) return new ReactionSum().exchange(1, 0, daughter || contents(c), 0, t + dt);
   }
   const span = end - t0, rate = (copies + c.grow - g0) / span;
-  return reactions.exchange(span, rate, born, ph.keepUp + work, 0, ph.costATP);
+  return reactions.exchange(span, rate, daughter || born, ph.keepUp + work, 0, daughterATP ?? ph.costATP);
 }

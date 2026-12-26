@@ -338,16 +338,11 @@ export class World {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null)); s.pop = r.int(11, 16); return s;
   }
-  // An unfunded mutation leaves the original genome and assay intact.
+  // Finish constructing a selected genome before selecting its successor.
   mutate(s, at, ring, worth, tries) {
-    const { g, ph, hunter } = s;
-    const how = mutate(s, this.rng, at, ring, worth, tries);
-    if (!how) return null;
-    if (!this.planet.remodel(s, ph, s.ph)) {
-      Object.assign(s, { g, ph, hunter });
-      return null;
-    }
-    s.ex = null; // never run the old assay against the new body
+    if (s.replacing) return null;
+    const parent = s.g, how = mutate(s, this.rng, at, ring, worth, tries);
+    if (how) this.planet.transition(s, parent);
     return how;
   }
   catchUp(l) { // they went on evolving while nobody looked
@@ -379,7 +374,7 @@ export class World {
   // ---------- what pays, biome by biome
   // How hard the toxins of a biome's other species would bite this wall, on average
   threat(l, g, sp) {
-    let s = 0, n = 0; for (const o of l.list) { n += o.pop; if (o !== sp) for (const q of o.ph.sec) s += o.pop * q.power * this.bite(q.p.agent, g); }
+    let s = 0, n = 0; for (const o of l.list) { n += o.pop; if (o !== sp) for (const q of (o.ex?.ph || o.ph).sec) s += o.pop * q.power * this.bite(q.p.agent, g); }
     return s / (n || 1);
   }
   worth(l, at, sp) { const judge = l.sel.judge(); return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g))); }
@@ -389,7 +384,12 @@ export class World {
   // Every species' record since last time, the ones that died out included, or the biome would only hear from survivors
   learn(l) {
     const seen = [];
-    for (const [sp, did] of l.did) { const own = this.cells.filter(c => c.sp === sp), at = own.length ? this.felt(own) : this.expect(sp.home.x, sp.home.y); seen.push({ x: traits(sp.g, at, this.threat(l, sp.g, sp), exposure(l, sp.g)), did }); }
+    for (const [record, did] of l.did) {
+      const sp = record.source || record, g = record.g;
+      const own = this.cells.filter(c => c.sp === sp);
+      const at = own.length ? this.felt(own) : this.expect(sp.home.x, sp.home.y);
+      seen.push({ x: traits(g, at, this.threat(l, g, sp), exposure(l, g)), did });
+    }
     l.sel.learn(seen); l.did.clear();
   }
 

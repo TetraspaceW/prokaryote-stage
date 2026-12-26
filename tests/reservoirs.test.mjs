@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
 import { ReactionSum } from '../js/cell.js';
@@ -232,82 +233,80 @@ test('legacy body inventories return to water before refounding, current saves k
   close(pool.c[IX.fe2] * pool.holds(IX.fe2) * HOLDS[IX.fe2] * p.squaresPerFlux, 2);
 });
 
-test('remodelling spends stores first, returns dismantled blocks and conserves both forms of iron', () => {
-  const p = planet(), pool = p.water.open;
-  p.lifeScale = 350000;
-  const s = { home: { k: 'open' }, pop: 2, mass: new Float64Array(pool.c.length) };
-  const unit = i => pool.holds(i) * HOLDS[i] * p.squaresPerPopulation;
-  const before = { cost: { aa: 2, glc: 3, nuc: 0, fa: 0, fe: 0 } };
-  const after = { cost: { ...before.cost, aa: 4, glc: 1, fe: 2 }, cap: 500 };
-  s.mass[IX.aa] = 6;
-  s.mass[IX.glc] = 7;
-  pool.c.fill(0);
-  pool.c[IX.aa] = 3 / unit(IX.aa);
-  pool.c[IX.fe2] = 1 / unit(IX.fe2);
-  const water = pool.c.slice(), body = s.mass.slice();
-  assert.equal(p.remodel(s, before, after), false);
-  assert.deepEqual(pool.c, water);
-  assert.deepEqual(s.mass, body);
-  assert.equal(s.pop, 2);
-  pool.c[IX.fe3] = 4 / unit(IX.fe3);
-  const totals = s.mass.map((v, i) => v + pool.c[i] * unit(i));
-  assert.ok(p.remodel(s, before, after));
-  close(s.mass[IX.aa], 8);
-  close(s.mass[IX.glc], 3);
-  close(s.mass[IX.fe2], 1);
-  close(s.mass[IX.fe3], 3);
-  for (const i of [IX.aa, IX.glc, IX.fe2, IX.fe3]) close(s.mass[i] + pool.c[i] * unit(i), totals[i]);
-  assert.ok(p.remodel(s, after, before));
-  for (const i of [IX.aa, IX.glc, IX.fe2, IX.fe3]) close(s.mass[i] + pool.c[i] * unit(i), totals[i]);
+test('gross production replaces standing biomass once across accepted substeps', () => {
+  const p = planet(), life = p.lives.open, pool = life.pool;
+  const body = new Float64Array(pool.c.length), mass = body.slice();
+  body[IX.fe2] = 3;
+  mass[IX.fe2] = 2;
+  mass[IX.glc] = 4;
+  pool.c.fill(1);
+  const q = new ReactionSum().exchange(1, 3 / (TURNOVER - 1), body, 0);
+  const s = { pop: 2, mass, dying: 0, ex: { q, c: pool.c.slice() } };
+  p.living = () => [s];
+  const flux = body.map(() => 0);
+  const h = 0.25;
+  for (const more of [false, true]) {
+    life.flow(() => {}, false, undefined, h); // rejected trial
+    life.flow((_, i, v) => { flux[i] += h * v * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, h);
+    life.record(null, h, more);
+  }
+  assert.equal(s.mass[IX.glc], 4);
+  life.commit();
+  close(s.pop, 2 + 3 / (TURNOVER - 1));
+  close(s.mass[IX.fe2], s.pop * 3);
+  close(s.mass[IX.fe2] + flux[IX.fe2], 2);
+  assert.equal(s.mass[IX.glc], 0);
+  close(flux[IX.glc], 4 * (1 - LIFE.buried));
+  const buried = p.crustMol.organic * p.squaresPerPopulation * AIR * HOLDS[IX.o2] / (p.cover.open * NA * MIX(IX.o2));
+  close(buried, 24 * LIFE.buried);
 });
 
-test('a branch cannot express an unfunded genome and a rejected mutation preserves the assay', () => {
-  const p = planet(), w = p.world, s = w.settlers('open', p.near.open).list[0];
-  p.freshen(s);
-  const { g, ph, ex } = s, at = w.expect(s.home.x, s.home.y);
-  p.water.open.c.fill(0);
-  s.mass.fill(0);
-  assert.ok(s.pop > 0);
-  assert.equal(w.mutate(s, at, 1, candidate => candidate.items.length), null);
-  assert.equal(s.g, g);
-  assert.equal(s.ph, ph);
-  assert.equal(s.ex, ex);
-  const d = { home: s.home, name: 'Daughter', ph: { cost: { ...ph.cost, aa: 100 } } };
-  p.part(s, d, 0.5);
-  assert.deepEqual(d.g, g);
-  assert.deepEqual(d.ph.cost, ph.cost);
-});
-
-test('restoring an underfunded population limits its count to available structure', () => {
-  const p = planet(), pool = p.water.open;
-  const s = { home: { k: 'open' }, pop: 10, mass: new Float64Array(pool.c.length) };
-  const ph = { cost: { aa: 2, glc: 0, fa: 0, nuc: 0, fe: 0 } };
-  s.mass[IX.aa] = 4;
-  s.mass[IX.glc] = 10;
-  pool.c.fill(0);
-  assert.ok(p.remodel(s, ph, ph, true));
-  close(s.pop, 2);
-  close(s.mass[IX.aa], 4);
-  close(s.mass[IX.glc], 2);
-  close(pool.c[IX.glc] * pool.holds(IX.glc) * HOLDS[IX.glc] * p.squaresPerPopulation, 8);
-});
-
-test('a paid mutation and subsequent assay refresh charge for a larger genome only once', () => {
-  const p = planet(), w = p.world, pool = p.water.open;
+test('a mutation uses parental metabolism until production replaces the last old cell', () => {
+  const p = planet(), w = p.world, life = p.lives.open;
   const s = w.settlers('open', p.near.open).list[0];
   p.freshen(s);
-  const at = w.expect(s.home.x, s.home.y), count = s.g.items.length;
-  const unit = pool.holds(IX.nuc) * HOLDS[IX.nuc] * p.squaresPerPopulation;
-  pool.c.fill(1);
-  pool.c[IX.nuc] = 10000 / unit;
-  const total = s.mass[IX.nuc] + 10000;
+  const { g, pop } = s, at = w.expect(s.home.x, s.home.y);
+  const water = life.pool.c.slice(), mass = s.mass.slice();
   assert.ok(w.mutate(s, at, 1, candidate => candidate.items.length));
-  assert.ok(s.g.items.length > count);
-  assert.equal(s.ex, null);
-  assert.ok(pool.c[IX.nuc] * unit < 10000);
-  close(s.mass[IX.nuc] + pool.c[IX.nuc] * unit, total);
-  const paid = s.mass.slice();
   p.freshen(s);
-  assert.equal(s.ex.g, s.g);
-  assert.deepEqual(s.mass, paid);
+  assert.deepEqual(s.mass, mass);
+  assert.deepEqual(life.pool.c, water);
+  assert.equal(s.ex.active, g);
+  assert.notEqual(s.g, g);
+  p.living = () => [s];
+  life.pool.c.fill(1);
+  s.dying = 0;
+  const body = s.ex.q.body;
+  const advance = rate => {
+    s.ex.q = new ReactionSum().exchange(1, rate, body, 0);
+    s.ex.c = life.pool.c.slice();
+    life.record(null, 1);
+    life.commit();
+  };
+  advance(0);
+  assert.deepEqual(s.mass, mass);
+  assert.equal(s.ex.active, g);
+  advance(0.25 / (TURNOVER - 1));
+  close(s.replacing.left * s.pop, 0.75 * pop);
+  assert.equal(s.ex.active, g);
+  close(s.mass[IX.aa], mass[IX.aa] * 0.75 + (s.pop - 0.75 * pop) * body[IX.aa]);
+  advance(1 / TURNOVER);
+  assert.equal(s.replacing, null);
+  assert.equal(s.ex.active, s.g);
+  close(s.mass[IX.aa], s.pop * body[IX.aa]);
+});
+
+test('a pending phenotype survives save and load without enabling its machinery', () => {
+  const game = new Game({ seed: 'test', name: 'test' });
+  const before = game.sp.g.extra;
+  game.openEditor();
+  game.g.extra += 1;
+  game.closeEditor();
+  game.world.planet.freshen(game.sp);
+  const loaded = Game.load(JSON.parse(JSON.stringify(game.save())));
+  assert.equal(loaded.sp.g.extra, before + 1);
+  assert.equal(loaded.sp.ex.active.extra, before);
+  assert.deepEqual(loaded.sp.mass, game.sp.mass);
+  assert.deepEqual(loaded.sp.replacing.body, game.sp.replacing.body);
+  assert.equal(loaded.sp.replacing.left, 1);
 });

@@ -46,8 +46,8 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { BUILD, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
-import { branch, cloneG, dress } from './species.js';
+import { BUILD, COPY_ATP, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
 import { decay, burst, sweeps, grip, LASTS, drift } from './virus.js';
@@ -480,16 +480,35 @@ export class Planet {
   living(k) { const l = this.world.life.get(k), kin = this.kin(); return (l ? l.list : []).concat(kin && kin.home.k === k ? [kin] : []); }
   // Every species whose exchange counts
   everyone() { return [...this.world.life.keys()].flatMap(k => this.living(k)); }
+  // The genome can change before the machinery it encodes is built.
+  // Track the old cohort per cell so a split preserves its composition.
+  transition(s, parent) {
+    if (!s.mass || !s.pop) return;
+    s.parentRecord = null;
+    s.replacing = { from: parent, left: 1, old: Array.from(s.mass, v => v / s.pop) };
+    s.ex = null;
+  }
   // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
   freshen(s) {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
     if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
-    const ph = express(s.g);
-    // A restored inventory may predate structural accounting. Check the
-    // minimum even when there is no previous assay to compare against.
-    if (s.mass && (!e || e.g !== s.g)) this.remodel(s, e?.ph || ph, ph, true);
-    const q = exchange(s.g, at);
-    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new Map() };
+    if (e && e.g !== s.g) this.transition(s, e.active || e.g);
+    const r = s.replacing, active = r?.from || s.g;
+    const ph = express(active);
+    // Keep enough of each block to run the parent until the switch.
+    // The incoming cohort stays fixed across environmental refreshes.
+    if (r && !r.body) {
+      r.body = exchange(s.g, at).body.map(v => Math.max(0, v));
+      const target = express(s.g).cost;
+      r.copyATP = 0;
+      for (const { i, k, per } of BUILD) {
+        r.body[i] = Math.max(r.body[i], ph.cost[k] / per);
+        r.copyATP += COPY_ATP * Math.max(ph.cost[k], target[k]);
+      }
+      r.body[FE2] += Math.max(0, ph.cost.fe - r.body[FE2] - r.body[FE3]);
+    }
+    const q = exchange(active, at, r?.body, r?.copyATP);
+    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
   }
@@ -498,7 +517,7 @@ export class Planet {
   get squaresPerFlux() { return this.world.F[0].length / this.lifeScale; }
   get squaresPerPopulation() { return this.squaresPerFlux * TURNOVER; }
   // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
-  // (cell.js). It is only ever what they took from their water to build themselves (found, remodel, births), less what their dead gave back
+  // (cell.js). It is only ever what they took from their water to build themselves (found, births), less what their dead gave back
   // (Life), so nothing comes or goes but by chemistry.
   // Only funded cells can metabolise, compete or die.
   found(s) {
@@ -511,45 +530,14 @@ export class Planet {
     const p = this.water[s.home.k], n = this.squaresPerPopulation, b = s.ex.q.body;
     let count = requested;
     for (let i = 0; i < NF; i++) if (b[i] > 0) count = Math.min(count, p.c[i] * p.holds(i) * n * HOLDS[i] / b[i]);
+    // Recruits are already funded at the incoming composition.
+    if (s.replacing && count) s.replacing.left *= s.pop / (s.pop + count);
     s.pop += count;
     for (let i = 0; i < NF; i++) {
       const amount = count * b[i];
       s.mass[i] += amount;
       p.add(i, -amount / (n * HOLDS[i]));
     }
-  }
-  // Pay only for structure. Existing reserves can become structure, but
-  // extra capacity never buys a store. Return dismantled parts to water.
-  // Check the entire transaction before moving any material.
-  remodel(s, before, after, limitPopulation = false) {
-    if (!s.mass || !s.pop) return true;
-    const p = this.water[s.home.k], n = this.squaresPerPopulation;
-    const available = i => p.c[i] * p.holds(i) * n * HOLDS[i];
-    const target = s.mass.slice();
-    const required = (held, oldCost, newCost) => Math.max(s.pop * newCost,
-      held - s.pop * Math.max(0, oldCost - newCost));
-    let fraction = 1;
-    for (const { i, k, per } of BUILD) {
-      target[i] = required(s.mass[i], before.cost[k] / per, after.cost[k] / per);
-      if (target[i] > s.mass[i]) fraction = Math.min(fraction, (s.mass[i] + available(i)) / target[i]);
-    }
-    // Both oxidation states supply cofactors. As in live(), use ferrous
-    // iron first. Dismantling returns the stored mix without changing redox.
-    const iron = s.mass[FE2] + s.mass[FE3];
-    const need = required(iron, before.cost.fe, after.cost.fe);
-    if (need > iron) fraction = Math.min(fraction, (iron + available(FE2) + available(FE3)) / need);
-    if (fraction < 1 - 1e-12 && !limitPopulation) return false;
-    const change = need * fraction - iron;
-    const ferrous = change > 0 ? Math.min(change, available(FE2)) : iron ? change * (s.mass[FE2] / iron) : 0;
-    target[FE2] = Math.max(0, s.mass[FE2] + ferrous);
-    target[FE3] = Math.max(0, s.mass[FE3] + (change - ferrous));
-    for (let i = 0; i < NF; i++) {
-      const amount = i === FE2 || i === FE3 ? target[i] : target[i] * fraction;
-      p.add(i, (s.mass[i] - amount) / (n * HOLDS[i]));
-      s.mass[i] = amount;
-    }
-    s.pop *= fraction;
-    return true;
   }
   // Old saves used the throughput multiplier for biomass too. Return
   // their actual inventory before founding the saved populations anew.
@@ -566,10 +554,7 @@ export class Planet {
   part(a, b, f) {
     b.pop = (b.pop || 0) + a.pop * f; a.pop *= 1 - f;
     if (a.mass) { b.mass ||= new Float64Array(NF); for (let i = 0; i < NF; i++) { b.mass[i] += a.mass[i] * f; a.mass[i] *= 1 - f; } }
-    if (a.mass && !this.remodel(b, a.ph, b.ph)) {
-      b.g = cloneG(a.g);
-      dress(b, this.world.rng);
-    }
+    if (a.mass) this.transition(b, a.replacing?.from || a.g);
   }
   // A species gone from its biome: its last cells die, and come apart into its water as all the dead do (Life)
   lose(s) {
@@ -890,7 +875,13 @@ class Life {
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
   unchanged(i) { return !(this.#limited & (1 << i)); }
-  flow(add, trial, compound) {
+  // Retire the old cohort first. Only accepted substeps consume it.
+  // All subsequent deaths return the composition of the incoming cohort.
+  displaced(s, d, rate, h) {
+    const left = (s.replacing?.left ?? 1) - (this.#accepted.get(s)?.retired || 0);
+    return Math.min(Math.max(0, left) / h, d + rate * (TURNOVER - 1));
+  }
+  flow(add, trial, compound, h = 1) {
     const w = this.pool, n = this.P.squaresPerFlux;
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
@@ -927,11 +918,13 @@ class Life {
       // before charging standing growth and burial of short-lived copies
       // separately. This keeps small net stock changes out of large sums.
       const birthRate = ex.activity * ex.q.rate;
+      const retire = this.displaced(s, d, birthRate, h), old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
         const built = birthRate * ex.q.body[i];
         const chemistry = ex.net[i] + built;
         const buried = built * (1 - retains[i]) * (1 - 1 / TURNOVER);
-        const stock = d * s.mass[i] * retains[i] - s.pop * built;
+        const incoming = s.pop * ex.q.body[i], previous = old ? s.pop * old[i] : s.mass[i];
+        const stock = (d * incoming + retire * (previous - incoming)) * retains[i] - s.pop * built;
         const v = s.pop * (chemistry - buried) + stock / TURNOVER;
         const amount = v ? v / (n * HOLDS[i]) : 0;
         if (!trial) ex.base[i] = amount;
@@ -953,31 +946,49 @@ class Life {
       for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i];
       if (!h) continue;
       let a = this.#accepted.get(s);
-      if (!a) this.#accepted.set(s, a = { born: 0, lost: 0, minutes: 0 });
+      if (!a) this.#accepted.set(s, a = { born: 0, lost: 0, minutes: 0, retired: 0 });
       a.minutes += s.pop * h / 60;
       const active = s.pop * x * h, q = s.ex.q;
+      a.retired += h * this.displaced(s, d, x * q.rate, h);
       a.born += active * q.rate;
       a.lost += d * h;
       this.water += s.pop * h * water / this.P.squaresPerFlux;
     }
   }
   commit(observed) {
-    for (const [s, { born, lost, minutes }] of this.#accepted) {
+    for (const [s, { born, lost, minutes, retired }] of this.#accepted) {
       const body = s.ex.q.body;
       const deaths = lost * s.pop;
       if (observed) {
         // Population is per representative window.
-        const did = this.P.world.record(observed, s);
+        // Do not train the proposed genome on its parent’s metabolism.
+        const key = s.replacing ? (s.parentRecord ??= { source: s, g: s.replacing.from }) : s;
+        const did = this.P.world.record(observed, key);
         did.t += minutes;
         did.up += born;
         did.dead += deaths;
       }
-      // Unresolved birth/death pairs recycle within the interval. Only
-      // the representative cohort changes population or trains selection.
-      if (born) this.P.buryBody(this.k, body, born * (TURNOVER - 1));
-      this.P.buryBody(this.k, s.mass, lost);
-      for (let i = 0; i < NF; i++) s.mass[i] += born * body[i] - lost * s.mass[i];
+      if (!born && !lost) continue;
+      const r = s.replacing, count = s.pop, departed = retired * count;
+      const recycled = Math.max(0, born * (TURNOVER - 1) + deaths - departed);
+      if (recycled) this.P.buryBody(this.k, body, recycled);
+      if (r) this.P.buryBody(this.k, r.old, departed);
+      else this.P.buryBody(this.k, s.mass, retired);
+      const remaining = Math.max(0, (r?.left ?? 1) - retired);
       s.pop += born - deaths;
+      const incoming = Math.max(0, s.pop - remaining * count);
+      for (let i = 0; i < NF; i++) {
+        const survivor = r ? remaining * count * r.old[i] : remaining * s.mass[i];
+        s.mass[i] = survivor + incoming * body[i];
+      }
+      if (r) {
+        r.left = s.pop > 0 ? remaining * count / s.pop : 0;
+        if (!r.left) {
+          s.replacing = s.parentRecord = null;
+          s.ex = null;
+          this.P.freshen(s);
+        }
+      }
     }
     this.#accepted.clear();
   }
@@ -987,7 +998,7 @@ const kept = i => (MADE.has(i) ? 1 - LIFE.buried : 1);
 // How often a cell of species s, its exchange e, takes in a loose virus of kind p, for each to a window full of the area: as often as it
 // sweeps into one that gets in (virus.js), of those it would meet were they and the cells spread evenly (PATCHY); and how many it
 // bursts into
-const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, s.g) * fit(p, e.at.T, e.at.pH) * PATCHY / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
+const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, e.active || s.g) * fit(p, e.at.T, e.at.pH) * PATCHY / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
 // Of the meetings that viruses and cells spread evenly through a biome would have, the share they have: viruses burst out of a cell
 // together and stay near where it was, among the cells it grew up with, which they mostly get into or are lost with, so that few reach
 // cells further off. Fitted, so that viruses hold the species they fit at about as many cells to a window full as the window's own

@@ -19,14 +19,26 @@ Body mass, founder uptake, extinctions and direct losses of standing
 biomass all use that stock conversion. Changing the multiplier changes
 both stock and flux together in this fixed ratio.
 
-The exchange assay already charges substrates for each copy. For each
-representative birth, one daughter joins the standing population and
-the other T − 1 copies represent births and deaths within the interval.
-These paired births and deaths return all solutes except the existing
-burial fraction of organic matter. Only accepted substeps contribute
-to deposits. Population and selection count the representative births
-and deaths once. This assumes short-lived copies die with their measured
-daughter composition. It does not resolve the ages of individual cells.
+The exchange assay charges substrates for every copy. For B accepted
+representative births and D deaths, gross production is T × B copies.
+The same interval retires D + (T − 1) × B cells, leaving population
+change B − D. Deaths displace the older cohort first, returning its
+actual composition to water less the organic burial fraction. Once that
+cohort runs out, further deaths return the incoming composition. The
+[solver](../js/bulk.js) uses the trial interval to cap this displacement
+and only accepted steps consume the cohort. This is an oldest-first
+approximation without an additional fitted timescale.
+
+After mutation or branching, the [planetary assay](../js/planet.js)
+continues using the parent's reactions. The proposed phenotype supplies
+its daughter composition and copying cost to the [reaction balance](../js/cell.js).
+Each incoming body must also cover the parent's structural requirements
+for each building block and iron while that machinery is in use. The
+model freezes this incoming composition until the old cohort is gone.
+Selection credits the active genome. Within a lineage, subsequent wild
+mutation attempts wait for replacement to finish. A branch can still
+form. Player edits take effect locally as before, while planetary fluxes
+wait for replacement. Saves preserve pending transitions.
 
 Founder counts are limited by the scarcest required solute. Replenishing
 the player's background lineage uses the same resource check. When
@@ -35,9 +47,33 @@ cell inventories to the corresponding waters once, then fund the saved
 populations at the current conversion. This can change water chemistry
 and reduce counts. New saves record the turnover conversion.
 
-### Paying for phenotype changes
+### Production-driven turnover at 350,000×
 
-[Planet.remodel](../js/planet.js) charges the standing population the
+[Four Hadean histories](production-turnover.csv) ran from 4.2 to 1.7 Gya
+with 90 Myr generations, 0.25 Myr chemistry steps and PTC. No steps
+were skipped. The median qualifying midpoint was 2.502 Gya. Even the
+highest peak across these histories stayed below 10⁻¹⁰ PAL, so the
+timing statistic here describes tiny variations in an anoxic atmosphere.
+
+| Seed | Final Gt C | Active genome items | Selected genome items | Population awaiting switch | Final O₂ (PAL) |
+|---|---:|---:|---:|---:|---:|
+| 01 | 0.000243 | 2.04 | 4.42 | 99.5% | 4.90 × 10⁻¹⁹ |
+| 05 | 0.001097 | 6.00 | 6.60 | 80.7% | 3.39 × 10⁻¹¹ |
+| 08 | 0.002580 | 11.71 | 11.90 | 12.1% | 6.94 × 10⁻¹¹ |
+| 15 | 0.000611 | 2.71 | 4.74 | 96.3% | 1.93 × 10⁻¹² |
+
+Genome means and pending shares use representative counts summed across
+habitats. A pending lineage counts in full until activation. Carbon is
+area weighted. All sampled lineages covered active structural requirements
+for the four organic blocks and iron at 87 snapshots per seed (relative
+tolerance 10⁻⁹). The largest absolute full-run [redox residual](#net-redox-budget)
+was 5.12 × 10⁻⁸ Tmol O₂ equivalents/yr in seed 15, concentrated around
+168–170 Myr elapsed. The full-cohort switch can stall evolution for
+slow producers. These four seeds do not establish ensemble calibration.
+
+### Earlier direct payment experiment (edcb50d)
+
+In this superseded version, `Planet.remodel` charged the standing population the
 structural costs from [BUILD](../js/cell.js) and iron cofactors. Stores
 above the old structural minimum are available first. Local water supplies
 the balance directly as building blocks, with ferrous iron used before

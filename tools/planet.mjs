@@ -34,8 +34,8 @@ for (const seed of SEEDS) {
     t: P.t, gen, waterMol: P.waterMol, crustMol: { ...P.crustMol }, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air.c[i])])), fe2: P.sea.c[IX.fe2], red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0), crust: r3(P.k.crust), sea: r3(P.k.sea),
     climate: { ago: Math.round(P.climate.ago(P.t)), T: +(P.climate.Tm - 273.15).toFixed(2), co2: +P.climate.p.toPrecision(4), ch4: +P.climate.m.toPrecision(3), ice: +P.climate.ice.toFixed(3), edge: Math.round(P.climate.edge), dT: Object.fromEntries(Object.entries(P.climate.at).map(([k, v]) => [k, +v.dT.toFixed(2)])) },
     b: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, r3(w.land.chem[b.id][i])]))])),
-    oxy: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => s.g.items.some(it => it.p.rx === 'co2+h2o>glc+o2'))])),
-    aer: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => s.g.items.some(it => it.p.rx && /\+o2>/.test(it.p.rx)))])),
+    oxy: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => (s.replacing?.from || s.g).items.some(it => it.p.rx === 'co2+h2o>glc+o2'))])),
+    aer: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => (s.replacing?.from || s.g).items.some(it => it.p.rx && /\+o2>/.test(it.p.rx)))])),
     cells: Object.fromEntries(BIOMES.map(b => [b.id, Math.round(kinds(b.id, () => true, true))])),
   });
   for (const b of BIOMES) { P.t = P.next; P.work(1e9); } P.t = 0; rows.push(snap(1)); // every biome settled from the start

@@ -86,12 +86,9 @@ export class Game {
   }
   openEditor() { this.phase = 'editor'; this.undoStack = []; this.redoStack = []; this.g = cloneG(this.sp.g); this.placedNow = new Set(); }
   closeEditor() {
-    this.phase = 'swim'; this.gen++; const w = this.world, p = w.player, before = this.sp.ph;
+    this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
+    w.planet.transition(this.sp, this.sp.replacing?.from || this.sp.g);
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
-    if (this.sp.mass) {
-      w.planet.remodel(this.sp, before, this.sp.ph, true);
-      this.sp.ex = null;
-    }
     const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); unlaid(p); p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
     for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
     for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
@@ -134,14 +131,18 @@ export class Game {
   nucMin() { return nucleoidMin(this.g); }
 
   save() {
+    // Keep both cohorts at full precision while replacement is underway.
+    const inventory = s => s.replacing
+      ? { pop: s.pop, mass: Array.from(s.mass), replacing: { ...s.replacing, from: G(s.replacing.from) } }
+      : { pop: s.kin ? +s.pop.toPrecision(4) : +s.pop.toFixed(2), mass: saved(s.mass) };
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       seed: this.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
-      planet: this.world.planet.save(), kin: { pop: +this.sp.pop.toPrecision(4), mass: saved(this.sp.mass), home: this.sp.home },
+      planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
       chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c, v => +v.toFixed(4))])),
-      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, pop: +s.pop.toFixed(2), mass: saved(s.mass), g: G(s.g) })) })),
+      life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: +s.pop.toFixed(1) })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
     };
   }
   static load(d) {
@@ -152,8 +153,9 @@ export class Game {
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
     const own = g => { for (const it of g.items) if (it.p.id) it.p = m.web.tile(it.p.id).part; return g; };
-    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, { mass: loaded(d.kin.mass) });
-    for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, mass: loaded(s.mass), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
+    const inventory = s => ({ mass: loaded(s.mass), replacing: s.replacing && { ...s.replacing, from: G(s.replacing.from) } });
+    m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, inventory(d.kin));
+    for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
     w.restore(d.chem, d.planet.turnover ?? 1);
     w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten;
