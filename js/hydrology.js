@@ -1,13 +1,15 @@
 // Physical extent and exchange are independent of the map used for swimming.
 // Areas are relative to the ocean, with one 50 m active layer per habitat.
 // These modern proxies and the assumed splits are documented in tools/physical-rates.md.
-export const OCEAN = Object.freeze({ m3: 1.335e18, area: 3.6e14, mixedMetres: 50 });
-export const VENT_FLOW = 1.8e13; // kg/yr of primary hydrothermal fluid
+import { model } from './data.js';
+
+export const OCEAN = Object.freeze(model.ocean);
+export const VENT_FLOW = OCEAN.ventKgYear; // kg/yr of primary hydrothermal fluid
 const km2 = area => area * 1e6 / OCEAN.area;
 const shelf = 0.0891; // Harris et al. (2014), Table 6
 const polar = 1 - Math.sin(70 * Math.PI / 180); // both polar caps, using the ice biome's latitude
 const seeps = km2(10000), vents = km2(50);
-const marine = 4 / OCEAN.mixedMetres; // 4 m/year upwelling
+const marine = OCEAN.upwellingMetresYear / OCEAN.mixedMetres; // 4 m/year upwelling
 // Near-field plumes entrain about 10^2–10^3 volumes of seawater per volume
 // of vent fluid (German & Seyfried 2014). Apply the combined flow only once.
 const plume = 100 * (VENT_FLOW / 1000) / (vents * OCEAN.area * OCEAN.mixedMetres);

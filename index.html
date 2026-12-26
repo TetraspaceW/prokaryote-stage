@@ -12,6 +12,8 @@
 <link rel="stylesheet" href="css/style.css">
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/data.js">
+<link rel="modulepreload" href="js/molecules.js">
 <link rel="modulepreload" href="js/chem.js">
 <link rel="modulepreload" href="js/copy.js">
 <link rel="modulepreload" href="js/biomes.js">
@@ -89,6 +91,14 @@
 </section>
 
 <div id="modal" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
-<script type="module" src="js/main.js"></script>
+<script type="module">
+  import('./js/main.js').catch(error => {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'Could not start the simulation. ' + error.message;
+    document.getElementById('begin').replaceChildren(message);
+    console.error(error);
+  });
+</script>
 </body>
 </html>

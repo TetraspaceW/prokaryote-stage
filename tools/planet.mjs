@@ -1,6 +1,7 @@
+import { geologyId, modName } from './geology.mjs';
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
-//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc | --no-ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale multiplier] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
+//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc | --no-ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale multiplier] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21]
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
 import { World } from '../js/world.js';
@@ -21,7 +22,7 @@ LIFE.scale = +opt('scale', LIFE.scale);
 AIR_BUF.o2 = +opt('air-o2', AIR_BUF.o2);
 if (!(AIR_BUF.o2 > 0 && Number.isFinite(AIR_BUF.o2))) throw Error('Use a positive finite --air-o2');
 if (!(Number.isFinite(LIFE.scale) && LIFE.scale > 0)) throw Error('Use a positive finite --scale');
-IRON.start = +opt('iron', IRON.start); IRON.volc = +opt('volc', IRON.volc); AIR_BUF.ch4 = +opt('ch4', AIR_BUF.ch4); BURN.air = +opt('kox', BURN.air); CRUST.mol = +opt('crust', CRUST.mol); LIFE.buried = +opt('buried', LIFE.buried); // to try other amounts
+IRON.start = +opt('iron', IRON.start); IRON.volc = +opt('volc', IRON.volc); AIR_BUF.ch4 = +opt('ch4', AIR_BUF.ch4); BURN.air = +opt('kox', BURN.air); CRUST.mol = +opt('crust', CRUST.mol); // to try other amounts
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // as game.js
 const r3 = v => +v.toPrecision(3);
 
@@ -64,4 +65,4 @@ for (const seed of SEEDS) {
   const skipped = P.bulk.skipped || 0;
   runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, skipped });
 }
-if (out) writeFileSync(out, JSON.stringify({ scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, b.start[i]]))])), runs }));
+if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, b.start[i]]))])), runs }));

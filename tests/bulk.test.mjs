@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { IX } from '../js/chem.js';
 import { Pool, Reaction, System, Transfer } from '../js/bulk.js';
 
 test('a saturating sink converges without splitting or skipping the step', () => {
@@ -67,6 +68,35 @@ test('a non-finite trial cannot count as Newton convergence', () => {
   assert.ok(Math.abs(pool.c[0] - 1 + 5 * Math.sqrt(pool.c[0])) < 1e-8);
 });
 
+test('overflowing corrections retry before mineral rates see an invalid concentration', () => {
+  for (const correction of [NaN, 1e200]) {
+    const pool = new Pool('vent');
+    pool.c[IX.fe2] = 1;
+    const records = [];
+    const system = new System([], [pool], [{
+      pool, reads:[pool],
+      flow(add) {
+        const iron = pool.c[IX.fe2];
+        assert.ok(Number.isFinite(iron ** 3));
+        add(pool,IX.fe2,-iron);
+      },
+      record(into,h) { records.push(h); },
+    }]);
+    const solve = system.solve.bind(system);
+    // Force a divergent first correction, leaving the real retry intact.
+    system.solve = () => {
+      system.solve = solve;
+      const dx = solve();
+      dx[IX.fe2] = correction;
+      return dx;
+    };
+    system.step(1);
+    assert.ok(!system.skipped);
+    assert.deepEqual(records,[1]);
+    assert.ok(Math.abs(pool.c[IX.fe2] - 0.5) < 1e-8);
+  }
+});
+
 // A pending right sibling must not undo a step increase after a left child.
 for (const offset of [0, 1]) test('short steps grow and cover the full interval with offset ' + offset, () => {
   const pool = new Pool('water'), steps = [];
@@ -132,17 +162,16 @@ test('independent transfers give the full Jacobian even as fluxes start and stop
   }
 });
 
-test('sparse mineral outputs match dense evaluation across three pools and repeated terms', () => {
+test('sparse reaction outputs match dense evaluation across three pools', () => {
   const a = new Pool('water'), b = new Pool('rock'), c = new Pool('air');
-  const mineral = new Transfer('deposit', a, b, null, {
-    mineral: [[2, -1], [2, -2, c], [7, 1]], reads: [c],
-    flux: () => a.c[2] * c.c[2],
+  const mineral = new Reaction('ch4+o2>co2+h2o', a, q => q[IX.ch4] * c.c[IX.o2], {
+    route: { [IX.o2]: c, [IX.co2]: b },
   });
   const sparse = new System([], [a, b, c], [mineral]);
   const dense = new System([], [a, b, c], [{ reads: mineral.reads, flow: add => mineral.flow(add) }]);
   for (const v of [0, 1, 0, 2]) {
-    a.c[2] = v;
-    c.c[2] = 3;
+    a.c[IX.ch4] = v;
+    c.c[IX.o2] = 3;
     for (const system of [sparse, dense]) {
       system.H.fill(1);
       system.residual(1);

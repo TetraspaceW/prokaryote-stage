@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prokaryotic Stage molecules",
+  "type": "object", "additionalProperties": false, "required": ["molecules"],
+  "properties": {
+    "$schema": {"type":"string"},
+    "molecules": {
+      "type":"object", "propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_-]*$"},
+      "required":["h2o"], "additionalProperties":{"$ref":"#/$defs/molecule"}
+    }
+  },
+  "$defs": {
+    "label":{"type":"string","minLength":1,"pattern":"^[^<>&\"]+$"},
+    "colour":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"},
+    "positive":{"type":"number","exclusiveMinimum":0},
+    "flag":{"enum":[0,1]},
+    "molecule":{
+      "type":"object","required":["name","formula"],"unevaluatedProperties":false,
+      "properties":{
+        "name":{"$ref":"#/$defs/label"},
+        "formula":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Z][A-Za-z0-9()·]*$"}
+      },
+      "if":{"required":["slot"]},
+      "then":{
+        "required":["E","w","rank","look","col"],
+        "properties":{
+          "slot":{"type":"integer","minimum":0},
+          "rank":{"type":"number"},
+          "root":{"$ref":"#/$defs/label"},
+          "as":{"$ref":"#/$defs/label"},
+          "look":{"$ref":"#/$defs/colour"},
+          "col":{"$ref":"#/$defs/colour"},
+          "E":{"$ref":"#/$defs/positive"},
+          "w":{"$ref":"#/$defs/positive"},
+          "quick":{"$ref":"#/$defs/positive"},
+          "rich":{"$ref":"#/$defs/positive"},
+          "solid":{"$ref":"#/$defs/flag"},
+          "rad":{"$ref":"#/$defs/flag"},
+          "gas":{"$ref":"#/$defs/flag"},
+          "sol":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/positive"}},
+          "pKa":{"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number"},{"enum":[-1,1]}]}
+        },
+        "if":{"required":["gas"],"properties":{"gas":{"const":1}}},
+        "then":{"required":["sol"]},
+        "else":{"properties":{"sol":false,"pKa":false}}
+      }
+    }
+  }
+}

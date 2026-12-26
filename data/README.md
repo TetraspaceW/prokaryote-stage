@@ -1,0 +1,352 @@
+# Modding planetary geology
+
+Start with a small JSON file in `mods/`. The browser and the Node tools
+load [molecules.json](molecules.json) and [geology.json](geology.json) together.
+They apply one optional patch before building cell chemistry and the planet.
+No installation, server code, directory listing or rebuild is needed.
+Deploy the whole site over HTTP or HTTPS. Paths are relative to the JavaScript
+module, so a subdirectory such as a project on GitHub Pages works too.
+
+For example, save the following as `mods/early-rise.json` and append
+`?geology=early-rise` to the game URL. Refresh after edits.
+
+```json
+{
+  "history": {"land": "0.2 + 0.5 / (1 + exp((ageMa - 2700) / 60))"},
+  "processes": {"hydrogen": {"rate": {"molYear": 2e12}}}
+}
+```
+
+This changes only the timing and width of the volcanic transition and
+the initial annual hydrogen supply. It is an experiment, not a calibrated fit.
+For an example that changes the source reservoir too, see
+[constant-mantle](../mods/constant-mantle.json). Only its hydrogen supply
+is independent of the crustal oxidation factor. The submarine factor still applies.
+
+## Selection and reproducibility
+
+Names use letters, digits, underscores and hyphens. Objects merge recursively,
+arrays replace whole lists and `null` removes a key. To disable the iron source
+use `{"processes":{"hydrothermalIron":null}}`. To change one nested process without
+keeping its old optional fields, delete its ID and add one under a new ID.
+There is no remote URL loading or JavaScript in mods.
+
+The default game keeps its browser save slot. Each mod has a separate slot
+keyed by name. Editing a mod changes the rules used when resuming its save.
+Use a different filename to start a separate experiment.
+
+Use the same mod name in Node. Run these commands from the repository root.
+
+```sh
+GEOLOGY_MOD=constant-mantle node js/geology.js
+GEOLOGY_MOD=constant-mantle node tools/planet.mjs /tmp/mantle.json --era hadean --seeds hadean-01 --seconds 90 --trace-o2 --ptc
+GEOLOGY_MOD=constant-mantle node tools/ensemble.mjs --out /tmp/mantle-study --jobs 4 > /tmp/mantle-study.log 2>&1
+```
+
+Follow an ensemble with `tail -f /tmp/mantle-study.log`. Use a fresh
+directory for each experiment. The ensemble workers inherit the selection.
+Pass the same environment variable to `--analyse`. Modded output includes
+the name and fingerprint. Default output retains the previous format.
+Existing numerical CLI overrides such as `--volc` still apply after loading.
+For the default tests, leave `GEOLOGY_MOD` unset.
+
+## Molecule catalogue
+
+[molecules.json](molecules.json) defines each substance once. Both cells
+and geology use the same IDs, formulas and atom counts. A mod can patch
+the `molecules` table alongside `processes`. The game derives the displayed
+formula and element counts from the same `formula` string.
+
+* `name` is the label players see. A label may describe a group. For
+  example, **Amino acids** uses alanine for the formula and energy. The
+  optional `as` field identifies the representative in the Guide.
+  The model represents **Kerogen** with the simplified formula CH₂O.
+* Entries with a `slot` participate in cell chemistry. Slot numbers preserve
+  the ordering of saved cell stores and seeded reaction webs. Water occupies
+  the last slot and has no finite cell store. Keep slot numbers fixed.
+* Entries without a slot need only `name` and `formula`. They can participate
+  in geological reactions without entering the metabolic search. The
+  [hematite example](#adding-an-abiotic-reaction) adds one in a mod.
+
+### Cell properties
+
+| Field | Meaning |
+|---|---|
+| `E` | Atomization energy in MJ/mol at 25 °C. |
+| `w` | Width in Å for passage through a membrane channel. |
+| `rank`, `root` | Order of compounds in enzyme reactions and optional word used in generated enzyme names. |
+| `gas`, `sol` | Gas flag and a pair giving the Ostwald coefficient at 25 °C and temperature dependence in K (Sander 2015). |
+| `pKa` | Ionization pKa and direction. A value of 1 means gaining a proton, −1 means losing one. |
+| `solid`, `rad` | Flags for a solid or a radical. |
+| `quick`, `rich` | Multipliers for mobility and the number of molecules per concentration unit. |
+| `look`, `col` | Reference colour and the colour used in the game. Run `node tools/palette.mjs --write` from the repository root to update the palette. |
+
+### Chemistry assumptions
+
+The widths use kinetic diameters for small molecules and approximate
+volumes for larger ones. A fatty acid can thread its chain through a channel.
+Hydrogen crosses membranes quickly and can reach high concentrations in
+vent water, so it has both a mobility and a concentration multiplier.
+
+The energy model counts three N–H bonds for ammonia. Palmitic acid adds
+fourteen CH₂ links to acetate, each with one C–C bond (0.347 MJ/mol) and
+two C–H bonds (0.4125 MJ/mol each). Phosphoric acid contributes one P=O
+bond (0.544), three P–O (0.335 each) and three O–H (0.46 each). The AMP
+estimate combines phosphate after losing one O–H, ribose and adenine
+(15.58 MJ/mol in total) with 0.21 MJ/mol for the two aromatic rings.
+
+Iron uses neutral hydroxide formulas so that reactions can balance with
+water, just as sulfate and nitrate use their acids. The ferrous hydroxide
+and nitrous oxide energies come from their formation from atoms. The rust
+energy models reduction by hydrogen at 0.34 V at pH 7 with millimolar
+ferrous iron. Only the amount a cell can dissolve is available for uptake.
+
+## Reservoirs
+
+Define storage in `reservoirs`. Each route names a pool, a boundary or a
+specific stock such as `crust.pyrite`. The default model starts with four
+kinds of reservoir.
+
+| Type | Contents and units |
+|---|---|
+| `biomes` | The `site` entry configures the living water in every biome. Its `depth` is relative to the mixed layer. `capacity` multiplies the amount held per concentration unit for the listed `clumps`. |
+| `pool` | A global pool of dissolved or atmospheric compounds in simulation concentrations. Give a positive `depth`, `deepDepth` or `airDepth`. Optional `pH` defaults to 7. A per-compound `capacity` multiplies the amount held at a given concentration. |
+| `inventory` | A set of named, finite `stocks` in moles. Only named stocks can be used as endpoints. |
+| `boundary` | An external source or sink. A boundary may also have finite stocks. For example, `crust` supplies unlimited silicate, while `crust.ferrous` supplies finite iron. Set `escape` to true for a one-way loss to space. |
+
+Additional pools start empty. Set concentrations in `initial`, then override
+individual compounds with `oxic` for an oxic start. In the required `air`
+and `sea` pools these fields override the existing climate and gas equilibrium
+initialization. Atmospheric CO₂ retains its carbonate buffer. Water is the
+stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
+ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
+totals take precedence. Changing the stock does not resize the water layers.
+
+[Hydrology](../js/hydrology.js) sets habitat areas and circulation
+independently of how often a biome appears on the swimming map. Marine
+waters exchange solutes with the deep sea. Inland waters exchange gases
+with the atmosphere and receive rain. Vents and seeps receive no rain or
+direct atmospheric gas exchange. Their CO₂ still mixes with the buffered
+air–ocean reservoir. The [physical rate notes](../tools/physical-rates.md#habitat-areas-and-water-exchange)
+give the areas and exchange rates.
+
+A stock can hold one `molecule` or count an `element` across compounds.
+With both fields it counts the element in just that molecule. Use
+`initialMol` for all eras or supply `earlyMol` and `modernMol` for early
+and oxic starts. An optional `capacityMol` limits storage. A stock's
+composition must match every compound routed to or from it. For example,
+vivianite deposits three Fe per molecule in `crust.ferrous`.
+
+This patch adds a water pool and moves buried kerogen into a finite slab.
+
+```json
+{
+  "reservoirs": {
+    "basin": {"type": "pool", "depth": 4, "pH": 8, "initial": {"h2": 0.3}},
+    "slab": {"type": "inventory", "stocks": {
+      "kerogen": {"molecule": "organic", "initialMol": 0, "capacityMol": 1e20}
+    }}
+  },
+  "processes": {
+    "subduction": {
+      "from": "crust.organic", "to": "slab.kerogen", "compound": "organic",
+      "rate": {"type": "flux", "molYear": 1e12}
+    }
+  }
+}
+```
+
+All claims on a stock share its opening inventory or free space. Known
+maximum rates share a shortage proportionally. Concentration-dependent
+claims reserve equal shares of the remaining budget. A reaction stops at
+its tightest limit. Only accepted amounts are booked, including across
+chemistry substeps. Material deposited in stocks becomes available at the
+next planetary step. Solute concentrations change together in the implicit
+solve. Cellular water use is still accounted for after that solve.
+
+For older patches, move top-level `stocks` under `reservoirs.crust.stocks`.
+Replace a process's `stock` field with the qualified `from`, `to` or
+`route` endpoint. Existing game saves retain their crust and water balances.
+
+## Process definitions
+
+Define flows and reactions in the `processes` table. The keys
+identify entries for patching. For example, the complete hydrogen escape
+entry in the [default model](geology.json) is
+
+```json
+{
+  "processes": {
+    "hydrogenEscape": {
+      "from": "air", "to": "space", "compound": "h2",
+      "name": "hydrogen escaping",
+      "rate": {"type": "firstOrder", "lifetimeYears": 27000}
+    }
+  }
+}
+```
+
+The rate removes a fraction of the atmospheric H₂ inventory per unit time.
+The destination makes it count as escape in the planet's redox budget.
+Changing the label alone has no effect on the calculation.
+
+Here is a complete patch that removes that process, adds a finite source
+of ferrous iron and adds an oxidation reaction in mud.
+
+```json
+{
+  "reservoirs": {"crust": {"stocks": {
+    "reserve": {"element": "Fe", "modernMol": 1e18, "earlyMol": 5e17}
+  }}},
+  "processes": {
+    "hydrogenEscape": null,
+    "extraIron": {
+      "from": "crust.reserve", "to": "site",
+      "compound": "fe2", "sites": ["mud", "mat"],
+      "rate": {"type": "flux", "molYear": 2e9, "factor": "1 - ice"}
+    },
+    "mudOxidation": {
+      "sites": ["mud"], "reaction": "h2+o2>h2o", "basis": "h2",
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(100) * o2"}
+    }
+  }
+}
+```
+
+### Routes and chemistry
+
+* A `site` endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
+  groups such as `@vents`, or `@biomes` for every biome. Use `@marine` for
+  habitats connected to the deep sea and `@exposed` for those open to
+  the sky. Reactions can also run in any global concentration pool.
+  Each site may occur once.
+* Use `compound` for one chemical. Exchange and first-order transfers also
+  accept `compounds` with a list or `all`, `gases`, `nonGases`, and an optional
+  `exclude` list. A shared `batch` groups disjoint channels on the same route
+  into one solver transfer. Names and batch labels can include `{site}`.
+* Use a transfer when a compound moves intact. Use a `reaction` when
+  compounds change identity. The solver evaluates kinetic laws at trial
+  concentrations. Set `massAction` to true if the law already stops when
+  a reactant runs out. Set `report` to `rust` to include it in rust diagnostics.
+* A transfer from a stock with positive `modernMol` scales with remaining
+  moles divided by that reference. Use `initialMol` for a fixed flux up
+  to depletion. Reaction fluxes can name stock inputs explicitly.
+
+Dead cells return their full composition to biome water. Other organisms
+can consume the released compounds. Those reaching the deep sea are subject
+to `organicBurial`, which credits carbon to the organic stock. To turn
+off organic sedimentation, use `{"processes":{"organicBurial":null}}`.
+
+### Adding an abiotic reaction
+
+Use compound IDs from [molecules.json](molecules.json). List each species once, including water where needed.
+The game finds the smallest whole-number coefficients that balance every
+element. It rejects missing species, wrong directions and ambiguous balances.
+The same coefficients determine the changes in each pool, the solvent budget
+and the amount credited to or withdrawn from rock.
+
+For example, `pyriteWeathering` runs in air with
+`"reaction": "h2o+o2+pyrite>fe3+so4"`. The game balances it as
+
+**14 H₂O + 15 O₂ + 4 FeS₂ → 4 Fe(OH)₃ + 8 H₂SO₄**
+
+The routes send both products to `sea`, take pyrite from `crust.pyrite`
+and draw solvent from `water.h2o`. An omitted solute route uses the reaction
+site, and omitted water uses the shared solvent. Every abiotic-only species
+requires an explicit route. For siderite, `{"co2":"carbon"}` draws CO₂ from
+local water in a biome and from the buffered atmosphere in the deep sea.
+A local reaction routed to a global pool contributes its area-weighted flux.
+
+Try [metamorphic degassing](../mods/metamorphism.json) with
+`?geology=metamorphism`. The example balances `organic>ch4+co2` as
+**2 CH₂O → CH₄ + CO₂**. Each two moles of kerogen consumed add one mole
+of each gas to the atmosphere. The illustrative rate follows the existing
+submarine activity factor and remaining kerogen. It is disabled by default.
+
+This example mod adds a new mineral and a reaction that turns two units
+of rust into one hematite and three waters. It credits two Fe to the
+ferric stock. The rate is in units of the product selected by `basis`.
+
+```json
+{
+  "molecules": {"hematite": {"name": "Hematite", "formula": "Fe2O3"}},
+  "processes": {
+    "dehydrate": {
+      "sites": ["mud"], "name": "hematite formation",
+      "reaction": "fe3>h2o+hematite", "basis": "hematite", "route": {"hematite": "crust.ferric"},
+      "rate": {"type": "extent", "perStep": "0.001 * fe3"}
+    }
+  }
+}
+```
+
+Formulas use element symbols, integer subscripts, single-level groups such
+as `(PO4)2`, and optional hydration such as `·8H2O`. Open **Guide → Geological
+reactions** to see the resulting equations. Point to a formula to see the
+molecule's name. A new mineral such as hematite has no cell store, enzyme
+or local concentration field.
+Route a mineral to a bare boundary for an external source or destination.
+Atom balance alone does not establish whether a reaction runs in nature.
+The mod supplies its rate law.
+
+### Rate types
+
+`perStep` uses the solver's simulation second as its time unit. The solver
+applies the actual step duration. All rates must be finite and nonnegative.
+
+| Type | Calculation |
+|---|---|
+| `flux` | Transfer `molYear` moles of a compound or run that many moles of balanced reactions per year. For a reaction, optional `basis` expresses the rate in moles of that species. Distribute over the selected area and multiply by the optional `factor`. |
+| `firstOrder` | Multiply the transfer source or the reaction's dissolved or finite-stock `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
+| `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
+| `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
+| `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
+| `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
+| `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
+| `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
+
+The optional mineral field `"predict": "vivianite"` helps the solver
+choose a trial point near the iron–phosphate saturation boundary. The
+`perStep` expression still determines the actual rate. Remove the hint with
+`"predict": null` when changing that boundary.
+
+### Expressions
+
+Use numbers, parentheses, `+ - * / ^`, unary minus, `exp`, `log` (natural),
+`sqrt`, and two-argument `min` and `max`. Expressions are limited to 1024
+characters. The parser permits only the variables and functions for that
+context. Numeric entries in `constants` are available to chemistry, exchange
+and climate rates.
+
+* History uses `ageMa` in millions of years before present. The default
+  `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
+* A `flux` can bind opening stock balances to variables in its `factor`
+  with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
+* Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
+  and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
+  fraction relative to the era start `sea`, and `ventActivity` (that ratio
+  at a vent and one elsewhere).
+* Exchange reads the site's deep-water exchange rate `mixing` per simulation
+  second and its sky visibility `sky` (0 or 1). Other inputs are the open
+  ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`
+  and the gas ionization multiplier `dissolved`. The default rain transfer
+  divides its rate by `rainArea`, the exposed area relative to the ocean.
+* Climate uses `temperature`,
+  `deep` (both K), `pressure` (CO₂), `ice`, their reference values
+  `temperature0`, `deep0`, `pressure0`, and reference ice-free share `free0`.
+* Kinetic expressions read compound IDs in local simulation units, `pH`,
+  `depth`, `sunlight`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,
+  `phosphateFraction` and `oxygenEquilibrium`. See the default expressions
+  for saturation constants, conversion factors and thresholds. Use
+  `yearsRate(years)` for an inverse lifetime, `ironRate` or `nitrogenRate`
+  for mol/year conversions, `clamp01` for fractions, and `shade` or
+  `oxidation` for the model's oxygen response curves.
+
+The [molecule schema](molecules.schema.json) and [geology schema](geology.schema.json)
+describe the two default files. Run
+`GEOLOGY_MOD=your-name node js/geology.js` to check a merged model.
+The [process compiler](../js/processes.js) binds the formulas to the solver.
+New cell stores, equilibrium functions and rate types require code.
+Check custom transfers for elemental and redox balance and test numerical
+stability. The [physical rate notes](../tools/physical-rates.md) document
+the assumptions behind the defaults.
