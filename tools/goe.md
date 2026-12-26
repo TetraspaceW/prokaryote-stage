@@ -2,33 +2,48 @@
 
 ## Biology multiplier with finite crustal inventories
 
-This [single-seed comparison](crust-pilot.csv) uses revision `1784377` with
-[physical rates and finite crustal inventories](physical-rates.md). All four
+This [single-seed comparison](crust-pilot.csv) uses
+[physical rates and finite crustal inventories](physical-rates.md). All
 histories use `hadean-01`, run from 4.2 to 1.7 Gya and record O₂ every 0.5 Myr.
 The 0.25 Myr chemistry step subdivides each interval in two. No chemistry
-was skipped. Compare multipliers within each timestep.
+was skipped in the completed histories.
+
+The two lower multipliers used revision `1784377`. At 350,000×, the original
+0.5 Myr run exhausted its subdivision budget at 4.099 Gya. Subsequent
+attempts with the step growth fix (`c2587a9`) alone were stopped after
+prolonged slowdowns. The completed 350,000× pilot used the additional
+pseudo-transient continuation fallback available as `--ptc` in `d2d918d`.
+It damps Newton corrections during retries and checks convergence against
+the original implicit equation. The physical parameters are identical
+apart from biology. The numerical method can affect which evolutionary
+path a seed follows, so the comparison does not isolate biology exactly.
 
 | Biology | Chemistry step (Myr) | Midpoint (Gya) | O₂ at 2.33 Gya (PAL) | Peak O₂ (PAL) | Final organic carbon (mol C) |
 |---|---:|---:|---:|---:|---:|
 | 65,000× | 0.5 | 2.2445 | 2.88 × 10⁻¹⁴ | 2.32 × 10⁻¹³ | 4.57 × 10¹⁸ |
 | 150,000× | 0.5 | 2.4855 | 1.05 × 10⁻¹² | 1.93 × 10⁻¹² | 1.90 × 10¹⁹ |
+| 350,000× | 0.5 | 2.4635 | 1.80 × 10⁻¹¹ | 2.49 × 10⁻¹¹ | 2.56 × 10¹⁹ |
 | 65,000× | 0.25 | 2.2245 | 3.51 × 10⁻¹⁶ | 3.70 × 10⁻¹³ | 5.65 × 10¹⁸ |
 | 150,000× | 0.25 | 2.3865 | 4.09 × 10⁻¹² | 7.19 × 10⁻¹² | 1.16 × 10¹⁹ |
+| 350,000× | 0.25 | 2.4445 | 1.79 × 10⁻¹¹ | 2.51 × 10⁻¹¹ | 1.66 × 10²⁰ |
 
-Increasing biology shifted the selected rise earlier and increased buried
-organic carbon in both comparisons. Oxygen remained at trace levels throughout.
-The 150,000× midpoint shifted by 99 Myr with chemistry step size. These
-histories cannot establish an ensemble median or a fitted multiplier.
+Peak oxygen rose with the multiplier at both timesteps but remained at
+trace levels. At 350,000× the two midpoints were 19 Myr apart and both
+preceded the 2.23–2.43 Gya target window. Both histories subsequently
+dropped below the selected endpoint. The finer run ended with 6.5 times
+as much buried organic carbon even though peak oxygen agreed within 1%.
+These histories cannot establish an ensemble median or a fitted multiplier.
 
 In the CSV, `rustMolO2Yr2340` and `finalRustMolO2Yr` count uncatalysed
 Fe²⁺ oxidation in surface biomes only. Convert the runner's rounded `rust`
 using `NA * MIX(IX.o2) / AIR / 1e6`. The Fe²⁺ concentrations in µM refer
 to deep water. The suffixes 2330 and 2340 give ages in Ma.
 
-To repeat a history, substitute the desired scale and chemistry step.
+For the 350,000× pilot, use the following command and substitute the desired
+chemistry step. For the earlier histories, use their revision without `--ptc`.
 
 ```sh
-node tools/planet.mjs /tmp/pilot.json --trace-o2 --era hadean --seeds hadean-01 --seconds 2500 --scale 150000 --chemistry-step 0.5
+node tools/planet.mjs /tmp/pilot.json --trace-o2 --era hadean --seeds hadean-01 --seconds 2500 --scale 350000 --chemistry-step 0.5 --ptc
 node tools/goe.mjs /tmp/pilot.json
 ```
 
