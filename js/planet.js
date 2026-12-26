@@ -47,10 +47,10 @@ import { PLANET_NEWS } from './copy.js';
 import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climate.js';
-import { Pool, System } from './bulk.js';
+import { Pool, System, Transfer } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
 
-import { COVER } from './hydrology.js';
+import { COVER, WATERS } from './hydrology.js';
 import { Inventories } from './reservoirs.js';
 import { geology, chem, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH,
@@ -163,6 +163,7 @@ export class Planet {
     this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
     const populations = Object.values(lives);
     this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
+    this.bulk.subcycle = (pool, h) => lives[pool.id]?.subcycle(h);
   }
   // A biome's water that is even with v of CO2 in the air: its carbonate, which holds dissolved carbon as the square root of the air's CO2
   carbonate(k, v) { return this.land.from[k][CO2] * Math.sqrt(Math.max(0, v) / this.x0[CO2]); }
@@ -678,6 +679,7 @@ export class Planet {
 // their stores (a species' mass), as cells in sight do (World.lyse).
 class Life {
   #accepted = new Map();
+  #pulse;
   #flux = new Float64Array(NF);
   #available = new Float64Array(NF);
   // One bit per compound (NF = 18). For larger sets a bit collision
@@ -755,14 +757,83 @@ class Life {
     const left = Math.min(pop, Math.max(0, old - dead));
     return { pop, seconds, born, dead, retired: old - left, left };
   }
+  // A newly settled lake can exhaust its standing food in a tiny part
+  // of a step. Resolve that pulse locally, using the same census and
+  // elemental fluxes on every substep. Only biology is integrated here.
+  // Rain and gas exchange at the trial atmosphere predict what the cells
+  // have access to. The coupled solve alone books these transfers.
+  subcycle(h) {
+    const pool = this.pool, tol = this.P.activityTolerance;
+    if (WATERS[this.k].exchangesPerYear || this.#accepted.size || !(tol > 0)) return;
+    const local = new Life(this.P, this.k);
+    const c = pool.c0.slice(), w = local.pool = new Pool(pool.id, c, pool);
+    const flux = new Float64Array(NF), amount = new Float64Array(NF), end = new Float64Array(NF);
+    const collect = (_, i, v) => { flux[i] = v; };
+    local.flow(collect, false, undefined, h);
+    if (!flux.some((v, i) => !CHEM[i].gas && c[i] > 0 && -v * h > tol * c[i] * w.holds(i))) return;
+    const inputs = new Set();
+    for (const s of local.#active) {
+      const q = s.ex.q;
+      for (const path of q.paths) for (const [i] of path.inputs) inputs.add(i);
+      for (let i = 0; i < NF; i++) if (q.body[i]) inputs.add(i);
+    }
+    const source = new Float64Array(NF), k = new Float64Array(NF);
+    for (const f of this.P.flows) if (f.a === pool && f.b === this.P.air) {
+      if (!(f instanceof Transfer) || !f.independent || f.gone) return;
+      for (const i of f.compounds) {
+        const pace = f.pace(i, pool.c0);
+        if (f.flux && pace < 0) return; // a prescribed export depends on the initial stock
+        source[i] += pace;
+        k[i] += f.relaxation(i);
+      }
+    }
+    // Evaluate biology at the start of each interval and linear gas
+    // exchange implicitly. Halve on overdraw or rapid metabolic change.
+    // Reserve half the tolerance for differences with the coupled solve.
+    let dt = h, left = h;
+    for (let tries = 0; left > 0; tries++) {
+      if (tries === 1024 || !(dt > 0)) return;
+      dt = Math.min(left, dt);
+      flux.fill(0);
+      local.flow(collect, false, undefined, dt);
+      let valid = true;
+      for (let i = 0; i < NF; i++) {
+        const change = source[i] + k[i] * (pool.c0[i] - c[i]) + flux[i] / w.holds(i);
+        end[i] = c[i] + change * dt / (1 + k[i] * dt);
+        if (!(end[i] >= 0 && Number.isFinite(end[i]))) valid = false;
+      }
+      if (!valid || local.refine(dt, tol / 2, end)) { dt /= 2; continue; }
+      local.record(null, dt, true);
+      for (let i = 0; i < NF; i++) amount[i] += flux[i] * dt;
+      c.set(end);
+      left -= dt;
+      dt *= 1.25;
+    }
+    // Compare like with like at the outer step. The last local
+    // concentration can differ from backward Euler's response to the
+    // mean uptake even when the atmosphere was constant throughout.
+    const expected = pool.c0.slice();
+    for (const i of inputs) expected[i] += (source[i] * h + amount[i] / w.holds(i)) / (1 + k[i] * h);
+    this.#pulse = { expected, inputs, local, amount };
+    return () => { this.#pulse = null; };
+  }
   // Backward Euler would otherwise evaluate hundreds of thousands of
   // years of starvation in water that was initially full of food.
   // Compare available ATP and actual births. ATP use alone may jump
   // when different inputs limit copying, even at steady energy supply.
-  refine(h, tol) {
+  refine(h, tol, compare = this.pool.c0) {
+    if (this.#pulse) {
+      // If other processes materially change any substrate, discard the
+      // entire provisional history and take ordinary coupled steps.
+      for (const i of this.#pulse.inputs) {
+        const a = this.#pulse.expected[i], b = this.pool.c[i];
+        if (Math.abs(a - b) > 1e-14 + tol / 2 * Math.max(a, b)) return true;
+      }
+      return false;
+    }
     if (!this.#active.length) return false;
     const before = this.#available, w = this.pool, one = 1 / (h * TURNOVER);
-    for (let i = 0; i < NF; i++) before[i] = w.c0[i] * w.holds(i) / w.depth;
+    for (let i = 0; i < NF; i++) before[i] = compare[i] * w.holds(i) / w.depth;
     for (const s of this.#active) {
       const ex = s.ex.scratch, { supplyATP, rate } = ex;
       ex.evaluate(s.ex.c, before);
@@ -777,8 +848,13 @@ class Life {
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
-  unchanged(i) { return !(this.#limited & (1 << i)); }
+  unchanged(i) { return !!this.#pulse || !(this.#limited & (1 << i)); }
   flow(add, trial, compound, h = 1) {
+    if (this.#pulse) {
+      const { amount } = this.#pulse;
+      for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
+      return;
+    }
     const w = this.pool, n = this.P.squaresPerFlux;
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
@@ -828,6 +904,13 @@ class Life {
   record(into, h = 0, more = false) {
     if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); }
     if (!h) return;
+    if (this.#pulse) {
+      const { local } = this.#pulse;
+      this.#accepted = local.#accepted;
+      this.water = local.water;
+      this.#pulse = null;
+      return;
+    }
     for (const [s, rate, , water, starve] of this.going()) {
       const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);

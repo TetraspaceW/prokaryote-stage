@@ -100,6 +100,9 @@ export class Transfer {
   }
   // What it moved into a over a step of h, as the step ended
   record(into, h, more) { for (let i = 0; i < NF; i++) this.moved[i] = (more ? this.moved[i] : 0) + (into ? into[i] * h : 0); }
+  // Positive relaxation coefficient in pool a with pool b held fixed.
+  // An imposed source is independent of a's concentration.
+  relaxation(i) { return this.flux ? 0 : Math.max(0, rateOf(this.k, i)); }
   // How fast it would change compound i's concentration in a, each second, with a's concentrations ca and b's cb
   pace(i, ca = this.a.c, cb = this.b.c) {
     const a = this.a;
@@ -332,7 +335,26 @@ export class System {
       }
     }
   }
-  step(h, more = false, depth = 0) {
+  // Is the stalled solve dominated by one leaf? Rapid gas exchange
+  // can leave smaller residuals in the other pools. This comparison
+  // selects an integration method, never a convergence tolerance.
+  dominantLeaf(error) {
+    if (!Number.isFinite(error)) return;
+    const threshold = Math.max(UNSETTLED, error * 1e-3);
+    let leaf;
+    for (let k = 0; k < this.order.length; k++) {
+      const pool = this.order[k];
+      for (let i = 0; i < NF; i++) {
+        const r = k * NF + i;
+        if (Math.abs(this.F[r]) <= threshold * tolerance(pool.c[i], this.c0[r])) continue;
+        if (k >= this.nl || leaf) return;
+        leaf = pool;
+        break;
+      }
+    }
+    return leaf;
+  }
+  step(h, more = false, depth = 0, allowLocal = true) {
     const { order, c0, H, F } = this;
     if (depth === 0) { this.rejects = 0; this.substeps = 0; this.maxStep = Infinity; }
     // In a stiff transient, use the last successful step size and test a
@@ -344,9 +366,24 @@ export class System {
       r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, e, valid = true;
+    let n = 0, was = Infinity, e, valid = true, cancel;
     for (; n < 16 && (e = this.residual(h)) > 1; n++) {
       if (n >= 2 && e <= UNSETTLED && this.atPrecision()) break;
+      // A food pulse in a single isolated water body can switch from
+      // growth to starvation and back on successive Newton trials. Try
+      // resolving that site's exchanges on a finer clock. Require the
+      // coupled residual and accuracy checks again before committing.
+      if (n >= 3 && !depth && !more && allowLocal && this.subcycle && e > UNSETTLED && e > 0.03 * was) {
+        const pool = this.dominantLeaf(e);
+        if (pool) {
+          allowLocal = false;
+          cancel = this.subcycle(pool, h);
+          if (cancel) { this.h = undefined; continue; }
+          // A declined attempt may have reused the process's scratch
+          // space. Restore the base fluxes before differencing them.
+          this.residual(h);
+        }
+      }
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was = e;
       valid = this.correct(n >= 4 ? this.predict : undefined);
@@ -359,6 +396,12 @@ export class System {
     let settled = valid && n < 16;
     if (!settled) { this.misses++; settled = valid && this.residual(h) <= UNSETTLED; }
     let refine = this.refine?.(h);
+    if (cancel && (!settled || refine)) {
+      cancel();
+      for (const p of order) p.c.set(p.c0);
+      this.h = undefined;
+      return this.step(h, more, depth, false);
+    }
     if (!settled && (!refine || depth === MAX_DEPTH)) {
       settled = this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
       // A near-empty pool can turn one ulp of flux noise into an
@@ -389,9 +432,10 @@ export class System {
       retry = true;
     }
     if (retry) {
+      cancel?.();
       for (const p of order) p.c.set(p.c0);
       this.h = undefined;
-      return this.step(h,more,depth);
+      return this.step(h, more, depth, allowLocal);
     }
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the

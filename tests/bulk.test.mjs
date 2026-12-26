@@ -162,6 +162,22 @@ test('independent transfers give the full Jacobian even as fluxes start and stop
   }
 });
 
+test('local exchange uses the same relaxation as the transfer for every rate format', () => {
+  const a = new Pool('water'), b = new Pool('air');
+  b.c[IX.nh3] = 3;
+  const rates = [];
+  rates[IX.nh3] = 2;
+  for (const k of [2, rates, i => rates[i]]) {
+    const f = new Transfer('exchange', a, b, k, { independent: true });
+    a.c[IX.nh3] = 1;
+    const start = f.pace(IX.nh3);
+    a.c[IX.nh3] += 0.5;
+    assert.equal(f.pace(IX.nh3), start - 0.5 * f.relaxation(IX.nh3));
+  }
+  const rain = new Transfer('rain', a, b, null, { flux: () => 2 });
+  assert.equal(rain.relaxation(IX.nh3), 0);
+});
+
 test('sparse reaction outputs match dense evaluation across three pools', () => {
   const a = new Pool('water'), b = new Pool('rock'), c = new Pool('air');
   const mineral = new Reaction('ch4+o2>co2+h2o', a, q => q[IX.ch4] * c.c[IX.o2], {
