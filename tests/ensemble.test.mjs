@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { measure, options, summarise } from '../tools/ensemble.mjs';
+
+test('default calibration uses the historical 21 seeds and caps concurrent jobs', () => {
+  const args = ['--out', '/tmp/test'];
+  const config = options(args);
+  assert.equal(config.seeds.length, 21);
+  assert.equal(config.seeds[0], 'hadean-01');
+  assert.equal(config.seeds[20], 'hadean-21');
+  assert.ok(config.jobs >= 1 && config.jobs <= 12);
+  assert.throws(() => options([...args, '--jobs', '13']));
+  assert.throws(() => options([...args, '--seeds', 'a,a']), /Duplicate/);
+  assert.throws(() => options([...args, '--seeds', '../outside']), /Invalid/);
+  assert.throws(() => options([...args, '--count', '0']));
+  assert.throws(() => options([...args, '--scale', 'NaN']));
+  assert.deepEqual(options([...args, '--seeds', 'b,a']).seeds, ['b', 'a']);
+});
+
+function fixture() {
+  const run = {
+    seed: 'hadean-01', home: 'shallows', skipped: 0,
+    rows: [{ t: 2500, climate: { ago: 1700 }, air: { o2: 0 } }],
+    oxygen: Array(5001).fill(0),
+  };
+  return { era: 'hadean', seconds: 2500, genS: 90, scale: 350000, ptc: true, chemistryStepMyr: 0.25, runs: [run] };
+}
+
+test('ensemble uses a 0.5 Myr trace for both chemistry steps and preserves pre-rise oxygen independently', () => {
+  const data = fixture(), run = data.runs[0];
+  run.oxygen.fill(0.15e-8);
+  const start = (4200 - 2375) * 2;
+  for (let i = 1; i <= 180; i++) run.oxygen[start + i] = 0.15 * i / 1800;
+  run.oxygen.fill(run.oxygen[start + 180], start + 181, start + 361);
+  for (const chemistryStepMyr of [0.25, 0.5]) {
+    data.chemistryStepMyr = chemistryStepMyr;
+    const row = measure(data, run.seed, data);
+    assert.equal(row.midpointMa, 2330);
+    assert.equal(row.peakMa, 2285);
+    assert.equal(row.firstDropMa, 2194.5);
+    assert.equal(row.pal2330, 0.05);
+    assert.equal(row.medianPAL90BeforeStart, 1e-8);
+    assert.equal(row.medianPAL3500to2700, 1e-8);
+    assert.ok(Math.abs(row.risePAL - (0.1 - 1e-8)) < 1e-15);
+  }
+});
+
+test('unverified, failed, incomplete or mismatched runs cannot enter a calibration', () => {
+  const data = fixture(), run = data.runs[0];
+  assert.equal(measure(data, run.seed, data).midpointMa, null);
+  assert.throws(() => measure(data, 'other', data), /Unexpected/);
+  assert.throws(() => measure(data, run.seed, { ...data, scale: 1 }), /Mismatched/);
+  assert.throws(() => measure(data, run.seed, { ...data, chemistryStepMyr: 0.5 }), /Mismatched/);
+  run.skipped = 1;
+  assert.throws(() => measure(data, run.seed, data), /Skipped/);
+  delete run.skipped;
+  assert.throws(() => measure(data, run.seed, data), /unverified/);
+  run.skipped = 0;
+  run.oxygen.pop();
+  assert.throws(() => measure(data, run.seed, data), /Incomplete/);
+});
+
+test('missing events rank after observed events and never receive a made-up date', () => {
+  const rows = [3000, 2430, 2230, 2000, null].map((midpointMa, i) => ({ seed: String(i), midpointMa }));
+  const summary = summarise(rows);
+  assert.equal(summary.medianMa, 2230);
+  assert.equal(summary.medianInWindow, true);
+  assert.deepEqual(summary.observedMa, { n: 4, min: 2000, q1: 2172.5, median: 2330, q3: 2572.5, max: 3000 });
+  assert.deepEqual([summary.early, summary.within, summary.late], [1, 2, 1]);
+  assert.deepEqual(summary.missing, ['4']);
+  assert.equal(summarise(rows.slice(-3)).medianMa, 2000);
+  assert.equal(summarise(rows.slice(-2)).medianMa, null);
+  assert.equal(summarise(rows.slice(-1)).observedMa.median, null);
+  assert.equal(summarise(rows.slice(-1)).medianInWindow, false);
+  assert.throws(() => summarise([rows[0], rows[0]]), /distinct/);
+});
