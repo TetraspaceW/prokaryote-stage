@@ -182,6 +182,8 @@ export class Reaction {
 // cross that entire growth transition, or overstep a limiting substrate.
 // Try a finer local slope if the usual, less noisy estimate stalls.
 const FINE = 1e-11;
+const ABS_TOL = 1e-14;
+const MAX_DEPTH = 40;
 const UNSETTLED = 1e5; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
 export class System {
   constructor(leaves, core, procs) {
@@ -251,18 +253,18 @@ export class System {
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c;
-      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / (1e-8 * Math.max(Math.abs(c[i]), c0[r]) + 1e-14)); }
+      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / (1e-8 * Math.max(Math.abs(c[i]), c0[r]) + ABS_TOL)); }
     }
     return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
-  jacobian(h, relative = 1e-7) {
+  jacobian(h, relative = 1e-7, probe = 1e-200) {
     const { order, J, N, H } = this; J.fill(0);
     for (let r = 0; r < N; r++) J[r * N + r] = 1;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c, original = this.original;
       original.set(c);
-      for (let i = 0; i < NF; i++) c[i] += relative * Math.abs(c[i]) + 1e-200;
+      for (let i = 0; i < NF; i++) c[i] += relative * Math.abs(c[i]) + probe;
       for (const f of this.independent[k]) {
         for (const row of f.rows) row.trial.fill(0);
         f.proc.flow(f.trial);
@@ -270,7 +272,7 @@ export class System {
       c.set(original);
       for (let i = 0; i < NF; i++) {
         const v = c[i], col = k * NF + i;
-        c[i] += relative * Math.abs(v) + 1e-200;
+        c[i] += relative * Math.abs(v) + probe;
         const d = c[i] - v; // actual representable increment
         for (const j of this.by[col]) {
           // Some processes know that increasing i leaves all their fluxes unchanged.
@@ -312,8 +314,14 @@ export class System {
     let settled = n < 16;
     if (!settled) { this.misses++; settled = this.residual(h) <= UNSETTLED; }
     let refine = this.refine?.(h);
-    if (!settled && !refine) {
+    if (!settled && (!refine || depth === MAX_DEPTH)) {
       settled = this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      // A near-empty pool can turn one ulp of flux noise into an
+      // enormous derivative (e.g. dividing by 1e-200). If the ordinary
+      // solves still fail at maximum depth, retry with the probe
+      // scaled to the absolute concentration tolerance. This changes
+      // only the Jacobian, never the concentrations or acceptance test.
+      if (!settled && depth === MAX_DEPTH) settled = this.retry(h, FINE * ABS_TOL);
       if (settled) refine = this.refine?.(h);
       else if (++this.rejects >= 128) this.maxStep = h / 2;
     }
@@ -330,7 +338,7 @@ export class System {
     return F;
   }
   split(h, more, depth) {
-    if (depth < 40 && this.rejects <= 512 && this.substeps < 16384) {
+    if (depth < MAX_DEPTH && this.rejects <= 512 && this.substeps < 16384) {
       const skipped = this.skipped;
       this.step(h / 2, more, depth + 1);
       if (this.skipped === skipped) this.step(h / 2, true, depth + 1);
@@ -368,12 +376,12 @@ export class System {
   // Near depletion a clipped Newton step can alternate between two concentrations.
   // Retry from the original pools with a fresh Jacobian and backtrack until the
   // residual decreases. Only split the time step if this also fails.
-  retry(h) {
+  retry(h, probe) {
     const { order, N } = this, base = new Float64Array(N);
     for (const p of order) p.c.set(p.c0);
     let e = this.residual(h);
     for (let n = 0; n < 48 && e > 1; n++) {
-      this.jacobian(h, FINE); this.factor(); this.h = h;
+      this.jacobian(h, FINE, probe); this.factor(); this.h = h;
       const dx = this.solve();
       for (let k = 0; k < order.length; k++) base.set(order[k].c, k * NF);
       let next;

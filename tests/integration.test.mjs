@@ -116,3 +116,29 @@ test('a change in allocation at stable ATP supply does not cause repeated time s
   assert.equal(ex.starve, 0);
   assert.ok(ex.rate > 0);
 });
+
+test('a trace concentration cannot amplify rounding noise into a skipped step', () => {
+  const pool = new Pool('trace');
+  pool.c[0] = 5e-200;
+  let elapsed = 0, integrated = 0;
+  const process = {
+    pool, reads: [pool], dependsOn: [0, 1],
+    flow(add) {
+      const [trace, product] = pool.c;
+      add(pool, 0, 1);
+      // The yield is 1/3. Its last bit changes on a 1e-200 probe,
+      // producing a spurious slope of order 1e183 at the first step.
+      add(pool, 1, (trace / 3) / trace - product ** 2);
+    },
+    record(_, h) {
+      elapsed += h;
+      integrated += h * (1 / 3 - pool.c[1] ** 2);
+    },
+  };
+  const system = new System([], [pool], [process]);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  assert.equal(elapsed, 0.5);
+  assert.equal(pool.c[0], 0.5);
+  assert.ok(Math.abs(pool.c[1] - integrated) < 1e-8);
+});
