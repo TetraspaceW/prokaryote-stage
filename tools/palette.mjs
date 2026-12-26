@@ -6,10 +6,7 @@
 // Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
 // pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
 // base atom’s Jmol colour (see js/chem.js). Water stays cyan and is excluded from pair scoring.
-// Each compound may stray up to STRAY (distance in CIELAB) from its look.
-// Compounds are drawn on dark water, so a look too dark to read there is first lifted to the darkest readable lightness, keeping its hue
-// and as much of its saturation as a screen can show, as molecule viewers draw carbon grey on a dark background. It strays from there.
-// Lifting, candidate generation and CIE76 scoring all use CSS D50 Lab.
+// Each colour must stay within STRAY of its original look in D50 CIELAB.
 // Within that, compounds are pushed apart the more often they share a cell. A player needs to tell apart what is in their own cell's
 // store list and reactions, and never needs to tell apart two compounds that no cell has together: such a pair puts no limit on either
 // colour, and a compound that no cell has at all keeps its look, so adding one moves no other colour. How often two share a cell is
@@ -43,22 +40,7 @@ if (missing.length) { console.error('Give these a look in js/chem.js first:', mi
 // ---- Colour ----
 const dE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 const inGamut = rgb => rgb.every(v => v >= -1e-12 && v <= 1 + 1e-12);
-const READ = 62;
-const allowed = (p, look) => p[0] >= READ && dE(p, look) <= STRAY && inGamut(labToRGB(p));
-// Raise L* to the readability floor, reducing chroma along the same
-// D50 Lab hue angle only as far as necessary to stay inside sRGB.
-const lift = look => {
-  const base = rgbToLab(linearRGB(look));
-  if (base[0] >= READ) return base;
-  const at = scale => [READ, base[1] * scale, base[2] * scale];
-  if (inGamut(labToRGB(at(1)))) return at(1);
-  let lo = 0, hi = 1;
-  for (let k = 0; k < 30; k++) {
-    const mid = (lo + hi) / 2;
-    if (inGamut(labToRGB(at(mid)))) lo = mid; else hi = mid;
-  }
-  return at(lo);
-};
+const allowed = (p, look) => dE(p, look) <= STRAY && inGamut(labToRGB(p));
 // Sample concentric shells directly in Lab. Fibonacci directions cover
 // each sphere at roughly two units between neighbours, including its poles.
 const directions = count => Array.from({ length: count }, (_, i) => {
@@ -67,7 +49,7 @@ const directions = count => Array.from({ length: count }, (_, i) => {
   return [y, r * Math.cos(angle), r * Math.sin(angle)];
 });
 const move = (p, direction, step) => p.map((v, k) => v + step * direction[k]);
-const looks = CHEM.map(c => lift(c.look));
+const looks = CHEM.map(c => rgbToLab(linearRGB(c.look)));
 const offsets = [];
 for (let r = 2; r <= STRAY; r += 2) {
   for (const dir of directions(Math.ceil(Math.PI * r * r))) offsets.push(dir.map(v => v * (r - 1e-12)));

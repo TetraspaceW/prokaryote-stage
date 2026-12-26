@@ -22,9 +22,10 @@ test('fractional colour channels survive Lab conversion', () => {
   }
 });
 
-test('compound colours are readable, in gamut and stay in Lab when shaded', () => {
-  for (const { lab, col } of CHEM) {
-    assert.ok(lab[0] >= 62);
+test('compound colours stay within ΔE 32 of their original looks, fit sRGB and shade in Lab', () => {
+  for (const { id, lab, col, look } of CHEM) {
+    const reference = rgbToLab(linearRGB(look));
+    assert.ok(Math.hypot(...lab.map((v, i) => v - reference[i])) <= 32, id);
     assert.ok(labToRGB(lab).every(c => c >= -1e-12 && c <= 1 + 1e-12));
     assert.ok(col.startsWith('lab('));
     close(col.slice(4, -1).split(' ').map(Number), lab);

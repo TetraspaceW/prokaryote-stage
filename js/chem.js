@@ -20,31 +20,31 @@ export const EL = ['C', 'H', 'N', 'O', 'S', 'P', 'Fe'];
 // pKa: a gas that water also holds as an ion, which never leaves for the air: the ion's pKa, and 1 if the gas takes a proton to make it
 // (ammonia, as ammonium) or -1 if it gives one up (hydrogen sulfide, as bisulfide).
 export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, sol: [0.83, 2400], gas: 1, look: '#909090', lab: [62.000032512608854,-14.300352369016007,20.37044268311512] },
-  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, sol: [0.0318, 1700], gas: 1, look: '#ff0d0d', lab: [62.00041431803748,65.60782459356611,19.548735834095208] },
-  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, sol: [1440, 4200], pKa: [9.25, 1], gas: 1, look: '#3050f8', lab: [62.000215869774955,41.32678893159095,-58.37346338399362] },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', lab: [93.97013995018283,-29.911844769348402,-9.639020680626395] },
-  { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: '#ff00ff', lab: [62.00012466755319,88.35533941183387,-57.591055713993285] },
-  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#ff8000', lab: [62.24199882748447,59.39202666377824,72.25997958554565] },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, sol: [0.0342, 1600], gas: 1, look: '#909090', lab: [62.000505492815165,-4.190296195007925,-31.724286146255672] },
-  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, sol: [2.45, 2100], pKa: [7.0, -1], gas: 1, look: '#ffff30', lab: [82.56721961819329,12.672020475908198,83.38961154864938] },
-  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff30', lab: [92.1746714712946,-46.76075420497714,86.56265292890598] },
-  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, sol: [0.0156, 1300], gas: 1, look: '#3050f8', lab: [62.481528941065946,30.626965083176145,-27.14411482140302] },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#3050f8', lab: [62.00061491487854,-7.176996045266203,-58.99605030781967] },
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, sol: [0.83, 2400], gas: 1, look: '#909090', lab: [43.57888668439144,-15.925570911994315,22.529822157835245] },
+  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, sol: [0.0318, 1700], gas: 1, look: '#ff0d0d', lab: [54.774993138728604,81.89718602955797,34.7812551324898] },
+  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, sol: [1440, 4200], pKa: [9.25, 1], gas: 1, look: '#3050f8', lab: [32.3799630530368,61.68441674647194,-107.3114456188467] },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', lab: [85.76092980906682,-18.53031779996012,-21.859947520597782] },
+  { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: '#ff00ff', lab: [57.87092426909417,88.6872998190765,-34.22647278560656] },
+  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#ff8000', lab: [66.10281420058185,49.66817672951894,73.99226666637716] },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, sol: [0.0342, 1600], gas: 1, look: '#909090', lab: [40.453342736908255,8.13337157587126,-24.165907011477323] },
+  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, sol: [2.45, 2100], pKa: [7.0, -1], gas: 1, look: '#ffff30', lab: [88.40672932413842,1.096478134911671,87.17028554763458] },
+  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff30', lab: [92.18816947330576,-46.60930140472484,84.17629085111327] },
+  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, sol: [0.0156, 1300], gas: 1, look: '#3050f8', lab: [16.071613676251005,37.94591651397436,-68.87191659500512] },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#3050f8', lab: [52.59265520232959,11.153547967526453,-74.07150061668048] },
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, sol: [0.0191, 500], gas: 1, quick: 2.5, rich: 4, look: '#ffffff', lab: [84.46820956719112,26.832341472453184,-7.923343594701342] },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, sol: [0.0191, 500], gas: 1, quick: 2.5, rich: 4, look: '#ffffff', lab: [83.85836484135227,27.086706577045092,-5.451290383751492] },
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, look: '#f3e3b0', lab: [79.12492561986943,25.13838074519076,38.33566540111024] }, // the membrane's colour, as cells are drawn
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, look: '#f3e3b0', lab: [93.78052885035562,-31.68276290637217,24.145710482256735] }, // the membrane's colour, as cells are drawn
   // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little.
   // Orange, phosphorus's colour in molecule diagrams (CPK), as oxygen is red and nitrogen blue.
-  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, look: '#ff8000', lab: [75.01407618560599,29.01238045602112,75.8543175204241] },
+  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, look: '#ff8000', lab: [74.4982973814189,14.256448830995705,76.82243936356923] },
   // Adenosine monophosphate stands for all of them, as alanine does for amino acids. Its bonds are phosphate's with one O-H given up to
   // ribose, ribose's (four C-C, five C-O, two O-H, six C-H) and adenine's (three C=N at 0.615, a C=C at 0.614, a C-C, seven C-N at 0.305
   // counting the one to ribose, two N-H and two C-H), 15.58 in all, and about 0.21 for adenine's two aromatic rings (benzene's one gets 0.15).
   // Gold, the colour of the genome's DNA, as cells are drawn.
-  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, look: '#ffd84a', lab: [97.04231774503054,-17.30187846211191,50.856036208947934] },
+  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, look: '#ffd84a', lab: [83.71757933191968,12.72587972984313,40.88986350014119] },
   // Iron as it sits in water. Ferrous iron dissolves wherever there is no oxygen, as the Archean sea was full of it; ferric iron is rust,
   // grains of ferrihydrite a few nanometres across, which settle (solid: a cell takes in only what its surface can dissolve). The sea at
   // large tops up each biome's ferrous iron quickly while it has some (planet.js), and rust settles as aggregates. Both are
@@ -52,14 +52,14 @@ export const CHEM = [
   // heat of formation from the atoms. Rust's are set by how readily it takes an electron: from hydrogen, at 0.34 V, as ferrihydrite
   // does at pH 7 beside millimolar Fe²⁺. So rusting iron with oxygen earns about one ATP an iron, and fixing carbon with ferrous iron's
   // electrons is 0.3 V uphill, which light must pay. Iron is also in nearly every complex that moves electrons (ironOf, cell.js).
-  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#e06633', lab: [62.00125370286278,54.32003991633389,38.806125684749325] },
-  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, solid: 1, look: '#e06633', lab: [62.43250378757807,18.77615305016145,67.23874935378217] },
+  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#e06633', lab: [35.99046055453873,24.574253129558926,44.56863912008578] },
+  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, solid: 1, look: '#e06633', lab: [66.46732283555293,54.852074967254616,21.450929355605002] },
   // Laughing gas, what denitrifiers give off when they stop one step short of nitrogen, and a greenhouse gas (climate.js). Its bonds are
   // its heat of formation from the atoms. Nitrogen's colour, as ammonia, nitrogen and nitrate have.
-  { id: 'n2o', name: 'Nitrous oxide', short: 'N₂O', a: { N: 2, O: 1 }, E: 1.113, w: 3.3, sol: [0.59, 2700], gas: 1, look: '#3050f8', lab: [64.61354802064581,13.727141143751638,-35.90543649376051] },
+  { id: 'n2o', name: 'Nitrous oxide', short: 'N₂O', a: { N: 2, O: 1 }, E: 1.113, w: 3.3, sol: [0.59, 2700], gas: 1, look: '#3050f8', lab: [41.3145702696132,34.68605986024602,-56.57691959885383] },
   // Use the acid formula as for nitrate. HNO2 atomization energy in kJ/mol:
   // 218 + 473 + 2 × 249 + 76.73 (NIST WebBook, nitrous acid, Chase 1998).
-  { id: 'no2', name: 'Nitrite', short: 'HNO₂', a: { H: 1, N: 1, O: 2 }, E: 1.266, w: 4.1, gas: 0, look: '#3050f8', lab: [78.86512045821382,20.004243897211502,-31.84023018227879] },
+  { id: 'no2', name: 'Nitrite', short: 'HNO₂', a: { H: 1, N: 1, O: 2 }, E: 1.266, w: 4.1, gas: 0, look: '#3050f8', lab: [56.44313102099631,49.510515524461184,-67.3197687589673] },
   // Unlimited: the cell sits in it.
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', lab: [90.66601217606481,-50.65650491461404,-14.961671340663552] },
 ];
