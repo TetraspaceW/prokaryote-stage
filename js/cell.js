@@ -378,7 +378,7 @@ export function live(c, env, dt, o = {}) {
     if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
     if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
     if (ext <= 0) continue;
-    o.reactions?.run(rx, ext);
+    o.reactions?.run(rx, ext, buy ? -e.price : e.atp);
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
@@ -472,24 +472,81 @@ export function ironIn(c) {
   const fe = (c.sp.ph.cost.fe || 0) * (1 + c.grow), s = c.st[FE2] + c.st[FE3], r = s > 0 ? c.st[FE3] / s : 0;
   return [fe * (1 - r), fe * r];
 }
+// Keep the measured reactions separate until we know which ones supply
+// each other. The last three columns travel with the chemistry when a
+// reaction splits. They are internal ATP, copies made and reaction extent.
+const ATP = CHEM.length, COPIES = ATP + 1, EXTENT = ATP + 2;
+const vector = () => new Float64Array(EXTENT + 1);
+
+// Match an internal supply against a demand, coupling just the fraction
+// that changes hands. The smaller flow is fully used. The remainder of
+// the larger one is still independent. After matching a column, every
+// remaining nonzero entry in it has the same sign, so later additions
+// cannot reintroduce an internal demand. No matching across solvent.
+function pathways(rows) {
+  for (let i = 0; i <= ATP; i++) {
+    if (i === IX.h2o) continue;
+    for (;;) {
+      let a = rows.find(v => v[i] > 0), b = rows.find(v => v[i] < 0);
+      if (!a || !b) break;
+      if (a[i] > -b[i]) [a, b] = [b, a];
+      const f = -a[i] / b[i];
+      for (let j = 0; j < a.length; j++) {
+        a[j] += f * b[j];
+        b[j] *= 1 - f;
+      }
+      a[i] = 0;
+    }
+  }
+  return Object.freeze(rows.filter(v => v[COPIES] || v[EXTENT]).map(v => {
+    const inputs = [], flux = [];
+    let demand = 0;
+    for (let i = 0; i < NF; i++) {
+      if (!v[i]) continue;
+      const term = Object.freeze([i, v[i]]);
+      flux.push(term);
+      if (v[i] < 0) { inputs.push(term); demand -= v[i]; }
+    }
+    return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
+      water: v[IX.h2o], rate: v[COPIES], extent: v[EXTENT] });
+  }));
+}
+
 // Only balanced reactions can add to the net chemical change. Include solvent
 // water even though it isn't a limited cell store. Each daughter withdraws
 // exactly the body that the population gains, including its starting stores.
 export class ReactionSum {
-  #net = new Float64Array(CHEM.length);
-  run(rx, extent) {
-    if (RX[rx.key] !== rx || !(extent >= 0 && Number.isFinite(extent))) throw Error('Invalid reaction extent');
-    for (const [i, n] of rx.re) this.#net[i] -= n * extent;
-    for (const [i, n] of rx.pr) this.#net[i] += n * extent;
+  #rows = new Map();
+  run(rx, extent, atp = 0) {
+    if (RX[rx.key] !== rx || !(extent >= 0 && Number.isFinite(extent)) || !Number.isFinite(atp)) throw Error('Invalid reaction extent');
+    // The same reaction may run on light in one enzyme and ATP in another.
+    const key = rx.key + '/' + atp;
+    let v = this.#rows.get(key);
+    if (!v) this.#rows.set(key, v = vector());
+    for (const [i, n] of rx.re) v[i] -= n * extent;
+    for (const [i, n] of rx.pr) v[i] += n * extent;
+    v[ATP] += atp * extent;
+    v[EXTENT] += extent;
   }
-  // Snapshot both sides together so callers cannot edit a product or a
-  // daughter's composition independently after measuring the exchange.
-  exchange(span, rate, body, upkeep, died = 0) {
+  exchange(span, rate, body, upkeep, died = 0, copyATP = 0) {
     if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
-        body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
-    const q = new Array(NF);
-    for (let i = 0; i < NF; i++) q[i] = this.#net[i] / span - rate * body[i];
-    return Object.freeze(Object.assign(q, { rate, body: Object.freeze(Array.from(body)), upkeep, died, water: this.#net[IX.h2o] / span }));
+        !(copyATP >= 0 && Number.isFinite(copyATP)) || body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
+    const rows = Array.from(this.#rows.values(), v => v.map(n => n / span));
+    if (rate) {
+      const growth = vector();
+      for (let i = 0; i < NF; i++) growth[i] = -rate * body[i];
+      growth[ATP] = -rate * copyATP;
+      growth[COPIES] = rate;
+      rows.push(growth);
+    }
+    const paths = pathways(rows), q = Array(NF).fill(0);
+    let water = 0, extent = 0;
+    for (const path of paths) {
+      for (const [i, n] of path.flux) q[i] += n;
+      water += path.water;
+      extent += path.extent;
+    }
+    return Object.freeze(Object.assign(q, { rate, body: Object.freeze(Array.from(body)), upkeep, died, water, paths, extent }));
   }
 }
 
@@ -508,5 +565,5 @@ export function exchange(g, at) {
     if (c.hp <= 0) return new ReactionSum().exchange(1, 0, contents(c), 0, t + dt);
   }
   const span = end - t0, rate = (copies + c.grow - g0) / span;
-  return reactions.exchange(span, rate, born, (ph.keepUp + work) / (COPY_ATP * ph.cost.all));
+  return reactions.exchange(span, rate, born, (ph.keepUp + work) / ph.costATP, 0, ph.costATP);
 }

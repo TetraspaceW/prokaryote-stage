@@ -686,38 +686,48 @@ function firstOrder(key, pool, k, massAction = false) {
 }
 // What a biome's species do to its water, all of it out of sight: each what its exchange has it do (freshen), for as many cells as it
 // has and as fast as the water lets them, and its dead, as many as are dying (deaths), coming apart into what they were built of and
-// their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE). A cell draws what it takes in proportion to how much of it there is (cell.js
-// drawRate), against the water it was measured in (World.expect), and the time it spends gathering each adds up, in proportion to how
-// much of all it takes is that (a synthesizing unit, Kooijman 2010): so what it takes most of holds it back most as it runs short,
-// and a trace of something it happens to take hardly at all. What it gives off and builds goes as what it takes.
+// their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE).
 class Life {
   #accepted = new Map();
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
-  // Each living species with its exchange, and how fast it goes in the water as it stands: 1 in the water it was measured in, nothing
-  // if it cannot live there at all
+  // Measure shortages separately for each balanced pathway. Gathering
+  // times add within a pathway, weighted by the amount of each input
+  // (the synthesizing unit approximation, Kooijman 2010).
+  // A surplus never buys more enzyme capacity or light. Only pathways
+  // carrying biomass contribute to births. For cells making no copies,
+  // use the fraction of measured reaction turnover for starvation.
   *going() {
-    const p = this.pool, c = p.c;
+    const p = this.pool;
     for (const s of this.P.living(this.k)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
-      if (!s.ex.live) { yield [s, 0]; continue; }
-      const { q, c: was } = s.ex; let all = 0, t = 0;
-      // A measured exchange already includes light, enzyme capacity and
-      // ATP costs. A food shortage can slow it, but a surplus cannot speed
-      // up the whole cell or cancel a shortage of another substrate.
-      for (let i = 0; i < NF; i++) if (q[i] < 0) {
-        const available = c[i] * p.holds(i) / p.depth;
-        if (available <= 0) { t = Infinity; break; }
-        all -= q[i];
-        t -= q[i] / Math.min(1, available / Math.max(was[i], 1e-12));
+      const { q, c: was } = s.ex;
+      if (!s.ex.live) { yield [s, 0, q, 0]; continue; }
+      // The trial flux is valid until the next evaluation of this species.
+      const net = s.ex.scratch ??= new Float64Array(NF);
+      net.fill(0);
+      let water = 0, born = 0, turnover = 0;
+      for (const path of q.paths) {
+        let time = 0;
+        for (const [i, n] of path.inputs) {
+          const available = p.c[i] * p.holds(i) / p.depth;
+          if (available <= 0) { time = Infinity; break; }
+          time -= n / Math.min(1, available / Math.max(was[i], 1e-12));
+        }
+        const x = time ? path.demand / time : 1;
+        for (const [i, n] of path.flux) net[i] += x * n;
+        water += x * path.water;
+        born += x * path.rate;
+        turnover += x * path.extent;
       }
-      yield [s, t === Infinity ? 0 : all ? all / t : 1];
+      const activity = q.rate ? born / q.rate : q.extent ? turnover / q.extent : 0;
+      yield [s, Math.min(1, activity), net, water];
     }
   }
   flow(add) {
     const w = this.pool, n = this.P.squaresPerPopulation;
-    for (const [s, x] of this.going()) {
-      const { q } = s.ex, d = dying(s, x);
-      for (let i = 0; i < NF; i++) { const v = s.pop * x * q[i] + d * s.mass[i] * kept(i); if (v) add(w, i, v / (n * HOLDS[i])); }
+    for (const [s, x, net] of this.going()) {
+      const d = dying(s, x);
+      for (let i = 0; i < NF; i++) { const v = s.pop * net[i] + d * s.mass[i] * kept(i); if (v) add(w, i, v / (n * HOLDS[i])); }
     }
   }
   // Only accepted substeps reach record(). Newton trials must never
@@ -727,7 +737,7 @@ class Life {
     // Clumps are instantaneous, in local units, also requested at startup.
     const per = 1 / (DEPTH * this.P.world.F[0].length);
     this.dead.fill(0);
-    for (const [s, x] of this.going()) {
+    for (const [s, x, , water] of this.going()) {
       const d = dying(s, x);
       for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i];
       if (!h) continue;
@@ -736,7 +746,7 @@ class Life {
       const active = s.pop * x * h, q = s.ex.q;
       a.born += active * q.rate;
       a.lost += d * h;
-      this.water += active * q.water / this.P.squaresPerPopulation;
+      this.water += s.pop * h * water / this.P.squaresPerPopulation;
     }
   }
   commit() {

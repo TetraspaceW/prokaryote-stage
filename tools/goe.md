@@ -1,5 +1,35 @@
 # Planetary transport and biological calibration
 
+## Substrate limitation by pathway
+
+The [cell](../js/cell.js) records how far each reaction ran, its ATP
+payment or yield, and the material and ATP required for new cells. To
+identify internal transfers, match production with consumption in compound
+catalogue order, then match ATP. Only the matched fractions run together.
+For example, if a cell makes seven sulfides but uses five to reduce nitrate,
+the other two can still be produced without nitrate. This is a fixed
+allocation based on the measured exchange. Where several reactions compete
+for the same intermediate, the first measured gets priority. The model
+does not reallocate enzyme capacity or simulate intracellular stores
+during a bulk step.
+
+For each resulting pathway, [Life](../js/planet.js) computes the
+demand-weighted harmonic mean of its external input concentrations
+relative to the measurement, capping each ratio at one. An absent input
+stops that pathway. A pathway requiring no external solutes retains its
+measured rate. The same factor scales all its solutes, solvent water and
+births. Population growth follows the biomass flux. The previous scalar
+activity used for starvation now measures the fraction of potential growth
+achieved, or the fraction of reaction turnover for a non-growing cell.
+
+Both 350,000× `hadean-01` checks with `--ptc --seconds 810` reached 3.39 Gya
+without skipped chemistry. The 0.5 and 0.25 Myr steps yielded 3.43 × 10¹⁹
+and 4.36 × 10¹⁹ mol of sedimentary organic carbon respectively. These
+short runs test integration. The evolving populations changed, so the
+[controlled tests](../tests/metabolism.test.mjs) isolate the effect of
+individual shortages. All results below used the earlier whole-cell
+limiter or predate it.
+
 ## Biology multiplier with finite crustal inventories
 
 This [single-seed comparison](crust-pilot.csv) uses

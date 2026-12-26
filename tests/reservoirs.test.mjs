@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../js/world.js';
 import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
-import { IX, HOLDS } from '../js/chem.js';
+import { ReactionSum } from '../js/cell.js';
+import { IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
 import { System } from '../js/bulk.js';
 
@@ -118,10 +119,10 @@ test('one 0.5 Myr step respects both limits of fast iron oxidation', () => {
 
 test('biology multiplies bulk exchanges and mortality once, leaving local clumps alone', () => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
-  const mass = new Float64Array(c.length), q = new Float64Array(c.length);
+  const mass = new Float64Array(c.length), sum = new ReactionSum();
   mass[IX.glc] = 2;
-  q[IX.o2] = 1;
-  q[IX.co2] = -1;
+  sum.run(RX['co2+h2o>glc+o2'], 1 / 6);
+  const q = sum.exchange(1, 0, mass, 0);
   c[IX.co2] = 0.1;
   p.living = () => [{ pop: 2, mass, dying: 0.1, ex: { live: true, q, c } }];
   const measure = scale => {
