@@ -157,7 +157,9 @@ export class Reaction {
     for (const [i, n] of this.rx.reL) add(p, i, -n * x * p.depth / HOLDS[i]);
     for (const [i, n] of this.rx.prL) add(p, i, n * x * p.depth / HOLDS[i]);
   }
-  record(into, h, more) { this.ran = (more ? this.ran : 0) + this.now * h; }
+  // A failed step calls record with zero elapsed time. Its last trial
+  // can be non-finite and must not contaminate accepted solvent transfers.
+  record(into, h, more) { this.ran = (more ? this.ran : 0) + (h ? this.now * h : 0); }
   // How fast it would change compound i's concentration in its pool, each second, with the pool's concentrations c
   pace(i, c = this.pool.c) { const p = this.pool; return this.of(i) * this.rate(c, p) * p.depth / HOLDS[i] / p.holds(i); }
   // How much of compound i one run takes (negative) or makes

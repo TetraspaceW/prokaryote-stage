@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Pool, System, Transfer } from '../js/bulk.js';
+import { Pool, Reaction, System, Transfer } from '../js/bulk.js';
 
 test('a saturating sink converges without splitting or skipping the step', () => {
   const pool = new Pool('water');
@@ -151,4 +151,17 @@ test('sparse mineral outputs match dense evaluation across three pools and repea
     assert.deepEqual(sparse.R, dense.R);
     assert.deepEqual(sparse.J, dense.J);
   }
+});
+
+test('discarding a failed reaction trial never books NaN solvent', () => {
+  const r = new Reaction('h2s+o2>so4', new Pool('air'), () => NaN);
+  r.now = 4;
+  r.record(null, 0.5, false);
+  for (const invalid of [NaN, Infinity]) {
+    r.now = invalid;
+    r.record(null, 0, true);
+    assert.equal(r.ran, 2);
+  }
+  r.record(null, 0, false);
+  assert.equal(r.ran, 0);
 });
