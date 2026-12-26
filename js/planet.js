@@ -322,14 +322,14 @@ export class Planet {
     const ventArea = BIOMES.reduce((a, b) => a + (b.vent ? this.cover[b.id] || 0 : 0), 0);
     for (const b of BIOMES) {
       const k = b.id, w = this.water[k], cover = this.cover[k] || 0, T = () => Math.max(-1.8, b.T + c.at[k].dT), pH = () => b.pH + c.at[k].dpH;
-      flows.push(new Transfer(k + ' and the sea', w, sea, i => (i === CO2 ? 0 : 1 / RENEWAL), { share: cover }));
-      const rock = new Transfer(k + "'s rock", w, this.crust, null, { of: (b.rock || []).map(id => IX[id]), flux: i => this.rock[k][i] * this.gives(b, i) });
+      flows.push(new Transfer(k + ' and the sea', w, sea, i => (i === CO2 ? 0 : 1 / RENEWAL), { share: cover, independent: true }));
+      const rock = new Transfer(k + "'s rock", w, this.crust, null, { independent: true, of: (b.rock || []).map(id => IX[id]), flux: i => this.rock[k][i] * this.gives(b, i) });
       flows.push(rock);
       track(rock, 'ferrous', FE2);
       flows.push(this.exchange(k, new Transfer(k + ' and the air', w, air, i => (i === CO2 ? KX * b.air * c.at[k].air + 1 / RENEWAL : CHEM[i].gas ? KX * b.air * c.at[k].air / ions(i, pH()) : 0),
-        { share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
-      flows.push(new Transfer(k + "'s rain", w, air, null, { share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
-      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0));
+        { independent: true, share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
+      flows.push(new Transfer(k + "'s rain", w, air, null, { independent: true, share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
+      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0), { independent: true });
       flows.push(bottom);
       track(bottom, 'ferric', FE3);
       flows.push(lives[k] = new Life(this, k)); // life out of sight, and its dead
@@ -346,7 +346,7 @@ export class Planet {
         burns.push(new Reaction(key, w, q => capacity * Math.min(1, q[H2] / hydrogen)));
       }
     }
-    flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { of: [FE2], flux: () => 4 * IRON.volc * AIR * this.k.sea }));
+    flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { independent: true, of: [FE2], flux: () => 4 * IRON.volc * AIR * this.k.sea }));
     this.weathering = WEATHERING.map(({ name, stock, annual, order, oxygen, water, products }) => {
       const capacity = annual / (globalMol * YEARS(1));
       const transfer = new Transfer(name, air, this.crust, null, {
@@ -371,7 +371,7 @@ export class Planet {
     for (const i of MADE) track(floor, 'organic', i, CHEM[i].a.C);
     // Atmospheric losses to rock and space, photochemistry and lightning.
     const sinks = this.sinks = [
-      new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0)),
+      new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0), { independent: true }),
       ...Object.keys(BURNS).map(key => firstOrder(key, air, q => BURNS[key] * BURN.air * burnsMethane(q[O2]), true)),
       ...Object.keys(LIGHT).map(key => firstOrder(key, air, q => (LIGHT[key] ? shade(q[O2]) : 1) / AIR_BUF[CHEM[acting(RX[key])[0]].id], true)),
       ...Object.entries(LIGHTNING).map(([key, [ox, at, p, mol]]) => firstOrder(key, air, q => perSecond(N2, mol / 2) * (Math.max(0, q[ox]) / at) ** p / Math.max(q[N2], 1e-9))),

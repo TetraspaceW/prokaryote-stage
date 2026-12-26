@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Pool, System } from '../js/bulk.js';
+import { Pool, System, Transfer } from '../js/bulk.js';
 
 test('a saturating sink converges without splitting or skipping the step', () => {
   const pool = new Pool('water');
@@ -106,4 +106,23 @@ test('pseudo-transient continuation only records the original implicit balance',
   const x = pool.c[0];
   assert.ok(x > 0 && Math.abs(x - 1 + 5e11 * x * x) < 1e-8);
   assert.ok(Math.abs(x - 1 - records[0]) < 1e-8);
+});
+
+test('independent transfers give the full Jacobian even as fluxes start and stop', () => {
+  const a = new Pool('water'), b = new Pool('air');
+  const transfer = new Transfer('exchange', a, b, i => i + 1, {
+    share: 0.25, eq: (i, v) => v * v, independent: true,
+  });
+  const system = new System([a], [b], [transfer]);
+  for (const v of [2, 1, 0, 3]) {
+    a.c.fill(1); b.c.fill(v);
+    system.step(0);
+    system.residual(0.5);
+    transfer.independent = true;
+    system.jacobian(0.5);
+    const fast = system.J.slice();
+    transfer.independent = false;
+    system.jacobian(0.5);
+    assert.deepEqual(fast, system.J);
+  }
 });

@@ -57,6 +57,9 @@ export class Transfer {
   constructor(id, a, b, k, o = {}) {
     this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null; this.gone = o.gone || null;
     this.flux = o.flux || null; this.of = o.of || null; this.mineral = o.mineral || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
+    // Opt in only when changing concentration i cannot affect any other
+    // compound's flux, including through rate, equilibrium and capacity.
+    this.independent = !this.mineral && !!o.independent;
     this.reads = [a, b, ...(o.reads || [])]; // the pools its rates look at: o.reads, any beside its own
   }
   // Over h seconds. Returns what it moved, into a.
@@ -89,14 +92,15 @@ export class Transfer {
   }
   // How fast it moves each compound as the pools stand, per second: add(pool, i, amount per patch of that pool). A source that takes
   // out of a takes in proportion to what a has, against what it had as the step began (c0), so that it never takes more than there is.
-  flow(add) {
+  flow(add, only = -1) {
     const { a, b } = this;
     if (this.mineral) {
       const x = this.flux(); if (!(x > 0)) return;
       for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; add(p, i, m); add(b, i, -m * this.share); }
       return;
     }
-    for (let i = 0; i < NF; i++) {
+    const end = only < 0 ? NF : only + 1;
+    for (let i = only < 0 ? 0 : only; i < end; i++) {
       if (this.of && !this.of.includes(i)) continue;
       let m;
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
@@ -173,7 +177,16 @@ export class System {
     this.misses = 0; // steps that ended before Newton's method had settled
   }
   adder(into) { const at = this.at; return (pool, i, v) => { const k = at.get(pool); if (k === undefined) return; let a = into.get(k); if (!a) into.set(k, (a = new Float64Array(NF))); a[i] += v; }; }
-  run(j, which) { const m = which ? this.try[j] : this.got[j]; for (const a of m.values()) a.fill(0); this.procs[j].flow(this.adds[j][which]); return m; }
+  run(j, which, only = -1) {
+    const m = which ? this.try[j] : this.got[j];
+    for (const a of m.values()) {
+      if (only < 0) a.fill(0);
+      else a[only] = 0;
+    }
+    // which is 0 for the base flux and 1 for a finite-difference trial.
+    this.procs[j].flow(this.adds[j][which], only, which);
+    return m;
+  }
   // R, and F = c - c0 - h R / holds, at the concentrations as they stand
   residual(h) {
     const { order, R, F, c0, H } = this; R.fill(0);
@@ -194,8 +207,12 @@ export class System {
       for (let i = 0; i < NF; i++) {
         const v = c[i], d = 1e-7 * Math.abs(v) + 1e-200, col = k * NF + i; c[i] = v + d;
         for (const j of this.by[k]) {
-          const was = this.got[j], m = this.run(j, 1); for (const q of was.keys()) if (!m.has(q)) m.set(q, new Float64Array(NF)); // one that stops when tried
-          for (const [q, a] of m) { const b = was.get(q); for (let n = 0; n < NF; n++) { const dv = a[n] - (b ? b[n] : 0); if (dv) J[(q * NF + n) * N + col] -= h * dv / d / H[q * NF + n]; } }
+          // Some processes know that increasing i leaves all their fluxes unchanged.
+          if (this.procs[j].unchanged?.(i)) continue;
+          // A single-compound trial writes and reads only that slot in the scratch arrays.
+          const single = this.procs[j].independent, end = single ? i + 1 : NF;
+          const was = this.got[j], m = this.run(j, 1, single ? i : -1); for (const q of was.keys()) if (!m.has(q)) m.set(q, new Float64Array(NF)); // one that stops when tried
+          for (const [q, a] of m) { const b = was.get(q); for (let n = single ? i : 0; n < end; n++) { const dv = a[n] - (b ? b[n] : 0); if (dv) J[(q * NF + n) * N + col] -= h * dv / d / H[q * NF + n]; } }
         }
         c[i] = v;
       }
