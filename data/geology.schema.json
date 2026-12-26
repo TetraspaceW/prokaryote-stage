@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prokaryotic Stage geology model",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version","history","groups","ocean","stocks","sources","weathering","minerals","sediment","carbon","waterChemistry","atmosphere","reactions"],
+  "$defs": {
+    "text": {"type":"string","minLength":1},
+    "expression": {"type":"string","minLength":1,"maxLength":1024},
+    "number": {"type":"number","minimum":0},
+    "positive": {"type":"number","exclusiveMinimum":0},
+    "sites": {"type":"array","items":{"$ref":"#/$defs/text"},"minItems":1,"uniqueItems":true},
+    "rates": {"type":"object","additionalProperties":{"$ref":"#/$defs/number"}},
+    "source": {
+      "type":"object","additionalProperties":false,"required":["from","compound","molYear","sites"],
+      "properties":{
+        "name":{"$ref":"#/$defs/text"}, "from":{"enum":["crust","mantle"]},
+        "compound":{"$ref":"#/$defs/text"}, "stock":{"$ref":"#/$defs/text"},
+        "molYear":{"$ref":"#/$defs/number"}, "sites":{"$ref":"#/$defs/sites"},
+        "factor":{"$ref":"#/$defs/expression"}
+      }
+    },
+    "stock": {
+      "type":"object","additionalProperties":false,"required":["modernMol","earlyMol"],
+      "properties":{"modernMol":{"$ref":"#/$defs/positive"},"earlyMol":{"$ref":"#/$defs/number"}}
+    },
+    "weathering": {
+      "type":"object","additionalProperties":false,"required":["name","stock","molYear","order","oxygen","water","products"],
+      "properties":{
+        "name":{"$ref":"#/$defs/text"},"stock":{"$ref":"#/$defs/text"},"molYear":{"$ref":"#/$defs/number"},
+        "order":{"$ref":"#/$defs/positive"},"oxygen":{"$ref":"#/$defs/positive"},"water":{"type":"number"},
+        "products":{"type":"object","propertyNames":{"pattern":"^(air|sea)\\.\\w+$"},"additionalProperties":{"$ref":"#/$defs/positive"}}
+      }
+    },
+    "mineral": {
+      "type":"object","additionalProperties":false,"required":["name","stock","rate","terms"],
+      "properties":{
+        "name":{"$ref":"#/$defs/text"},"stock":{"$ref":"#/$defs/text"},"rate":{"enum":["pyrite","rust","siderite","vivianite"]},
+        "terms":{"type":"object","additionalProperties":{"type":"number","not":{"const":0}}},
+        "scale":{"$ref":"#/$defs/number"},"sites":{"$ref":"#/$defs/sites"}
+      }
+    },
+    "reaction": {
+      "type":"object","additionalProperties":false,"required":["sites","reaction","perYear"],
+      "properties":{"sites":{"$ref":"#/$defs/sites"},"reaction":{"$ref":"#/$defs/text"},"perYear":{"$ref":"#/$defs/expression"}}
+    }
+  },
+  "properties": {
+    "$schema":{"type":"string"},
+    "version":{"const":1},
+    "history":{
+      "type":"object","required":["land","luminosity","crustOxygenMol"],"additionalProperties":false,
+      "properties":{"land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"}}
+    },
+    "groups":{"type":"object","additionalProperties":{"$ref":"#/$defs/sites"}},
+    "stocks":{"type":"object","required":["organic","ferrous","ferric","pyrite"],"additionalProperties":{"$ref":"#/$defs/stock"}},
+    "sources":{"type":"object","additionalProperties":{"$ref":"#/$defs/source"}},
+    "weathering":{"type":"object","additionalProperties":{"$ref":"#/$defs/weathering"}},
+    "minerals":{"type":"object","additionalProperties":{"$ref":"#/$defs/mineral"}},
+    "reactions":{"type":"object","additionalProperties":{"$ref":"#/$defs/reaction"}},
+    "ocean":{"$ref":"#/$defs/rates","required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","gasMetresDay","rainDays","ferrousStart","sulfateStart"]},
+    "carbon":{"$ref":"#/$defs/rates","required":["volcanicMolYear","floorFraction","landPower","activation","runoff","runoffPower","floorPower","basaltJMol"]},
+    "sediment":{
+      "type":"object","additionalProperties":{"$ref":"#/$defs/number"},
+      "required":["sinkMetresDay","scavenge","retained","organicYears","gypsumMolKg","gypsumMolYear","apatiteYears","clayKgYear","ammoniaPartition","pyriteConstant","sideriteYears","vivianiteDays","burial"],
+      "properties":{"burial":{"type":"object","additionalProperties":{"oneOf":[{"$ref":"#/$defs/positive"},{"enum":["gypsum","settling","apatite","clay","organic"]}]}}}
+    },
+    "waterChemistry":{
+      "type":"object","additionalProperties":{"$ref":"#/$defs/number"},
+      "required":["ironOxidation","sulfideHalfHours","photoIronMolYear","ventSites","ventKgYear","hydrogenMolM3","yields"],
+      "properties":{"ventSites":{"$ref":"#/$defs/sites"},"yields":{"$ref":"#/$defs/rates"}}
+    },
+    "atmosphere":{
+      "type":"object","additionalProperties":false,"required":["escape","lifetimeYears","oxidationYears","photolysis","lightning"],
+      "properties":{
+        "escape":{"type":"object","additionalProperties":{"type":"string"}},
+        "lifetimeYears":{"$ref":"#/$defs/rates"},"oxidationYears":{"$ref":"#/$defs/rates"},
+        "photolysis":{"type":"object","additionalProperties":{"type":"boolean"}},
+        "lightning":{"type":"object","additionalProperties":{"type":"object","required":["gas","reference","order","nitrogenMolYear"]}}
+      }
+    }
+  }
+}

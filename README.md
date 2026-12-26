@@ -8,3 +8,13 @@ documents the calibration target and historical runs.
 When adding a source, give it a stable key such as `Millero1987` in
 `REFERENCES.bib`, link it under the relevant process in `REFERENCES.md`,
 and cite the author and year beside the assumption it informs.
+
+## Geology mods
+
+Serve this directory as a static site, including `data/` and `mods/`.
+There is no build step. For local play run `python3 -m http.server 8000`
+and open [the default game](http://localhost:8000/) or the
+[example mantle mod](http://localhost:8000/?geology=constant-mantle).
+
+The [modding guide](data/README.md) covers the [default model](data/geology.json),
+expressions, units, saves and command-line experiments.

@@ -1,0 +1,73 @@
+{
+  "$schema": "./geology.schema.json",
+  "version": 1,
+  "groups": {
+    "vents": ["alkaline", "smoker"],
+    "springs": ["spring", "acid"]
+  },
+  "history": {
+    "land": "0.2 + 0.5 / (1 + exp((ageMa - 2400) / 20))",
+    "luminosity": "1 / (1 + 0.4 * ageMa / 4570)",
+    "crustOxygenMol": 2.5e21
+  },
+  "ocean": {
+    "m3": 1.335e18, "area": 3.6e14, "mixedMetres": 50, "deepPH": 7.5,
+    "upwellingMetresYear": 4, "gasMetresDay": 4.2, "rainDays": 5,
+    "ferrousStart": 0.4, "sulfateStart": 0.4
+  },
+  "stocks": {
+    "organic": {"modernMol": 1.25e21, "earlyMol": 0},
+    "pyrite": {"modernMol": 1e20, "earlyMol": 0},
+    "ferrous": {"modernMol": 1.8283024442653772e22, "earlyMol": 1.838302444265377e22},
+    "ferric": {"modernMol": 7.099650819231802e21, "earlyMol": 7.099650819231802e21}
+  },
+  "sources": {
+    "riverPhosphate": {"from":"crust","compound":"pho","molYear":2.8e10,"sites":["shallows","mud","mat","acid","soda"]},
+    "riverIron": {"from":"crust","compound":"fe2","molYear":3e9,"sites":["mud","mat","spring","acid"],"stock":"ferrous","factor":"crust"},
+    "hydrogen": {"from":"crust","compound":"h2","molYear":3e12,"sites":["@vents","@springs"],"factor":"crust * ventActivity"},
+    "sulfide": {"from":"crust","compound":"h2s","molYear":5e10,"sites":["mat","seep","smoker","spring","acid"],"factor":"crust * ventActivity"},
+    "sulfate": {"from":"crust","compound":"so4","molYear":2.3e12,"sites":["acid"]},
+    "methane": {"from":"crust","compound":"ch4","molYear":1e10,"sites":["seep","alkaline","smoker"],"factor":"crust * ventActivity"},
+    "ammonia": {"from":"crust","compound":"nh3","molYear":1e9,"sites":["seep","alkaline"],"factor":"crust * ventActivity"},
+    "hydrothermalIron": {"from":"mantle","compound":"fe2","molYear":7e11,"sites":["sea"],"factor":"sea","name":"hydrothermal iron"}
+  },
+  "weathering": {
+    "carbon": {"name":"sedimentary organic carbon oxidation","stock":"organic","molYear":5666666666666.667,"order":0.5,"oxygen":1,"water":1,"products":{"air.co2":1}},
+    "pyrite": {"name":"pyrite oxidation","stock":"pyrite","molYear":6.5e11,"order":0.5,"oxygen":3.75,"water":-3.5,"products":{"sea.so4":2,"sea.fe3":1}},
+    "ferrous": {"name":"ferrous mineral oxidation","stock":"ferrous","molYear":4e12,"order":1,"oxygen":0.25,"water":-1.5,"products":{"sea.fe3":1}}
+  },
+  "minerals": {
+    "pyrite": {"name":"pyrite","stock":"pyrite","rate":"pyrite","terms":{"fe2":-1,"h2s":-2,"h2":1}},
+    "rust": {"name":"pyrite from rust","stock":"pyrite","rate":"rust","terms":{"fe3":-1,"h2s":-2,"h2":0.5}},
+    "siderite": {"name":"siderite","stock":"ferrous","rate":"siderite","terms":{"fe2":-1,"carbon.co2":-1}},
+    "vivianite": {"name":"vivianite","stock":"ferrous","rate":"vivianite","terms":{"fe2":-3,"pho":-2}}
+  },
+  "sediment": {
+    "sinkMetresDay":5, "scavenge":4, "retained":0.25,
+    "organicYears":4125, "gypsumMolKg":0.028, "gypsumMolYear":1.5e12,
+    "apatiteYears":40000, "clayKgYear":1.5e13, "ammoniaPartition":0.01,
+    "pyriteConstant":1.03e-4, "sideriteYears":2, "vivianiteDays":10,
+    "burial":{"so4":"gypsum","fe3":"settling","pho":"apatite","nh3":"clay","glc":"organic","aa":"organic","fa":"organic","ace":"organic","nuc":"organic"}
+  },
+  "carbon": {
+    "volcanicMolYear":1.5e13, "floorFraction":0.25,
+    "landPower":0.3, "activation":0.09, "runoff":0.045, "runoffPower":0.65,
+    "floorPower":0.25, "basaltJMol":90000
+  },
+  "waterChemistry": {
+    "ironOxidation":1.09e15, "sulfideHalfHours":26, "photoIronMolYear":1e13,
+    "ventSites":["@vents"], "ventKgYear":1.8e13, "hydrogenMolM3":10,
+    "yields":{"co2+h2>ace+h2o":1e-5,"co2+h2+nh3>aa+h2o":1e-6,"co2+h2>fa+h2o":6.782230728489995e-8,"co2+h2>ch4+h2o":0.0002,"h2+n2>nh3":1e-6}
+  },
+  "reactions": {},
+  "atmosphere": {
+    "escape":{"h2":"hydrogen escaping"},
+    "lifetimeYears":{"h2":27000,"ch4":27000,"nh3":10,"n2o":0.12},
+    "oxidationYears":{"h2s+o2>so4":0.008213552361396304,"ch4+o2>co2+h2o":9.1,"h2+o2>h2o":8.3},
+    "photolysis":{"ch4+h2o>co2+h2":false,"nh3>h2+n2":true,"n2o>n2+o2":true},
+    "lightning":{
+      "h2o+n2+o2>no3":{"gas":"o2","reference":0.15,"order":0.5,"nitrogenMolYear":357142857142.8571},
+      "h2o+n2>h2+no3":{"gas":"co2","reference":0.1,"order":1,"nitrogenMolYear":6.7e7}
+    }
+  }
+}

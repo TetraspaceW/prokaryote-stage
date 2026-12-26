@@ -1,0 +1,9 @@
+{
+  "sources": {
+    "hydrogen": null,
+    "mantleHydrogen": {
+      "from": "mantle", "compound": "h2", "molYear": 3e12,
+      "sites": ["alkaline", "smoker", "spring", "acid"], "factor": "ventActivity"
+    }
+  }
+}

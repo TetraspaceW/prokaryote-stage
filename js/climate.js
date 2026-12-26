@@ -17,12 +17,13 @@
 // The game starts each era at 10 °C, with ice on the polar seas, which its sea-ice biome (biomes.js) stands for, as the glacial
 // deposits of 2.9 billion years ago (the Pongola glaciation) show the Archean could have; and with the CO2 the faint Sun needs for that;
 // what changes after that is what each biome feels (at).
+import { geology, luminosity } from './geology.js';
 import { clamp } from './util.js';
 import { BIOMES } from './biomes.js';
 import { HOLDS } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
-export const luminosity = ago => 1 / (1 + 0.4 * ago / 4570); // the Sun's brightness, of today's (Gough 1981)
+export { luminosity }; // the Sun's brightness, of today's (Gough 1981)
 const S0 = 1361, START = 283.15; // sunlight today, W m-2; how warm each era starts out, K
 
 // Infrared to space for a surface temperature T (K) under pCO2 p (bar), with water vapour, from Williams & Kasting (1997, eq. A18).
@@ -87,7 +88,7 @@ const band = (T, lat) => { const u = clamp(Math.sin(lat * Math.PI / 180) * N - 0
 // Carbon, mol and mol per year. The air holds 1.77e20 mol per bar; the sea holds today's 3.2e18 mol of dissolved carbon at
 // pre-industrial CO2, more as the square root of pCO2 at higher (its carbonate saturated). The young mantle was hotter, and breathed out
 // about twice today's 7.5e12 mol a year (Gerlach 2011).
-export const NA = 1.77e20, OUT = 1.5e13; const SEA = 3.2e18;
+export const NA = 1.77e20, OUT = geology.carbon.volcanicMolYear; const SEA = 3.2e18;
 const store = p => NA + 0.5 * SEA / Math.sqrt(p * P0); // carbon per bar of CO2, at p
 // What share of the air one unit of a compound's concentration is, the same for every compound by the molecule (HOLDS): today's
 // oxygen, 0.15 of concentration, is 21% of the air.
@@ -99,8 +100,9 @@ export const perSecond = (i, mol) => mol * GEO.myr * 1e6 / (NA * MIX(i));
 // Silicate weathering on land as Berner & Kothavala (2001) have it, with Walker et al.'s (1981) square-root-or-less dependence on CO2
 // for land without plants; on the sea floor, by how warm the water in the rock is (90 kJ/mol) and a weak dependence on CO2, as in
 // models of the early carbon cycle (Krissansen-Totton et al. 2018). A quarter is on the sea floor at the start.
-const BETA = 0.3, KACT = 0.09, KRUN = 0.045, GAMMA = 0.25, EBAS = 90e3 / 8.314, FLOOR = 0.25;
-const land = (T, p, r) => (p / r.p) ** BETA * Math.exp(KACT * (T - r.Tm)) * Math.max(0.01, 1 + KRUN * (T - r.Tm)) ** 0.65;
+const { landPower: BETA, activation: KACT, runoff: KRUN, floorPower: GAMMA, floorFraction: FLOOR } = geology.carbon;
+const EBAS = geology.carbon.basaltJMol / 8.314;
+const land = (T, p, r) => (p / r.p) ** BETA * Math.exp(KACT * (T - r.Tm)) * Math.max(0.01, 1 + KRUN * (T - r.Tm)) ** geology.carbon.runoffPower;
 const floor = (Td, p, r) => (p / r.p) ** GAMMA * Math.exp(EBAS * (1 / (r.Td + 9) - 1 / (Td + 9)));
 
 // How each biome feels the climate. lat: where it lies, for its warmth and whether ice covers it; deep: in the deep sea instead.
