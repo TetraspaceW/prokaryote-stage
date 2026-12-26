@@ -35,6 +35,12 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
 export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
+// A complete photosynthetic carbon-fixation system can cycle electrons
+// to make ATP instead. Both modes draw on the same pigment and reaction
+// centre capacity. A bare water-splitting complex cannot close this cycle.
+export function cyclicATP(e, capacity, extent) {
+  return e.cyclic ? Math.max(0, capacity - extent) * e.price : 0;
+}
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
 // Reaction centres (complexes paid with light, centre in parts.js) share what the cell's pigment catches: their own small cores and its
 // antennae. Each gets the same share of what it could use, so none runs faster than its own rate. In water at (its T and pH; without
@@ -197,7 +203,9 @@ export function express(g) {
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size; fe += ironOf(p);
     if (p.type === 'enzyme') {
-      const rx = rxOf(p), E = energyOf(p); ph.enz.push({ p, rx, rate: p.rate * boost, i, E, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ });
+      const rx = rxOf(p), E = energyOf(p);
+      const cyclic = E > 0 && byLight(p) && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
+      ph.enz.push({ p, rx, cyclic, rate: p.rate * boost, i, E, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ });
       rx.reL.forEach(x => use.add(x[0])); rx.prL.forEach(x => makes.add(x[0]));
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
@@ -332,14 +340,14 @@ const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
 // want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
-function watch(c, e, j, q, short, thrift, ext, a, dt) {
+function watch(c, e, j, q, short, thrift, ext, cycle, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
-  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: ext / dt * (buys(e) ? -e.price : e.atp) }, r = run.enz[j];
+  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle + ext * (buys(e) ? -e.price : e.atp)) / dt }, r = run.enz[j];
   if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
@@ -390,7 +398,12 @@ export function live(c, env, dt, o = {}) {
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
     if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
-    if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
+    const cycle = cyclicATP(e, k * dt / rx.norm, ext);
+    if (cycle) {
+      c.atp += cycle;
+      o.reactions?.cycle(e, k * dt / rx.norm, ext);
+    }
+    if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, cycle, ease, dt);
     if (ext <= 0) continue;
     o.reactions?.run(rx, ext, buy ? -e.price : e.atp);
     for (const [i, n] of rx.reL) st[i] -= ext * n;
@@ -536,6 +549,20 @@ function pathways(rows) {
 // exactly the structural material that the population gains.
 export class ReactionSum {
   #rows = new Map();
+  #light;
+  // Energy from cyclic electron flow moves no atoms. Record it separately
+  // so matching an ATP cost cannot force a fictitious carbon or O2 flux.
+  cycle(e, capacity, extent) {
+    const atp = cyclicATP(e, capacity, extent);
+    if (!(Number.isFinite(atp) && atp >= 0)) throw Error('Invalid cyclic ATP');
+    if (!atp) return;
+    if (!this.#light) {
+      this.#light = vector();
+      this.#ordered.push(this.#light);
+    }
+    this.#light[ATP] += atp;
+    this.#light[EXTENT] += atp;
+  }
   #ordered = []; // preserve insertion order across different ATP yields
   run(rx, extent, atp = 0) {
     if (RX[rx.key] !== rx || !(extent >= 0 && Number.isFinite(extent)) || !Number.isFinite(atp)) throw Error('Invalid reaction extent');
@@ -700,6 +727,10 @@ export class CellBudget {
 // whether these reactions can build a complete cell.
 export function exchange(g, at, recipe) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
+  // The newborn's gifts of glucose and amino acids are useful locally,
+  // but consuming them during an assay can hide a net fixation pathway.
+  // Measure only what enters from water or is synthesised here.
+  c.st.fill(0);
   const { body, copyATP } = recipe || biomass(ph, at);
   const draw = Array.from({ length: NF }, (_, i) => drawRate(ph, i, v, at.food));
   let t0 = 0, end = 120, whole = false, reactions;
