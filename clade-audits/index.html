@@ -1,0 +1,1037 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prokaryote Stage · 17 independent clade audits</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:1rem}body{margin:0;background:#fafaf6;color:#202e34;font:17px/1.62 system-ui,sans-serif}nav{width:16rem;background:#0c3237;color:white;position:fixed;inset:0 auto 0 0;overflow:auto;padding:1.8rem 1.2rem;font-size:15px}nav a{display:block;text-decoration:none;color:#eff8f5;padding:.28rem .55rem;border-radius:4px}nav a:hover,nav a.active{background:#28605f}nav small{color:#92c8be;display:inline-block;width:1.9rem;font-variant-numeric:tabular-nums}nav strong,header{display:block;letter-spacing:.14em;text-transform:uppercase;font:bold 12px/1.5 system-ui;color:#217368}nav strong{color:#edc885;margin:1.25rem .55rem .5rem}main{margin-left:16rem;padding:0 5vw}article{margin:auto;max-width:52rem;padding:3rem 0 4rem;border-bottom:1px solid #b6cace;overflow-wrap:anywhere}h1,h2,h3{line-height:1.17;letter-spacing:-.02em;color:#0c4144}h1{font:normal 2.75rem/1.12 Georgia,serif;margin:1rem 0 1.6rem}h2{margin-top:2.3rem}a{color:#006e6a;text-underline-offset:.18em}code,pre{font: .89em/1.55 ui-monospace,monospace;background:#e5efec;padding:.13em .22em;border-radius:3px}pre{white-space:pre-wrap;padding:1rem}table{border-collapse:collapse;font-size:.91em;display:block;overflow:auto}th,td{border-bottom:1px solid #c5d4d1;text-align:left;padding:.6em;vertical-align:top}th{background:#dcf0e9}li+li{margin-top:.5em}footer{margin-top:2rem;font-size:.9em}blockquote{margin-left:0;border-left:4px solid #b58035;padding-left:1.3em}
+@media(max-width:800px){nav{inset:0 0 auto;display:flex;align-items:center;white-space:nowrap;width:auto;padding:.45rem}nav strong{display:none}html{scroll-padding-top:3rem}main{margin:3rem auto 0}h1{font-size:2.2rem}article{padding-top:1.5rem}}
+@media print{nav,footer{display:none}body{font-size:10pt}main{margin:0;padding:0}article{break-before:page;padding:0;border:none}h1,h2,h3{break-after:avoid}tr{break-inside:avoid}}
+</style><nav aria-label="Reports"><a href="#overview">Overview</a><strong>Bacteria</strong><a href="#proteobacteria"><small>01</small>Proteobacteria</a><a href="#cyanobacteria"><small>02</small>Cyanobacteria</a><a href="#firmicutes"><small>03</small>Firmicutes</a><a href="#actinobacteria"><small>04</small>Actinobacteria</a><a href="#chloroflexi"><small>05</small>Chloroflexi</a><a href="#chlorobi"><small>06</small>Chlorobi</a><a href="#bacteroidetes"><small>07</small>Bacteroidetes</a><a href="#spirochaetes"><small>08</small>Spirochaetes</a><a href="#chlamydiae"><small>09</small>Chlamydiae</a><a href="#planctomycetes"><small>10</small>Planctomycetes</a><a href="#deinococcus-thermus"><small>11</small>Deinococcus–Thermus</a><a href="#thermotogae"><small>12</small>Thermotogae</a><a href="#patescibacteria"><small>13</small>Patescibacteria</a><strong>Archaea</strong><a href="#euryarchaeota"><small>14</small>Euryarchaeota</a><a href="#tack"><small>15</small>TACK</a><a href="#dpann"><small>16</small>DPANN</a><a href="#asgard"><small>17</small>Asgard</a></nav><main><article id="overview"><h1>Prokaryote Stage</h1>
+<h2>Seventeen independent audits of playable microbial life</h2>
+<p><strong>The most useful design test is to change one thing about a cell’s surroundings and ask whether the player would change their build.</strong> The game passes that test beautifully when an antenna earns its keep in dim light or a protease shot pays off only close to food. It often gives the same answer when a cell attaches to a potential host or an anaerobe encounters oxygen.</p>
+<p>Start with <a href="#thermotogae">Thermotogae</a> for a challenge to the one-job rule, <a href="#chloroflexi">Chloroflexi</a> for a surprising way of powering a cell with light, or <a href="#patescibacteria">CPR</a> for the difference between needing nutrients and needing a neighbour. The tables link to all 17 reports. Each includes a playable build or closest analogue, a test of the simulation, missing capabilities and ranked recommendations.</p>
+<h2>Bacteria</h2>
+<table>
+<thead>
+<tr>
+<th>Independent audit</th>
+<th>What the test revealed</th>
+<th>Design question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#proteobacteria">Proteobacteria</a></td>
+<td>The Sulfur diver oxidised 67% more sulfide with its nitrate store in a simulated dive, yet copied almost exactly as much body.</td>
+<td>When does travel between separated resources repay the cost of storage?</td>
+</tr>
+<tr>
+<td><a href="#cyanobacteria">Cyanobacteria</a></td>
+<td>In seed <code>dawn</code>, one light-driven part on ring eight supplied both lipids and nucleotides. Without it the starter stalled at 79.9% in organic-poor water while still releasing oxygen.</td>
+<td>Can players tell a source of oxygen from an independent producer of biomass?</td>
+</tr>
+<tr>
+<td><a href="#firmicutes">Firmicutes</a></td>
+<td>A nearby Stickland complex never fired in three trials. The demand check overlooked the cell’s own use of acetate.</td>
+<td>Can players see why an enzyme would sit idle before buying it?</td>
+</tr>
+<tr>
+<td><a href="#actinobacteria">Actinobacteria</a></td>
+<td>A protease shot dissolved the same amount of protein at 2 and 6 μm. Only the closer shot recovered its amino-acid cost in the test window.</td>
+<td>Could attaching to food let a digester keep more of its investment?</td>
+</tr>
+<tr>
+<td><a href="#chloroflexi">Chloroflexi</a></td>
+<td>A light-driven acetate–glucose cycle powered two divisions. Adding an antenna helped in dim light and slowed growth in bright light.</td>
+<td>Is cycling carbon a good price for converting light to ATP?</td>
+</tr>
+<tr>
+<td><a href="#chlorobi">Chlorobi</a></td>
+<td>A sulfur phototroph divided four times, yet no generated centre selected the existing green chlorosome pigments.</td>
+<td>Could an antenna evolve independently of the electron donor?</td>
+</tr>
+<tr>
+<td><a href="#bacteroidetes">Bacteroidetes</a></td>
+<td>A glycosidase shot cleared a flake and increased early glucose stores. The stationary shooter trailed its control in growth at 120 seconds.</td>
+<td>How much food should the cell capture before the rest diffuses away?</td>
+</tr>
+<tr>
+<td><a href="#spirochaetes">Spirochaetes</a></td>
+<td>Adding a second motor at the front slowed the test cell. Placing it near the rear increased speed.</td>
+<td>Could a front motor buy the ability to reverse in tight spaces?</td>
+</tr>
+<tr>
+<td><a href="#chlamydiae">Chlamydiae</a></td>
+<td>Attachment allowed conjugation. With no dissolved nucleotides, both attached and solitary cells stalled at 81.5% despite abundant ATP.</td>
+<td>Can an organism make its living from a host in this stage?</td>
+</tr>
+<tr>
+<td><a href="#planctomycetes">Planctomycetes</a></td>
+<td>The anammox analogue took 173 seconds to copy at each of three O₂ levels. Removing nitrate halted nitrogen output.</td>
+<td>Can oxygen gradients create refuges for vulnerable enzymes?</td>
+</tr>
+<tr>
+<td><a href="#deinococcus-thermus">Deinococcus–Thermus</a></td>
+<td>A broad-temperature version of respiration made spring growth possible. Only one of 20 sampled webs offered a strong match.</td>
+<td>Can players adapt machinery they already depend on?</td>
+</tr>
+<tr>
+<td><a href="#thermotogae">Thermotogae</a></td>
+<td>A named hydrogenase produced no hydrogen until storage created demand. Removing dissolved hydrogen had no effect in the trial.</td>
+<td>Can a neighbour that removes waste make a marginal pathway profitable?</td>
+</tr>
+<tr>
+<td><a href="#patescibacteria">Patescibacteria (CPR)</a></td>
+<td>Changing dissolved amino acids shifted the cell from 55.87% copied at 120 seconds to a full copy in 45 seconds. Attachment made no difference in either condition.</td>
+<td>When should a cell benefit more from staying on a neighbour than from swimming away?</td>
+</tr>
+</tbody>
+</table>
+<h2>Archaea</h2>
+<table>
+<thead>
+<tr>
+<th>Independent audit</th>
+<th>What the test revealed</th>
+<th>Design question</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#euryarchaeota">Euryarchaeota</a></td>
+<td>A thousandfold oxygen increase left copy time and methane output unchanged. Reducing hydrogen supply sharply slowed both.</td>
+<td>Could an oxygen-consuming partner open new territory to a methanogen?</td>
+</tr>
+<tr>
+<td><a href="#tack">TACK</a></td>
+<td>Ammonia oxidation supported a full copy in 77.5 seconds. Without organic nutrients the same cell had 20.9 ATP left but only 30.7% of a copy after 300 seconds.</td>
+<td>Can an energy-rich cell identify which material holds up construction?</td>
+</tr>
+<tr>
+<td><a href="#dpann">DPANN</a></td>
+<td>Reducing three fermentation complexes to one cut copy time from 134.5 to 109.7 seconds. Without the last one, even an attached cell died.</td>
+<td>When does saving construction costs become dependence on a partner?</td>
+</tr>
+<tr>
+<td><a href="#asgard">Asgard</a></td>
+<td>A methane-producing shortcut appeared on 10 of 18 webs. A hydrogen-export pathway appeared on one and stayed idle even with no external hydrogen.</td>
+<td>Can two cooperating cells outperform the shortcut available to one?</td>
+</tr>
+</tbody>
+</table>
+<h2>What I would test first</h2>
+<p>These priorities are my synthesis. Each report preserves its agent’s own ranking. A useful test of a new rule is whether it changes which build wins under different conditions, with a cost that the player can understand.</p>
+<ol>
+<li><strong>Show where each product goes.</strong> Before adding parts, let the editor preview whether a reaction will run, which construction costs it can pay and which inputs still come from outside. Include shared lipogenesis in the demand check. Test with the <a href="#firmicutes">Firmicutes</a> amino-acid pathway and <a href="#cyanobacteria">Cyanobacteria</a> in water without organics. A successful preview should explain both an idle enzyme and a stalled copy.</li>
+<li><strong>Give contact a material consequence.</strong> First let attachment target an edible particle and compare how much of each plume reaches the digester and a nearby scavenger. Then test a limited transfer between attached cells, debited from one and credited to the other. Keep physical attachment, genetic exchange and resource transfer independently selectable. <a href="#actinobacteria">Actinobacteria</a> and <a href="#bacteroidetes">Bacteroidetes</a> already supply useful controls for the particle experiment.</li>
+<li><strong>Make the chemical surroundings change which neighbours are useful.</strong> Start with a graded cost of intracellular oxygen for vulnerable complexes. Compare the <a href="#chlorobi">Chlorobi</a> and <a href="#planctomycetes">Planctomycetes</a> builds with and without an oxygen consumer nearby. Test hydrogen accumulation separately for <a href="#thermotogae">Thermotogae</a>. An oxygen sink protects machinery, whereas a hydrogen sink can improve the energy balance of a waste-producing reaction. Those mechanisms deserve different rules.</li>
+<li><strong>Let light pay for maintenance.</strong> Give cells a way to spend a limited share of captured light directly on ATP. Compare the result with the <a href="#chloroflexi">Chloroflexi</a> acetate cycle. Check that additional antennae can still be a bad investment in bright water and that diverting light to ATP reduces carbon fixation. This one decision reaches several phototrophic lineages without requiring a new electron currency.</li>
+</ol>
+<h3>Where the one-job rule needs a playtest</h3>
+<p>The <a href="#thermotogae">Thermotogae report</a> independently recommends a coupled route with the same net chemistry as the removed hydrogen-evolving fermentase. Two turnovers of homoacetic fermentation and one of glucose oxidation to hydrogen give the same average output per glucose. But the cell decides separately whether each reaction is worth running. In the test, the ATP-consuming half ran only when the cell had somewhere to put a product. Even then the ratio of glucose through the two reactions was about 12:1 instead of 2:1.</p>
+<p>That result changes how I would interpret the rule. <strong>A unique balance is a useful way to generate parts. It does not establish whether a cell can coordinate two parts to earn a living.</strong> I would keep the generator, test the demand and energy rules first, then compare the separate enzymes with an optional coupled version in identical water. A coupled version should earn its place by supporting a distinct ecological strategy. The audit itself changes no reactions.</p>
+<h2>How to read the evidence</h2>
+<p>Each of 17 fresh agents received the <a href="#brief">same brief</a> with its assigned clade, without prior chat history or other reports. The Cyanobacteria assignment explicitly included the Paleoproterozoic and Great Oxygenation Event. The labels follow the requested grouping, extending the historical divisions in <a href="https://hahana.soest.hawaii.edu/cmoreserver/summercourse/2010/documents/Rappe%27_Giovannoni_Uncult_Majority.pdf">Rappé and Giovannoni</a> and using the <a href="https://journals.asm.org/doi/full/10.1128/mmbr.00318-24">four conventional archaeal superphyla</a>. Representatives illustrate lifestyles within these broad groups. They do not define a universal body plan, evolutionary sequence or date of origin.</p>
+<p>The audits use the local working tree based on commit <code>4383a43</code>, including uncommitted simulation edits. The first three agents started in the live workspace. Later agents worked from a copy taken during that first group. Code links point to the local project and may drift as development continues. No gameplay changes were made for these reports.</p>
+<h3>How much of the catalogue can a player see?</h3>
+<p>I sampled ten discovery webs per starting organism. Each cell in the table shows the median number of <strong>distinct enzyme reactions</strong> on locked tiles through that ring, with the observed range in parentheses.</p>
+<table>
+<thead>
+<tr>
+<th>Starter</th>
+<th style="text-align: right;">Through ring 3</th>
+<th style="text-align: right;">Through ring 8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Protocell</td>
+<td style="text-align: right;">15 (11–20)</td>
+<td style="text-align: right;">72 (46–80)</td>
+</tr>
+<tr>
+<td>Fermenter</td>
+<td style="text-align: right;">12.5 (6–22)</td>
+<td style="text-align: right;">63.5 (45–80)</td>
+</tr>
+<tr>
+<td>Photosynthesizer</td>
+<td style="text-align: right;">14.5 (9–21)</td>
+<td style="text-align: right;">60 (56–71)</td>
+</tr>
+<tr>
+<td>Heterotroph</td>
+<td style="text-align: right;">13 (9–20)</td>
+<td style="text-align: right;">66 (56–83)</td>
+</tr>
+<tr>
+<td>Sulfur diver</td>
+<td style="text-align: right;">14.5 (6–20)</td>
+<td style="text-align: right;">56 (50–68)</td>
+</tr>
+<tr>
+<td><strong>All 50 webs</strong></td>
+<td style="text-align: right;"><strong>14 (6–22)</strong></td>
+<td style="text-align: right;"><strong>63 (45–83)</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Across all 50 webs, <strong>651 of 731</strong> reaction keys occurred at least once through ring eight. A typical individual web offered just 63 in that radius. This helps explain why a biochemical role can look easy to assemble from the catalogue and still be difficult to pursue in a given playthrough.</p>
+<p>To reproduce, loop over <a href="../js/parts.js">STARTS</a> and seeds <code>survey-0</code> through <code>survey-9</code>. Use <a href="../js/web.js">makeWeb(seed + start.id, start)</a> as <a href="../js/game.js">Game</a> does. Before any purchases, scan axial coordinates with <code>hexDist(q,r) &lt;= radius</code>, skip unlocked tiles, and count unique <code>part.rx</code> keys for enzyme tiles. This includes hidden tiles and combines variants with different energy sources, temperatures and pH. It estimates potential offers within a radius. Actual access depends on the path, mutation points, energy source and viable habitat.</p>
+<p>Tests within individual reports answer different questions. A catalogue hit establishes a recipe. A seeded web adds a potential route. A controlled cell completing a copy shows physiological feasibility under those conditions. Only a run in a populated world tests competition and survival in that world. Times across different test setups are not directly comparable.</p>
+<p><strong>Seed convention.</strong> The Asgard and Planctomycetes experiments specify direct inputs to <code>makeWeb</code>. Reproduce these in Node. The game appends the starter ID to a typed seed, so entering the raw web key on the start screen will generate a different map.</p></article><article id="proteobacteria"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 01</header><h1>Proteobacteria</h1>
+<p><strong>The Sulfur diver can carry its next breath into the mud. The biggest discrepancy is what it gives back.</strong> Its two respiratory complexes remove fixed nitrogen as N₂. Marine <em>Thioploca</em> studied off Chile instead returned ammonium, potentially feeding neighbouring cells. The reaction generator already offers that alternative, but a player trying to find it faces unusually long odds.</p>
+<h2>Three ways to play</h2>
+<p>I use Proteobacteria in the conventional broad sense. Both named analogues in the <a href="../js/parts.js">starting genomes</a> are gammaproteobacteria, a useful slice of the group's ecology. Neither represents the whole group, which also includes the alphaproteobacterial relatives of mitochondria and, conventionally, sulfate reducers such as <em>Desulfovibrio</em>. The latter can actually supply sulfide to the players below through the hydrogen–sulfate reaction in the <a href="../js/chem.js">catalogue</a>.</p>
+<p><strong>Follow dissolved carbon.</strong> Choose Heterotroph in the oxic open ocean. Two copies of glucose respiration and a flagellum make a fair <em>Alteromonas</em> analogue. Chase fresh organic patches, then coast to save ATP. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4034236/">Work on a single marine isolate</a> illustrates how much labile dissolved carbon such a consumer can process. Add acetate or amino acid oxidation to exploit other cells' waste. A glucose–nitrate chain gives a <em>Pseudomonas</em>-like fallback in oxygen-poor pockets. Compared with Fermenter, this strategy buys more energy per glucose while depending on a second substrate. Both respiratory chains can draw on glucose together. Substrate depletion and ATP feedback approximate switching, though the player pays for both chains even when one sits idle.</p>
+<p><strong>Carry nitrate.</strong> Start as Sulfur diver in the oxic mat. Keep the nitrate microcompartment, load up where nitrate is abundant, then cross into sulfide-rich water. The flagellum stands in for the travel achieved by <a href="https://academic.oup.com/femsec/article/28/4/301/486669">filaments gliding inside sheaths</a>. The storage part stands in for a vacuole. Transaminase uses imported glucose and ammonia, so even an energy-rich dive can leave growth carbon-limited. Add aerobic sulfide oxidation for the return trip. The base mat already supplies both nitrate and sulfide, so check the local gradients before spending ATP on travel.</p>
+<p><strong>Harvest light without releasing oxygen.</strong> For an <em>Allochromatium</em>-like cell, retain Phototroph's antennae, replace its water-splitting carbon fixation with the light-driven purple sulfur photosystem, and seek illuminated sulfide. The <a href="../js/pigment.js">pigment model</a> gives this combination bacteriochlorophyll a and spirilloxanthin. The reaction bundles sulfur oxidation and carbon fixation into one part. Its product is glucose, with no direct ATP income. Losing self-supplied oxygen strands the original respiratory chain in anoxia. Acquire fermentation first, or keep respiration for oxygenated intervals. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3368242/"><em>A. vinosum</em> can also grow in the dark under low oxygen</a>. The game's <a href="../js/biomes.js">early waters</a> favour trying anoxygenic phototrophy before widespread oxygen and nitrate respiration. This is an ecological opportunity, not a date for the origin of modern species.</p>
+<h2>Does a nitrate tank earn its space?</h2>
+<p>I used Node 26.15 and the actual <a href="../js/game.js">Game constructor</a> with <code>{seed:'diver', start:'sulfur', bare:true}</code>. I compared its genome with one deleting only the microcompartment. For each, call <a href="../js/cell.js">express, newCell and live</a> with a fresh cell at (0,0), constant RNG 0.5 and steps of 0.1 game seconds. Use the mat biome's temperature, pH, light and concentrations with unlimited availability and a no-op <code>give</code>. Set external sulfide to zero for 30 seconds, then restore it and zero external nitrate for 100 seconds. Sum five times the respiratory reaction extent via <code>reactions.run</code> to measure sulfide consumed.</p>
+<table>
+<thead>
+<tr>
+<th>Game measurement</th>
+<th style="text-align: right;">Original</th>
+<th style="text-align: right;">Without storage part</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nitrate capacity</td>
+<td style="text-align: right;">60.28</td>
+<td style="text-align: right;">16.95</td>
+</tr>
+<tr>
+<td>Nitrate loaded before dive</td>
+<td style="text-align: right;">11.90</td>
+<td style="text-align: right;">7.13</td>
+</tr>
+<tr>
+<td>Sulfide oxidised on dive</td>
+<td style="text-align: right;">7.44</td>
+<td style="text-align: right;">4.46</td>
+</tr>
+<tr>
+<td>Copy completed by end</td>
+<td style="text-align: right;">91.2%</td>
+<td style="text-align: right;">91.3%</td>
+</tr>
+</tbody>
+</table>
+<p>The extra oxidation is real, yet yields almost identical copy progress. Ordinary cell stores already retain nitrate, and deleting the part changes surface area, uptake and construction costs too. With both substrates continuously available for 180 seconds the original reached a complete copy. This controlled test excludes swimming costs, competition and depletion. It demonstrates a functional reserve and a viable stationary alternative, without establishing which wins in a moving population.</p>
+<p><a href="https://www.nature.com/articles/ismej200917">Marine <em>Thioploca</em> observations</a> also show rapid sulfur accumulation and ammonium production. In game, <code>h2o+h2s+no3&gt;nh3+so4</code> yields 4.37 nominal ATP per reaction and has no named exemplar. That costs it a factor of 20 in initial <a href="../js/parts.js">part selection weight</a>. I scanned every <a href="../js/web.js">web tile</a> with <code>hexDist(q,r) &lt;= 12</code> for the same start on seeds <code>diver</code> and <code>diver0</code> through <code>diver5</code>. Only <code>diver3</code> offered it, at (5,−5). Its pH optimum of 3.4 gives just 8% activity at mat conditions under <code>fit</code>. These seven maps measure potential offers before unlock costs. They give no universal discovery probability.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Match the starter to its nitrogen cycle.</strong> Name the existing ammonifying route and use it for the <em>Thioploca</em> analogue. Keep denitrification available as a separate strategy. Recheck growth and planetary nitrogen balance because the two routes consume different amounts of nitrate per sulfide. This one change gives producers and ammonia oxidisers a different neighbour.</li>
+<li><strong>Make commuting pay in some mats.</strong> Use existing spatial sources to separate nitrate replenishment from sulfide release more strongly in selected patches. Keep some mixed refuges. Compare successful divisions per trip with and without storage. This also rewards oxygen storage and mobile scavengers without simulating filaments or vacuolar anatomy.</li>
+<li><strong>Allow light to fund ATP directly.</strong> Let a cyclic reaction centre spend its share of captured light on ATP, competing with carbon fixation. This would also support purple non-sulfur photoheterotrophs. Keep quinones, ion gradients and ATP synthase implicit. Defer a separate elemental sulfur pool until a second stored substrate demonstrably changes route choices.</li>
+<li><strong>Preserve the partner's role at graduation.</strong> The <a href="../js/main.js">victory text</a> presents engulfment as settled history despite <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3791482/">uncertainty over the sequence</a>. Describe it as one possible route and carry forward the respiratory partner's inputs and outputs. Shared translation, genome copying and membrane synthesis can remain infrastructure. A separate outer membrane and periplasm merit editor space only if selective permeability adds decisions beyond today's wall thickness and chemical defences.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="cyanobacteria"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 02</header><h1>Cyanobacteria</h1>
+<p><strong>The Photosynthesizer can oxygenate its surroundings before it can live independently of other producers.</strong> That distinction makes for a good evolutionary challenge, provided players can see which building blocks they still scavenge. The larger missed opportunity is to let them follow their waste oxygen from a sunlit patch through a changing Paleoproterozoic ocean.</p>
+<h2>Building a primary producer</h2>
+<p>Take the <a href="../js/parts.js">Photosynthesizer</a> into the shallows. Keep the three copies of the oxygenic photosystem, two pigment antennae, aerobic respiration, ammonia assimilation and 24 nm peptidoglycan wall. Stay in bright water near 26 °C and pH 7.6. Check for nutrients before buying more light collection. The Fermenter can exploit the sugar such a community produces, and the later aerobic Heterotroph shares the respiratory pathway. The Acetogen also fixes carbon but needs hydrogen and already makes acetate, useful for membrane synthesis.</p>
+<p>The oxygenic complex in the <a href="../js/chem.js">731-reaction catalogue</a> converts six CO₂ and six waters into glucose and six O₂. It bundles photosystems II and I, electron transfer, reductant production and Calvin cycle carbon fixation, including Rubisco. The separate “Photosystem II core” produces molecular hydrogen and oxygen, a whole photochemical conversion in its own right. Treating it as half of a modular chain would mislead players. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3896814/">Real thylakoid electron transport</a> powers ATP synthesis and shares components with respiration. Here the light reaction supplies zero spendable ATP. In the <a href="../js/cell.js">cell simulation</a>, respiration can immediately burn its products for ATP. Even the starter’s amino acid synthesis yields some ATP under the game’s energy rules.</p>
+<p><a href="../js/pigment.js">Chlorophyll a and phycocyanin</a> give the cell a convincing identity. Antennae cost space and biomass and feed a common light budget. Spectra affect appearance, while scalar illumination determines productivity. Two differently coloured populations cannot divide the same light by wavelength. Redox complexes require iron, so copying a large photosynthetic apparatus gets harder as ferrous iron disappears. Membrane assembly from acetate, DNA copying, maintenance and repair are shared infrastructure. A storage microcompartment can increase reserves but cannot concentrate carbon around Rubisco.</p>
+<h2>Can the founder grow on inorganic inputs?</h2>
+<p>I tested one cell with a constant supply of dissolved compounds, removing external oxygen throughout. The question was whether its own products sufficed to finish a daughter. Oxygen is cumulative net release in game units up to the stopping time.</p>
+<table>
+<thead>
+<tr>
+<th>Shallows treatment</th>
+<th style="text-align: right;">Time observed</th>
+<th style="text-align: right;">Body copied</th>
+<th style="text-align: right;">O₂ released</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Starter with background organics</td>
+<td style="text-align: right;">61.5 s</td>
+<td style="text-align: right;">100%</td>
+<td style="text-align: right;">127.5</td>
+</tr>
+<tr>
+<td>Starter without organics</td>
+<td style="text-align: right;">120 s</td>
+<td style="text-align: right;">79.9%</td>
+<td style="text-align: right;">256.1</td>
+</tr>
+<tr>
+<td>Same, in darkness</td>
+<td style="text-align: right;">120 s</td>
+<td style="text-align: right;">0%</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Without organics, plus one generated complex in light</td>
+<td style="text-align: right;">105.5 s</td>
+<td style="text-align: right;">100%</td>
+<td style="text-align: right;">240.8</td>
+</tr>
+</tbody>
+</table>
+<p>The stalled cell laid down zero fatty acids and zero nucleotides. No amount of additional illumination supplies either missing route. On this <a href="../js/web.js">discovery web</a>, tile <code>-8,0</code> offers a light-driven conversion of amino acids, glucose and phosphate into fatty acids, water and nucleotides. A single unlikely biochemical bundle closes both gaps despite its 13 °C, pH 8.9 optimum. It illustrates the power and the interpretive cost of generating pathways by overall chemistry.</p>
+<p>To reproduce in Node, create <a href="../js/game.js"><code>new Game({start:'phototroph',seed:'dawn',bare:true})</code></a>. Use its genome or append <code>{p:web.tile('-8,0').part,s:0.58}</code> to a copy of its items. Call <code>newCell({g,ph:express(g)},0,0,()=&gt;0.5)</code>, clearing stored <code>aa</code> and <code>glc</code> but retaining initial ATP and iron. Use <a href="../js/biomes.js"><code>BIOME.shallows</code></a> with <code>conc</code> reading a copy of <code>start</code>, zeroing <code>o2</code> and, for the last three rows, <code>glc, aa, ace, ch4, fa, nuc</code>. Set light to zero only for darkness. Return Infinity from <code>avail</code>, sum signed oxygen in <code>give</code>, and call <code>live</code> every 0.1 s until <code>grow === 1</code> or 1,200 steps. This tests physiology through one copy. It bypasses unlock costs, editor packing, depletion and competition. Ring eight is a discovery target, with no guarantee of early access or sustained population growth.</p>
+<h2>Whose oxygenation event?</h2>
+<p>The <a href="../js/climate.js">timeline</a> places the founder at 2.8 billion years ago. That is a plausible scenario with uncertain timing. <a href="https://www.annualreviews.org/content/journals/10.1146/annurev-earth-072020-055249">Geochemical evidence</a> allows oxygen production before sustained atmospheric accumulation. <a href="https://www.nature.com/articles/s41586-021-03393-7">Poulton and colleagues</a> infer repeated reversals extending to roughly 2.22 billion years ago. The extent and timing of oxygenation <a href="https://www.nature.com/articles/s43247-026-03518-8">remain debated</a>.</p>
+<p><a href="../js/planet.js">Planet chemistry</a> already separates local production from atmospheric accumulation. Population exchange accounts for daughter biomass. Respiration, oxidation of dissolved iron and sulfide, organic burial and gas exchange all influence oxygen persistence. Rust removes phosphate. Oxygen also changes methane loss and therefore climate. These interactions give producers, iron oxidizers, decomposers and methanogens leverage over the same transition.</p>
+<p>Yet the <a href="../js/copy.js">news</a> announces the event once at a division check above 0.02 atmospheric units, about 13% of today's oxygen level, with no persistence requirement. The 2.2-billion-year start instead initializes today's atmospheric oxygen value and zero deep ferrous iron. It skips much of the interesting coexistence of oxygenated surface waters and reducing reservoirs. Neither this preset nor a positive cell flux establishes that the default campaign reaches the event.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Show oxygen’s fate.</strong> Reuse existing pools to report local oxygen, atmospheric trend and major sinks. Distinguish first detection, sustained rise and reversal. Give the later start a partly oxygenated, iron-bearing scenario and test persistence across seeds. This makes feedback visible to every metabolism without scripting a geological date.</li>
+<li><strong>Expose dependencies in the editor.</strong> Run the existing forecast with external organic inputs removed and flag missing routes for each body component. Highlight reachable producers of those compounds. This also distinguishes independent chemolithotrophs from organisms reliant on neighbours.</li>
+<li><strong>Let light pay for work directly.</strong> Allocate part of the captured energy to ATP at a conversion loss, reducing the budget left for synthesis. All phototrophs gain a choice between immediate maintenance and stored carbon. Keep proton gradients and individual electron carriers implicit.</li>
+<li><strong>Add oxygen sensitivity and periodic light together.</strong> The catalogue offers nitrogen fixation, including <code>h2+n2&gt;nh3</code>, without a corresponding oxygen penalty in <code>live</code>. Some <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC94895/">nitrogen-fixing cyanobacteria</a> separate these activities in time, others in specialized cells. A generic sensitivity trait and light cycle would reward storage, respiration and anaerobic refuges. Defer heterocyst differentiation, filament transport and detailed thylakoid geometry until multicellular specialization serves more lineages.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="firmicutes"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 03</header><h1>Firmicutes | What can the Fermenter actually eat?</h1>
+<p><strong>The starter earns its keep as a sugar-fed acetate producer. Its closest named upgrade for amino-acid fermentation can sit idle for an entire lifetime.</strong> That distinction matters in mud. A player following the remains of other cells should have a reason to choose between burning their amino acids and incorporating them into the next generation.</p>
+<p>The conventional grouping includes anaerobic clostridia, aerobic or facultative bacilli and lactic acid bacteria. A thick peptidoglycan wall and the capacity to form endospores are useful starting images, with important exceptions. Negativicutes have an outer membrane, and many lineages lack sporulation. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5007113/">Envelope evolution and the ordering of these transitions remain debated</a>. Treat these as independent traits. An Archean ocean makes a useful setting for exploring anaerobic energy strategies without assigning the modern groups a particular date of origin.</p>
+<h2>Three ways to play</h2>
+<p><strong>An acetogenic scavenger.</strong> Pick <a href="../js/parts.js#L167">Fermenter</a> in mud. Three copies of homoacetic fermentase, one flagellum and a 20 nm peptidoglycan wall come ready to use. Follow sugar patches, then collect amino acids and nucleotides for growth. The <a href="../js/game.js#L47">first spawn</a> supplies nearby bonuses of all three. Save swimming costs once over a patch. Acetate feeds the shared membrane synthesis machinery, and excess can spill into the water. Thickening the wall buys health at the expense of construction material and uptake. Lysozyme gives the wall chemistry a consequence beyond its price.</p>
+<p>The label “Like Clostridium” hides a particularly good analogue. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4135698/">Moorella thermoacetica</a> can make three acetates from glucose and can also grow on hydrogen and CO₂. The game gets the first net equation exactly. Its single complex implicitly combines glycolysis, pyruvate oxidation, acetate production and <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2575129/">refixation of carbon through the Wood–Ljungdahl pathway</a>. The starter's 34 °C enzyme is a metabolic analogy, not a thermal match for this thermophile. For the gas-fed side, the Hadean <strong>Acetogen</strong> already has two copies of the right reaction but starts bare at alkaline vents. Grow peptidoglycan for 40 mutation points, or seek that gas reaction from Fermenter. On seed <code>mud</code> it appears at (1, −4), with a warmer, more alkaline optimum of 43 °C and pH 8.2. Discovery still leaves a habitat compromise.</p>
+<p><strong>A respiratory bacillus.</strong> Start with the oxic Heterotroph, thicken its 10 nm wall and retain motility. A glucose fermentation complex would offer a fallback when oxygen runs low. Conversely, the Fermenter web above has glucose respiration at (5, −5). The two enzymes compete for glucose under <a href="../js/cell.js#L362">shared ATP feedback</a>. This gives substrate-dependent switching some substance, though there is no coordinated respiratory preference. Separate transporters, ribosomes, ATP synthase and division machinery can stay implicit in uptake, energy accounting and copying.</p>
+<p><strong>A lactic acid competitor.</strong> Remove the flagellum, keep sugar fermentation and seek a bacteriocin secretor. The protein and energy bill for attacking neighbours is meaningful. The main ecological output is wrong. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3417654/">Homofermentative lactococci make lactate, while other lactic acid bacteria produce mixtures</a>. Neither lactate nor butyrate exists in the <a href="../js/chem.js#L18">chemical inventory</a>. Acetate cannot stand in for both a distinct food for neighbours and a local acid challenge. <a href="../js/world.js#L264">World water</a> gets its pH from the landscape, so the fermenter cannot acidify its own patch by excretion.</p>
+<h2>A purchase that never fires</h2>
+<p>I used Node 26.15 with ES modules from the repository root. Construct <code>new Game({start:'fermenter',seed:'mud',bare:true})</code> from <a href="../js/game.js">game.js</a>. This skips world population while retaining the normal <a href="../js/web.js#L75">seeded web</a>. Inspect tiles through hex distance 12. The adjacent Stickland complex at (−1, 0) costs 37 points to unlock and 12 to place, well within the first division's 100 points.</p>
+<p>Compare the starter genome to one with that tile appended at <code>s:0.9</code>. For each, call <a href="../js/cell.js#L302">express, newCell and live</a> with RNG returning 0.5, coordinates zero, 0.2-second steps, and work set to <code>cruiseCost(ph,mud)</code>. Use the <a href="../js/biomes.js#L53">mud biome</a> for temperature, light and pH, returning its <code>start</code> concentrations except for zero oxygen and the glucose listed below. Set availability infinite, ignore releases and count Stickland extents via the reactions callback. Stop at full growth, zero health or 400 seconds.</p>
+<table>
+<thead>
+<tr>
+<th>Glucose</th>
+<th>Starter</th>
+<th>With Stickland complex</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Dead at 170.2 s</td>
+<td>Dead at 157.4 s</td>
+</tr>
+<tr>
+<td>0.06</td>
+<td>98.3% grown at cutoff</td>
+<td>96.1% grown at cutoff</td>
+</tr>
+<tr>
+<td>0.30</td>
+<td>Ready at 200.6 s</td>
+<td>Ready at 221.8 s</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Zero Stickland turnover in all three trials.</strong> The <a href="../js/chem.js#L322">generated reaction</a> converts two alanine equivalents plus water into three acetate and two ammonia. At its 29 °C optimum the energy floor charges 0.75 ATP per reaction. <a href="../js/cell.js#L209">Demand detection</a> sees neither a building block, dedicated store nor downstream enzyme for those products. Even automatic acetate use for membrane synthesis fails this test. Adding demand could enable turnover while still costing energy. Real <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9831356/">paired Stickland fermentation</a> can support growth without glucose. The probe isolates physiology with initial reserves and fixed supplies. It measures neither patch depletion nor campaign survival, and the game still needs glucose for construction.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Show net payment and unmet demand before purchase.</strong> Label the present reaction as amino-acid conversion. Include active shared sinks in demand checks, with throttling when satisfied. This helps every ATP-consuming pathway. For genuine amino-acid energy specialists, test a second pooled amino-acid class with distinct redox chemistry under the existing balance rules before introducing individual amino acids.</li>
+<li><strong>Respect internal pathway costs.</strong> <a href="../js/parts.js#L124">Iron accounting</a> sees no net electron transfer in sugar-to-acetate, making the starter iron-free despite Moorella's iron–sulfur machinery. Allow a cofactor requirement for composite reactions that hide internal reductions. Review single-tile consortium shortcuts too. At (−3, −3), glucose-to-methane pays 3.97 ATP versus acetate's 2.56 at 34 °C. Splitting community conversions across cells would reward waste exchange.</li>
+<li><strong>Let organic acids alter buffered local pH.</strong> Test acetate first, then add lactate if it creates distinct cross-feeding. This reuses existing pH tolerances for competition and self-limitation.</li>
+<li><strong>Defer endospore anatomy.</strong> <a href="../js/game.js#L68">Rebirth</a> already gives every lineage a free fallback. A paid dormant state with reduced upkeep, halted growth and delayed recovery would reward anticipation of famine across clades. Keep checkpoints separate and omit individual coat proteins and developmental stages.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="actinobacteria"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 04</header><h1>Actinobacteria</h1>
+<p><strong>The game already makes extracellular digestion a spatial gamble.</strong> In a controlled game test, a stationary cell dissolved the same protein flake at three distances. Only at the two closer positions did it recover enough amino acids during the shot to replace what it spent. This is an excellent reason to evolve a different way of occupying space. The missing step for a <em>Streptomyces</em>-like player is being able to grow into a patch, keep feeding there and send out new tips.</p>
+<h2>Three ways to play</h2>
+<p><strong>An aerobic decomposer.</strong> Start as the oxic, open-water Heterotroph. Keep the two glucose respiration complexes and peptidoglycan. Swim to debris before committing to a less mobile build. Put a protease secretor on a pole and aim through protein flakes at close range. Add glycosidase for sugar flakes, especially if respiration is running short of fuel. A protease alone supplies building material but the starter cannot burn amino acids directly. Seek an amino-acid oxidation complex for that. Fimbriae can hold the cell on a nearby rock, although <a href="../js/world.js">attachment</a> targets solids and cells and leaves drifting flakes free. Keep the motor until encounters are reliable.</p>
+<p>This plays like a particle-associated scavenger. In <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3285474/">streptomycetes</a>, branching filaments explore a substrate, secrete hydrolases and add peptidoglycan at growing tips. Reproductive hyphae can eventually partition into chains of dispersal spores. An oxygenated patch of microbial debris stands in well for the feeding problem. The game's early oceans lack the soil structure, plant litter and air interface of the familiar terrestrial life cycle. The oxic start supplies an ecological prerequisite for this build and says little about when the clade originated.</p>
+<p><strong>A sugar fermenter.</strong> For a gut-associated <em>Bifidobacterium</em> analogue, take the mud Fermenter, shed its flagellum and seek carbohydrate-rich patches. This preserves anaerobic sugar use and acetate release. The real <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2937518/">phosphoketolase pathway</a> can supply <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7332462/">both acetate and lactate</a>. The starter turns one glucose into three acetates. Lactate is absent from the chemical vocabulary, so an acetate consumer can follow you but a lactate specialist cannot. The mud also lacks host provisioning. One generic glycosidase erases much of the choice between specializing in different complex sugars and living on a neighbour's leftovers.</p>
+<p><strong>A protected rod.</strong> A <em>Corynebacterium glutamicum</em>-like player can keep the Heterotroph's wall and increase thickness once six discoveries open wall editing. Reduced uptake and greater protection give the right strategic tension. The <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3658426/">mycolic acid outer layer</a> of many corynebacteria illustrates a distinct investment. Even a thick peptidoglycan wall costs only glucose and amino acids in the game. The cell cannot invest extra fatty acids in a second barrier while retaining that underlying wall. Neither this envelope nor branching defines the whole group.</p>
+<h2>What the player actually assembles</h2>
+<p>The <a href="../js/chem.js">reaction generator</a> yielded 731 directed entries in the inspected build. Alongside glucose respiration I found <code>aa+o2&gt;co2+h2o+nh3</code>, <code>fa+o2&gt;co2+h2o</code> and <code>glc+nh3&gt;aa+h2o</code>. These permit alternative fuels or a route from sugar and ammonia to building material. The membrane enzyme stands for an entire conversion, including respiratory energy conservation where applicable. Electron carriers and ATP synthase need no separate slots. <a href="../js/cell.js">Cell physiology</a> handles solute uptake, genome copying, membrane construction and protein costs. Ribosomes and wall assembly machinery are implicit in that shared budget.</p>
+<p><a href="../js/parts.js">Secretors</a> combine synthesis and export. A bacteriocin approximates interference competition near a valuable patch. It punches membranes and spares conspecifics by rule. It captures little of the <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5133688/">diverse secondary chemistry and developmental regulation</a> of streptomycetes. Slime offers temporary protection. Neither slime nor additional chromosome copies create a colony. The shape solver stretches a single rod and division separates daughters. No placement of an existing complex creates an enduring growth pole or a branch.</p>
+<h2>A shot that pays for itself?</h2>
+<p>In Node 26.15.0, set <code>Math.random = Rng('actino')</code> from <a href="../js/util.js">util.js</a> and construct a normal <a href="../js/game.js">Game</a> with seed <code>actino</code>, start <code>heterotroph</code>, name <code>Test</code>. On this <a href="../js/web.js">web</a>, unlocking <code>-1,1</code> then <code>-2,1</code> costs 37 and 46 mutation points. Removing the motor costs 3 and placing the latter tile's protease at perimeter fraction 0.5 costs 11. Total 97 fits one ordinary generation's 100 points. This is one reachable example. The web's early variety check does not guarantee a particular enzyme or secretion.</p>
+<p>At the initial player coordinates, <code>forecast</code> using <code>world.expect</code> estimated 124 seconds to copy for the starter and 133 for the replacement. Both extrapolate beyond 60 seconds and omit firing. To isolate the return, re-express the edited genome, clear wild cells, reset fields to their initial values with dissolved amino acids zeroed, and create a fresh stationary player at spawn facing and aiming along positive x. Rebuild the spatial hash. Call <code>secrete(c,0)</code> once and place one 22-unit protein flake ahead of the puff's origin. For each distance run 135 steps of <code>stepPuffs</code> then <code>live</code> with <code>envAt(x,y,c)</code> at 1/30 second. Sum negative amino-acid transfers through the environment's <code>give</code> by magnitude.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Flake distance (µm)</th>
+<th style="text-align: right;">Protein dissolved</th>
+<th style="text-align: right;">Amino acids taken up</th>
+<th style="text-align: right;">After 0.8 shot cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">4.21</td>
+<td style="text-align: right;">+3.41</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">1.76</td>
+<td style="text-align: right;">+0.96</td>
+</tr>
+<tr>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">0.10</td>
+<td style="text-align: right;">−0.70</td>
+</tr>
+</tbody>
+</table>
+<p>The shot also costs 1.6 ATP. These are short-term receipts on one grid alignment. The test freezes flake movement, passive leakage, background mixing and cell movement. Later uptake or a competing scavenger could change the result. It demonstrates a capture problem, without establishing a sustained division advantage.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let wild cells forage on flakes.</strong> <a href="../js/world.js">World.think</a> aims offensive secretions at other cells. Give matching flakes a score based on hunger, distance and shot affordability. Let the cell approach before firing and linger to collect. This reuses both digestive enzymes and makes competitors, incidental wall damage and free riding visible.</li>
+<li><strong>Let attachment bind edible particles.</strong> Reuse grip and release, breaking the hold as the flake disappears. This creates a reason to trade swimming for retention across many decomposers. Compare uptake per shot and lifetime divisions against free swimmers.</li>
+<li><strong>Prototype retained daughters and polar growth.</strong> Allow a paid connection after division with limited metabolite exchange and a choice of extension direction. Chains could support filamentous phototrophs too. Test short chains before paying for branching, collision handling or differentiated dispersal. An attached chain remains an approximation to a multinucleate hypha.</li>
+<li><strong>Defer finer chemistry.</strong> Consider lipid investment in envelopes across multiple groups and lactate only alongside useful consumers. Leave GC content, chromosome topology, named antibiotics and dedicated spore regulators abstract. The stronger evolutionary choice here is where the next unit of growth will feed.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="chloroflexi"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 05</header><h1>Chloroflexi</h1>
+<p><strong>A light-fed acetate consumer already works, through an unexpected pairing.</strong> Give a fermenter a light-driven complex that reverses its fermentation. The two complexes cycle carbon and make ATP without oxygen. In dim water a third part, a pigment antenna, can decide whether the cell divides. This is an excellent ecological result with a misleading molecular explanation. A player looking for a photosystem could easily miss it.</p>
+<h2>Which Chloroflexi?</h2>
+<p>The main test is <em>Chloroflexus aurantiacus</em>, a gliding filamentous bacterium in warm, illuminated mats. It can use light and organic carbon under anoxic conditions and respire aerobically in darkness. Carbon released by neighbours, including cyanobacteria, can feed it. Some strains also fix inorganic carbon with hydrogen or sulfide as electron donor. Its 3-hydroxypropionate bicycle can accommodate organic acids alongside inorganic carbon, making mixed feeding a particularly good target for a composable editor. See the <a href="https://doi.org/10.1186/1471-2164-12-334">genome study</a>, <a href="https://doi.org/10.1128/AEM.00705-11">coassimilation experiments</a> and <a href="https://genome.jgi.doe.gov/portal/chlau/chlau.home.html">JGI organism profile</a>.</p>
+<p>There is no universal green phototroph build. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2901690/"><em>Roseiflexus</em></a> offers a similar mat lifestyle without chlorosomes. <a href="https://www.midasfieldguide.org/guide/fieldguide/genus/anaerolinea"><em>Anaerolinea</em></a> includes anaerobic filamentous fermenters. <a href="https://pubmed.ncbi.nlm.nih.gov/25381236/"><em>Dehalococcoides mccartyi</em></a> includes specialists using chlorinated organic electron acceptors. These are separate ecological targets. Even the antiquity of anoxygenic photosynthesis gives little reason to put modern <em>Chloroflexus</em> beside LUCA. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5826079/">Phylogenetic work</a> suggests horizontal acquisition of phototrophy by lineages already capable of aerobic respiration. That sequence is a plausible game trajectory, with considerable uncertainty over timing.</p>
+<h2>How to play</h2>
+<p>Start with the <a href="../js/parts.js#L161">Fermenter</a> in mud. Keep glucose fermentation and a peptidoglycan wall. Use the flagellum to find food during dispersal, then trade its cost for light capture once established. Seek the <strong>light-paid Glyoxylate shunt</strong> and warm-adapted replacements for the starting complexes. Aim for the <a href="../js/biomes.js#L65">spring</a> at 56 °C and pH 7.6, especially a patch with acetate, amino acids and nucleotides. Use fimbriae to hold near a rock or a neighbour supplying carbon. A producer fermenting glucose to acetate can feed a second cell running the reverse reaction. In oxygenated water add acetate oxidation or aerobic glucose respiration as insurance against shade.</p>
+<p>The oxic Heterotroph is a plausible respiration-first route. The Phototroph starts with useful antennae and respiration but its centre splits water, makes oxygen and likes 26 °C. The Sulfur starter lives in a mat but spends sulfide on nitrate respiration. Neither name predicts the easiest route to this niche. For <em>Anaerolinea</em>, stop at the fermentative stage and favour attachment over swimming. The starter's acetate-only output captures one exchange while missing the mixed lactate and hydrogen output of these fermenters. For <em>Dehalococcoides</em>, no amount of exploration supplies a reductive dehalogenase with a usable organohalide. The <a href="../js/chem.js">chemical inventory</a> lacks that acceptor class.</p>
+<h2>Test of the acetate cycle</h2>
+<p>I inspected all 731 generated reactions and probed the snapshot with Node 26.15 in module mode. The catalogue's <code>ace&gt;glc</code> consumes three acetate per glucose. Light pays the uphill cost. Homoacetic fermentase (<code>glc&gt;ace</code>) sends glucose back and earns ATP. The <a href="../js/cell.js#L343">live simulation</a> credits no ATP directly for the light step. Carbon diverted to growth breaks the closed loop and requires replenishment. Shared uptake, maintenance, replication and fatty acid synthesis from acetate already cover substantial infrastructure.</p>
+<p>For reproducibility, call <a href="../js/web.js#L74">makeWeb</a> with each game seed <code>mat0</code> through <code>mat5</code> concatenated with <code>fermenter</code>, and the Fermenter start. Scan visible <code>tile(q+','+r).part</code> at hex distance ≤15. Three of six webs offered <code>ace&gt;glc</code> passing <code>byLight</code>. Only <code>mat3</code> had one with <code>fit(p,56,7.6) &gt; 0.5</code>. Its shunt (13,−8) and fermentase (12,−8) are adjacent, with antenna (7,−9). Ring 13 alone costs 145 mutation points for an ordinary tile with one open neighbour. This small search measures potential access. I did not earn the route or simulate migration.</p>
+<p>I used those exact parts in shunt, fermentase, antenna order, omitting parts as indicated. Use <code>items</code> with rim positions <code>s=i/items.length</code> from zero, starter wall and <code>extra=0</code>. Run <a href="../js/cell.js#L302">newCell</a> with <code>{g,ph:express(g)}</code>, origin and constant RNG 0.5. Call <code>live</code> every 0.1 s for 600 s or until death. Hold modern spring concentrations fixed except zero glucose and oxygen, with unlimited availability and no-op exchange callback. At full growth halve stores and ATP, call <code>unlaid</code> and follow one daughter.</p>
+<table>
+<thead>
+<tr>
+<th>Parts</th>
+<th style="text-align: right;">Light</th>
+<th>Division times in seconds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shunt and antenna</td>
+<td style="text-align: right;">0.72</td>
+<td>None, starved at 230.4</td>
+</tr>
+<tr>
+<td>Fermentase alone</td>
+<td style="text-align: right;">0.72</td>
+<td>None, starved at 301.0</td>
+</tr>
+<tr>
+<td>Both enzymes</td>
+<td style="text-align: right;">0.72</td>
+<td>168.5, 398.9</td>
+</tr>
+<tr>
+<td>Both enzymes and antenna</td>
+<td style="text-align: right;">0.72</td>
+<td>176.5, 408.8</td>
+</tr>
+<tr>
+<td>Both enzymes</td>
+<td style="text-align: right;">0.02</td>
+<td>None, alive at 600</td>
+</tr>
+<tr>
+<td>Both enzymes and antenna</td>
+<td style="text-align: right;">0.02</td>
+<td>176.5, 408.8</td>
+</tr>
+<tr>
+<td>Both enzymes and antenna</td>
+<td style="text-align: right;">0</td>
+<td>None, starved at 226.4</td>
+</tr>
+</tbody>
+</table>
+<p>The antenna delayed division in bright water but restored two divisions in dim water. These fixed baths isolate physiology. They exclude local depletion, changing neighbours, viruses and movement costs. The spring normally contains both glucose and oxygen, so this is a test of dependence on light under controlled scarcity.</p>
+<h2>Ranked design changes</h2>
+<ol>
+<li><strong>Expose cyclic photophosphorylation as a general energy option.</strong> Model a light collector feeding ATP through the existing <a href="../js/cell.js#L36">shared light budget</a>, charging membrane space, iron and maintenance. Today the two enzyme slots stand in for a type II centre, quinone circulation, alternative complex III, electron carriers and ATP synthase. The player must route energy through a growth substrate. A direct energy complex would let purple bacteria and other photoheterotrophs change carbon sources independently. Keep intermediates implicit and show the net energy of existing cycles in the editor.</li>
+<li><strong>Let antenna traits vary independently of donor.</strong> <a href="../js/pigment.js#L28">Pigment assignment</a> gives acetate a brown LH2 system, sulfide a purple one and hydrogen a chlorosome. <em>Chloroflexus</em> can retain its bacteriochlorophyll c chlorosomes across diets. Offer broad visible and near-infrared capture with different costs and differential shading. This gives layered mats and <em>Roseiflexus</em> meaningful alternatives. Keep individual spectra cosmetic until light competition warrants those two bands.</li>
+<li><strong>Extend attachment to daughter retention.</strong> <a href="../js/world.js#L474">Current attachment</a> excludes the player's own species as a target. Universal weak gliding moves one body. Optional breakable links with drag would support both fermentative and photosynthetic filaments, cyanobacterial chains and surface colonies. Defer coordinated movement and internal transport.</li>
+<li><strong>Defer specialist chemistry.</strong> Combine existing hydrogen-driven carbon fixation and acetate assimilation to approximate mixed feeding, despite the former's Reverse Krebs label. Leave the individual bicycle enzymes abstract. Add organohalides only alongside a broader expansion of environmental acceptors with sources, sinks and competitors. Their absence is decisive for one lifestyle but fixing it contributes little to the other three.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="chlorobi"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 06</header><h1>Chlorobi • Living on the last light</h1>
+<p><strong>The best route to a green sulfur bacterium starts with the Fermenter and passes through a purple photosystem.</strong> The game can make division depend on both sulfide and weak light. It cannot give this build the chlorosome it describes, and its light capture cannot directly pay maintenance. Those two gaps matter more than the number of sulfur compounds in the water.</p>
+<h2>The ecological test</h2>
+<p>Aim for a <em>Chlorobium</em>-like primary producer near the bottom of the illuminated layer of a stratified lake. Oxygen is scarce, sulfide arrives from below, and other phototrophs have already intercepted much of the light. A large pigment antenna makes the remaining light useful. The cell fixes carbon without releasing oxygen. Its sulfur oxidation can supply sulfate to organisms that regenerate sulfide. The interesting player decision is how much cell to devote to catching light where competitors struggle, and when to leave a patch as the oxygen boundary moves. <a href="https://onlinelibrary.wiley.com/doi/10.1002/9780470015902.a0029145">Imhoff’s overview</a> explains why these constraints coincide.</p>
+<p>This is one representative of conventional Chlorobi. Some use hydrogen, <em>Chlorobium ferrooxidans</em> can exploit ferrous iron, and the broader group includes photoheterotrophs and oxygen-tolerant lifestyles. A ferrous early ocean makes the game’s Photoferrotroph photosystem a plausible alternative experiment. Assigning modern green sulfur bacteria to the Archean is much less secure. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9342728/">One molecular-clock analysis</a> places phototrophy and carbon fixation in this lineage after the rise of oxygen. Let players discover the strategy earlier without presenting the lineage’s age as settled.</p>
+<h2>What to build</h2>
+<p>Of the <a href="../js/parts.js#L161">starting genomes</a>, the Phototroph supplies antennae but couples water splitting to aerobic respiration. Replacing its oxygen source undermines its ATP supply. The sulfur starter lives in the right mat but begins in the oxic era and spends sulfide breathing nitrate. The mud Fermenter already powers itself anaerobically and tolerates conditions near the <a href="../js/biomes.js#L55">mat</a>. Keep its flagellum for travel, find a light-powered Purple sulfur photosystem, and add a Pigment antenna. In the mat, try shedding the motor and keeping one Homoacetic fermentase. Seek patches where light and sulfide overlap.</p>
+<p>The <a href="../js/chem.js#L107">reaction catalogue</a> balances six CO₂, six waters and three H₂S into one glucose and three sulfuric acids, the game’s sulfate convention. This one complex can stand for sulfur oxidation, a type I reaction centre reducing ferredoxin, and reverse TCA carbon fixation. The antenna stands for a chlorosome and its energy transfer apparatus, including the FMO protein. Keeping those molecular steps together is sensible. Shared physiology supplies transport, iron requirements, membrane synthesis from acetate and replication. The fermentase sacrifices fixed sugar for ATP and acetate. That workaround changes the cell’s carbon yield and the food available to neighbours.</p>
+<p>Two tempting alternatives reveal the abstraction’s limits.</p>
+<ul>
+<li>The named <em>Chlorobium</em> Reverse Krebs complex uses H₂ and CO₂. At 35 °C <a href="../js/chem.js#L89">the near-neutral rule</a> makes it cost three ATP per glucose. It cannot harvest light. A generated sulfide dehydrogenase can use light to make H₂ and sulfate upstream, but H₂ can leak and the pair still needs an ATP source.</li>
+<li><a href="../js/pigment.js#L39">Pigment selection</a> assigns sulfide users purple pigments and the iron route brown ones. Only certain H₂ reactions could select green. In Node, I passed every one of 731 <code>REACTIONS</code> to <code>pigmentOf</code> as an enzyme with <code>source='light'</code> at every integer part temperature from 4 through 112 °C. <strong>Zero selected green</strong>, even before filtering for actual web availability. The chlorosome spectrum exists but cannot serve a generated centre in this snapshot.</li>
+</ul>
+<h2>Can it divide?</h2>
+<p>Using Node 26.15, I checked the <a href="../js/web.js#L75">discovery web</a> through hex distance 10 inclusive for Fermenter seeds <code>chlorobi0</code> through <code>chlorobi15</code>, appending <code>fermenter</code> as <a href="../js/game.js#L20">Game does</a>. Five of sixteen webs exposed the light-powered sulfate-producing glucose reaction. Only two had a copy with <code>fit</code> above 0.5 at mat conditions. This small sample measures possibilities within reach of exploration, without paying unlock costs or surviving migration.</p>
+<p>On <code>chlorobi12</code>, take one centre at (-5, 2), antenna copies from (-4, 2), and optionally one fermentase from (0, 0). Use the starter wall, zero extra genome copies and no other parts. In <a href="../js/cell.js#L343">live</a>, hold mat <code>start</code> concentrations constant except zero external glucose, with unlimited availability and discarded effluent. Use <code>newCell</code> with RNG returning 0.5, steps of 0.25 seconds, no work, and halve ATP and stores and call <code>unlaid</code> at each completed copy. Follow one descendant for 900 game seconds.</p>
+<table>
+<thead>
+<tr>
+<th>Fermentase</th>
+<th style="text-align: right;">Antennae</th>
+<th style="text-align: right;">Copies at mat light 0.12</th>
+<th style="text-align: right;">Copies at light 0.03</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Yes</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Yes</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>Yes</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">2</td>
+</tr>
+</tbody>
+</table>
+<p>With one of each at mat light, divisions came at 159, 362.5, 566 and 769.5 seconds. Darkness or removing sulfide killed the cell at 215 seconds without division. Raising oxygen alone to 0.16 reproduced all four division times exactly. This isolates direct physiology. The bath still supplies amino acids, nucleotides and lipids, so the result demonstrates light-dependent growth with organic supplements. It cannot establish full autotrophy or competition in depleting water.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let reaction centres spend a share of captured light on ATP.</strong> Split the existing <a href="../js/cell.js#L42">light budget</a> between chemical products and energy conservation, with finite centre throughput and losses. The same photon cannot pay twice. Test whether the fermentase-free build can now divide and whether purple bacteria and cyanobacteria face a meaningful growth versus maintenance choice. Leave the exact electron circuit implicit. <a href="https://www.frontiersin.org/journals/microbiology/articles/10.3389/fmicb.2024.1417714/full">This review</a> distinguishes established reaction-centre chemistry from proposed cyclic routes.</li>
+<li><strong>Give antennae heritable pigment and packing traits independent of donor.</strong> A compact chlorosome could catch more per protein investment at the cost of limited transfer capacity in bright water. Existing scalar light and cell construction costs already reward extra antennae in dim conditions. Defer full spectral transport.</li>
+<li><strong>Make oxygen sensitivity a property of susceptible complexes.</strong> Apply a reversible activity penalty from local oxygen, with costlier resistant variants. This would also create refuges for other anaerobes. Avoid a universal penalty on sulfur metabolism.</li>
+<li><strong>Defer extracellular elemental sulfur until shared deposits matter.</strong> Real cells can leave sulfur outside and later recover it or lose it to neighbours. Intracellular storage misses that competition. Reuse the existing solid-resource approach if sulfur reducers and oxidizers can both exploit deposits. Until then, the sulfate endpoint already supports cross-feeding.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="bacteroidetes"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 07</header><h1>Bacteroidetes | Who gets the sugar?</h1>
+<p><strong>The game lets you break down a particle and compete for the resulting plume. It gives you almost no way to specialise in a particular particle or keep its products to yourself.</strong> That distinction matters more here than adding further fermentation reactions. A player can already spend hard-earned amino acids to feed the neighbours. Making the alternative strategy possible would turn a tactical shot into an evolutionary choice.</p>
+<h2>Two ways to play</h2>
+<p>Start with the <strong>Fermenter</strong> in warm mud for an anaerobic <em>Bacteroides</em>-like recycler. Keep the three copies of the glucose-to-acetate complex. Seek sugar flakes alongside dissolved amino acids and nucleotides, aim a glycosidase puff at a flake, then follow the plume. Add protease if protein flakes are common. Try dropping the flagellum once feeding in place works. Thin the 20 nm peptidoglycan wall to improve uptake at the expense of protection. The wall approximates one layer of a Gram-negative envelope. Switching to a polysaccharide wall would replace that layer and change susceptibility to wall digestion. The slime secretor offers a closer functional approximation of a protective capsule.</p>
+<p>The <a href="../js/parts.js#L158">starting parts</a> make this a Clostridium-like swimmer initially. Even stripped down, its <a href="../js/chem.js">homoacetic fermentase</a> compresses glycolysis, energy conservation and acetate production into a single reaction. Acetate can circulate or support fatty acid synthesis. The snapshot generates 731 reactions, but inspecting <code>CHEM</code> and filtering <code>REACTIONS</code> for keys beginning <code>glc&gt;</code> gives just four direct routes, to acetate, methane plus CO₂, fatty acid plus CO₂ and water, or fatty acid plus oxygen. Succinate and propionate are absent from the chemical vocabulary, excluding important routes of <a href="https://journals.asm.org/doi/10.1128/mSystems.00252-20"><em>B. thetaiotaomicron</em> carbon release</a> and potential exchanges with other specialists.</p>
+<p>For an aerobic marine flavobacterium, choose the oxic <strong>Heterotroph</strong>. Keep its two respiratory chains, trade its Alteromonas-like swimming strategy for particle feeding as resources permit, and visit productive water where dying cells supply debris. Some flavobacteria also exploit surfaces. In <em>Flavobacterium johnsoniae</em>, <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5738736/">moving adhesins and type IX secretion</a> support gliding. The game's <a href="../js/cell.js#L258">universal gliding force</a> moves motorless cells through open water. Fimbriae or a pilus can hold a rock or another cell, but <a href="../js/world.js#L474">attachment ignores flakes</a>. A player can neither ride sinking food nor invest in specialised surface locomotion.</p>
+<p>These are ecological analogues. The early mud scenario needs only microbial debris, whereas the modern gut and algal bloom examples depend on later hosts or primary producers. The oxic start supplies oxygen without recreating a diatom bloom. Neither scenario establishes when the clade or its modern adaptations arose.</p>
+<h2>The missing complex</h2>
+<p>A polysaccharide utilisation locus encodes a coordinated feeding system. In the <a href="https://journals.asm.org/doi/full/10.1128/jb.00346-25">starch utilisation model</a>, surface proteins bind substrate, hydrolases cut it, and SusC/D cooperate in uptake. The system can respond to what is available. For <a href="https://pubmed.ncbi.nlm.nih.gov/25567280/">yeast mannan</a>, limited surface cleavage followed by internal processing in the periplasm keeps much of the benefit with the consumer. That degree of retention is substrate-specific. Nor is there a universal menu. <a href="https://www.nature.com/articles/s41396-018-0242-6">Kappelmann and colleagues</a> identified 400 loci across 53 North Sea flavobacterial isolates, with appreciable differences even within genera.</p>
+<p>One placeable machine could stand for that entire sequence. Today only the cutting step has a dedicated part. <a href="../js/world.js#L430">Glycosidase</a> costs 0.8 amino acids and 1.6 ATP per shot and doubles as a wall weapon. <a href="../js/world.js#L619">Puff digestion</a> pours glucose into shared water. The <a href="../js/cell.js#L343">ordinary transport rules</a> then apply to everyone. A microcompartment can store material after uptake, but cannot intercept the fragments. No binding specificity, periplasmic processing advantage or inducible feeding programme follows from combining these parts.</p>
+<h2>A flake in live water</h2>
+<p>I scanned <a href="../js/web.js">makeWeb</a> with seeds <code>flake0</code> through <code>flake9</code>, each concatenated with the start ID as in <a href="../js/game.js#L17">Game</a>. Counting locked tiles with <code>part.agent === 'glycosidase'</code> within hex radius three, <strong>5/10 Fermenter and 4/10 Heterotroph webs</strong> offered at least one. At radius five the counts were 10 and 9. These are potential discoveries before climate or path costs. On Fermenter seed <code>flake4</code>, tile <code>-1,1</code> costs 37 points to unlock and 15 to place. Removing the motor costs another 3, within one division's 100 points.</p>
+<p>For a paired Node 26 probe, in separate processes set <code>Math.random = Rng('same')</code> from <a href="../js/util.js">util.js</a>, construct <code>m = new Game({seed:'flake4', start:'fermenter'})</code>, pop the last genome item and append <code>{p:m.web.tile('-1,1').part,s:0}</code>. Set <code>m.sp.ph = express(m.g)</code>, call <code>m.spawn(m.startSpot(),false)</code>, and use the resulting player in the populated world. Spawn one 22-unit sugar flake at player offset (+3, 0). Call <code>world.secrete(player,0)</code> once in the treatment only. Leave thrust zero and run 2,400 <a href="../js/world.js#L652">world steps</a> of 0.05 seconds.</p>
+<table>
+<thead>
+<tr>
+<th>Observation</th>
+<th style="text-align: right;">Shot</th>
+<th style="text-align: right;">No shot</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Target mass still afloat at 5 s</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">21.30</td>
+</tr>
+<tr>
+<td>Player glucose store at 5 s</td>
+<td style="text-align: right;">3.71</td>
+<td style="text-align: right;">2.40</td>
+</tr>
+<tr>
+<td>Body copied at 30 s</td>
+<td style="text-align: right;">40.62%</td>
+<td style="text-align: right;">40.92%</td>
+</tr>
+<tr>
+<td>Body copied at 120 s</td>
+<td style="text-align: right;">56.87%</td>
+<td style="text-align: right;">59.48%</td>
+</tr>
+</tbody>
+</table>
+<p>The shot worked, yet neither cell reached division. The game dissolves remnants below 0.6 units and even untouched flakes leak 0.14 units per second. Stored glucose measures the balance after use, not the fraction captured. This single stationary encounter bypassed the editor and retained the original starting food patches. It cannot establish a general fitness penalty or rule out success with active foraging.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let attachment grip flakes and give contact digestion first access.</strong> Use existing reach, enzyme fit and storage limits. Deduct each bite once, charge for processing, route a capped share to the attached cell and spill the balance. Retain ranged puffs for wide dispersal and defence. Protein scavengers benefit too. Test whether attachment pays more with competitors nearby.</li>
+<li><strong>Give debris a few inherited substrate classes.</strong> Begin with wall-derived material and reserve some for specialists. Trade broad activity against fast matched cutting. Carry this distinction into wild foraging and fitness estimates, since <a href="../js/species.js#L9">species appraisal</a> currently values dissolved supply. This could sustain succession and scavenger diversity without simulating individual sugar linkages.</li>
+<li><strong>Reward powered movement along a held surface</strong> if particle residence becomes useful. Reuse grip and motor costs for other surface grazers. Defer additional organic acids until a consumer would change play. Keep individual secretion subunits, membrane compartments, gene switches and host anatomy implicit.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="spirochaetes"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 08</header><h1>Spirochaetes</h1>
+<p><strong>The player can become a useful acetate supplier, but has little reason to put motors at both poles.</strong> A second motor at the front actually slowed my Fermenter below its starting speed. When I asked it to retreat, it still swam a U-turn. This is a promising place to make the arrangement of complexes matter as much as their inventory.</p>
+<h2>Two niches worth playing</h2>
+<p>Start with the <a href="../js/parts.js#L168">Fermenter</a> in mud. Keep its peptidoglycan wall, three copies of Homoacetic fermentase and one rear flagellum. Follow decomposing material for glucose, amino acids and nucleotides. Ease off the throttle when ATP falls, since propulsion competes with growth. The <a href="../js/biomes.js#L36">early mud profile</a> has little oxygen and plentiful reduced carbon relative to open water. Treat that setting as a test of an anaerobic lifestyle. It says little about when modern spirochaete body plans arose.</p>
+<p>A free-living sugar fermenter is within reach. Consider the thermophile <a href="https://journals.asm.org/doi/full/10.1128/aem.00523-11"><em>Spirochaeta thermophila</em></a>. Moving towards hotter water would require replacing poorly adapted machinery as well as finding food. The starter sends glucose straight to acetate. Research a <a href="../js/world.js#L632">glycosidase secretor</a> to release glucose from drifting sugar flakes. The real organism can break down complex carbohydrates and produces a mixture including lactate, acetate, CO₂ and H₂. The <a href="../js/chem.js#L88">reaction generator</a> offers a second glucose route to CO₂ and H₂. Combining it with acetate fermentation approximates some outputs, although the hydrogen route has zero ATP yield in the reference catalogue. There is no lactate pool. A player interested in feeding hydrogen consumers must pay for another complex, and cannot tune a single fermenter's product split.</p>
+<p>For a particularly good chemical match, work towards <a href="https://journals.asm.org/doi/10.1128/AEM.70.3.1315-1320.2004"><em>Treponema primitia</em></a>. Keep sugar fermentation and add the Wood–Ljungdahl complex. Both sugars and H₂ plus CO₂ can sustain acetate production in this termite symbiont. The <a href="../js/parts.js#L162">Acetogen starter</a> already carries the latter pathway, but begins bare, without motors, in hot alkaline water. Fermenter offers a closer mechanical starting point. Scavenge near hydrogen producers and use attachment to stay nearby. Mud stands in for a community of anaerobes. Neither a termite nor its digestive tract belongs in this era. Even without a host, excreted acetate can support other metabolisms such as acetoclastic methanogenesis. <a href="https://journals.asm.org/doi/10.1128/AEM.71.4.1883-1889.2005">Folate dependence</a> illustrates a finer dependency the game omits. Avoid inferring nitrogen fixation from membership in this group.</p>
+<h2>What the editor rewards</h2>
+<p>I used Node 26.15 in module mode with <a href="../js/game.js#L17">new Game</a> and options <code>{seed:'coil', start:'fermenter', bare:true}</code>. Here <code>bare</code> skips world population and leaves the starter genome intact. For each row I cloned <code>g</code>, optionally appended a copy of <code>items[3]</code> with the indicated rim coordinate, then ran <a href="../js/cell.js#L496">express and exchange</a> with water <code>{...BIOME.mud, c:BIOME.mud.start}</code>. The last column is simulated growth in copies per thousand seconds at cruise, extrapolated from exchange's measured rate.</p>
+<table>
+<thead>
+<tr>
+<th>Flagellum placement</th>
+<th style="text-align: right;">Top speed (µm/s)</th>
+<th style="text-align: right;">First backward velocity (s)</th>
+<th style="text-align: right;">Growth</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Starter, rear only</td>
+<td style="text-align: right;">9.64</td>
+<td style="text-align: right;">0.41</td>
+<td style="text-align: right;">4.36</td>
+</tr>
+<tr>
+<td>Add front at 0</td>
+<td style="text-align: right;">8.90</td>
+<td style="text-align: right;">0.42</td>
+<td style="text-align: right;">3.98</td>
+</tr>
+<tr>
+<td>Add near rear at 0.56</td>
+<td style="text-align: right;">11.59</td>
+<td style="text-align: right;">0.42</td>
+<td style="text-align: right;">4.05</td>
+</tr>
+</tbody>
+</table>
+<p>For the turn test, create <code>newCell({g,ph},0,0,()=&gt;0.5)</code> with the corresponding expressed phenotype. Set direction to zero, desired heading (<code>want</code>) to π, thrust to one and ATP to ten. Call <a href="../js/world.js#L519">World.moveCell</a> every 0.01 s until negative x velocity, recording <code>c.top</code>. Hold water at 33 °C and pH 6.9 with zero flow, jiggle and collisions disabled. The two-pole cell had already travelled 0.52 µm sideways when it first moved back along x. <a href="../js/cell.js#L200">Placement</a> gives the front motor 45% thrust while charging full filament drag. Both push forward. The longer body turns more slowly.</p>
+<p>Of 731 reactions, the desired <code>co2+h2&gt;ace+h2o</code> was available on this <a href="../js/web.js#L73">web</a> at (2,5). Unlock (2,0) through (2,5) in order for 411 mutation points, then pay 16 to place it. The second motor costs 13. At 100 base points per generation this is a multi-generation investment. Appending that enzyme at 0.85 to the two-pole build increased net acetate release from 0.217 to 0.394 game units/s and H₂ uptake from 0.004 to 0.569, while growth fell to 3.81. More food for a partner need not improve personal fitness. These are short, isolated physiology and movement tests on one seed. They establish positive growth and flux, leaving competition, sustained partner benefits and campaign survival open.</p>
+<h2>What makes a spirochaete</h2>
+<p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7225975/">Periplasmic flagella</a> lie inside an outer membrane and act mechanically against the cell cylinder. Body shapes include helices and flat waves. In <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3133270/"><em>Borrelia</em></a> coordinated changes at both ends reverse translation. The motor, hook and filament make sense as one inherited complex. Directional control can remain implicit in steering, just as translation, membrane upkeep and energy coupling are shared infrastructure. The missing property is how force reaches the water. Today's <a href="../js/cell.js#L98">capsule geometry</a> imposes a minimum diameter of 0.92 µm before wall thickness, already wider than the roughly 0.2 µm reported for <em>T. primitia</em>. Adding parts to lengthen it also widens it. No wall choice encloses the filaments.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let polar placement buy reversal.</strong> Give opposed motors a selectable reverse drive with a brief switch cost. Retain faster straight swimming for rear bundles. Test retreat from a narrowing food patch against equal-cost rear propulsion. This also gives other bipolar swimmers a useful distinction, even with today's rigid bodies.</li>
+<li><strong>Make propulsion depend on body and surroundings.</strong> Offer a body-coupled motor variant and a narrower, longer shape at conserved volume, charging for extra membrane. Use a local matrix density near slime and aggregates to change traction and exposed filament drag. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7225975/">Some polymer networks</a> help particular spirochaetes. Higher viscosity alone is an unreliable proxy. Replace the uniform <a href="../js/world.js#L527">slowdown</a> there and compare gliders, attached cells and free swimmers. Animate waves while keeping capsule collisions.</li>
+<li><strong>Expand access to particulate carbon before adding more products.</strong> Offer a tethered version of the existing glycosidase, trading the secreted plume’s reach and public benefit for greater local capture on contact. This supports many decomposers and gives attachment and movement competing payoffs. Defer individual polysaccharides, vitamin pathways, host anatomy and detailed filament elasticity. The acetate supplier test already gives a future host a measurable reason to retain a specialist.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="chlamydiae"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 09</header><h1>Chlamydiae • Who supplies the next copy?</h1>
+<p><strong>A small scavenger is playable. An intracellular lineage is beyond the current stage.</strong> The game can make a cell depend utterly on imported nucleotides. It cannot make that cell depend on a particular living neighbour for them. That distinction matters more here than any missing metabolic reaction. It determines where the player should go, whether to stay attached, and what happens when the neighbour dies.</p>
+<h2>Which Chlamydiae?</h2>
+<p>Take an amoeba-associated environmental chlamydial lineage as the main design target. Its microbial host could itself be a player in the proposed next stage. Animal-associated <em>Chlamydia</em> provides a well-studied comparison. In the familiar cycle, a relatively resistant elementary body travels between hosts, while a reticulate body grows and divides inside a membrane-bound compartment called an inclusion. These are alternative states of a bacterium with its own machinery. A <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10521360/">review of the developmental cycle and secretion</a> illustrates how much of this lifestyle depends on the interface between two cells.</p>
+<p>The conventional group extends well beyond animal disease. <a href="https://www.sciencedirect.com/science/article/pii/S0960982220301895">Dharamshi and colleagues’ marine sediment survey</a> found abundant, diverse Chlamydiae in some anoxic sediments without identifying their putative eukaryotic hosts. That leaves open how those populations live. A free-living mud build should be labelled speculative. <a href="https://www.nature.com/articles/s41564-022-01284-9">Ancestral genome reconstructions</a> suggest both early host association and potential for metabolism with or without oxygen, with substantial later gains of aerobic machinery in some amoeba-associated groups. Oxygen history and host availability are separate constraints. An anoxic sea can supply a plausible chemical setting long before the game offers a plausible host.</p>
+<h2>Building the closest playable cell</h2>
+<p>Start with the <a href="../js/parts.js#L161">oxic Heterotroph</a>. Keep both glucose oxidation complexes, trade the flagellum for fimbriae and retain the thin wall. Glide to organic-rich patches, use <strong>E</strong> to stay near a surface or another species, and watch nucleotide and membrane growth separately. The 10 nm peptidoglycan layer is a compromise for protection and permeability. It cannot change into a hardened dispersal envelope during play. For an anoxic interpretation, the Fermenter starts in mud with glucose-to-acetate chemistry. Its lower energy yield makes scavenging a different challenge. Neither start needs a host. The vent Acetogen's independent carbon fixation takes the player further from the target.</p>
+<p>The mapping from complexes to things a player can actually buy is uneven.</p>
+<ul>
+<li><strong>Energy and storage.</strong> The respiratory enzyme bundles carbon breakdown, electron transport and ATP production into one net reaction. Fermentation offers a second coarse route. A glucose store can stand in for a glycogen reserve. Own ATP production matters even in a lineage that also draws energy from a partner.</li>
+<li><strong>Scavenging and copying.</strong> The <a href="../js/chem.js#L123">reaction catalogue</a> contained 731 reactions in the snapshot. In Node, filtering <code>REACTIONS</code> for a product in <code>prL</code> with index <code>IX.nuc</code> returned 143. Those are formal ways to make the nucleotide pool, subject to discovery, inputs and energy. None represents importing ATP. ATP is a separate balance, and <a href="../js/cell.js#L343">cell physiology</a> already handles uptake of dissolved building blocks, translation costs, genome copying and membrane growth. A lineage can omit synthesis machinery and save construction costs without evolving a dedicated transporter.</li>
+<li><strong>Contact.</strong> Fimbriae approximate adhesion. The <a href="../js/parts.js#L34">secretors</a> release material into the surroundings. None represents a type III secretion complex acting across a cell interface. The useful missing outcome is a persistent relationship with another cell. Reproducing individual secreted proteins would add little to that decision.</li>
+</ul>
+<h2>A controlled test of dependence</h2>
+<p>I used Node 26.15 with ES modules and the <a href="../js/game.js#L100">game editor transactions</a>. Construct <code>new Game({start:'heterotroph',seed:'audit0',bare:true})</code>, give the test editor one generation's 100 mutation points and initialize <code>placedNow</code> to an empty Set. Unlock <code>-1,1</code> (37), remove item 2 (3), and place that tile's fimbriae at <code>s=0.5</code> (11). All three operations succeeded, leaving 49 points. This establishes affordability on one web, conditional on earning that first budget.</p>
+<p>For each run, use <a href="../js/cell.js#L302">express and newCell</a> at the origin with random function <code>()=&gt;0.5</code>. Put a stationary second cell of identical phenotype but distinct species ID 1 one body length away, with its nucleotide store full (16.036 units). In attached runs call <a href="../js/world.js#L474">World.attach and holdOn</a> with the test cell as player, no solids, both cells in bounds and an empty conjugation record. Run <code>holdOn</code> each attached step before <code>live</code> on the player. Use 0.1-second steps until full growth or 600 seconds, no swimming work, fixed <a href="../js/biomes.js#L51">BIOME.open</a> concentrations, unlimited availability and no-op environmental feedback.</p>
+<table>
+<thead>
+<tr>
+<th>Water</th>
+<th style="text-align: right;">Unattached</th>
+<th style="text-align: right;">Attached</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Standard</td>
+<td style="text-align: right;">Full copy at 187.9 s</td>
+<td style="text-align: right;">Full copy at 187.9 s</td>
+</tr>
+<tr>
+<td>Only dissolved nucleotides removed</td>
+<td style="text-align: right;">81.525% at 600 s</td>
+<td style="text-align: right;">81.525% at 600 s</td>
+</tr>
+</tbody>
+</table>
+<p>Both attached runs registered conjugation. Neither drew down the partner's store. In depleted water the player ended with full ATP and zero genome construction. Holding concentrations constant and freezing the neighbour isolates direct transfer. In a live world, movement, competition, leakage and lysis can change local food availability. The timings measure copying under controlled supply, not campaign fitness.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let contact mediate limited exchange.</strong> Reuse the hold and existing resource accounts. A membrane complex could move one resource across a maintained connection, debiting the source and respecting recipient capacity. Charge for the part and expose both flows in the metabolism panel. Start with ordinary building blocks. This makes a living partner valuable to scavengers and cross-feeding consortia, and gives both players a reason to break or maintain contact. Keep ATP separate from nucleotide biomass.</li>
+<li><strong>Carry living cells across the stage boundary.</strong> <a href="../js/game.js#L107">Phagocytosis wins the stage</a>. Continued play gives the player the swallowing role, and <a href="../js/world.js#L486">digestion</a> ends the prey's life after about 1.8 seconds. In the sequel, let a retained cell keep its genome, upkeep and resource accounts inside a finite compartment. Continued growth, digestion and release could then distinguish costly residents from useful organelles. This is the largest biological gain and the largest simulation expense.</li>
+<li><strong>Allow reversible allocation between protection and growth.</strong> Once there are distinct places to travel and reproduce, let one genome switch between two expression budgets with a time cost. This would also support dormant and dispersing forms. Leave envelope crosslinks, division geometry, host trafficking and individual molecular signals implicit. The worthwhile choice is when to stop copying and invest in surviving the journey.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="planctomycetes"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 10</header><h1>Planctomycetes</h1>
+<p><strong>The more convincing planctomycete is the one without a named reaction.</strong> A surface-dwelling sugar scavenger can find debris, pay to digest it and lose the proceeds to neighbours. The game also offers a complex explicitly attributed to <em>Brocadia</em>. It supports growth and removes fixed nitrogen, yet the player has little reason to seek the low-oxygen side of a nitrogen-rich interface. That missing habitat choice matters more than the missing organelle artwork.</p>
+<h2>Two ways to play</h2>
+<h3>Settle, digest, disperse</h3>
+<p>For an aerobic, <em>Planctopirus</em>-like cell, take the oxic <a href="../js/parts.js#L161">heterotroph start</a>. Keep its flagellum, glucose respiration and thin peptidoglycan wall. Add fimbriae for grip and a glycosidase secretor. Swim to a sugar flake, hold onto nearby rock if available, release enzyme and stay in the glucose plume. Leave when the return falls below the cost of another secretion. The fermenter offers similar mobility in richer mud but rewards a different energy strategy.</p>
+<p>This is a genuine ecological interaction. <a href="../js/world.js#L632">Digestion</a> spends down a finite particle and releases glucose into shared water. The same secretion attacks polysaccharide walls. The player can be both recycler and antagonist, and other cells can collect the released food. The game already abstracts a suite of carbohydrate-processing enzymes into a useful action. Real <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3993161/">planctomycete sugar metabolism</a> can involve specialized protein compartments, and many seaweed associates have extensive machinery for processing sulfated carbohydrates. A generic sugar flake stands in for much of that diversity.</p>
+<p>The awkward part is staying where the food is. <a href="../js/world.js#L472">Attachment</a> targets solids and cells, excluding the flake itself. A flagellated swarmer and a sessile cell with a stalk and holdfast are <a href="https://journals.asm.org/doi/10.1128/AEM.05132-11">distinct observed forms</a>. Here the cell pays to build both sets of parts throughout life. There is already a hint of asymmetric dispersal in <a href="../js/world.js#L640">division</a>. The parent can retain its grip while the new cell starts free, although both have identical equipment and split stores equally. Budding is only one strategy within this group. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7533069/">Envelope diversity and membrane folds</a> also caution against assigning every member a single wall type or treating internal membranes as a shortcut to phagocytosis.</p>
+<h3>Remove fixed nitrogen</h3>
+<p>Start with the oxic-era sulfur oxidizer. Its nitrate store, mat habitat and amino acid synthesis make it a closer ecological match than the Hadean acetogen. Replace both sulfide oxidizers with the same Hydrazine synthase tile. Keep the motor for prospecting and find overlapping ammonia and nitrate supplies. Watch for competition from both nitrate respirers and cells assimilating ammonia.</p>
+<p>Of 731 reactions in the snapshot's <a href="../js/chem.js#L322">catalogue</a>, the <a href="../js/chem.js#L102">named proxy</a> balances as 5 NH₃ + 3 HNO₃ → 4 N₂ + 9 H₂O, worth 17.595 game ATP per full reaction at 25 °C. This is an effective fixed-nitrogen sink. But canonical anammox pairs ammonium with <strong>nitrite</strong>, and some nitrite can even be <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11546341/">oxidized to nitrate</a> during growth. Nitrite has no pool here. The game collapses ammonia oxidation straight to nitrate too, eliminating competition for the intermediate. In early worlds, the scarcity of oxidized nitrogen is a reasonable obstacle. <a href="../js/planet.js#L149">Lightning</a> provides a possible abiotic nitrate source even before widespread oxygenation. The oxic start is a practical choice, not a date for the origin of this metabolism.</p>
+<p>In <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4524196/"><em>Kuenenia</em></a>, the anammoxosome houses machinery including hydrazine synthesis and oxidation. Grouping those steps and energy conservation into one complex fits the game's scale. <a href="../js/cell.js#L182">Cell expression</a> charges for protein, DNA and redox iron, but the microcompartment only expands a store. It cannot host that complex. Uptake, ATP bookkeeping, genome copying and some lipid synthesis are shared infrastructure. Carbon assimilation still needs attention. The acetogen's hydrogen-dependent CO₂-to-acetate complex approximates part of the <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC13806608/">Wood–Ljungdahl route</a>. The catalogue also offers <code>co2+h2&gt;glc+h2o</code>. Neither automatically couples nitrogen oxidation to biomass production, and adding either alone leaves other building blocks to acquire.</p>
+<h2>A controlled game test</h2>
+<p>In Node 26.15 with ES modules, I scanned <a href="../js/web.js#L75">makeWeb</a> with seed <code>Brocadia</code>, sulfur start, hex distance ≤12. Four matching tiles appeared. The nearest at (4, −5) prefers pH 3.5. I chose (−8, 6), pH 6.4, close to the mat's 6.6. Reaching ring eight costs multiple unlocks. This test bypasses that expenditure.</p>
+<p>To reproduce, map each starter <code>put</code> pair to <code>{p,s}</code>, substituting the chosen tile for part index zero, retaining the wall and setting <code>extra=0</code>. Use <a href="../js/cell.js#L302">express, newCell and live</a> with constant random value 0.5, <a href="../js/biomes.js#L55">BIOME.mat</a>, fixed concentrations, unlimited availability, a no-op <code>give</code>, and <code>work=cruiseCost(ph,at)</code>. Step by 0.25 seconds until full growth or 180 seconds. Sum gross N₂ via the reaction callback.</p>
+<table>
+<thead>
+<tr>
+<th>Cell and water</th>
+<th style="text-align: right;">First copy or progress at cutoff</th>
+<th style="text-align: right;">N₂ produced</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Original sulfur starter, default mat</td>
+<td style="text-align: right;">178 s</td>
+<td style="text-align: right;">14.84</td>
+</tr>
+<tr>
+<td>Replacement, O₂ at 0, 0.03 or 0.34</td>
+<td style="text-align: right;">173 s each</td>
+<td style="text-align: right;">27.18 each</td>
+</tr>
+<tr>
+<td>Replacement, nitrate zero</td>
+<td style="text-align: right;">36.2%</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Replacement, glucose, amino acids, acetate, fatty acids and nucleotides zero</td>
+<td style="text-align: right;">41.6%</td>
+<td style="text-align: right;">22.23</td>
+</tr>
+</tbody>
+</table>
+<p>Initial stores allow partial growth. This measures one copy in replenished water, excluding competition and long-term persistence. The oxygen result follows directly from <a href="../js/cell.js#L364">enzyme kinetics</a>. Oxygen outside the reaction imposes no inhibition, despite <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10156729/">substantial, lineage-dependent sensitivity</a>.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let complexes respond to ambient inhibitors.</strong> Start with graded oxygen inhibition for sensitive pathways and a costly tolerance option. This creates refuges for anaerobes and rewards neighbours that consume oxygen. Avoid a universal cutoff.</li>
+<li><strong>Extend attachment to flakes.</strong> Reuse grip, drift and depletion. Release the cell when its substrate disappears. This also benefits protein scavengers and makes dispersal valuable without scripting a life cycle.</li>
+<li><strong>Split the oxidized nitrogen pool.</strong> Add nitrite to the generator and environmental accounting together, checking that partial nitrifiers, nitrite oxidizers and nitrate reducers can supply or intercept it. Until then, label the existing reaction as a pooled approximation.</li>
+<li><strong>Defer internal reaction chambers</strong> until several pathways can trade extra construction and transport costs for retention of intermediates or catalytic capacity. Leave individual hydrazine steps, specialized lipids and budding geometry abstract.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="deinococcus-thermus"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 11</header><h1>Deinococcus–Thermus</h1>
+<p><strong>A player can evolve into a hot-spring recycler. What they cannot evolve is an unusually good recovery after environmental damage.</strong> The distinction matters because the game already charges for spare genomes, protein synthesis and ATP maintenance. Those costs could support an interesting choice between rapid growth in benign water and being one of the few cells left to consume the debris after a disturbance.</p>
+<h2>Two routes from the same start</h2>
+<p><strong>Thermus.</strong> Start as the oxic Heterotroph. Keep its two glucose respiratory complexes and thin peptidoglycan while searching the discovery web for warm versions of the chain. Retain the flagellum for travel, then shed it for a stationary build. Aim for the 56 °C, pH 7.6 spring, feeding on dissolved organics or near other cells' debris. The 78 °C smoker looks tempting but its pH of 4.6 imposes a second penalty. The Acetogen begins with warm machinery but lives on hydrogen and carbon dioxide in alkaline water. It has much farther to go metabolically. Compare the <a href="../js/parts.js">starting genomes</a> and <a href="../js/biomes.js">water chemistry</a>.</p>
+<p>This models a warm-water heterotroph at the cool end of the intended niche. <a href="https://onlinelibrary.wiley.com/doi/full/10.1002/mlf2.12009">Comparative work on <em>Thermus</em></a> places the genus in circumneutral to alkaline geothermal habitats and identifies an important role in incomplete denitrification. Keep the aerobic build for an HB27-like <em>T. thermophilus</em>. For a PRQ25-like variant, add the truncated denitrification chain for oxygen-poor patches. <a href="https://journals.asm.org/doi/10.1128/aem.02594-13">Strains differ in their respiratory options</a>, and PRQ25 releases nitrous oxide. Choosing the game's similarly named nitrate respiratory chain instead would take nitrogen all the way to N₂ and erase an ecological handoff.</p>
+<p>The generated <a href="../js/chem.js">reaction catalogue</a> actually contains <code>glc+no3&gt;co2+h2o+n2o</code> and <code>h2+n2o&gt;h2o+n2</code>. Another organism could use the first cell's waste. One membrane slot can stand in for the linked dehydrogenases, reductases and transport functions of a respiratory pathway, with ATP accounting abstracting ion gradients. That is an excellent scale for this game. <a href="https://journals.asm.org/doi/10.1128/AEM.02048-10">Transfer of the underlying genes</a> has a weaker analogue. A plasmid adds gene capacity and mutation income but cannot deliver a neighbour's working pathway. The two chains can also run concurrently when fed, with no explicit low-oxygen induction.</p>
+<p><strong>Deinococcus.</strong> Stay in temperate oxic water. Remove the motor, thicken the peptidoglycan as a rough envelope proxy and invest in spare genome copies. Add protease secretion near protein flakes and seek <code>aa+o2&gt;co2+h2o+nh3</code>. Now burning amino acids competes directly with making protein. The Fermenter already has a thicker wall and a suitable temperature range, but its sugar fermentation misses this respiratory economy. An antenna would buy light capture, a poor substitute for a protective carotenoid.</p>
+<p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3063356/"><em>D. radiodurans</em> combines protein turnover, antioxidant protection and genome reconstruction</a>. Manganese-containing metabolite complexes help preserve proteins, including the machinery needed to rebuild DNA. Overlapping templates permit reconstruction through DNA synthesis and recombination. Copy number alone is a poor predictor of resistance. Desiccation is one plausible natural source of selection for overlapping defences. Neither ionizing radiation nor a single resistance level should define this whole grouping. In the game, replication and ordinary protein production are shared infrastructure. Losing enzyme activity to damage and restoring it later have no comparable representation.</p>
+<h2>What happens in play</h2>
+<p>I ran a Node ES-module probe of <a href="../js/web.js">web generation</a> using the <a href="../js/game.js">game's seed convention</a>. For each integer 0 through 19 I called <code>makeWeb('thermal-'+i+s.id,s)</code> with Heterotroph as <code>s</code>. I scanned all locked hexes through ring eight, counting webs with at least one exact reaction key at <a href="../js/cell.js">fit</a> ≥ 0.70 in spring water. Glucose respiration qualified on <strong>1/20</strong> webs, amino acid oxidation and truncated glucose denitrification on <strong>0/20</strong> each. This deliberately stringent screen misses weaker but usable parts, other donors and more distant discoveries. It measures access to particular builds, not the prevalence of viable thermophiles.</p>
+<p>On game seed <code>thermal-12</code>, unlocking (-1,0), (-2,0), then (-2,-1) costs 37 + 46 + 55 mutation points before placement. The prize is a surprisingly generalist respiratory chain, optimum 40 °C and width 19 °C. Spring fit rises from 0.036 to 0.701. <strong>A broad response curve lets a lineage cross the temperature gap without evolving a 56 °C optimum.</strong></p>
+<p>To check survival I used <a href="../js/cell.js">express, newCell and live</a> with the starting wall, zero spare copies and just two identical chains at rim fractions 0.12 and 0.38. I used constant RNG 0.5, steps of 0.05 s for up to 200 s, biome light, temperature and pH, fixed concentrations, availability 100 per compound and a no-op water return. The original cell died of denaturation at 6.5 s. The replacement completed copying at 147.35 s in spring reference chemistry (<code>c</code>), but reached only 45.1% in early chemistry (<code>start</code>). The latter has 3% of reference oxygen and 2% of reference nitrate. Thus even a heat-compatible build faces a historical constraint. The oxic start sidesteps much of it. This test omits travel, resource depletion, enemies and division itself.</p>
+<p>In open reference water I repeated the original motorless build with 16 membrane health removed at birth. At both zero and full light, one and two genome copies alike healed in 10 s. Doubling copies doubled nucleotide cost and raised enzyme expression by 30%. The <a href="../js/editor.js">editor</a> accurately describes that benefit. The health test checks the closest existing repair mechanism, not radiation survival. The simulation charges a shielding toll for certain radical-sensitive reactions and heals membrane damage at a common rate when energized. Neither creates persistent damage to repair enzymes or DNA.</p>
+<h2>Priorities by return on complexity</h2>
+<ol>
+<li><strong>Make recovery a shared investment.</strong> Prototype one persistent damage value after severe unfolding or excessive exposure in bright surface water. Show the resulting delay before division. Let a maintenance complex spend ATP and amino acids to clear it faster. Price protection in space and upkeep so sheltered competitors can grow faster. This gives phototrophs, exposed scavengers and vent migrants the same choice. Keep membrane injuries distinct and avoid charging twice for existing oxygen shielding.</li>
+<li><strong>Let players adapt a known pathway locally.</strong> Offer a paid shift of a discovered complex's optimum toward occupied water, retaining its width and sacrificing performance back home. Test against broader web samples before tuning costs. This helps every specialist crossing a climate boundary while preserving discovery for new chemistry.</li>
+<li><strong>Reuse spare DNA cautiously.</strong> If recovery proves fun, give redundant templates a capped benefit during recovery from genome damage only. Keep recombination intermediates, manganese speciation, envelope layers and tetrad geometry abstract. Defer a separate radiation map, drying cycle or gene-transfer system until multiple niches justify them.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="thermotogae"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 12</header><h1>Thermotogae — a fermenter in search of a neighbour</h1>
+<p><strong>The most revealing choice is where to feed.</strong> A sugar flake beside a hydrogen consumer should be especially valuable to a hydrogen-producing fermenter. The game already lets me find the flake, digest it and share the proceeds with strangers. It even offers an enzyme explicitly attributed to <em>Thermotoga</em>. Yet I can replace the starter's entire energy metabolism with that enzyme and die surrounded by sugar. Adding carbon dioxide storage can coax the reaction into running, while removing environmental hydrogen makes no difference.</p>
+<h2>Two targets for play</h2>
+<p>Take <em>Thermotoga maritima</em> as the hot, anaerobic carbohydrate specialist. Around <a href="https://journals.asm.org/doi/10.1128/AEM.00998-18">80 °C</a>, its classical acetate branch can yield two acetate, two CO₂ and four H₂ per glucose. This is a reference balance for that branch, not a fixed yield of growing cells. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5168592/">Product measurements</a> show increased diversion to lactate as hydrogen accumulates. A neighbour consuming hydrogen can therefore improve the fermenter's options even if it never gives back food.</p>
+<p>For a different game, play <a href="https://onlinelibrary.wiley.com/doi/full/10.1002/9781118960608.gbm01862"><em>Mesotoga</em></a>. Its members favour roughly 37–45 °C and near-neutral pH. Sugar use can depend on sulfur, thiosulfate or a partner consuming hydrogen. Here finding the right community could determine whether a rich food patch supports growth at all. Neither high temperature nor obligatory partnership should be a phylum-wide trait. These are ecological analogues for early anoxic worlds, with organic matter supplied by other life. They give little reason to reconstruct LUCA as a sugar eater.</p>
+<h2>Building the closest cell</h2>
+<p>Start as the <a href="../js/parts.js#L168">Fermenter</a> in Archean mud. Keep the flagellum and the three copies of homoacetic fermentase initially. Hunt amino acids and sugars, then add a glycosidase secretor. Fire near a sugar flake and stay close to the plume. <a href="../js/world.js#L632">Digestion</a> releases glucose into shared water, so the enzyme costs protein and ATP while a bystander can feed for free. Carrying a motor buys access to fresh patches at a continuing energy cost. Mud at 33 °C and pH 6.9 already approximates the cooler niche.</p>
+<p>For the hot lineage, seek warmer versions of each major complex along the <a href="../js/web.js#L47">discovery web</a> before moving through spring water. <a href="../js/cell.js#L357">Thermal damage</a> depends on the whole collection, weighted by size. A single thermostable enzyme cannot protect the rest. The <a href="../js/biomes.js">smoker</a> offers 78 °C but pH 4.6, while the spring gives 56 °C and pH 7.6. Look for mixed water. The Hadean Acetogen starts closer in temperature at an alkaline vent but consumes H₂ to make acetate, an excellent potential neighbour with the opposite energy strategy.</p>
+<p>The parts map is economical. Glycosidase stands in for several carbohydrate hydrolases. Uptake is shared infrastructure, so substrate-specific importers confer no advantage. Glycolysis, pyruvate processing and ATP formation on the acetate branch can reasonably share one pathway complex. The <a href="https://journals.asm.org/doi/full/10.1128/jb.01582-08">iron hydrogenase</a> couples reduced ferredoxin and NADH. Its iron cost has a generic counterpart, while carrier recycling must be implicit in the net reaction. <a href="../js/cell.js#L182">Cell construction</a> already charges for genes, protein and membrane, and spends acetate on fatty acids.</p>
+<p>Keep peptidoglycan as a proxy for structural support. Switching to glycoprotein would mimic some protein expense and vulnerability but replace the supporting wall. In <em>T. maritima</em> the <a href="https://pubmed.ncbi.nlm.nih.gov/37094164/">toga</a> includes extensive protein arrays supporting small lipid patches, with <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10160955/">associated hydrolases</a>. Its architecture varies across relatives. A proposed role in outer membrane evolution remains a hypothesis.</p>
+<h2>What actually runs</h2>
+<p>In the 731-entry <a href="../js/chem.js#L312">catalogue</a>, the labeled reaction is glucose + 6 water → 6 CO₂ + 12 H₂. All carbon leaves as gas. The generator demands a unique balance with water free to participate. The biological net has multiple possible balances because it can be assembled from two independent reactions. Two turnovers of <code>glc&gt;ace</code> for every one of <code>glc+h2o&gt;co2+h2</code> give the desired average. Nothing locks those rates together. The latter falls under the <a href="../js/chem.js#L83">near-neutral rule</a>, costing <strong>3 game ATP per glucose</strong> at part optima of 34, 56, 78 and 80 °C. Even a light tag cannot override that rule.</p>
+<p>I checked in Node 26.15 using <code>makeWeb('survey-'+i+'fermenter', STARTS[1])</code> for i = 0 through 9, scanning every hex through radius eight. All ten webs offered glycosidase. Five offered the labeled hydrogenase, six copies total with optima of only 28–40 °C. This samples potential discoveries before paying for paths. It establishes neither a global frequency nor a thermal ceiling.</p>
+<p>On <code>survey-2</code>, I copied the <a href="../js/game.js#L23">starting layout</a>, replaced the first indicated fermentases with tile (2,0), and tested <a href="../js/cell.js#L343">express, newCell and live</a> with constant RNG 0.5, 0.05 s steps, mud <code>start</code> concentrations, infinite availability, discarded outflow and no swimming. I summed reaction extents via <code>reactions.run</code> until copying finished or health ran out.</p>
+<table>
+<thead>
+<tr>
+<th>Hydrogenase copies</th>
+<th>Outcome</th>
+<th style="text-align: right;">Glucose through hydrogenase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Copied in 392 s</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Copied in 390.3 s</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Died at 168.6 s, 14.6% copied</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>1 plus CO₂ storage (−1,0)</td>
+<td>Copied in 396.15 s</td>
+<td style="text-align: right;">4.348</td>
+</tr>
+</tbody>
+</table>
+<p>Every row repeated identically at external H₂ of 0 and 0.42. <a href="../js/cell.js#L215">Demand gating</a> suppresses ATP purchases without a use for either gas. Storage creates demand. The last cell still sent 51.38 glucose through homoacetate production. These are controlled first-copy tests with inherited reserves, excluding competition, depletion and travel. They isolate the metabolic problem. Actual campaign survival is a separate question.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Offer a coupled fermentation complex.</strong> Start with one balanced net using existing compounds and score its combined energy once. Keep the unique-balance rule for ordinary generation. Relabel the complete oxidation reaction and check that the new branch pays ATP under favourable conditions. This helps many anaerobes and allows a later small family of coupled pathways without flooding the web.</li>
+<li><strong>Let waste accumulation slow marginal energy production.</strong> Use local dissolved gas levels to attenuate favourable flux, show the limiting product in the metabolism panel and test whether a nearby consumer restores growth. This also rewards spatial partnerships in acetate oxidation. Keep redox carriers and lactate implicit initially. Sulfate already exists but cannot faithfully substitute for elemental sulfur or thiosulfate. Defer new sulfur pools until multiple guilds need them.</li>
+<li><strong>Give hydrolases a surface-bound option.</strong> Trade membrane space and short reach for concentrated digestion beside the cell. Keep products diffusible so scavengers still benefit. This serves many particle feeders and captures a functional advantage of an enzyme-bearing envelope without modeling protein lattices, lipid patches or a dedicated toga editor.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="patescibacteria"><header>PROKARYOTE STAGE &nbsp; / &nbsp; BACTERIA &nbsp; / &nbsp; 13</header><h1>Patescibacteria (CPR) — what is a neighbour worth?</h1>
+<p>The game already lets a player shed machinery, live on other cells’ waste and ride a neighbour. The missing evolutionary step is <strong>making that particular neighbour necessary for division</strong>. A small fermenter can finish copying in rich water alone. In water missing an essential building block, even an uninterrupted grip on a well-stocked cell supplies none of it.</p>
+<h2>Two targets for play</h2>
+<p>An unusually clear test is the oral Saccharibacterium TM7x. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4291631/">He and colleagues</a> describe a roughly 200–300 nm cell with a 705 kb genome, lacking amino acid biosynthesis, growing on the outside of strain XH001. Association can turn lethal for the host. There is room for a game here even without simulating a mouth. Find a productive partner, exploit it enough to divide, then decide whether to risk exhausting it. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12206443/">Work on two distinct type IV pili</a> links these structures to host binding, competition and twitching. Encounter and retention are themselves parts of the niche.</p>
+<p>Keep a second target open. <a href="https://www.nature.com/articles/s43705-023-00223-x">Groundwater surveys</a> find diverse populations in both suspended and sediment-associated communities. <a href="https://pubmed.ncbi.nlm.nih.gov/33013724/">Beam and colleagues</a> interpreted single-cell and genomic evidence as consistent with many subsurface lineages fermenting without permanent partners. A detached cell could also be dispersing between hosts. Neither a small genome nor recovery in suspension proves independent reproduction. A scavenger feeding on dissolved organics is a useful alternative hypothesis to play. Anoxic metabolism fits early Earth once other producers supply organic matter. It gives no reason to place modern, highly dependent lineages at LUCA.</p>
+<h2>Build the scavenger first</h2>
+<p>Choose the <a href="../js/parts.js#L168">Warm mud Fermenter</a>. Keep its wall and one of its three fermentases, remove the flagellum and add a pilus. Stay near decaying cells or organic patches, steer with the residual glide and press <strong>E</strong> to hold a passing cell or anchor near food. A flagellum may earn its keep between sparse patches. The Heterotroph also relies on scavenging but needs oxygen for its starter energy reaction. The hot alkaline Acetogen makes acetate from inorganic substrates, a different ecological role despite the shared product.</p>
+<p>The <a href="../js/chem.js">generated catalogue</a> contains 731 reactions in this snapshot. The starter’s <code>glc&gt;ace</code> turns one glucose into three acetates, rated at 2.53 ATP per reaction at reference temperature. It represents a whole energy pathway in one slot. This is a proxy for fermentation, not a claim that TM7x performs homoacetogenesis. Leaving out <code>glc+nh3&gt;aa+h2o</code> and other amino acid sources makes protein growth dependent on uptake. Adding a synthesis pathway would restore autonomy at a material and energy cost.</p>
+<p><a href="../js/cell.js#L343">Cell physiology</a> supplies transport, genome copying, protein assembly and even fatty acid synthesis from acetate as shared infrastructure. Amino acids, sugar, fatty acids and nucleotides each pay for different portions of a daughter. This is good machinery for partial dependence. The universal lipid pathway limits how much autonomy a lineage can lose. A pilus supplies reach and grip, while the same weak propulsion is available to every motorless cell. There is no requirement to pull against a surface to move.</p>
+<h2>Does holding a cell rescue growth?</h2>
+<p>I ran a direct Node 26 probe in the snapshot. To reproduce the discovery check, call <a href="../js/web.js#L75">makeWeb</a> with <code>'cpr-' + i + 'fermenter'</code> and the Fermenter start for integers 0 through 9. Inspect tiles of hex distance at most three. Nine webs had a pilus, but only four had one directly adjacent to an unlocked tile. In campaign seed <code>cpr-2</code>, tile <code>0,-1</code> gives 3.28 µm reach. Unlocking costs 37 mutation points, placing costs 13 and three removals cost 9. This fits one <a href="../js/game.js#L9">100-point generation</a> after the first division.</p>
+<p>Using a bare Game with that seed, I kept the first enzyme at rim fraction 0.1 and placed the pilus at 0.5. <a href="../js/cell.js#L182">express</a> cut copying cost from 60.23 to 38.36 ATP and estimated genome size from 0.730 to 0.668 Mbp. Removing duplicate enzymes saves protein without deleting extra genes. In static <code>BIOME.mud</code>, <code>forecast</code> estimated 150 seconds to copy versus 199 for the starter. Both are extrapolations beyond its 60-second trial.</p>
+<p>For the contact test, use <code>newCell</code> with constant random draw 0.5 for the edited player at (0,0) and a separate, stationary starter species at (1.5,0). Suppress rocks and boundaries. Call <a href="../js/world.js#L474">attach and holdOn</a> in the attached trial only, then step the player’s <code>live</code> every 0.05 seconds until ready or 120 seconds. Hold mud concentrations fixed with unlimited availability, glucose at 0.4 and amino acids as below. Ignore effluent and leave the neighbour’s metabolism idle to isolate direct transfer.</p>
+<table>
+<thead>
+<tr>
+<th>Dissolved amino acids</th>
+<th style="text-align: right;">Alone</th>
+<th style="text-align: right;">Attached</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td style="text-align: right;">55.87% copied at 120 s</td>
+<td style="text-align: right;">55.87%</td>
+</tr>
+<tr>
+<td>0.06</td>
+<td style="text-align: right;">99.67% at 120 s</td>
+<td style="text-align: right;">99.67%</td>
+</tr>
+<tr>
+<td>0.4</td>
+<td style="text-align: right;">Ready at 45 s</td>
+<td style="text-align: right;">Ready at 45 s</td>
+</tr>
+</tbody>
+</table>
+<p>Contact registered conjugation and persisted throughout. The neighbour retained all 4.249 amino acid units. Initial player reserves explain some growth even at zero supply. This isolates the missing direct benefit. In open play, currents, local depletion, excretion and <a href="../js/world.js#L465">lysis</a> can all change the value of proximity. Wild <a href="../js/world.js#L587">steering</a> immediately releases attempted cell attachments, so a lineage cannot maintain this strategy autonomously either.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let a sustained contact redirect a limited material flux.</strong> Begin with a share of outgoing metabolites captured before dilution. For exploitation, allow a costly attachment variant to withdraw from accessible stores, debiting the donor and respecting receiver capacity. Display the compound and donor cost. This would let partners exchange complementary products, parasites compete and an overdrawn host stop growing. The proposed transfer is an abstraction of dependence. The exact substances and route in TM7x need not be assumed.</li>
+<li><strong>Make profitable associations persist under selection.</strong> Have wild cells retain contacts that improve limiting supplies. Give daughters a chance to remain nearby. In <a href="../js/planet.js">background population accounting</a>, bound dependent growth by available partners and charge the same material costs. This also supports syntrophic pairs. Test whether removing producers collapses dependent populations before adding elaborate host recognition.</li>
+<li><strong>Revisit size only with its tradeoffs.</strong> The edited cell is still 0.93 µm long. <a href="../js/cell.js#L97">Shape</a> imposes a 0.92 µm minimum diameter before wall thickness. Smaller cells could trade storage and stronger Brownian motion for cheaper bodies, benefiting other streamlined scavengers. Keep readable selection targets. Defer individual pilins, receptor chemistry, separate amino acids and specialized oral habitats. The decisive gain is letting loss of a pathway turn an optional relationship into a necessary one.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="euryarchaeota"><header>PROKARYOTE STAGE &nbsp; / &nbsp; ARCHAEA &nbsp; / &nbsp; 14</header><h1>Euryarchaeota</h1>
+<p><strong>A methane producer is within one mutation budget of the starting acetogen on a favourable web.</strong> It can complete a copy, release methane and compete for hydrogen. The most consequential missing choice is where to live when oxygen arrives. In a controlled comparison, a thousandfold rise in oxygen changed neither methane production nor copying time.</p>
+<p>I use the conventional grouping in the <a href="https://journals.asm.org/doi/full/10.1128/mmbr.00318-24">archaeal RNA review</a>, including methanogens, anaerobic methane oxidizers, haloarchaea and thermophilic lineages such as Thermococcales. These are different builds. Methane metabolism is neither universal here nor a reliable boundary for the group. The early vent scenario tests an evolutionary opportunity without assuming a date for the emergence of any living lineage.</p>
+<h2>Evolving a methane producer</h2>
+<p>Choose the <a href="../js/parts.js#L161">Hadean acetogen</a> in alkaline vent water. Stay close to the hydrogen supply and replace its two acetate-producing complexes with <strong>Methyl-CoM reductase</strong>. Try retaining one acetogenic complex where environmental acetate is scarce. Both pathways draw on hydrogen and carbon dioxide, but only acetate feeds the cell’s automatic lipid synthesis. This is a good reason to diversify despite limited membrane space. Add pathways for producing amino acids, sugar and nucleotides as local supplies dictate. A player depending on scavenged biomass can run hydrogenotrophic methanogenesis without achieving carbon autonomy.</p>
+<p>The <a href="../js/chem.js#L322">generated catalogue</a> contains 731 directed reactions, including CO₂ + 4 H₂ → CH₄ + 2 H₂O. Its label names the final enzyme. The part effectively includes hydrogenases, carbon reduction, methyl transfer, cofactor regeneration and energy conservation. In a representative cytochrome-free <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5241448/">methanogen</a>, Mtr builds a sodium gradient and electron bifurcation helps supply reduced ferredoxin. The game pays ATP directly. That compression fits the scale of a complex. Iron costs for redox machinery make resource demands tangible even though the <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5315347/">nickel cofactor of MCR</a> remains implicit.</p>
+<p>Keep the bare membrane initially. After six new <a href="../js/game.js#L61">unlocks</a>, a glycoprotein wall approximates an S-layer, trading uptake and protein investment for protection. An archaellum can help track moving resource patches. Its force and drag differ from a flagellum’s, while both share the swimming budget. Replication, translation and RNA processing belong in shared upkeep and copying costs. Treat fatty acids as a membrane budget proxy, since the shared acetate-to-fatty-acid route misses archaeal ether-linked isoprenoid chemistry.</p>
+<h2>What actually grew</h2>
+<p>I ran Node 26.15 on the game snapshot. For seeds <code>eu0</code> through <code>eu11</code>, I called <a href="../js/web.js#L74">makeWeb</a> with the seed followed by <code>acetogen</code> and <code>STARTS[0]</code>. Scanning visible tile parts by axial hex distance for <code>co2+h2&gt;ch4+h2o</code> gave three webs with an adjacent hit, four within three rings and ten within ten rings, cumulatively. These are location counts before testing environmental fit or paying for a path. On <code>eu5</code>, tile <code>-1,0</code> prefers 59 °C and pH 8.9. Its 37-point unlock, two placements at 12 each and two removals at 3 each fit comfortably within 100 points.</p>
+<p>For each trial I kept the bare wall, zero extra copies and rim positions 0.12 and 0.62. I used <a href="../js/cell.js#L302">express, newCell and live</a>, fixed RNG returning 0.5, and the alkaline biome’s <code>start</code> concentrations at 58 °C and pH 8.8. I held concentrations fixed with infinite availability and ignored returned material. Each tick lasted 0.2 seconds until full growth or 1,200 ticks. Methane is the summed reaction extent for the above key, in game units.</p>
+<table>
+<thead>
+<tr>
+<th>Two identical parts</th>
+<th>Water change</th>
+<th style="text-align: right;">Copy progress</th>
+<th style="text-align: right;">Methane produced</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Starting acetogen</td>
+<td>None</td>
+<td style="text-align: right;">Complete at 90.8 s</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Methane producer</td>
+<td>None</td>
+<td style="text-align: right;">Complete at 88.8 s</td>
+<td style="text-align: right;">24.63</td>
+</tr>
+<tr>
+<td>Methane producer</td>
+<td>O₂ from 0.0003 to 0.3</td>
+<td style="text-align: right;">Complete at 88.8 s</td>
+<td style="text-align: right;">24.63</td>
+</tr>
+<tr>
+<td>Methane producer</td>
+<td>H₂ from 0.42 to 0.01</td>
+<td style="text-align: right;">30.7% at 240 s</td>
+<td style="text-align: right;">5.39</td>
+</tr>
+<tr>
+<td>Methane producer</td>
+<td>Zero aa, glc, ace, fa and nuc</td>
+<td style="text-align: right;">27.8% at 240 s</td>
+<td style="text-align: right;">14.51</td>
+</tr>
+</tbody>
+</table>
+<p>Inherited stores support partial construction. The last row shows why methane output alone is a poor viability test. This isolates one copy under steady supply. It omits competition, vent gradients and the campaign’s changing water. In the wider game <a href="../js/planet.js#L136">planet chemistry</a> oxidizes methane and <a href="../js/climate.js#L42">climate</a> responds to its abundance, so oxygen can matter indirectly.</p>
+<h2>Other routes through the group</h2>
+<p>In mud, start as a fermenter and add the acetoclastic complex. It splits acetate into methane and CO₂, earning 0.46 nominal ATP per acetate. Dropping glucose fermentation makes neighbours’ waste valuable. The generated single-part glucose and amino-acid “consortium” reactions bypass that dependence. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10029344/">Methyl-based niches</a> remain inaccessible because methanol and methylamines are absent.</p>
+<p>At a cold seep seek a locally adapted Reverse methanogenase. Its methane-plus-sulfate reaction captures the net sink but hands one cell both jobs in a typical <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8099194/">ANME and sulfate-reducer partnership</a>. The separate iron-dependent route offers another sink. For a hot organic scavenger, take the fermenter toward smoker margins, replacing heat-sensitive parts as you travel. For an <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4817606/">aerobic haloarchaeon</a>, begin with the oxic heterotroph and switch wall and motor. A soda lake supplies alkalinity, but no salinity variable selects for salt accumulation. Antennae subsidize uphill chemistry and cannot alone emulate a light-driven proton pump.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Give vulnerable complexes oxygen sensitivity.</strong> Multiply activity by a graded response to intracellular oxygen and offer more tolerant variants at a rate cost. Oxygen consumption could then protect sensitive machinery. This creates refuges and tradeoffs for hydrogenases and nitrogen fixation too. Allow survival during exposure even when methane production stops.</li>
+<li><strong>Reward division of labour.</strong> First test higher space and copying costs for broad conversions that bypass profitable intermediate steps. Existing diffusion already rewards nearby waste consumers. If stable partnerships still fail, test contact-mediated electron transfer through attachment parts, with both cells sharing the energy budget. This costlier extension could also support mineral respiration.</li>
+<li><strong>Add a light-to-ATP centre</strong> using the existing photon allocation and membrane budget. This opens photoheterotrophy across domains without requiring carbon fixation. Defer explicit salt balance until multiple habitats can reward specialization. Keep individual ions, cofactor inventories and RNA-processing variants abstract.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="tack"><header>PROKARYOTE STAGE &nbsp; / &nbsp; ARCHAEA &nbsp; / &nbsp; 15</header><h1>TACK | What can a cell buy with ammonia?</h1>
+<p><strong>An ammonia-powered scavenger is playable. Becoming a marine primary producer is much harder, and feeding a nitrite oxidizer is impossible.</strong> These are three distinct design questions. The most promising improvement is to make the missing steps between an energy source and a complete daughter easier to discover.</p>
+<p>I use <a href="https://journals.asm.org/doi/full/10.1128/mmbr.00318-24">Liang et al.’s conventional TACK grouping</a>, including Thaumarchaeota, Aigarchaeota, Crenarchaeota and Korarchaeota and later additions such as Bathyarchaeota. Neither high temperature nor ammonia oxidation defines this whole assemblage. Three contrasting livelihoods illustrate what the game can express.</p>
+<h2>From open-water heterotroph to nitrifier</h2>
+<p>Start with the oxic <strong>Heterotroph</strong> in open seawater. Keep glucose respiration while exploring the <a href="../js/web.js">discovery web</a> for an ammonia-powered replacement suited to local temperature and pH. Once it earns enough, remove the glucose burners and flagellum to economize on copying and swimming. Drift where oxygen overlaps with regenerated ammonia. After six additional unlocks, <a href="../js/game.js">40 mutation points</a> buy a switch to a glycoprotein wall. This is a useful S-layer analogue. It shifts construction towards amino acids and exchanges lysozyme sensitivity for protease sensitivity. A thin layer keeps uptake high. No archaeal identity switch is needed.</p>
+<p>The target, <em>Nitrosopumilus maritimus</em>, combines <a href="https://pmc.ncbi.nlm.nih.gov/articles/pmid/20421470/">ammonia oxidation and copper-rich electron transfer machinery</a> with <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4050595/">high substrate affinity and an efficient hydroxypropionate/hydroxybutyrate carbon fixation cycle</a>. Representing the energy chain as one membrane complex is reasonable. Electron carriers, ion pumping and ATP synthase can stay implicit in its yield. The <a href="../js/chem.js">catalogue</a> calls the whole conversion “Ammonia monooxygenase” and credits <em>Nitrospira</em>. It consumes NH₃ and two O₂ and yields nitrate and water. This bundles the archaeon's nitrite production with a second organism's potential livelihood. Other generated endpoints include N₂ and N₂O. Neither supplies nitrite.</p>
+<h2>How much of that build actually works?</h2>
+<p>I probed the snapshot in Node 26.15.0 using ES module imports. For each Heterotroph game seed <code>tack0</code> through <code>tack9</code>, I called <code>makeWeb(seed + start.id, start)</code> and inspected each visible tile's <code>part.rx</code> over all hex coordinates within distance 12, before phagocytosis unlock. Nine webs offered <code>nh3+o2&gt;h2o+no3</code>, only one within distance three. Just one offered an ATP-driven <code>co2+h2o+nh3&gt;glc+no3</code> in that larger radius, on <code>tack8</code> at (5, −7). Another offered the light-driven version. These are small-sample opportunities before paying for paths or checking environmental fit.</p>
+<p>On <code>tack7</code>, tile (−2, 2) gave a size 2, rate 1.4 ammonia oxidizer tuned to 26 °C and pH 7.5. I placed that part alone at rim fraction 0.12 with a 10 nm glycoprotein wall and zero extra genome copies. For each row I used <a href="../js/cell.js">express, newCell and live</a>, coordinates (0, 0), constant RNG 0.5, 0.25-second ticks and no work option. Water used the <a href="../js/biomes.js">open biome</a>, with fixed concentrations, unlimited availability and discarded outflow. I stopped at first full copy, death or 300 game seconds.</p>
+<table>
+<thead>
+<tr>
+<th>Water</th>
+<th>Outcome</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Modern reference</td>
+<td>Full copy at 77.5 s</td>
+</tr>
+<tr>
+<td>Ammonia reduced tenfold</td>
+<td>Full copy at 84.5 s</td>
+</tr>
+<tr>
+<td>Zero oxygen or zero ammonia, tested separately</td>
+<td>Death at 266 s in each</td>
+</tr>
+<tr>
+<td>Early reference (<code>open.start</code>)</td>
+<td>34.9% copied at 300 s</td>
+</tr>
+<tr>
+<td>Modern without glucose, amino acids, acetate, methane, fatty acids or nucleotides</td>
+<td>30.7% copied at 300 s, 20.9 ATP left</td>
+</tr>
+</tbody>
+</table>
+<p>The last cell started with sugar and amino acids. It laid down <strong>zero membrane fatty acids and zero nucleotides</strong>. Even the positive result includes scavenging. With local depletion enabled, the game's separate <code>exchange</code> calculation still estimated net nitrate export of 0.069 units/s in modern water. Neither test demonstrates multigeneration persistence against competitors. The early result illustrates how oxygenation opens a niche. Even the zero-oxygen control describes this particular build, given evidence for <a href="https://pubmed.ncbi.nlm.nih.gov/34990242/">internally generated oxygen under depletion</a>.</p>
+<p>I also tried closing the carbon budget synthetically in the last water. Following the same ammonia part, I placed ATP-funded ammonia-to-nitrate carbon fixation (the glucose reaction above), transaminase, glucose fermentation to acetate and purine synthesis, evenly spaced in that order. I used <a href="../js/parts.js">makePart</a> with one shared <code>Rng('tack')</code>, ring 2, size 2, rate 1.4, 25 °C, pH 7.4 and source <code>atp</code>. Shared lipogenesis handles acetate. This reached 56.1% at 300 s and 92.5% at 2,000 s. It demonstrates substantial synthesis without proving completion or ruling out better allocations. Three glucose consumers compete for one product. These hand-picked parts bypassed discovery.</p>
+<h2>Two other routes</h2>
+<p>For <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8551704/">thermoacidophilic Sulfolobales</a>, the Sulfur start supplies a useful scaffold but breathes nitrate. Seek sulfide oxidase and oxygen, replace the motor with an archaellum if swimming pays, and trade out poorly matched complexes en route. Acid water averages 38 °C at pH 2.9, the spring 56 °C at pH 7.6. Neither combines extreme heat and acidity. Elemental sulfur is missing, so oxidizing sulfide approximates only part of this diversity.</p>
+<p>For <a href="https://pmc.ncbi.nlm.nih.gov/articles/pmid/18535141/"><em>Korarchaeum cryptofilum</em></a>, genome predictions suggest peptide fermentation and dependence on external purines. Begin with the Fermenter, add protease to exploit protein flakes, seek heat-tolerant amino-acid catabolism and retain nucleotide scavenging. The generated amino-acid-only routes yield exotic combinations including fatty acids and N₂. They poorly approximate hydrogen release. Anaerobic scavenging offers an early-world alternative without assuming this modern lineage was ancestral.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Show which building blocks depend on imports.</strong> Extend the forecast with a second run excluding external organic food, reporting each unfinished pool and its competing sinks. Highlight nearby reactions supplying the limiting pool. This helps every aspiring autotroph and makes dependence on neighbours a visible choice.</li>
+<li><strong>Introduce nitrite as a shared intermediate.</strong> Generate both oxidation steps, rebalance their combined ATP yield and retain complete oxidation as a costlier combined pathway. This creates partners and competitors for nitrifiers, denitrifiers and anammox cells. Until then label the current part “Complete nitrification.”</li>
+<li><strong>Trade affinity against maximum flux.</strong> The shared uptake rules and common intracellular saturation curve leave little scope for a dedicated low-ammonia specialist. Vary uptake affinity at a cost in throughput or membrane area across substrates. Test for reversals in competitive advantage between dilute and pulsed supplies.</li>
+<li><strong>Broaden existing habitat and reaction combinations first.</strong> Add hot acidic pockets and check for balanced hydrogen-releasing fermentation routes before adding another sulfur field. Keep archaeal ether lipids within the membrane budget, transcription and ribosome assembly within shared copying costs, and individual copper proteins inside respiratory complexes.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="dpann"><header>PROKARYOTE STAGE &nbsp; / &nbsp; ARCHAEA &nbsp; / &nbsp; 16</header><h1>DPANN | What does a living host buy you?</h1>
+<p><strong>The game rewards shedding redundant machinery, but the last energy-producing complex is indispensable even when attached to a thriving cell.</strong> A player can live as a small fermenter that scavenges building blocks and rides other organisms. The missing evolutionary step is making that ride a dependable source of nutrition, then losing the capacity to live alone.</p>
+<h2>Two different targets</h2>
+<p>I use DPANN in the <a href="https://journals.asm.org/doi/full/10.1128/mmbr.00318-24">conventional archaeal grouping</a>, including Nanoarchaeota, Nanohaloarchaeota and Micrarchaeota. Two cases bracket the design problem.</p>
+<ul>
+<li><strong>An obligate surface associate.</strong> The hot marine archaeon <em>Nanoarchaeum equitans</em> retains substantial machinery for DNA replication, transcription, translation and cell division in <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC240731/">roughly 0.49 Mb of DNA</a>. Its partner <em>Ignicoccus hospitalis</em> bears real costs. <a href="https://pubmed.ncbi.nlm.nih.gov/21826220/">Proteomic evidence</a> suggests a shift in host investment toward energy and membrane functions at the expense of its own reproduction. The precise energy currency crossing the interface remains uncertain. Dependence also varies by resource. In a different, hypersaline pairing, <a href="https://www.nature.com/articles/s41467-024-47750-2"><em>Ca.</em> Nanohaloarchaeum antarcticus selectively acquires host lipids</a>.</li>
+<li><strong>A potentially more autonomous scavenger.</strong> A <a href="https://journals.asm.org/doi/10.1128/aem.02199-20">freshwater Micrarchaeota genome, Sv326</a>, suggests glycolysis, substrate-level ATP generation and nucleotide synthesis. Those predictions leave open whether it can actually live independently. They give a useful gameplay target without making parasitism universal.</li>
+</ul>
+<p>A hot, oxygen-poor habitat makes sense early in the campaign. A highly reduced cell already needs a productive community. Its simplicity gives little reason to treat it as a model for the first cell.</p>
+<h2>Building and playing the closest analogue</h2>
+<p>Take the <a href="../js/parts.js">Fermenter</a> into organic-rich mud. Use its flagellum to find sustained sugar supplies and debris, then try dropping the motor and two of its three glucose-to-acetate complexes. Keep one for ATP. Add fimbriae for short, strong holds or a pilus for reach. Grab a passing cell, release if it takes you away from food, and seek another species for the next conjugation bonus. The warm alkaline Acetogen starts closer to a vent setting, but its hydrogen-powered carbon metabolism better suggests a primary producer supporting the community. The oxygen-breathing Heterotroph needs a later world.</p>
+<p>A thin glycoprotein wall approximates a <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10882981/">common archaeal S-layer</a>, including protein expense and susceptibility to protease. The initial peptidoglycan wall is a poor match. <a href="../js/game.js">Campaign rules</a> require six additional discoveries and 40 mutation points for the switch. In the meantime a bare membrane trades protection for faster feeding. Neither option distinguishes archaeal ether lipids.</p>
+<p><a href="../js/cell.js">Cell construction</a> charges DNA for distinct complexes and material for every installed copy. Replication machinery, RNA processing, ribosomes and division are implicit in shared infrastructure, genome space and copying costs. Keeping these collective is appropriate. Glycolysis and ATP production collapse into one membrane enzyme. Uptake of amino acids and nucleotides works without placing their biosynthetic pathways. Even acetate-to-fatty-acid synthesis comes built in, so one cannot surrender that function entirely.</p>
+<p>The <a href="../js/chem.js">generated catalogue</a> contains 731 reactions, including 143 with nucleotide in the product list (count <code>REACTIONS</code> entries whose <code>prL</code> contains <code>IX.nuc</code>). One example is <code>co2+glc+nh3+pho&gt;h2o+nuc</code>. These are possible net conversions, with no guarantee of a nearby affordable tile or adequate flux. None draws from another cell's stores. ATP is a separate account. More reaction diversity alone cannot close this gap.</p>
+<h2>A controlled attachment test</h2>
+<p>In Node 26, create <a href="../js/game.js">Game</a> with <code>{start:'fermenter',seed:'dpann',bare:true}</code>, call <code>world.planet.begin(m.start.era)</code> and <code>world.rewater()</code> for game <code>m</code>. On its <a href="../js/web.js">web</a>, unlocking <code>0,1</code> then <code>-1,2</code> costs 50 and 46 points. Placing the latter's fimbriae costs another 15. This already exceeds one ordinary 100-point generation before removals or wall changes.</p>
+<p>For each row use the first indicated number of starter items, fimbriae at rim fraction 0.5, a 4 nm glycoprotein wall and zero extra DNA. Supply that later wall directly to isolate physiology. Use <code>express</code> and <code>newCell</code> at <code>m.sp.home</code> as player, with a separate species ID 1 using the original Fermenter one micrometre to its right as the sole neighbour. Compare free and <a href="../js/world.js">attached</a> pairs, resetting conjugation each trial. Call <code>attach</code> once in the linked trial and <code>holdOn</code> each step. Run <code>live</code> for both at 0.05 s intervals until player copy or death, freezing the neighbour at completed copy. Hold water at <code>world.expect(x,y)</code> for the home coordinates, with unlimited availability and no-op <code>give</code>.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Fermentation copies</th>
+<th style="text-align: right;">Body cost</th>
+<th>Free</th>
+<th>Attached</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">30.23</td>
+<td>Copied in 134.5 s</td>
+<td>Copied in 134.5 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">19.68</td>
+<td>Copied in 109.7 s</td>
+<td>Copied in 109.7 s</td>
+</tr>
+<tr>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">13.05</td>
+<td>Died at 250.9 s</td>
+<td>Died at 250.9 s</td>
+</tr>
+</tbody>
+</table>
+<p>The last pair remained linked, registered conjugation and reached <strong>31.3%</strong> player growth on initial reserves while the neighbour completed a copy. The attached player would earn 20 extra points for that species upon division, which it never reached. The test excludes patch depletion, swimming, host escape and predators. It isolates direct transfer and establishes conditional viability only. Real tethering can change exposure to leaked food. Wild AI immediately releases cell targets, and late engulfment destroys the smaller partner.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let close contact redirect existing uptake.</strong> After sustained contact, allow a specialized attachment to draw one resource from a partner's actual stores, capped by throughput and recipient space. Show both cells' gains and losses. Start with building blocks, then allow energy equivalents charged against donor ATP as an abstraction. A low drain preserves a productive host, a high drain risks losing it. Reciprocal flows could sustain cross-feeding pairs. Keep ordinary grips cheap and safe.</li>
+<li><strong>Make dependence sustainable across generations.</strong> Let wild cells retain rewarding links and release costly ones. Estimate partner availability in <a href="../js/species.js">wild fitness</a> and offscreen exchange, debiting both populations. Show solitary and paired forecasts. Daughters should have to find space on a host again. This makes host scarcity a check on exploitation and supports mutualists too.</li>
+<li><strong>Revisit size and obligatory synthesis later.</strong> The fimbriae-only build reaches 0.46 Mbp yet the radius floor forces a 0.92 µm diameter, far above <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5649171/">some measured Micrarchaeota</a>. Scale nucleoid space with DNA and test storage, diffusion and collision consequences together. Make basal lipid production dispensable if dependence becomes playable. Leave individual lipid species and RNA-processing variants abstract. The interesting inheritance for the sequel is a cell that can relinquish functions because another cell supplies them.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="asgard"><header>PROKARYOTE STAGE &nbsp; / &nbsp; ARCHAEA &nbsp; / &nbsp; 17</header><h1>Asgard | When is a neighbour worth keeping?</h1>
+<p><strong>The game makes a convincing anaerobic food web fit inside one cell. That shortcut costs Asgard its most interesting decision.</strong> A player can live on amino acids in mud, vent methane and tether to another cell. A player trying to live by exporting hydrogen to a methanogen gets no energetic benefit when the neighbour takes it away. I would make that difference playable before adding any new anatomical parts.</p>
+<h2>Which Asgard?</h2>
+<p>I use <a href="https://journals.asm.org/doi/full/10.1128/mmbr.00318-24">the review’s conventional Asgard grouping</a>, including Loki, Thor, Odin and Heimdall lineages. My test case is the slow-growing anaerobe <em>Prometheoarchaeum syntrophicum</em> MK-D1. <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7015854/">Imachi and colleagues</a> found that MK-D1 breaks down amino acids in partnership with organisms that consume hydrogen or formate. A methanogen can fill that role, as can a sulfate reducer. The archaeon earns a living from organic matter while its partner keeps the products of that metabolism scarce. Methane in their shared surroundings need not mean that MK-D1 makes methane.</p>
+<p>This is one well-supported niche, with a useful contrast in <a href="https://www.nature.com/articles/s41586-026-10128-z">genome reconstructions of Heimdallarchaeia</a>. Some encode machinery for oxygen respiration and protection from reactive oxygen species. That evidence warrants trying a second build at an oxygenated boundary. It cannot establish how the actual ancestor of eukaryotes lived. Archean mud in the game supplies a convenient low-oxygen setting for the first build, without dating modern Asgard lineages to the start of play.</p>
+<h2>Playing the sediment dweller</h2>
+<p>Start with the <a href="../js/parts.js#L168">Fermenter</a>. Its glucose-to-acetate complexes can finance the search for a better match. Seek protein flakes, add a protease secretor to liberate amino acids, then cut propulsion costs where food stays plentiful. A thin glycoprotein wall approximates a proteinaceous surface layer and competes with catabolism for amino acids. Beware the secretor’s second use against glycoprotein walls. A pilus gives reach to tether to a neighbour, while fimbriae trade reach for grip. The vent Acetogen consumes hydrogen, putting it on the opposite side of the exchange. For the oxygen-tolerant alternative, begin with the oxic Heterotroph and seek the amino acid oxidase reaction to supplement glucose respiration.</p>
+<p>The <a href="../js/chem.js#L23">chemical vocabulary</a> compresses amino acids to alanine. Proteolysis is explicit, uptake automatic, and a single reaction can stand for deamination, carbon skeleton processing, redox carriers and hydrogenase activity. Formate is absent. ATP accounting subsumes energy conservation machinery. Genome replication, protein production and the costs of maintaining a cell already belong to <a href="../js/cell.js#L182">shared infrastructure</a>. Fatty acids stand in poorly for archaeal ether lipids, but a separate lipid inventory would add little to this particular choice of diet and neighbour.</p>
+<h2>What the generated parts actually do</h2>
+<p>I scanned <a href="../js/web.js#L75">Fermenter webs</a> in Node 26.15.0 using <code>makeWeb('asgard'+i, STARTS[1])</code> for integers 0 through 17, taking each visible <code>tile(q+','+r).part</code> at hex distance ≤8, before any unlock. The amino acid Methanogenic consortium chain appeared on <strong>10 of 18 webs</strong> (19 tiles). The hydrogen-producing <code>aa+h2o&gt;co2+h2+nh3</code> appeared on <strong>one</strong>. These counts describe possible discoveries, including poor climate matches. They ignore the cost of reaching each tile.</p>
+<p>The <a href="../js/chem.js#L312">generator</a> requires a unique stoichiometric balance with water. A useful simplified split into acetate, CO₂, ammonia and H₂ fails that test because the carbon can be divided several ways. The catalogue instead offers complete conversion to CO₂, ammonia and six H₂ per alanine. At 33 °C, <code>energyAt</code> returns +0.137 for that reaction and −0.156 for the methane shortcut, in game energy units per reaction. The former needs power. Even separate amino acid-to-acetate and acetate-to-hydrogen reactions both cost energy here.</p>
+<p>I compared actual seeded parts in <a href="../js/cell.js#L444">exchange and forecast</a>, both of which step the live cell model. For each part <code>p</code>, use <code>{items:[{p,s:0}],extra:0,wall:{type:'glycoprotein',nm:8}}</code> and <code>{...BIOME.mud,food:1,c:BIOME.mud.start.slice()}</code>. Set <code>c[IX.h2]</code> to 0 then 1, each with <code>c[IX.aa]</code> at 0.06 or 0.60. The table reports <code>exchange().rate</code> in estimated copies per game second. Both hydrogen settings gave identical rates.</p>
+<table>
+<thead>
+<tr>
+<th>Seed and tile</th>
+<th>Sole complex</th>
+<th style="text-align: right;">Starting amino acids</th>
+<th style="text-align: right;">Tenfold enrichment</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>asgard7 (0,0)</td>
+<td>Starter sugar fermentase</td>
+<td style="text-align: right;">0.00779</td>
+<td style="text-align: right;">0.00779</td>
+</tr>
+<tr>
+<td>asgard7 (−1,1)</td>
+<td>Methanogenic consortium chain</td>
+<td style="text-align: right;">0.00308</td>
+<td style="text-align: right;">0.01404</td>
+</tr>
+<tr>
+<td>asgard1 (−7,6)</td>
+<td>Amino acid dehydrogenase</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>The methane build overtook the sugar control in rich mud. The exporter showed zero hydrogen output at zero ambient hydrogen. Its ATP-funded complex had <a href="../js/cell.js#L217">no internal demand</a>, so it stayed idle and forecast net ATP was −0.0239 per second. Adding an internal consumer could enable turnover, but a neighbour cannot satisfy that check. Gas exchange responds to concentration while ATP yield stays fixed. These are isolated pond estimates from short windows, including partial growth. They test neither actual partner encounters nor sustained population survival.</p>
+<h2>Ranked changes</h2>
+<ol>
+<li><strong>Let hydrogen removal pay.</strong> Prototype a bounded concentration correction for low-yield hydrogen reactions using existing local pools. Apply it consistently to both directions, live metabolism, forecasts and wild-cell appraisal. Check that paired reactions cannot generate free ATP in a closed cycle. If the catalogue still lacks a useful fermentation split, allow a constrained combination of existing balanced reactions with a fixed acetate yield. Test whether a nearby consumer rescues growth where a distant one cannot. This also gives fatty acid degraders and competing hydrogen consumers a reason to cluster.</li>
+<li><strong>Make the partnership discoverable.</strong> Show which nearby cells consume a selected waste product. Reduce the discovery weight of single-cell consortium shortcuts once separate partners work. The <a href="../js/world.js#L474">existing tether</a> already keeps cells close. Let wild cells retain a beneficial contact instead of immediately releasing another cell. The same rule could support other cross-feeding pairs.</li>
+<li><strong>Give attachment a second use before modelling engulfment in detail.</strong> <a href="https://www.nature.com/articles/s41586-022-05550-y">Lokiactin-bearing protrusions</a> and <a href="https://www.nature.com/articles/s41586-026-11063-9">observed crawling</a> suggest spending ATP to retract a tether and pull along surfaces. Leave filament regulation abstract. Today <a href="../js/game.js#L107">unlocking phagocytosis wins</a>, and <a href="../js/world.js#L495">digestion kills prey</a>. A persistent productive pair would make a better candidate for transfer to the next editor. Keeping a partner through division could be a later milestone without assuming that any living Asgard engulfs its partners or that crawling inevitably leads to organelles.</li>
+</ol><footer><a href="#overview">↑ Overview</a></footer></article><article id="brief"><h1>Independent clade audit brief</h1>
+<p>The game is conceived as one stage in a series of games about the evolution of biological complexity, in which the organism you play as in one stage becomes a placeable part in the editor of the next. In an imaginary prequel, you play as a self-catalysing network of chemical reactions, which becomes your first macromolecular complex when you acquire a membrane and graduate into a protocell. By the time this game begins, around the time of LUCA, these complexes have already diversified and specialised, sharing a common genetic and biochemical infrastructure within a cell. Each complex represents a coherent piece of molecular machinery, potentially encompassing an entire metabolic pathway, capable of far greater specialisation than its independent ancestors because it can rely on the rest of the cell to meet its other needs. In an imaginary sequel, the process repeats at a larger scale, as prokaryotes become the specialised, membrane-bound organelles of a eukaryotic cell.</p>
+<p>A complementary design principle is that every system added to the game should pull its weight. We favour general, composable mechanics from which a diversity of biological phenomena can emerge. The reaction generator, for example, produces hundreds of possible metabolic complexes from a small number of chemical rules. We'd like to avoid accumulating bespoke mechanics for individual biological phenomena. Biological detail is valuable insofar as it contributes to interesting gameplay, evolutionary tradeoffs and emergent behaviour.</p>
+<p><strong>Audit how well the current game represents your assigned clade under this design philosophy.</strong> Use the requested conventional grouping, even if modern taxonomy differs. Choose representative lifestyles, distinguish diversity and uncertainty. Consider early Earth, ecological roles and the relevant transitions where appropriate.</p>
+<ul>
+<li>How would you build and play as a member using existing mechanics? Compare with the closest starting organisms.</li>
+<li>What would the constituent macromolecular complexes be? Which are represented explicitly, implicitly, through combinations of existing parts, or through shared cellular infrastructure?</li>
+<li>Which important characteristics emerge naturally? Which are missing, misrepresented or impossible?</li>
+<li>Where would a player attempting to evolve and inhabit this ecological niche encounter meaningful discrepancies?</li>
+<li>For each significant deficiency, consider existing mechanics, changes to general rules or genuinely new systems. Assess benefits for other organisms and metabolisms.</li>
+<li>Prioritise recommendations by biological and gameplay depth relative to additional complexity. Be explicit about details to deliberately leave abstracted.</li>
+</ul>
+<p>Inspect the actual code, including the procedurally generated reaction catalogue and simulation behaviour. Distinguish what is theoretically expressible from what is practically accessible and viable in play. Treat this as a design audit and leave the game code unchanged.</p></article></main>
+<script>
+const nav=document.querySelector('nav'),links=Array.from(nav.querySelectorAll('a')),sections=links.map(a=>document.querySelector(a.hash));let current=-1;
+function highlight(){let index=sections.reduce((n,s,i)=>s&&s.getBoundingClientRect().top<=100?i:n,0);if(index===current)return;current=index;links.forEach((a,i)=>a.classList.toggle('active',index===i));const a=links[index];if(nav.scrollWidth>nav.clientWidth)nav.scrollLeft=a.offsetLeft-15;else if(a.offsetTop<nav.scrollTop||a.offsetTop+a.offsetHeight>nav.scrollTop+nav.clientHeight)nav.scrollTop=a.offsetTop-100}
+addEventListener('scroll',highlight,{passive:true});highlight()
+</script></html>
