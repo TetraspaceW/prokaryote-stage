@@ -35,7 +35,36 @@ cell inventories to the corresponding waters once, then fund the saved
 populations at the current conversion. This can change water chemistry
 and reduce counts. New saves record the turnover conversion.
 
-### Four-seed check at 350,000×
+### Paying for phenotype changes
+
+[Planet.remodel](../js/planet.js) charges the standing population the
+structural costs from [BUILD](../js/cell.js) and iron cofactors. Stores
+above the old structural minimum are available first. Local water supplies
+the balance directly as building blocks, with ferrous iron used before
+ferric iron. Dismantling returns components to water, preserving iron
+oxidation states. Increasing capacity never fills reserves. This is an
+instantaneous material transfer with no separate ATP charge or synthesis
+from precursors.
+
+An unaffordable wild mutation leaves the genome unchanged. A new branch
+inherits the parent genome if it cannot pay for its changes. For player
+edits and older saved inventories we retain the genome and reduce the
+planetary population to the fraction that can be built, releasing excess
+material. This accounting applies to planetary inventories.
+
+Four 350,000× Hadean replays used the settings below. At all 87 sampled
+times per seed, every lineage covered each of the four organic structural
+requirements to within rounding. The full assay also includes stores and
+partial copies, so it can exceed the material needed for structure.
+
+| Seed | Final recorded Gt C | Recorded / full assay | Mean genome items | Lineages |
+|---|---:|---:|---:|---:|
+| 01 | 0.000306 | 81.6% | 3.72 | 185 |
+| 05 | 0.000388 | 83.3% | 3.34 | 188 |
+| 08 | 0.000908 | 80.9% | 5.37 | 197 |
+| 15 | 0.000790 | 80.9% | 5.44 | 213 |
+
+### Four-seed check at 350,000× before phenotype costs
 
 [Cell and water inventories after separating turnover](turnover-stocks.csv)
 use the same units and four selected seeds as the earlier

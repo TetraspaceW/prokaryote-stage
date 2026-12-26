@@ -86,8 +86,12 @@ export class Game {
   }
   openEditor() { this.phase = 'editor'; this.undoStack = []; this.redoStack = []; this.g = cloneG(this.sp.g); this.placedNow = new Set(); }
   closeEditor() {
-    this.phase = 'swim'; this.gen++; const w = this.world, p = w.player;
+    this.phase = 'swim'; this.gen++; const w = this.world, p = w.player, before = this.sp.ph;
     this.sp.g = this.g; dress(this.sp, w.rng); this.sp.hunter = false;
+    if (this.sp.mass) {
+      w.planet.remodel(this.sp, before, this.sp.ph, true);
+      this.sp.ex = null;
+    }
     const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); unlaid(p); p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
     for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
     for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }

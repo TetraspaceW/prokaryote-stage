@@ -46,8 +46,8 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
-import { branch } from './species.js';
+import { BUILD, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { branch, cloneG, dress } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
 import { decay, burst, sweeps, grip, LASTS, drift } from './virus.js';
@@ -484,8 +484,12 @@ export class Planet {
   freshen(s) {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
     if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
+    const ph = express(s.g);
+    // A restored inventory may predate structural accounting. Check the
+    // minimum even when there is no previous assay to compare against.
+    if (s.mass && (!e || e.g !== s.g)) this.remodel(s, e?.ph || ph, ph, true);
     const q = exchange(s.g, at);
-    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph: express(s.g), q, meets: new Map() };
+    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
   }
@@ -494,7 +498,7 @@ export class Planet {
   get squaresPerFlux() { return this.world.F[0].length / this.lifeScale; }
   get squaresPerPopulation() { return this.squaresPerFlux * TURNOVER; }
   // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
-  // (cell.js). It is only ever what they took from their water to build themselves (found, births), less what their dead gave back
+  // (cell.js). It is only ever what they took from their water to build themselves (found, remodel, births), less what their dead gave back
   // (Life), so nothing comes or goes but by chemistry.
   // Only funded cells can metabolise, compete or die.
   found(s) {
@@ -514,6 +518,39 @@ export class Planet {
       p.add(i, -amount / (n * HOLDS[i]));
     }
   }
+  // Pay only for structure. Existing reserves can become structure, but
+  // extra capacity never buys a store. Return dismantled parts to water.
+  // Check the entire transaction before moving any material.
+  remodel(s, before, after, limitPopulation = false) {
+    if (!s.mass || !s.pop) return true;
+    const p = this.water[s.home.k], n = this.squaresPerPopulation;
+    const available = i => p.c[i] * p.holds(i) * n * HOLDS[i];
+    const target = s.mass.slice();
+    const required = (held, oldCost, newCost) => Math.max(s.pop * newCost,
+      held - s.pop * Math.max(0, oldCost - newCost));
+    let fraction = 1;
+    for (const { i, k, per } of BUILD) {
+      target[i] = required(s.mass[i], before.cost[k] / per, after.cost[k] / per);
+      if (target[i] > s.mass[i]) fraction = Math.min(fraction, (s.mass[i] + available(i)) / target[i]);
+    }
+    // Both oxidation states supply cofactors. As in live(), use ferrous
+    // iron first. Dismantling returns the stored mix without changing redox.
+    const iron = s.mass[FE2] + s.mass[FE3];
+    const need = required(iron, before.cost.fe, after.cost.fe);
+    if (need > iron) fraction = Math.min(fraction, (iron + available(FE2) + available(FE3)) / need);
+    if (fraction < 1 - 1e-12 && !limitPopulation) return false;
+    const change = need * fraction - iron;
+    const ferrous = change > 0 ? Math.min(change, available(FE2)) : iron ? change * (s.mass[FE2] / iron) : 0;
+    target[FE2] = Math.max(0, s.mass[FE2] + ferrous);
+    target[FE3] = Math.max(0, s.mass[FE3] + (change - ferrous));
+    for (let i = 0; i < NF; i++) {
+      const amount = i === FE2 || i === FE3 ? target[i] : target[i] * fraction;
+      p.add(i, (s.mass[i] - amount) / (n * HOLDS[i]));
+      s.mass[i] = amount;
+    }
+    s.pop *= fraction;
+    return true;
+  }
   // Old saves used the throughput multiplier for biomass too. Return
   // their actual inventory before founding the saved populations anew.
   restoreBiomass(savedTurnover) {
@@ -529,6 +566,10 @@ export class Planet {
   part(a, b, f) {
     b.pop = (b.pop || 0) + a.pop * f; a.pop *= 1 - f;
     if (a.mass) { b.mass ||= new Float64Array(NF); for (let i = 0; i < NF; i++) { b.mass[i] += a.mass[i] * f; a.mass[i] *= 1 - f; } }
+    if (a.mass && !this.remodel(b, a.ph, b.ph)) {
+      b.g = cloneG(a.g);
+      dress(b, this.world.rng);
+    }
   }
   // A species gone from its biome: its last cells die, and come apart into its water as all the dead do (Life)
   lose(s) {

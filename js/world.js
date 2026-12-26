@@ -338,8 +338,20 @@ export class World {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null)); s.pop = r.int(11, 16); return s;
   }
+  // An unfunded mutation leaves the original genome and assay intact.
+  mutate(s, at, ring, worth, tries) {
+    const { g, ph, hunter } = s;
+    const how = mutate(s, this.rng, at, ring, worth, tries);
+    if (!how) return null;
+    if (!this.planet.remodel(s, ph, s.ph)) {
+      Object.assign(s, { g, ph, hunter });
+      return null;
+    }
+    s.ex = null; // never run the old assay against the new body
+    return how;
+  }
   catchUp(l) { // they went on evolving while nobody looked
-    for (let n = Math.min(8, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) { const at = this.expect(s.home.x, s.home.y); mutate(s, this.rng, at, this.ring, this.worth(l, at, s)); }
+    for (let n = Math.min(8, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) { const at = this.expect(s.home.x, s.home.y); this.mutate(s, at, this.ring, this.worth(l, at, s)); }
     l.ring = this.ring; return l;
   }
   // Each species keeps to its own scattered patches
@@ -413,7 +425,7 @@ export class World {
     for (const k in this.share) {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
       const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); for (const s of gone) this.planet.lose(s); first.push(...gone.map(s => item(s, 'went extinct')));
-      for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = mutate(s, r, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
+      for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = this.mutate(s, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
       if (!l.list.length) { const s = this.newKind(r, k, l, this.sites[k]); l.list.push(s); came.push(s); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
     const all = this.cells.length; // the player's kind splits as any does, and the half without the player goes its own way
