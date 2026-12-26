@@ -22,7 +22,7 @@ simulation resolves daily variability.
 
 | Pathway | Reference and implementation |
 |---|---|
-| O₂ weathering | [Three coupled rock oxidation pathways](#oxidative-weathering) consume 9.10 Tmol O₂/yr at modern oxygen. |
+| O₂ weathering | [Three coupled rock oxidation pathways](#oxidative-weathering) consume 9.10 Tmol O₂/yr at modern oxygen and reference inventories. |
 | Atmospheric oxidation | Normalize the existing [Goldblatt oxygen dependence](https://www.gfy.ku.dk/~kaas/Bornoecourse/Material/Goldblattetal2006.pdf) at modern O₂. Use [9.1 years for methane](https://www.ipcc.ch/report/ar6/wg1/chapter/chapter-5/), [8.3 years for hydrogen chemistry](https://assets.publishing.service.gov.uk/media/624eca7fe90e0729f4400b99/atmospheric-implications-of-increased-hydrogen-use.pdf#page=53) and [3 days for sulfide](https://wwwn.cdc.gov/Tsp/PHS/PHS.aspx?phsid=387&toxid=67). The CH₄ and H₂S values are whole-atmosphere benchmarks used as proxies. All three share the same oxygen dependence. This first-order approximation omits the full methane dependence and radical network. |
 | Photolysis and escape | [NH₃ photolysis](https://public.websites.umich.edu/~atreya/Articles/1979_Ammonia_Photolysis.pdf#page=6) uses a nominal 10 years without UV shielding. Keep the existing ozone dependence, 0.12 years for unshielded N₂O, 27,000 years for upper-atmosphere CH₄ photolysis and 27,000 years for H₂ escape. |
 | Rainout | Five days for soluble non-gases, an effective [aerosol lifetime](https://www.nescaum.org/documents/memo3-traject.pdf#page=12). The global loss is distributed over biome areas once. |
@@ -44,16 +44,53 @@ and rust. FeO stands for the ferrous component of minerals.
 | FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Square root using the laboratory oxygen order from [Johnson2019](https://doi.org/10.1016/j.gca.2019.01.022) as a global proxy |
 | FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3) gives 1 Tmol O₂/yr, equivalent to 4 Tmol Fe/yr | 1.00 | Linear as a model assumption |
 
-Rates scale with atmospheric O₂ relative to today and stop increasing at
-one present atmospheric level (PAL). Below 10⁻⁸ PAL the square-root laws
-continue linearly to zero to keep a finite slope for the solver. The crust
-is an external source with fixed modern exposure throughout the simulation.
-This can overstate early weathering, especially before substantial organic
-burial. The model also assumes all ferric particles reach the sea.
+The oxygen factor scales with atmospheric O₂ relative to today and stops
+increasing at one present atmospheric level (PAL). Below 10⁻⁸ PAL the
+square-root laws continue linearly to zero to keep a finite slope for the
+solver. The model assumes all ferric particles reach the sea.
 
-The modern inventory divided by total demand gives 4.083 Myr. The optional
-`--air-o2` override sets that ratio in simulated seconds and rescales all
-three rates together. No extra rock sink or pyrite-derived H₂S source runs.
+The modern atmospheric O₂ inventory divided by reference demand gives
+4.083 Myr. The optional `--air-o2` override sets that ratio in simulated
+seconds and rescales all three rates together.
+
+### Finite crustal inventories
+
+Saves and runner snapshots include `crustMol`. The older `crust` field
+still describes the effect of hydrogen escape on reducing gas supply.
+
+| Field | Modern reference | Added by | Removed by |
+|---|---:|---|---|
+| `organic` | 1.25 × 10²¹ mol C | Burial at death and extinction, deep organic sedimentation | Organic carbon oxidation |
+| `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Pyrite precipitation from ferrous or ferric iron | Pyrite oxidation |
+| `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
+| `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | No remobilisation yet |
+
+[Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
+provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
+by two for FeS₂. For iron, use the Ronov and Yaroshevsky column of
+[Lecuyer1999, table 3](https://doi.org/10.1016/S0012-821X(98)00267-2).
+Multiply 2.36 × 10²² kg of continental crust by 4.35% ferrous or 1.68%
+ferric iron and divide by 0.055845 kg/mol. Count pyritic iron once by
+subtracting it from the reduced iron assigned to other minerals.
+
+The oxic scenario starts at the references. Hadean and standalone Archean
+starts assume no inherited sedimentary organic carbon or pyrite and put the
+corresponding iron in ferrous minerals. These are initial conditions, not
+estimates of ancient inventories. Older saves lack burial histories and
+use the same defaults. Continuous histories carry their stocks across eras.
+
+Each weathering rate equals its reference flux times the current-to-reference
+inventory ratio times the oxygen factor. Riverine Fe²⁺ also scales with
+ferrous inventory. The joint demand cannot exceed the material present at
+the start of the step. The model credits accepted burial after the solve,
+weighted by biome area. Weathered iron enters the water before it can settle
+back into the ferric inventory. Hydrothermal iron remains an external input.
+
+This tracks carbon atoms in buried organics and uses CH₂O equivalents for
+weathering. It does not track the full chemical composition of sedimentary
+organics or the carbonate and phosphate bound in ferrous minerals. Erosion,
+exhumation delays, new igneous crust, metamorphism and subduction are not
+modelled. Bulk inventory serves as a proxy for exposed material.
 
 ## Water, particles and sediments
 

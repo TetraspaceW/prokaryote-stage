@@ -11,9 +11,9 @@ const years = GEO.myr * 1e6;
 const annual = (i, amount) => amount * NA * MIX(i) / AIR / years;
 const close = (v, expected, tol = 1e-8) =>
   assert.ok(Math.abs(v - expected) <= tol * Math.abs(expected), v + ' vs ' + expected);
-function planet(seed = 'hadean-01') {
+function planet(seed = 'hadean-01', era = 'hadean') {
   const p = new World(seed, 'shallows').planet;
-  p.begin('hadean');
+  p.begin(era);
   return p;
 }
 const reaction = (p, w, key) => p.burns.find(r => r.pool === w && r.key === key);
@@ -40,7 +40,7 @@ test('atmospheric lifetimes include ozone, and oxidation stops without oxygen', 
 });
 
 test('oxidative weathering couples modern fluxes to atmospheric O2 and routes products once', () => {
-  const p = planet();
+  const p = planet(undefined, 'oxic');
   assert.equal(flow(p, 'oxygen weathering rock'), undefined);
   assert.equal(flow(p, 'weathered pyrite'), undefined);
   for (const [name, demand, order, products] of [
@@ -65,7 +65,7 @@ test('oxidative weathering couples modern fluxes to atmospheric O2 and routes pr
 });
 
 test('weathering accounts for solvent from accepted extents across substeps', () => {
-  const p = planet(), before = p.waterMol;
+  const p = planet(undefined, 'oxic'), before = p.waterMol;
   p.air.c[IX.o2] = 0.15;
   const system = new System([], [p.air, p.sea], p.weathering.map(w => w.transfer));
   system.step(0.25);
@@ -82,7 +82,7 @@ test('weathering accounts for solvent from accepted extents across substeps', ()
 });
 
 test('trace oxygen limits all three weathering pathways together', () => {
-  const p = planet(), start = 0.15e-10;
+  const p = planet(undefined, 'oxic'), start = 0.15e-10;
   p.air.c[IX.o2] = start;
   const transfers = p.weathering.map(w => w.transfer);
   const system = new System([], [p.air, p.sea], transfers);
@@ -112,7 +112,7 @@ test('lightning fixes mol N, rain deposits the inventory once, both independent 
 
 test('geological budgets and maximum synthesis yields are shared across the map', () => {
   for (const id of ['hadean-01', 'hadean-16']) {
-    const p = planet(id);
+    const p = planet(id, 'oxic');
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
       const total = Object.entries(p.cover).reduce((a, [k, area]) =>

@@ -113,13 +113,22 @@ const CLAY = inverseYears(OCEAN.m3 / (1.5e13 * 0.01));
 // Existing P/Fe partition per concentration unit. Removal follows the
 // actual local ferric settling flux, including during implicit substeps.
 const SCAVENGE = 4;
-// Exposed crust is an external source, like the other minerals. Annual
-// mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
+// Reference inventories in mol C, FeS2, and Fe. Ozaki et al. (2022)
+// give pyrite as mol S. Subtract its iron from the reduced iron in
+// Lécuyer & Ricard (1999), table 3, Ronov & Yaroshevsky column.
+const pyriteMol = 200e18 / 2;
+export const MODERN_CRUST = Object.freeze({
+  organic: 1250e18, pyrite: pyriteMol,
+  ferrous: 2.36e22 * 0.0435 / 0.055845 - pyriteMol,
+  ferric: 2.36e22 * 0.0168 / 0.055845,
+});
+const globalMol = MOLES_PER_UNIT / AIR;
+// Annual mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
 // game's H2SO4 and Fe(OH)3 conventions. See tools/physical-rates.md.
 const WEATHERING = [
-  { name: 'sedimentary organic carbon oxidation', annual: 68e12 / 12, order: 0.5, oxygen: 1, water: 1, products: [[CO2, 1]] },
-  { name: 'pyrite oxidation', annual: 1.3e12 / 2, order: 0.5, oxygen: 3.75, water: -3.5, products: [[SO4, 2], [FE3, 1]] },
-  { name: 'ferrous mineral oxidation', annual: 4e12, order: 1, oxygen: 0.25, water: -1.5, products: [[FE3, 1]] },
+  { name: 'sedimentary organic carbon oxidation', stock: 'organic', annual: 68e12 / 12, order: 0.5, oxygen: 1, water: 1, products: [[CO2, 1]] },
+  { name: 'pyrite oxidation', stock: 'pyrite', annual: 1.3e12 / 2, order: 0.5, oxygen: 3.75, water: -3.5, products: [[SO4, 2], [FE3, 1]] },
+  { name: 'ferrous mineral oxidation', stock: 'ferrous', annual: 4e12, order: 1, oxygen: 0.25, water: -1.5, products: [[FE3, 1]] },
 ];
 // Keep --air-o2 as an optional override of the combined modern lifetime.
 const weatheringLifetime = TODAY / perSecond(O2, WEATHERING.reduce((sum, w) => sum + w.annual * w.oxygen, 0));
@@ -247,10 +256,10 @@ const PYRITE = 1.03e-4 * (molPerM3 / 1000) * MINUTES * 60;
 const SIDERITE = inverseYears(2), VIVIANITE = inverseYears(days(10));
 const UNIT = HOLDS[FE2];
 const MINERALS = [
-  { name: 'pyrite', of: [[FE2, -1], [H2S, -2], [H2, 1]], rate: pyriteRate },
-  { name: 'pyrite from rust', of: [[FE3, -1], [H2S, -2], [H2, 0.5]], rate: (c, pH) => PYRITE * c[FE3] * c[H2S] / ions(H2S, pH) },
-  { name: 'siderite', of: [[FE2, -1], [CO2, -1, 'carbon']], rate: (c, pH, dic) => SIDERITE * Math.max(0, c[FE2] - FECO3 / Math.max(1e-30, dic * carbonate(pH))) },
-  { name: 'vivianite', of: [[FE2, -3], [PHO, -2]], rate: (c, pH) => VIVIANITE / 2 * Math.max(0, c[PHO] - Math.sqrt(VIV / Math.max(1e-30, c[FE2] ** 3)) / phosphate(pH)) },
+  { name: 'pyrite', stock: 'pyrite', of: [[FE2, -1], [H2S, -2], [H2, 1]], rate: pyriteRate },
+  { name: 'pyrite from rust', stock: 'pyrite', of: [[FE3, -1], [H2S, -2], [H2, 0.5]], rate: (c, pH) => PYRITE * c[FE3] * c[H2S] / ions(H2S, pH) },
+  { name: 'siderite', stock: 'ferrous', of: [[FE2, -1], [CO2, -1, 'carbon']], rate: (c, pH, dic) => SIDERITE * Math.max(0, c[FE2] - FECO3 / Math.max(1e-30, dic * carbonate(pH))) },
+  { name: 'vivianite', stock: 'ferrous', of: [[FE2, -3], [PHO, -2]], rate: (c, pH) => VIVIANITE / 2 * Math.max(0, c[PHO] - Math.sqrt(VIV / Math.max(1e-30, c[FE2] ** 3)) / phosphate(pH)) },
 ];
 // Upper estimate for the planet-wide UV pathway under unshielded full
 // illumination. Use the initial reference Fe inventory, independent of --iron.
@@ -292,19 +301,40 @@ export class Planet {
   }
   processes() {
     const { air, sea, climate: c } = this, flows = this.flows = [], burns = this.burns = [], lives = this.lives = {};
-    const from = (m, carbon) => m.of.map(([i, n, where]) => (where === 'carbon' ? [i, n, carbon] : [i, n])); // where a mineral's carbon comes from
+    // Record accepted transfers once, including the area of each biome.
+    // The solver may evaluate a trial flux many times before accepting it.
+    this.deposits = [];
+    const track = (transfer, stock, i, count = 1) => {
+      const area = transfer.a === sea ? 1 : this.cover[transfer.a.id] || 0;
+      this.deposits.push({ transfer, stock, i, mol: area * globalMol * HOLDS[i] * count });
+    };
+    const mineral = (m, pool, carbon, pH, dic) => {
+      const name = pool === sea ? m.name : pool.id + "'s " + m.name;
+      const of = m.of.map(([i, n, where]) => where === 'carbon' ? [i, n, carbon] : [i, n]);
+      const t = new Transfer(name, pool, this.crust, null, {
+        mineral: of, reads: carbon === pool ? [] : [carbon],
+        flux: () => m.rate(pool.c, pH(), dic()) * UNIT * pool.depth,
+      });
+      flows.push(t);
+      // Each mole of Fe removed gives one mole of FeS2 or ferrous Fe.
+      track(t, m.stock, m.of.find(([i]) => i === FE2 || i === FE3)[0]);
+    };
     const ventArea = BIOMES.reduce((a, b) => a + (b.vent ? this.cover[b.id] || 0 : 0), 0);
     for (const b of BIOMES) {
       const k = b.id, w = this.water[k], cover = this.cover[k] || 0, T = () => Math.max(-1.8, b.T + c.at[k].dT), pH = () => b.pH + c.at[k].dpH;
       flows.push(new Transfer(k + ' and the sea', w, sea, i => (i === CO2 ? 0 : 1 / RENEWAL), { share: cover }));
-      flows.push(new Transfer(k + "'s rock", w, this.crust, null, { of: (b.rock || []).map(id => IX[id]), flux: i => this.rock[k][i] * this.gives(b, i) }));
+      const rock = new Transfer(k + "'s rock", w, this.crust, null, { of: (b.rock || []).map(id => IX[id]), flux: i => this.rock[k][i] * this.gives(b, i) });
+      flows.push(rock);
+      track(rock, 'ferrous', FE2);
       flows.push(this.exchange(k, new Transfer(k + ' and the air', w, air, i => (i === CO2 ? KX * b.air * c.at[k].air + 1 / RENEWAL : CHEM[i].gas ? KX * b.air * c.at[k].air / ions(i, pH()) : 0),
         { share: cover, eq: (i, v) => (i === CO2 ? this.carbonate(k, v) : solubility(i, T()) * ions(i, pH()) * v) })));
       flows.push(new Transfer(k + "'s rain", w, air, null, { share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
-      flows.push(new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0))); // rust sinking
+      const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0));
+      flows.push(bottom);
+      track(bottom, 'ferric', FE3);
       flows.push(lives[k] = new Life(this, k)); // life out of sight, and its dead
       flows.push(new Transfer(k + "'s rust and phosphate", w, this.crust, i => i === PHO ? SCAVENGE * w.c[FE3] / SINKS : 0));
-      for (const m of MINERALS) flows.push(new Transfer(k + "'s " + m.name, w, this.crust, null, { mineral: from(m, w), flux: () => m.rate(w.c, pH(), w.c[CO2]) * UNIT * w.depth }));
+      for (const m of MINERALS) mineral(m, w, w, pH, () => w.c[CO2]);
       // Fast aqueous oxidation and UV-driven iron oxidation.
       burns.push(this.rusts(rusting(w, pH), cover));
       burns.push(oxidizeSulfide(w));
@@ -317,24 +347,28 @@ export class Planet {
       }
     }
     flows.push(new Transfer('hydrothermal iron', sea, this.mantle, null, { of: [FE2], flux: () => 4 * IRON.volc * AIR * this.k.sea }));
-    this.weathering = WEATHERING.map(({ name, annual, order, oxygen, water, products }) => {
-      const capacity = annual * AIR / (MOLES_PER_UNIT * YEARS(1));
+    this.weathering = WEATHERING.map(({ name, stock, annual, order, oxygen, water, products }) => {
+      const capacity = annual / (globalMol * YEARS(1));
       const transfer = new Transfer(name, air, this.crust, null, {
         mineral: [[O2, -oxygen], ...products.map(([i, n]) => [i, n, i === CO2 ? air : sea])],
-        flux: () => capacity * weatheringLifetime / AIR_BUF.o2 * weathered(air.c[O2], order),
+        flux: () => capacity * this.crustMol[stock] / MODERN_CRUST[stock] * this.supply[stock]
+          * weatheringLifetime / AIR_BUF.o2 * weathered(air.c[O2], order),
       });
       flows.push(transfer);
-      return { transfer, waterPerOxygen: water / oxygen };
+      return { transfer, stock, oxygen, waterPerOxygen: water / oxygen };
     });
-    for (const m of MINERALS) flows.push(new Transfer(m.name, sea, this.crust, null, { mineral: from(m, air), reads: [air], flux: () => m.rate(sea.c, this.acidity(), this.carbonate('open', air.c[CO2])) * UNIT * sea.depth }));
+    for (const m of MINERALS) mineral(m, sea, air, () => this.acidity(), () => this.carbonate('open', air.c[CO2]));
     flows.push(new Transfer('rust and phosphate settling', sea, this.crust, i => i === PHO ? SCAVENGE * sea.c[FE3] * BANDED : 0));
-    flows.push(new Transfer('the sea floor', sea, this.crust, i => {
+    const floor = new Transfer('the sea floor', sea, this.crust, i => {
       if (i === SO4) return GYPSUM;
       if (i === FE3) return BANDED;
       if (i === PHO) return APATITE * this.kept();
       if (i === IX.nh3) return CLAY;
       return MADE.has(i) ? ORGANIC_BURIAL : 0;
-    }));
+    });
+    flows.push(floor);
+    track(floor, 'ferric', FE3);
+    for (const i of MADE) track(floor, 'organic', i, CHEM[i].a.C);
     // Atmospheric losses to rock and space, photochemistry and lightning.
     const sinks = this.sinks = [
       new Transfer('hydrogen escaping', air, this.space, i => (i === H2 ? 1 / AIR_BUF.h2 : 0)),
@@ -357,7 +391,10 @@ export class Planet {
   }
   // How much of what its rock gave as the era began a biome's rock gives of compound i: of what is reduced, as much less as the crust's
   // store has run down, and at vents, as the share of volcanism under the sea has fallen
-  gives(b, i) { return RED[i] > 0 ? this.k.crust * (b.vent ? this.k.sea : 1) : 1; }
+  gives(b, i) {
+    const available = i === FE2 ? this.crustMol.ferrous / MODERN_CRUST.ferrous * this.supply.ferrous : 1;
+    return RED[i] > 0 ? available * this.k.crust * (b.vent ? this.k.sea : 1) : 1;
+  }
   exchange(k, t) { (this.trades || (this.trades = [])).push([k, t]); return t; }
   rusts(r, cover) { (this.rusting || (this.rusting = [])).push([r, cover]); return r; }
   // A biome's water that is even with v of CO2 in the air: its carbonate, which holds dissolved carbon as the square root of the air's CO2
@@ -365,6 +402,12 @@ export class Planet {
   // Distribute each annual flux among the eligible rock types by area.
   // The initial concentrations describe a transient, not a maintained state.
   ground() {
+    this.crustMol = { ...MODERN_CRUST };
+    if (!this.oxicStart) {
+      this.crustMol.organic = this.crustMol.pyrite = 0;
+      this.crustMol.ferrous += MODERN_CRUST.pyrite;
+    }
+    this.supply = { organic: 1, pyrite: 1, ferrous: 1 };
     this.store = STORE(); this.k = { crust: 1, sea: 1 }; // the crust's reducing power, and what rock gives of what is reduced (step)
     const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = this.x0 = new Float64Array(NF), s = this.sea.c;
     const Ts = Math.max(-1.8, c.ref.Tm - 273.15), even = i => solubility(i, Ts) * ions(i, this.sea.pH); // the sea then
@@ -440,7 +483,10 @@ export class Planet {
   // A species gone from its biome: its last cells die, and come apart into its water as all the dead do (Life)
   lose(s) {
     const p = this.water[s.home.k], n = this.squaresPerPopulation;
-    if (s.mass && p) for (let i = 0; i < NF; i++) p.add(i, s.mass[i] * kept(i) / (n * HOLDS[i]));
+    if (s.mass && p) {
+      this.buryBody(s.home.k, s.mass, 1);
+      for (let i = 0; i < NF; i++) p.add(i, s.mass[i] * kept(i) / (n * HOLDS[i]));
+    }
     s.mass = null; s.pop = 0;
   }
   // A little of the slow work at a time: now and then one more biome settled, and exchanges out of date. ms: how long it may take
@@ -454,12 +500,39 @@ export class Planet {
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
   }
 
+  buryBody(k, mass, fraction) {
+    let carbon = 0;
+    for (const i of MADE) carbon += mass[i] * CHEM[i].a.C;
+    this.crustMol.organic += carbon * fraction * LIFE.buried * (this.cover[k] || 0) * globalMol / this.squaresPerPopulation;
+  }
+  // Hold inventories fixed for the solve. Even at full oxygen, weathering
+  // and river export together can consume at most the starting inventory.
+  limitWeathering(h) {
+    for (const { stock, annual } of WEATHERING) {
+      const river = stock === 'ferrous' ? ROCK_MOL_YR.fe2 : 0;
+      const demand = (annual * weatheringLifetime / AIR_BUF.o2 + river) * h / YEARS(1);
+      this.supply[stock] = Math.min(1, MODERN_CRUST[stock] / demand);
+    }
+  }
+  accountCrust() {
+    const delta = { organic: 0, pyrite: 0, ferrous: 0, ferric: 0 };
+    for (const { transfer, stock, oxygen } of this.weathering)
+      delta[stock] += transfer.moved[O2] * HOLDS[O2] * globalMol / oxygen;
+    for (const { transfer, stock, i, mol } of this.deposits)
+      delta[stock] -= transfer.moved[i] * mol;
+    for (const stock in delta) {
+      const before = this.crustMol[stock], next = before + delta[stock];
+      if (!Number.isFinite(next) || next < -1e-12 * before) throw Error('Invalid crust inventory: ' + stock);
+      this.crustMol[stock] = Math.max(0, next);
+    }
+  }
   step(dt, chemistrySteps = 1) {
     this.due += dt; if (this.due < 0.5) return;
     const h = this.due; this.due = 0; this.t += h;
     // Transfers, reactions and life all at once (System)
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
     this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
+    this.limitWeathering(h);
     this.deaths(h);
     // A convergence check can subdivide the chemistry without changing the
     // climate or population clock. Accumulate all accepted fluxes until births.
@@ -469,6 +542,7 @@ export class Planet {
     for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
+    this.accountCrust();
     this.accountWater();
     this.births();
     this.carbon(h); this.climate.feel(); // and each biome's pH follows what life did to its carbon
@@ -582,15 +656,16 @@ export class Planet {
 
   save() {
     const o = a => { const d = {}; for (const i of MEMORY) if (a[i]) d[CHEM[i].id] = +a[i].toPrecision(4); return d; };
-    return { t: Math.round(this.t), lifeScale: this.lifeScale, waterMol: this.waterMol, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { t: Math.round(this.t), lifeScale: this.lifeScale, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
     this.lifeScale = d.lifeScale ?? LIFE.scale;
     this.waterMol = d.waterMol ?? OCEAN_MOLES;
-    if (d.oxic) this.oxic();
+    if (d.oxic) this.oxic(); else this.oxicStart = false;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
     this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
+    if (d.crustMol) Object.assign(this.crustMol, d.crustMol);
     const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
     fill(this.air, d.air); fill(this.sea, d.sea);
   }
@@ -667,6 +742,7 @@ class Life {
   commit() {
     for (const [s, { born, lost }] of this.#accepted) {
       const body = s.ex.q.body;
+      this.P.buryBody(this.k, s.mass, lost);
       for (let i = 0; i < NF; i++) s.mass[i] += born * body[i] - lost * s.mass[i];
       s.pop += born - lost * s.pop;
     }

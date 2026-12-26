@@ -9,6 +9,7 @@
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)
 
+- Crustal carbon, pyrite and iron inventories — [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Lecuyer1999](https://doi.org/10.1016/S0012-821X(98)00267-2)
 - Weathering and riverine sulfur budgets — [Daines2017](https://doi.org/10.1038/ncomms14379), [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022)
 - Oxidation of rock organic carbon — [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9)
 - Pyrite and ferrous mineral oxidation — [Johnson2019](https://doi.org/10.1016/j.gca.2019.01.022), [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3)
