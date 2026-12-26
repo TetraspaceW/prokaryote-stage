@@ -2,64 +2,9 @@
 //   energy needed by a reaction = sum(reactants) - sum(products)
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
 
-export const EL = ['C', 'H', 'N', 'O', 'S', 'P', 'Fe'];
-
-// The first six are the design table (ammonia corrected to NH3: 1.16 MJ is three N-H bonds).
-// The rest use the same bond-energy bookkeeping and exist so early-Earth metabolisms are possible.
-// w: width in Å, the narrowest hole the molecule passes through. For small molecules this is the measured kinetic diameter, from how
-// they pass molecular sieves; for the big ones it is the width of a ball of their volume, summed from their atoms, which no channel
-// sorts finely anyway, save the fatty acid, whose chain threads through as an alkane does. rad: a radical, with unpaired electrons, as
-// oxygen has two (see rule 4).
-// look: the colour a compound starts from; col is where tools/palette.mjs settled it, near its look (run it after adding one).
-// sol: how much of a gas water holds against the air, as real water's Ostwald coefficient at 25 °C (molecules in a litre of water for
-// each in a litre of air at evenness), and how fast that falls as water warms, as a van 't Hoff temperature in K (Sander 2015).
-// pKa: a gas that water also holds as an ion, which never leaves for the air: the ion's pKa, and 1 if the gas takes a proton to make it
-// (ammonia, as ammonium) or -1 if it gives one up (hydrogen sulfide, as bisulfide).
-export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, sol: [0.83, 2400], gas: 1, look: '#000000', col: '#6ea67c' },
-  { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, sol: [0.0318, 1700], gas: 1, look: '#ff0000', col: '#f7698c' },
-  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, sol: [1440, 4200], pKa: [9.25, 1], gas: 1, look: '#0000ff', col: '#0ca6e9' },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#91f2fd' },
-  { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: '#ff00ff', col: '#ff36fe' },
-  { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#ff8000', col: '#fa6a0a' },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, sol: [0.0342, 1600], gas: 1, look: '#000000', col: '#cd848f' },
-  { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, sol: [2.45, 2100], pKa: [7.0, -1], gas: 1, look: '#ffff00', col: '#fae20a' },
-  { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff00', col: '#b1fb28' },
-  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, sol: [0.0156, 1300], gas: 1, look: '#0000ff', col: '#b87cf4' },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#c5b4f8' },
-  // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
-  // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, sol: [0.0191, 500], gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#fedcfe' },
-  // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
-  // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, look: '#f3e3b0', col: '#fdf2af' }, // the membrane's colour, as cells are drawn
-  // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little.
-  // Orange, phosphorus's colour in molecule diagrams (CPK), as oxygen is red and nitrogen blue.
-  { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, look: '#ffa500', col: '#fbce46' },
-  // Adenosine monophosphate stands for all of them, as alanine does for amino acids. Its bonds are phosphate's with one O-H given up to
-  // ribose, ribose's (four C-C, five C-O, two O-H, six C-H) and adenine's (three C=N at 0.615, a C=C at 0.614, a C-C, seven C-N at 0.305
-  // counting the one to ribose, two N-H and two C-H), 15.58 in all, and about 0.21 for adenine's two aromatic rings (benzene's one gets 0.15).
-  // Gold, the colour of the genome's DNA, as cells are drawn.
-  { id: 'nuc', name: 'Nucleotides', short: 'C₁₀H₁₄N₅O₇P', a: { C: 10, H: 14, N: 5, O: 7, P: 1 }, E: 15.79, w: 8.0, gas: 0, look: '#ffd84a', col: '#be9127' },
-  // Iron as it sits in water. Ferrous iron dissolves wherever there is no oxygen, as the Archean sea was full of it; ferric iron is rust,
-  // grains of ferrihydrite a few nanometres across, which settle (solid: a cell takes in only what its surface can dissolve). The sea at
-  // large tops up each biome's ferrous iron quickly while it has some (planet.js), and rust settles as aggregates. Both are
-  // written as hydroxides, as sulfate and nitrate are written as acids, so that they balance with water alone. Fe(OH)₂'s bonds are its
-  // heat of formation from the atoms. Rust's are set by how readily it takes an electron: from hydrogen, at 0.34 V, as ferrihydrite
-  // does at pH 7 beside millimolar Fe²⁺. So rusting iron with oxygen earns about one ATP an iron, and fixing carbon with ferrous iron's
-  // electrons is 0.3 V uphill, which light must pay. Iron is also in nearly every complex that moves electrons (ironOf, cell.js).
-  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#008000', col: '#97cc19' },
-  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, solid: 1, look: '#800000', col: '#fdb7a0' },
-  // Laughing gas, what denitrifiers give off when they stop one step short of nitrogen, and a greenhouse gas (climate.js). Its bonds are
-  // its heat of formation from the atoms. Nitrogen's colour, as ammonia, nitrogen and nitrate have.
-  { id: 'n2o', name: 'Nitrous oxide', short: 'N₂O', a: { N: 2, O: 1 }, E: 1.113, w: 3.3, sol: [0.59, 2700], gas: 1, look: '#0000ff', col: '#8294fc' },
-  // Unlimited: the cell sits in it.
-  // Unlimited: the cell sits in it.
-  { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#12f3ba' },
-];
-export const NF = 18; // number of limited compounds: these have a field in the world and a store in the cell
+import { CHEM, EL, IX, NF } from './molecules.js';
+export { CHEM, EL, IX, NF };
 export const HOLDS = CHEM.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
-export const IX = Object.fromEntries(CHEM.map((c, i) => [c.id, i]));
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
 export const QUANTUM = 0.25 / ATP_PER_MJ;
@@ -164,21 +109,21 @@ const abs = x => (x < 0 ? -x : x);
 const balance = (set, maybe = -1) => solve(set, [].concat(maybe));
 // Ordinary numbers hold whole numbers exactly up to 2^53, and are quick. Should a step ever need more, the set is solved again in BigInt,
 // which holds any whole number, so the answer is exact either way. fits: whether a step's result, or the most it could come to, is held exactly.
-function solve(set, may, big = false) {
+function solve(set, may, big = false, chem = CHEM, elements = EL) {
   const N = big ? BigInt : Number, fits = x => big || abs(x) <= Number.MAX_SAFE_INTEGER, top = l => l.reduce((t, x) => (abs(x) > t ? abs(x) : t), N(0));
-  const m = EL.map(e => set.map(i => N(CHEM[i].a[e] || 0)));
+  const m = elements.map(e => set.map(i => N(chem[i].a[e] || 0)));
   const k = set.length, piv = [];
   let row = 0;
-  for (let c = 0; c < k && row < EL.length; c++) {
+  for (let c = 0; c < k && row < elements.length; c++) {
     let p = row;
-    while (p < EL.length && !m[p][c]) p++;
-    if (p === EL.length) continue;
+    while (p < elements.length && !m[p][c]) p++;
+    if (p === elements.length) continue;
     [m[row], m[p]] = [m[p], m[row]];
     // Clear the column from every other row by scaling, never dividing, then take out what the row's numbers have in common
-    for (let r = 0; r < EL.length; r++) {
+    for (let r = 0; r < elements.length; r++) {
       if (r === row || !m[r][c]) continue;
       const a = m[row][c], f = m[r][c];
-      if (!fits(top(m[r]) * abs(a) + top(m[row]) * abs(f))) return solve(set, may, true);
+      if (!fits(top(m[r]) * abs(a) + top(m[row]) * abs(f))) return solve(set, may, true, chem, elements);
       m[r] = m[r].map((x, j) => x * a - m[row][j] * f);
       const g = m[r].reduce((s, x) => gcd(s, abs(x)), N(0));
       if (g > 1) m[r] = m[r].map(x => x / g);
@@ -189,16 +134,13 @@ function solve(set, may, big = false) {
   // Each row now ties one species to the free one alone: m[r][c] v[c] + m[r][free] v[free] = 0
   const free = [...Array(k).keys()].find(c => !piv.includes(c)), v = Array(k).fill(N(0));
   let L = N(1);
-  for (const [r, c] of piv.entries()) { const d = abs(m[r][c]); L = L / gcd(L, d) * d; if (!fits(L)) return solve(set, may, true); }
+  for (const [r, c] of piv.entries()) { const d = abs(m[r][c]); L = L / gcd(L, d) * d; if (!fits(L)) return solve(set, may, true, chem, elements); }
   v[free] = L;
-  for (const [r, c] of piv.entries()) { v[c] = -m[r][free] * (L / m[r][c]); if (!fits(v[c])) return solve(set, may, true); }
+  for (const [r, c] of piv.entries()) { v[c] = -m[r][free] * (L / m[r][c]); if (!fits(v[c])) return solve(set, may, true, chem, elements); }
   if (v.some((x, j) => !may.includes(j) && !x)) return null;
   const g = v.reduce((s, x) => gcd(s, abs(x)), N(0));
   return v.map(x => Number(x / g));
 }
-
-const VALUE = { nuc: 9.5, glc: 9, fa: 8.5, aa: 8, nh3: 5, pho: 4.5, ace: 4, no3: 3.5, n2o: 3.2, o2: 3, so4: 2.5, fe3: 2.2, ch4: 2, h2s: 1.8, fe2: 1.5, n2: 1, co2: 0.6, h2o: 0.1, h2: 0 };
-const ROOT = { nuc: 'nucleotide', pho: 'phosphate', fa: 'fatty acid', co2: 'carbon', o2: 'oxygen', nh3: 'ammonia', glc: 'glucose', aa: 'amino acid', ace: 'acetate', ch4: 'methane', h2s: 'sulfide', so4: 'sulfate', n2: 'dinitrogen', n2o: 'nitrous oxide', no3: 'nitrate', h2o: 'water', h2: 'hydrogen', fe2: 'iron', fe3: 'rust' };
 
 // Oxidation states: hydrogen +1 and oxygen -2 unless they are H2 and O2; in a compound with carbon, nitrogen -3, sulfur -2 and phosphorus
 // +5, as in amines, thiols and phosphate esters, which is how nearly all of life's carbon compounds hold them; and whatever balances the rest
@@ -273,7 +215,7 @@ const exposed = reach => reach.some(d => !holds(d.i));
 const tollOf = reach => reach.filter(d => holds(d.i)).reduce((t, d) => t + d.n * FARADAY * (LOW - d.V), 0);
 
 function makeReaction(set, q, dir) {
-  const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => VALUE[CHEM[b[0]].id] - VALUE[CHEM[a[0]].id]);
+  const side = s => set.map((i, k) => [i, q[k] * dir * s]).filter(x => x[1] > 0).sort((a, b) => CHEM[b[0]].rank - CHEM[a[0]].rank);
   const re = side(-1), pr = side(1);
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
@@ -292,7 +234,7 @@ function makeReaction(set, q, dir) {
   let name = known && known[0];
   if (!name) {
     const donor = lim(re).find(x => !['no3', 'so4', 'o2', 'fe3', 'n2o'].includes(CHEM[x[0]].id)) || re[0];
-    const R = ROOT[CHEM[donor[0]].id], P = ROOT[CHEM[mainP].id];
+    const R = CHEM[donor[0]].root, P = CHEM[mainP].root;
     if (has(re, 'o2')) name = R + ' oxidase';
     else if (['no3', 'so4', 'fe3', 'n2o'].some(x => has(re, x) && lim(re).length > 1)) name = R + ' ' + (has(re, 'no3') ? 'nitrate' : has(re, 'so4') ? 'sulfate' : has(re, 'fe3') ? 'rust' : 'nitrous oxide') + ' oxidoreductase';
     else if (has(re, 'h2')) name = R + '–' + P + ' reductase';
@@ -365,10 +307,32 @@ export const NUC_UNITS = weight(IX.nuc) / ((0.13 * weight(IX.aa) + 0.22 * weight
 export const LIPOGENESIS = RX['ace>co2+fa+h2o'];
 export const ACE_PER_FA = (r => r.reL[0][1] / r.prL.find(x => x[0] === IX.fa)[1])(LIPOGENESIS);
 
+// Rocks can take part in bulk reactions without becoming cell substrates.
+// Use the same exact solver, but no enzyme, ATP or membrane constraints.
+// A key fixes the sides. Only a unique balance using every species is valid.
+export function abioticReaction(key, chem) {
+  const sides = key.split('>');
+  if (sides.length !== 2) return null;
+  const [left, right] = sides.map(s => s.split('+').map(id => chem.findIndex(c => c.id === id)));
+  const set = left.concat(right);
+  if (set.includes(-1) || new Set(set).size !== set.length) return null;
+  const elements = [...new Set(set.flatMap(i => Object.keys(chem[i].a)))];
+  const q = solve(set, [], false, chem, elements);
+  if (!q || !q.every((v, j) => Number.isSafeInteger(v) && (j < left.length ? v < 0 : v > 0))) return null;
+  const re = left.map((i, j) => [i, -q[j]]), pr = right.map((i, j) => [i, q[left.length + j]]);
+  const limited = ([i]) => i < NF;
+  return { key, chem, abiotic: true, re, pr, reL: re.filter(limited), prL: pr.filter(limited) };
+}
+
 // A compound's formula. As HTML it says which chemical it is when you point at it.
-export const symbol = (i, html = false) => (html ? `<abbr title="${CHEM[i].name}" style="--c:${CHEM[i].col}">${CHEM[i].short}</abbr>` : CHEM[i].short);
+export function symbol(i, html = false, chem = CHEM) {
+  const c = chem[i];
+  if (!html) return c.short;
+  const colour = c.col ? ` style="--c:${c.col}"` : '';
+  return `<abbr title="${c.name}"${colour}>${c.short}</abbr>`;
+}
 export function formula(r, html = false) {
-  const side = l => l.map(([i, n]) => (n > 1 ? n + ' ' : '') + symbol(i, html)).join(' + ');
+  const side = l => l.map(([i, n]) => (n > 1 ? n + ' ' : '') + symbol(i, html, r.chem)).join(' + ');
   return side(r.re) + ' → ' + side(r.pr);
 }
 

@@ -2,13 +2,11 @@
 // air. Pools hold compounds, and two kinds of thing change them, each one class with many instances:
 //   A transfer moves compounds between two pools. Mostly it evens them out: each compound flows from the side with more of it, as
 //   the two sides' equilibrium has it, to the side with less, at a rate; a source moves them one way only, at a rate of its own.
-//   A mineral is a source of several compounds at once, in the proportions of what forms or dissolves: pyrite takes ferrous iron and
-//   sulfide out of water together, and gives back the hydrogen left over.
 //   Diffusion through the window and its drift towards the water behind it, what makes a biome's water new, gases between water and
-//   air, the air's loss to rock and space, volcanoes, weathering, burial, minerals settling out, and food welling up or spilling from
+//   air, the air's loss to rock and space, volcanoes, burial, sediment settling out, and food welling up or spilling from
 //   flakes and dead cells are all transfers (world.js, planet.js).
 //   A reaction is one of chemistry's reactions (chem.js) running in a pool with no cell to drive it, as fast as its rate law says:
-//   oxygen rusting iron and burning sulfide, methane and hydrogen, in water and in air. The reaction says what goes in and what
+//   weathering, precipitation, rusting iron and burning methane. The reaction says what goes in and what
 //   comes out, so the rate law is all an instance has of its own.
 // The third kind of change, reactions that cells' complexes run, is cell.js's, and out of sight it reaches a biome's water through
 // its species' exchange (planet.js).
@@ -52,17 +50,14 @@ export class Transfer {
   // covers, 1 if the same. o.eq(i, v): a's concentration that is even with v in b (v if not given). o.gone: compounds that vanish
   // instead of reaching b when they flow from a to b. o.reads: pools its rates look at beside a and b. o.flux(i): a source instead, which moves this much from b into a each second,
   // per patch of a (from a into b if negative), whatever either holds. o.of: which compounds a source moves (all with a rate if not).
-  // o.mineral: a mineral instead, [compound, how many of it into a for each one that forms (out of a if negative), and where it comes
-  // from if not a], and o.flux() how many form each second, per patch of a, in molecules as HOLDS counts them. It never takes more of
-  // anything than there is.
   constructor(id, a, b, k, o = {}) {
     this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null; this.gone = o.gone || null;
-    this.flux = o.flux || null; this.of = o.of || null; this.mineral = o.mineral || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
+    this.flux = o.flux || null; this.of = o.of || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
     // Opt in only when changing concentration i cannot affect any other
     // compound's flux, including through rate, equilibrium and capacity.
-    this.independent = !this.mineral && !!o.independent;
+    this.independent = !!o.independent;
     this.compounds = this.of ? ALL.filter(i => this.of.includes(i)) : ALL;
-    this.outputs = this.mineral ? this.mineral.map(([i]) => i) : this.compounds;
+    this.outputs = this.compounds;
     // Optional list of concentrations that can affect this transfer in any
     // of its pools. Unspecified rate laws can depend on every compound.
     this.dependsOn = o.dependsOn ?? (this.independent ? this.of : null);
@@ -71,7 +66,6 @@ export class Transfer {
   // Over h seconds. Returns what it moved, into a.
   run(h) {
     const { a, b, moved } = this; moved.fill(0);
-    if (this.mineral) return this.settle(h);
     const compounds = this.compounds;
     for (let j = 0; j < compounds.length; j++) {
       const i = compounds[j];
@@ -90,22 +84,10 @@ export class Transfer {
     }
     return moved;
   }
-  settle(h) {
-    const { a, b, moved } = this; let x = this.flux() * h; if (!(x > 0)) return moved;
-    for (const [i, n, p = a] of this.mineral) x = Math.min(x, n < 0 ? (p.endless ? Infinity : p.c[i] * p.holds(i) * HOLDS[i] / -n) : b.endless ? Infinity : b.c[i] * b.holds(i) * HOLDS[i] / (n * this.share));
-    if (!(x > 0)) return moved;
-    for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; p.add(i, m); b.add(i, -m * this.share); if (p === a) moved[i] = m; }
-    return moved;
-  }
   // How fast it moves each compound as the pools stand, per second: add(pool, i, amount per patch of that pool). A source that takes
   // out of a takes in proportion to what a has, against what it had as the step began (c0), so that it never takes more than there is.
   flow(add) {
     const { a, b } = this;
-    if (this.mineral) {
-      const x = this.flux(); if (!(x > 0)) return;
-      for (const [i, n, p = a] of this.mineral) { const m = n * x / HOLDS[i]; add(p, i, m); add(b, i, -m * this.share); }
-      return;
-    }
     const compounds = this.compounds;
     for (let j = 0; j < compounds.length; j++) {
       const i = compounds[j];
@@ -121,7 +103,6 @@ export class Transfer {
   // How fast it would change compound i's concentration in a, each second, with a's concentrations ca and b's cb
   pace(i, ca = this.a.c, cb = this.b.c) {
     const a = this.a;
-    if (this.mineral) return this.mineral.reduce((v, [j, n, p = a]) => v + (j === i && p === a ? n * this.flux() / HOLDS[i] / a.holds(i) : 0), 0);
     if (this.of && !this.of.includes(i)) return 0;
     if (this.flux) return this.flux(i) / a.holds(i);
     const k = rateOf(this.k, i); return k > 0 ? k * ((this.eq ? this.eq(i, cb[i]) : cb[i]) - ca[i]) : 0;
@@ -137,33 +118,68 @@ export class Reaction {
   // key: the reaction, as chem.js writes it ('ch4+o2>co2+h2o'). pool: where it runs. rate(c, pool): how many times it runs each second,
   // in molecules per unit of concentration, by the instance's rate law. o.reads: other pools its rate law looks at.
   constructor(key, pool, rate, o = {}) {
-    const rx = RX[key]; if (!rx) throw new Error('no reaction ' + key);
+    const rx = typeof key === 'string' ? RX[key] : key;
+    if (!rx) throw new Error('no reaction ' + key);
+    // A rate can count molecules of one species (units per balance),
+    // and be expressed per patch for sources specified in global mol/yr.
+    this.units = o.units ?? 1;
+    this.depth = o.perPatch ? 1 : pool.depth;
+    this.route = o.route ?? {};
     // A mass-action rate already vanishes with either reactant. Applying
     // GUARD again makes trace reactants disappear quadratically.
     this.massAction = !!o.massAction;
     const water = side => side.find(([i]) => i === IX.h2o)?.[1] ?? 0;
     this.water = water(rx.pr) - water(rx.re);
-    this.outputs = rx.reL.concat(rx.prL).map(([i]) => i);
+    // Terms routed to a finite stock or an external boundary have no
+    // concentration row. Their amount follows the same accepted extent.
+    this.substrates = rx.reL.filter(([i]) => !o.excluded?.has(i));
+    this.outputs = this.substrates.concat(rx.prL.filter(([i]) => !o.excluded?.has(i))).map(([i]) => i);
     // For rates with declared modifiers, include the reactants as well:
     // even a constant rate can be limited by any missing substrate.
-    if (o.modifiers) this.dependsOn = [...rx.reL.map(([i]) => i), ...o.modifiers];
-    this.rx = rx; this.key = key; this.pool = pool; this.rate = rate; this.reads = [pool, ...(o.reads || [])]; this.now = 0; this.ran = 0; // how many times it ran, the last step
+    if (o.modifiers) this.dependsOn = [...this.substrates.map(([i]) => i), ...o.modifiers];
+    this.rx = rx; this.key = rx.key; this.pool = pool; this.rate = rate;
+    this.channels = this.outputs.map(i => {
+      const dest = this.route[i] || pool;
+      const share = dest === pool ? 1 : o.share ?? 1;
+      return [i, this.of(i) / this.units * share, dest];
+    });
+    this.reads = [...new Set([pool, ...Object.values(this.route), ...(o.reads || [])])];
+    this.limit = Infinity; // maximum basis units per second from finite stocks
+    this.now = 0; this.ran = 0; // how many times it ran, the last step
   }
-  // How fast it moves each compound as its pool stands (Transfer.flow), slowing to nothing as anything it takes runs out
-  flow(add) {
-    const p = this.pool, c = p.c; let x = this.rate(c, p);
-    if (!this.massAction) for (const [i] of this.rx.reL) { const v = Math.max(0, c[i]); x *= v / (v + GUARD); }
-    this.now = x; if (!x) return;
-    for (const [i, n] of this.rx.reL) add(p, i, -n * x * p.depth / HOLDS[i]);
-    for (const [i, n] of this.rx.prL) add(p, i, n * x * p.depth / HOLDS[i]);
+  // A routed reactant draws on the same reservoir the rate law sees.
+  flow(add, trial, column, h) {
+    const p = this.pool;
+    let x = this.rate(p.c, p);
+    if (!h || this.constrained) x = Math.min(x,this.limit);
+    if (!this.massAction) for (const [i] of this.substrates) {
+      const v = Math.max(0, (this.route[i] || p).c[i]);
+      x *= v / (v + GUARD);
+    }
+    this.now = x / this.units;
+    if (!x) return;
+    for (const [i, n, pool] of this.channels) add(pool, i, n * x * this.depth / HOLDS[i]);
+  }
+  // Explicit substeps of the buffered carbon cycle. Limit the whole
+  // extent together, including products and solvent, if a substrate runs out.
+  run(h, more = false) {
+    let x = Math.min(this.rate(this.pool.c, this.pool),this.limit) * h / this.units;
+    for (const [i,n,p] of this.channels) if (n < 0)
+      x = Math.min(x, p.c[i] * p.holds(i) * HOLDS[i] / (-n * this.units * this.depth));
+    for (const [i,n,p] of this.channels) p.add(i, n * this.units * x * this.depth / HOLDS[i]);
+    this.ran = (more ? this.ran : 0) + x;
   }
   // A failed step calls record with zero elapsed time. Its last trial
   // can be non-finite and must not contaminate accepted solvent transfers.
   record(into, h, more) { this.ran = (more ? this.ran : 0) + (h ? this.now * h : 0); }
   // How fast it would change compound i's concentration in its pool, each second, with the pool's concentrations c
-  pace(i, c = this.pool.c) { const p = this.pool; return this.of(i) * this.rate(c, p) * p.depth / HOLDS[i] / p.holds(i); }
+  pace(i, c = this.pool.c) {
+    const channel = this.channels.find(([j]) => i === j);
+    if (!channel) return 0;
+    return channel[1] * Math.min(this.rate(c, this.pool),this.limit) * this.depth / HOLDS[i] / channel[2].holds(i);
+  }
   // How much of compound i one run takes (negative) or makes
-  of(i) { for (const [j, n] of this.rx.reL) if (j === i) return -n; for (const [j, n] of this.rx.prL) if (j === i) return n; return 0; }
+  of(i) { for (const [j, n] of this.rx.re) if (j === i) return -n; for (const [j, n] of this.rx.pr) if (j === i) return n; return 0; }
 }
 
 // One implicit step for pools and the processes between them (backward Euler): over a step h, each pool's concentrations c become those
@@ -184,11 +200,16 @@ export class Reaction {
 const FINE = 1e-11;
 const ABS_TOL = 1e-14;
 const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
+// Trial concentrations must support the cubic concentration terms in
+// mineral rate laws. A divergent correction can overflow those terms
+// well before the concentration itself becomes infinite.
+const validTrial = v => Number.isFinite(v * v * v);
 const MAX_DEPTH = 40;
 const UNSETTLED = 1e5; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
 export class System {
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
+    this.reactions = procs.filter(p => p instanceof Reaction);
     this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
     // Keep process order for reproducible floating-point sums in each column.
     this.by = order.flatMap(p => {
@@ -317,21 +338,26 @@ export class System {
     // In a stiff transient, use the last successful step size and test a
     // larger one periodically instead of rediscovering the limit each time.
     if (h > this.maxStep) return this.split(h, more, depth);
+    // A short substep can spend more than its time-proportional share.
+    // Only accepted extents reduce the remaining whole-step budget.
+    for (const r of this.reactions) if (r.budget < Infinity)
+      r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
     for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, e;
+    let n = 0, was = Infinity, e, valid = true;
     for (; n < 16 && (e = this.residual(h)) > 1; n++) {
       if (n >= 2 && e <= UNSETTLED && this.atPrecision()) break;
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was = e;
-      this.correct(n >= 4 ? this.predict : undefined);
+      valid = this.correct(n >= 4 ? this.predict : undefined);
+      if (!valid) break;
     }
     // Newton convergence certifies the implicit endpoint only. Before
     // committing any flow (or trying expensive fallbacks), check whether
     // the endpoint rates can represent the interval. Accuracy splits do
     // not lower the step limit once the transient has passed.
-    let settled = n < 16;
-    if (!settled) { this.misses++; settled = this.residual(h) <= UNSETTLED; }
+    let settled = valid && n < 16;
+    if (!settled) { this.misses++; settled = valid && this.residual(h) <= UNSETTLED; }
     let refine = this.refine?.(h);
     if (!settled && (!refine || depth === MAX_DEPTH)) {
       settled = this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
@@ -353,6 +379,19 @@ export class System {
     if (!settled || refine) {
       for (const p of order) p.c.set(p.c0);
       return this.split(h, more, depth);
+    }
+    // A fast transient can have enormous trial rates while its implicit
+    // endpoint spends almost nothing. Activate a stock bound only if the
+    // converged rate needs it, then re-solve before recording any change.
+    let retry = false;
+    for (const r of this.reactions) if (!r.constrained && r.now * r.units > r.limit) {
+      r.constrained = true;
+      retry = true;
+    }
+    if (retry) {
+      for (const p of order) p.c.set(p.c0);
+      this.h = undefined;
+      return this.step(h,more,depth);
     }
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the
@@ -386,7 +425,7 @@ export class System {
         if (e <= 1 || (n === 31 && e <= UNSETTLED)) break;
         if (n === 31 || !Number.isFinite(e)) return false;
         this.jacobian(t); this.factor(); this.h = t;
-        this.correct();
+        if (!this.correct()) return false;
       }
     }
     return true;
@@ -399,8 +438,19 @@ export class System {
     predict?.(dx);
     for (let k = 0; k < this.order.length; k++) {
       const c = this.order[k].c;
-      for (let i = 0; i < NF; i++) c[i] = Math.max(c[i] + dx[k * NF + i], 1e-3 * c[i]);
+      for (let i = 0; i < NF; i++) {
+        const v = c[i] + dx[k * NF + i];
+        // Stiff exchange can overflow a Newton correction. Retry from
+        // the opening pools before a rate expression sees an invalid trial.
+        if (!validTrial(v)) {
+          this.h = undefined;
+          for (const p of this.order) p.c.set(p.c0);
+          return false;
+        }
+        c[i] = Math.max(v, 1e-3 * c[i]);
+      }
     }
+    return true;
   }
   // Near depletion a clipped Newton step can alternate between two concentrations.
   // Retry from the original pools with a fresh Jacobian and backtrack until the
@@ -424,6 +474,7 @@ export class System {
           for (let i = 0; i < NF; i++) {
             const j = k * NF + i;
             c[i] = Math.max(base[j] + scale * dx[j], 1e-3 * base[j]);
+            if (!validTrial(c[i])) return false;
           }
         }
         next = this.residual(h);
@@ -457,7 +508,7 @@ export class System {
           const d = dx[k * NF + i];
           // Below half the current amount, continue the linear update
           // with a positive hyperbola matching its value and slope.
-          if (!Number.isFinite(d)) return false;
+          if (!validTrial(d)) return false;
           if (d >= -0.5 * c[i]) c[i] += d;
           else if (c[i] > 0) c[i] = c[i] * 0.5 / (1 + (-d / c[i] - 0.5) * 2);
         }

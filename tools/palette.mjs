@@ -1,9 +1,9 @@
 // The compound palette solver. Rerun it whenever a compound is added or a look changes:
 //   node tools/palette.mjs           shows what it would choose
-//   node tools/palette.mjs --write   puts its choice into js/chem.js
+//   node tools/palette.mjs --write   puts its choice into data/molecules.json
 //   node tools/palette.mjs --only fe2,fe3 [--write]   solves for these alone, holding every other compound at its colour now
 //
-// Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
+// Every compound has a look in data/molecules.json: the colour to start from. The look is the colour people know the compound by, as sugar is
 // pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
 // atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.
 // Each compound may stray up to STRAY (distance in CIELAB) from its look.
@@ -30,7 +30,7 @@ import { Rng } from '../js/util.js';
 const n = CHEM.length, ids = CHEM.map(c => c.id);
 const STRAY = 32; // 8 is slight, 16 noticeable, 32 loose but still in the family: 32 from white is a pastel
 const missing = CHEM.filter(c => !c.look);
-if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
+if (missing.length) { console.error('Give these a look in data/molecules.json first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
 // ---- How often each pair of compounds shares a cell ----
 // A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make (water too,
@@ -242,9 +242,9 @@ console.log('Closest pairs for how often they share a cell, solved: ' + closest(
 CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', which it keeps: no cell has it'}`));
 
 if (process.argv.includes('--write')) {
-  const file = new URL('../js/chem.js', import.meta.url);
-  let src = readFileSync(file, 'utf8');
-  CHEM.forEach((c, i) => { src = src.replace(new RegExp(`(\\{ id: '${c.id}',[^\\n]*?col: ')#[0-9a-fA-F]{6}(')`), `$1${col[i]}$2`); });
-  writeFileSync(file, src);
-  console.log('\nWritten to js/chem.js.');
+  const file = new URL('../data/molecules.json', import.meta.url);
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  CHEM.forEach(({ id }, i) => { if (!ONLY || ONLY.includes(id)) data.molecules[id].col = col[i]; });
+  writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  console.log('\nWritten to data/molecules.json.');
 }

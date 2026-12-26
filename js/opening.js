@@ -1,3 +1,5 @@
+import { modName } from './geology.js';
+
 // Keep at most one pending or ready world. A name change has no effect
 // on the web, founders, or chemistry. Replacing a seed cancels its work.
 let pending;
@@ -21,13 +23,16 @@ export function prepareOpening(options) {
   };
   pending = { seed, start, webSeed, chemistry, cancel: () => finish(null) };
   try {
-    worker = new Worker(new URL('./opening-worker.js', import.meta.url), { type: 'module' });
+    // Workers have their own location. Load the same static patch as the game.
+    const url = new URL('./opening-worker.js', import.meta.url);
+    if (modName) url.searchParams.set('geology', modName);
+    worker = new Worker(url, { type: 'module' });
     worker.onmessage = ({ data }) => {
-      if (data.webSeed != null) web(data.webSeed);
+      if (data.ready) worker?.postMessage({ seed, start, save });
+      else if (data.webSeed != null) web(data.webSeed);
       else finish(data.opening);
     };
     worker.onerror = worker.onmessageerror = () => finish(null);
-    worker.postMessage({ seed, start, save });
   } catch {
     // Embedded browsers may prohibit workers. Use the ordinary solver.
     finish(null);

@@ -1,3 +1,4 @@
+import { geologyId, modName } from './geology.mjs';
 // node tools/ensemble.mjs --out /tmp/goe --jobs 8 --chemistry-step 0.5
 // Use --count 4 or --seeds hadean-02,hadean-15 for pilots. Add --analyse
 // with the same options to recompute statistics from completed histories.
@@ -35,6 +36,7 @@ export function options(args) {
 }
 
 export function measure(data, seed, { scale, chemistryStepMyr }) {
+  if ((data.geologyId || null) !== (modName ? geologyId : null)) throw Error('Mismatched geology for ' + seed);
   if (data.era !== 'hadean' || data.seconds !== 2500 || data.genS !== 90 || !data.ptc ||
       data.scale !== scale || data.chemistryStepMyr !== chemistryStepMyr) throw Error('Mismatched settings for ' + seed);
   const run = data.runs[0];
@@ -163,7 +165,7 @@ async function ensemble(config) {
   stats.minMedianPAL2220to1700 = minimumOfMedians(late) / 0.15;
   const keys = Object.keys(rows[0]);
   writeFileSync(join(dir, 'summary.csv'), [keys.join(','), ...rows.map(r => keys.map(k => r[k]).join(','))].join('\n') + '\n');
-  writeFileSync(file('summary'), JSON.stringify({ scale, chemistryStepMyr, ...stats, rows }, null, 2) + '\n');
+  writeFileSync(file('summary'), JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale, chemistryStepMyr, ...stats, rows }, null, 2) + '\n');
   console.log(JSON.stringify(stats, null, 2));
 }
 

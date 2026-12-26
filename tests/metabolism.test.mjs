@@ -450,7 +450,7 @@ test('consumption and growth share one transport budget, with internally made pr
   close(autotroph[IX.glc], 0);
 });
 
-test('maintenance deficits cannot be booked as birth and death pairs or buried copies', () => {
+test('starvation releases the original body once without creating copies', () => {
   const sum = new ReactionSum(), body = new Float64Array(NF);
   sum.run(RX['ace>ch4+co2'], 1, 1);
   body[IX.aa] = 1;
@@ -458,14 +458,16 @@ test('maintenance deficits cannot be booked as birth and death pairs or buried c
   assert.equal(q.rate, 0);
   const { p, life, s } = population(q);
   const l = { did: new Map() };
-  const burial = [];
-  p.buryBody = (_, mass, n) => burial.push(mass[IX.aa] * n);
+  let released = 0;
+  life.flow((_, i, v) => {
+    if (i === IX.aa) released += 0.5 * v * HOLDS[i] * p.squaresPerPopulation;
+  }, false, undefined, 0.5);
   life.record(null, 0.5);
   life.commit(l);
   assert.equal(l.did.get(s).up, 0);
   close(l.did.get(s).dead, 1);
   close(l.did.get(s).t, 10 / 60);
-  close(burial.reduce((a, b) => a + b, 0), 1);
+  close(released, 1);
   close(s.mass[IX.aa], 0);
 });
 
