@@ -458,7 +458,7 @@ export class Planet {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
     if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
     const q = exchange(s.g, at);
-    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph: express(s.g), q, rate: q.rate, live: q.some(v => v !== 0), died: q.died || 0, meets: new Map() };
+    s.ex = { g: s.g, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph: express(s.g), q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
   }
@@ -567,29 +567,28 @@ export class Planet {
   // one that holds it lowest, the rest dying out; and a species that none hold, or that has not yet grown so many, grows until its food
   // runs short: the kill-the-winner balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of
   // step with the rest, which average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it
-  // and its virus come to it as fast as they can, the virus as numerous as kills it as fast as it is born. Cells starve as those in
-  // sight do, paying their upkeep before they grow: with a share x of the food they were measured in (Life), they are born x times as
-  // fast, and so many die as the rest of their food would not keep (exchange's upkeep), so that a species just keeping up with its
-  // upkeep neither grows nor shrinks (Pirt 1965). Numbers are to a window full of the biome, cells and viruses alike. Who is born comes
-  // after the step (births).
+  // and its virus come to it as fast as they can, the virus as numerous as kills it as fast as it is born.
+  // Estimate virus losses at the start of the population step. Starvation
+  // follows the ATP balance of each chemistry substep. Store only the
+  // virus contribution in s.dying to avoid counting starvation twice.
   deaths(h) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
-      const go = new Map(this.lives[k].going()), here = this.living(k).filter(s => s.ex);
+      const life = this.lives[k], here = this.living(k).filter(s => s.ex);
+      life.maxDeath = 1 / h;
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
       const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS), made = new Float64Array(l.strains.length), held = new Map();
-      for (const s of here) {
-        const e = s.ex, x = go.get(s) || 0, born = e.q.rate * x, starve = e.died ? 1 / e.died : e.q.upkeep * Math.max(0, 1 - x), fits = [];
+      for (const [s, x, , , starve] of life.going()) {
+        const e = s.ex, born = e.q.rate * x, fits = [];
         l.strains.forEach((v, j) => { let m = e.meets.get(v); if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area))); if (m.beta) fits.push([j, m]); });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         const kill = fits.reduce((a, [j, m]) => a + m.beta * l.strains[j].pop, 0);
         if (m && born > starve && s.pop >= n) { // held by its virus, which kills as many as are born, and more till it is down to the balance
-          s.dying = born + (1 - (n / s.pop) ** (1 - Math.exp(-(born + fade[j]) * h))) / h;
+          s.dying = born - starve + (1 - (n / s.pop) ** (1 - Math.exp(-(born + fade[j]) * h))) / h;
           held.set(j, Math.max(held.get(j) || 0, (born - starve) / m.beta));
-        } else s.dying = starve + kill; // as they come
-        s.dying = Math.min(s.dying, 1 / h); // but no more than there are
+        } else s.dying = kill;
         // and those that burst, shared among the viruses as often as each gets in: all each makes but the one that got in
-        const burst = kill ? Math.max(0, s.dying - starve) * s.pop * h / kill : 0;
+        const burst = kill ? Math.min(s.dying, Math.max(0, life.maxDeath - starve)) * s.pop * h / kill : 0;
         for (const [j, m] of fits) made[j] += burst * m.beta * l.strains[j].pop * (m.b - 1);
       }
       l.strains.forEach((v, j) => { v.pop = held.has(j) ? v.pop * (held.get(j) / v.pop) ** (1 - Math.exp(-fade[j] * h)) : v.pop * Math.exp(-fade[j] * h) + made[j]; });
@@ -689,23 +688,24 @@ function firstOrder(key, pool, k, massAction = false) {
 // their stores (a species' mass), as cells in sight do (World.lyse), but for what is buried with them (LIFE).
 class Life {
   #accepted = new Map();
+  maxDeath = Infinity;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   // Measure shortages separately for each balanced pathway. Gathering
   // times add within a pathway, weighted by the amount of each input
   // (the synthesizing unit approximation, Kooijman 2010).
   // A surplus never buys more enzyme capacity or light. Only pathways
-  // carrying biomass contribute to births. For cells making no copies,
-  // use the fraction of measured reaction turnover for starvation.
+  // carrying biomass contribute to births. ATP is net of enzyme and
+  // copying costs. The starting ATP reserve is not recurring income.
   *going() {
     const p = this.pool;
     for (const s of this.P.living(this.k)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
       const { q, c: was } = s.ex;
-      if (!s.ex.live) { yield [s, 0, q, 0]; continue; }
+      if (q.died) { yield [s, 0, q, 0, 1 / q.died]; continue; }
       // The trial flux is valid until the next evaluation of this species.
       const net = s.ex.scratch ??= new Float64Array(NF);
       net.fill(0);
-      let water = 0, born = 0, turnover = 0;
+      let water = 0, born = 0, turnover = 0, atp = 0;
       for (const path of q.paths) {
         let time = 0;
         for (const [i, n] of path.inputs) {
@@ -716,17 +716,26 @@ class Life {
         const x = time ? path.demand / time : 1;
         for (const [i, n] of path.flux) net[i] += x * n;
         water += x * path.water;
+        atp += x * path.atp;
         born += x * path.rate;
         turnover += x * path.extent;
       }
       const activity = q.rate ? born / q.rate : q.extent ? turnover / q.extent : 0;
-      yield [s, Math.min(1, activity), net, water];
+      // Express the deficit in lost copies per cell per second. With
+      // insufficient ATP for measured growth, losses offset those births
+      // before the remaining deficit reduces the existing population.
+      const starve = q.copyATP ? Math.max(0, q.upkeep - atp) / q.copyATP : 0;
+      yield [s, Math.min(1, activity), net, water, starve];
     }
+  }
+  mortality(s, x, starve) {
+    // Before the first population step assume turnover balances births.
+    return Math.min(this.maxDeath, s.dying == null ? s.ex.q.rate * x : s.dying + starve);
   }
   flow(add) {
     const w = this.pool, n = this.P.squaresPerPopulation;
-    for (const [s, x, net] of this.going()) {
-      const d = dying(s, x);
+    for (const [s, x, net, , starve] of this.going()) {
+      const d = this.mortality(s, x, starve);
       for (let i = 0; i < NF; i++) { const v = s.pop * net[i] + d * s.mass[i] * kept(i); if (v) add(w, i, v / (n * HOLDS[i])); }
     }
   }
@@ -737,8 +746,8 @@ class Life {
     // Clumps are instantaneous, in local units, also requested at startup.
     const per = 1 / (DEPTH * this.P.world.F[0].length);
     this.dead.fill(0);
-    for (const [s, x, , water] of this.going()) {
-      const d = dying(s, x);
+    for (const [s, x, , water, starve] of this.going()) {
+      const d = this.mortality(s, x, starve);
       for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i];
       if (!h) continue;
       let a = this.#accepted.get(s);
@@ -770,8 +779,6 @@ const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, s.g)
 // cells further off. Fitted, so that viruses hold the species they fit at about as many cells to a window full as the window's own
 // viruses leave, a hundred or so, rather than a few
 const PATCHY = 0.1;
-// How many of a species' cells die each second, of each one: as turnover last found, or until then as many as are born
-const dying = (s, x) => (s.dying ?? s.ex.q.rate * x);
 // Oxygen burning something reduced in a pool of water, by both concentrations
 function oxidizeSulfide(w) {
   return new Reaction('h2s+o2>so4', w,

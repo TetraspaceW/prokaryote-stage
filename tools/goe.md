@@ -17,10 +17,47 @@ For each resulting pathway, [Life](../js/planet.js) computes the
 demand-weighted harmonic mean of its external input concentrations
 relative to the measurement, capping each ratio at one. An absent input
 stops that pathway. A pathway requiring no external solutes retains its
-measured rate. The same factor scales all its solutes, solvent water and
-births. Population growth follows the biomass flux. The previous scalar
-activity used for starvation now measures the fraction of potential growth
-achieved, or the fraction of reaction turnover for a non-growing cell.
+measured rate. The same factor scales its solutes, solvent water, births
+and net ATP yield. Population growth follows the biomass flux.
+
+### Starvation from the ATP budget
+
+For each chemistry substep, sum ATP earned by the limited pathways
+less ATP spent on uphill reactions and copying. Charge maintenance and
+swimming once per cell per second, even if growth stops. The initial
+ATP reserve in the short cell assay cannot pay this recurring cost.
+
+The bulk model expresses a sustained shortfall as a loss rate per cell
+by dividing the missing ATP per second by the ATP cost of a daughter.
+Losses first offset any growth that the measured reactions cannot sustain.
+For example, a cell splitting water at full capacity earns no ATP from
+that reaction and still loses population. A cell covering upkeep exactly
+can persist without reproducing. This approximates population turnover
+without tracking the ATP reserves and health of individual cells.
+
+If the measured cell dies during the assay, use its observed inverse
+lifetime instead. Viral lysis is separate. The combined losses cannot
+exceed the starting population over a population step. Only accepted
+chemistry substeps contribute to mortality, recycling and burial.
+
+The cell assay samples a division cycle when possible. If measurement
+has yet to begin at 30 s, it samples the next 40 s. The planetary solver
+reuses this exchange and recomputes the limited ATP balance at each
+substep. In `Planet.freshen`, a new genome or a concentration shift of
+at least `0.01 + 0.2 × previous concentration` triggers a new assay.
+Temperature, pH and illumination alone do not invalidate the sample.
+
+With ATP-based starvation, the 350,000× `hadean-01` runs at 0.5 and
+0.25 Myr chemistry steps reached 1.7 Gya using `--ptc`. At 2.33 Gya,
+O₂ reached 1.09 × 10⁻¹⁰ and 2.58 × 10⁻¹⁰ PAL respectively. During
+2.34–2.31 Gya, water-splitting-only populations supplied no hydrogen
+in either run. Total biological H₂ release was still 4.80 and 3.82
+Tmol/yr as other populations evolved. The finer run had four samples
+above 10⁻⁶ PAL, peaked at 0.00140 PAL and ended at 2.52 × 10⁻¹⁰ PAL.
+These are single-seed integration
+checks. The controlled starvation tests hold the metabolism fixed.
+
+### Earlier pathway checks before ATP-based starvation
 
 Both 350,000× `hadean-01` checks with `--ptc --seconds 810` reached 3.39 Gya
 without skipped chemistry. The 0.5 and 0.25 Myr steps yielded 3.43 × 10¹⁹

@@ -134,8 +134,8 @@ measurements of individual enzyme turnover. Oxidizing the biological
 H₂, CH₄ and H₂S alone would consume about 98% of the biological O₂ in
 both runs. This comparison excludes nitrogen chemistry and escape.
 
-A potential bias in [cell exchange](../js/cell.js) affects the absolute
-rates. Species with **only** water splitting in their reaction lists
+These runs predate [ATP-based starvation](goe.md#starvation-from-the-atp-budget).
+The earlier model could sustain a population on its starting ATP reserve. Species with **only** water splitting in their reaction lists
 release 0.565 and 0.338 Tmol H₂/yr. This uphill reaction earns no ATP.
 A cell can survive the measurement using its initial ATP reserve.
 In a separate diagnostic, retain only the water-splitting enzyme and

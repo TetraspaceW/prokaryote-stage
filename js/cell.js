@@ -457,8 +457,8 @@ export function forecast(g, at) {
 // It counts one whole life, from one division to the next, or, if it copies itself too slowly for that, 40 s of its life, once it has
 // settled in; and gives what it saw as it would go on for good, every copy one more cell like the first, so that with what it takes and
 // gives off, nothing comes or goes but by its chemistry. rate: how often it copies itself, each second. body: what one of its cells comes
-// apart into, as it is born (or as it died). upkeep: what keeping going costs it, in copies of itself each second: a cell short of food
-// pays its upkeep first (Pirt 1965).
+// apart into, as it is born (or as it died). upkeep: maintenance and swimming in ATP/s.
+// copyATP converts a sustained ATP shortfall to lost copies per second (Pirt 1965).
 // What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
 // membrane as fatty acids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
 export function contents(c) {
@@ -508,7 +508,7 @@ function pathways(rows) {
       if (v[i] < 0) { inputs.push(term); demand -= v[i]; }
     }
     return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
-      water: v[IX.h2o], rate: v[COPIES], extent: v[EXTENT] });
+      water: v[IX.h2o], atp: v[ATP], rate: v[COPIES], extent: v[EXTENT] });
   }));
 }
 
@@ -530,7 +530,8 @@ export class ReactionSum {
   }
   exchange(span, rate, body, upkeep, died = 0, copyATP = 0) {
     if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
-        !(copyATP >= 0 && Number.isFinite(copyATP)) || body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
+        !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
+        body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
     const rows = Array.from(this.#rows.values(), v => v.map(n => n / span));
     if (rate) {
       const growth = vector();
@@ -546,7 +547,7 @@ export class ReactionSum {
       water += path.water;
       extent += path.extent;
     }
-    return Object.freeze(Object.assign(q, { rate, body: Object.freeze(Array.from(body)), upkeep, died, water, paths, extent }));
+    return Object.freeze(Object.assign(q, { rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, water, paths, extent }));
   }
 }
 
@@ -565,5 +566,5 @@ export function exchange(g, at) {
     if (c.hp <= 0) return new ReactionSum().exchange(1, 0, contents(c), 0, t + dt);
   }
   const span = end - t0, rate = (copies + c.grow - g0) / span;
-  return reactions.exchange(span, rate, born, (ph.keepUp + work) / ph.costATP, 0, ph.costATP);
+  return reactions.exchange(span, rate, born, ph.keepUp + work, 0, ph.costATP);
 }

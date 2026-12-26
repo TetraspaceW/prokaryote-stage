@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ReactionSum } from '../js/cell.js';
+import { ReactionSum, exchange } from '../js/cell.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
 import { AIR, OCEAN_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
@@ -218,4 +218,87 @@ test('intracellular glucose feeds fermentation even in glucose-free water', () =
   close(starved[IX.o2], 3);
   close(starved[IX.h2], 6);
   close(solvent, -6);
+});
+
+// One population without viruses. Exercise the same mortality, dissolved
+// flux and accepted growth accounting as a populated biome.
+function population(q, c = new Float64Array(NF).fill(1)) {
+  const p = planet(), life = p.lives.open;
+  life.pool.c.set(c);
+  const s = { pop: 1, mass: Float64Array.from(q.body), ex: { q, c, at: {} } };
+  p.world.life = new Map([['open', { list: [s], strains: [] }]]);
+  p.deaths(0.5);
+  return { p, life, s };
+}
+
+test('a light-powered water splitter survives measurement but starves in bulk', () => {
+  const enzyme = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15,
+    rx: 'h2o>h2+o2', rate: 2, source: 'light', cx: 2.92 };
+  const g = { items: [{ p: enzyme, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
+  const c = new Float64Array(NF).fill(0.1);
+  const q = exchange(g, { c, T: 25, pH: 8, light: 1, food: 1 });
+  assert.equal(q.died, 0);
+  assert.equal(q.rate, 0);
+  assert.ok(q[IX.h2] > 0 && q.upkeep > 0);
+  const { p, life, s } = population(q, c);
+  // Repeated population steps must not restore the assay's initial reserve.
+  const steps = 420; // 210 Myr at fixed water composition
+  for (let n = 0; n < steps; n++) {
+    p.deaths(0.5);
+    life.record(null, 0.5);
+    life.commit();
+  }
+  assert.ok(s.pop < 1);
+  close(s.pop, (1 - 0.5 * q.upkeep / q.copyATP) ** steps);
+});
+
+test('starvation follows limited ATP production on accepted substeps, independently of other activity', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.fe2] = 3;
+  sum.run(RX['h2o>h2+o2'], 100);
+  sum.run(RX['ace>ch4+co2'], 1, 4);
+  const q = sum.exchange(1, 0, body, 2, 0, 10);
+  const { p, s, life } = population(q);
+  let released = 0;
+  life.pool.c[IX.ace] = 0;
+  life.flow(() => {}); // rejected trial
+  for (const [acetate, more] of [[0.5, false], [0.25, true]]) {
+    life.pool.c[IX.ace] = acetate;
+    life.flow((_, i, v) => { if (i === IX.fe2) released += v * 0.25 * HOLDS[i] * p.squaresPerPopulation; });
+    life.record(null, 0.25, more);
+  }
+  close(s.pop, 1);
+  life.commit();
+  // The first substep just covers upkeep. The second lacks 1 ATP/s.
+  close(s.pop, 1 - 0.25 / 10);
+  close(s.mass[IX.fe2], 3 * s.pop);
+  close(s.mass[IX.fe2] + released, 3);
+});
+
+test('enzyme and copying costs are charged once before calculating the ATP deficit', () => {
+  const body = new Float64Array(NF);
+  body[IX.fe2] = 1;
+  for (const [income, expected] of [[6, 1.1], [5, 1.05], [4, 1], [3, 0.95]]) {
+    const sum = new ReactionSum();
+    sum.run(RX['ace>ch4+co2'], 1, income);
+    sum.run(RX['h2o>h2+o2'], 1, -2);
+    // 2 ATP/s to run the enzyme, 2 for maintenance and 2 for growth.
+    const q = sum.exchange(1, 0.2, body, 2, 0, 10);
+    const { life, s } = population(q);
+    life.record(null, 0.5);
+    life.commit();
+    close(s.pop, expected);
+    close(s.mass[IX.fe2], s.pop);
+  }
+});
+
+test('observed death and ATP starvation both respect the population step limit', () => {
+  for (const died of [0, 0.1]) {
+    const q = new ReactionSum().exchange(1, 0, new Float64Array(NF), died ? 0 : 30, died, 10);
+    const { life, s } = population(q);
+    life.record(null, 0.25);
+    life.record(null, 0.25, true);
+    life.commit();
+    close(s.pop, 0);
+  }
 });
