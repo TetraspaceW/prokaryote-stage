@@ -3,26 +3,30 @@ import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
 // t: seconds to copy itself, or Infinity if a required input is unavailable.
 export function appraise(g, at) {
   const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
-  const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
+  // A producer can feed downstream pathways before any food has accumulated.
+  const stage = e => e.rx.key === 'co2+h2>ace+h2o' ? 0 : e.rx.prL.some(([i]) => i === GLC) ? 1 : 2;
+  const order = ph.enz.slice().sort((a, b) => stage(a) - stage(b));
   const buys = e => e.E > 0 && !byLight(e.p), pool = share(ph, at.light, at);
   // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
   const run = (drew, f, work) => {
-    const supply = drew.slice(), spare = supply[GLC] * 0.35; // glucose held back for building
+    const supply = drew.slice();
     let atp = -ph.keepUp - work;
     for (const e of order) {
       const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
       if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : pool;
-      for (const [i, n] of rx.reL) k = Math.min(k, i === GLC ? Math.max(0, supply[i] - spare) / n : supply[i] / n * 0.9);
+      const capacity = k;
+      // Hold back the same share of internally made glucose as imported glucose.
+      for (const [i, n] of rx.reL) k = Math.min(k, supply[i] / n * (i === GLC ? 0.65 : 0.9));
       for (const [i, n] of rx.reL) supply[i] -= k * n;
       for (const [i, n] of rx.prL) supply[i] += k * n;
-      atp += k * (buy ? -e.price : e.atp);
+      atp += k * (buy ? -e.price : e.atp) + cyclicATP(e, capacity, k);
     }
     // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
     supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
@@ -83,7 +87,34 @@ function randomPart(rng, at, ring, type, items, rx) {
   return makePart(type, o, rng);
 }
 
-// A simple cell like the protocell, though walled: two enzymes in a thin wall. Anything more has to evolve.
+// Primary producers can build all four organic components from inorganic
+// substrates. The membrane's own lipogenesis uses acetate in either case.
+// The first carbon fixation step varies with the local electron donors.
+const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
+function producerGenome(rng, at, ring) {
+  const items = [];
+  const route = rng.weighted(FIXATION, r => {
+    const energy = energyAt(r, at.T);
+    return usable(r, at.c, energy < 0 ? 1 : lit(r, at.light, energy));
+  });
+  const add = r => {
+    const p = randomPart(rng, at, ring, 'enzyme', items, r);
+    items.push(spot(rng, p));
+    return p;
+  };
+  const fix = add(route);
+  if (route.prL.some(([i]) => i === ACE)) add(RX['ace>glc']);
+  else {
+    fix.source = 'light';
+    items.push(spot(rng, randomPart(rng, at, ring, 'antenna', items)));
+    add(RX['glc>ace']);
+  }
+  add(RX['glc+nh3>aa+h2o']);
+  add(RX['co2+glc+nh3+pho>h2o+nuc']);
+  return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
+}
+
+// A simple cell like the protocell, though walled: two enzymes in a thin wall.
 function simpleGenome(rng, at, ring, power) {
   const items = [], add = (rx, n) => { const p = randomPart(rng, at, ring, 'enzyme', items, rx); for (let i = 0; i < n; i++) items.push(spot(rng, p)); };
   const pair = rng() < 0.5;
@@ -106,11 +137,11 @@ export function dress(sp, rng) {
 }
 
 // worth(g): how well a genome should do, as learned from the pool
-export function newSpecies(rng, at, ring, home, worth) {
+export function newSpecies(rng, at, ring, home, worth, producer = false) {
   let best = null, bs = -Infinity;
   // All candidate cells are sampled in the same water.
   const power = [];
-  for (const r of REACTIONS) {
+  if (!producer) for (const r of REACTIONS) {
     if (!r.who) continue;
     const E = energyAt(r, at.T);
     if (!(E < 0)) continue;
@@ -118,7 +149,7 @@ export function newSpecies(rng, at, ring, home, worth) {
     if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
   }
   for (let i = 0; i < 26; i++) {
-    const g = simpleGenome(rng, at, ring, power), s = worth(g);
+    const g = producer ? producerGenome(rng, at, ring) : simpleGenome(rng, at, ring, power), s = worth(g);
     if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);

@@ -336,7 +336,14 @@ export class World {
   // Each species' home is well inside its region's pure middle
   newKind(r, k, l, site) {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
-    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null)); s.pop = r.int(11, 16); return s;
+    // Each community starts with a primary producer. Compare candidates
+    // without inherited organic food, then fund them from the real water.
+    const producer = !l.list.length;
+    if (producer) {
+      for (const b of BUILD) at.c[b.i] = 0;
+      at.c[IX.ace] = 0;
+    }
+    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, 16); return s;
   }
   // A newcomer pays for its body from the biome before any cells appear.
   immigrate(k, l, visible) {
