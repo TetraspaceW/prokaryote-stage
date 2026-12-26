@@ -16,23 +16,23 @@ export const EL = ['C', 'H', 'N', 'O', 'S', 'P', 'Fe'];
 // pKa: a gas that water also holds as an ion, which never leaves for the air: the ion's pKa, and 1 if the gas takes a proton to make it
 // (ammonia, as ammonium) or -1 if it gives one up (hydrogen sulfide, as bisulfide).
 export const CHEM = [
-  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, sol: [0.83, 2400], gas: 1, look: '#000000', col: '#7d9f75' },
+  { id: 'co2', name: 'Carbon dioxide', short: 'CO₂', a: { C: 1, O: 2 }, E: 1.60, w: 3.30, sol: [0.83, 2400], gas: 1, look: '#000000', col: '#6a9db9' },
   { id: 'o2', name: 'Oxygen', short: 'O₂', a: { O: 2 }, E: 0.49, w: 3.46, rad: 1, sol: [0.0318, 1700], gas: 1, look: '#ff0000', col: '#f7698c' },
-  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, sol: [1440, 4200], pKa: [9.25, 1], gas: 1, look: '#0000ff', col: '#19a0fa' },
-  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#91e2fd' },
+  { id: 'nh3', name: 'Ammonia', short: 'NH₃', a: { N: 1, H: 3 }, E: 1.16, w: 2.60, sol: [1440, 4200], pKa: [9.25, 1], gas: 1, look: '#0000ff', col: '#bf82fc' },
+  { id: 'glc', name: 'Glucose', short: 'C₆H₁₂O₆', a: { C: 6, H: 12, O: 6 }, E: 9.41, w: 6.7, gas: 0, look: '#ffffff', col: '#91f7fd' },
   { id: 'aa', name: 'Amino acids', short: 'C₃H₇NO₂', a: { C: 3, H: 7, N: 1, O: 2 }, E: 5.04, w: 5.5, gas: 0, look: '#ff00ff', col: '#ff36fe' },
   { id: 'ace', name: 'Acetate', short: 'C₂H₄O₂', a: { C: 2, H: 4, O: 2 }, E: 3.21, w: 4.8, gas: 0, look: '#ff8000', col: '#fa6a0a' },
-  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, sol: [0.0342, 1600], gas: 1, look: '#000000', col: '#bd84af' },
+  { id: 'ch4', name: 'Methane', short: 'CH₄', a: { C: 1, H: 4 }, E: 1.65, w: 3.80, sol: [0.0342, 1600], gas: 1, look: '#000000', col: '#cd849d' },
   { id: 'h2s', name: 'Hydrogen sulfide', short: 'H₂S', a: { H: 2, S: 1 }, E: 0.73, w: 3.60, sol: [2.45, 2100], pKa: [7.0, -1], gas: 1, look: '#ffff00', col: '#f0d805' },
   { id: 'so4', name: 'Sulfate', short: 'H₂SO₄', a: { H: 2, S: 1, O: 4 }, E: 2.44, w: 4.9, gas: 0, look: '#ffff00', col: '#b1fb28' },
-  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, sol: [0.0156, 1300], gas: 1, look: '#0000ff', col: '#c2b4f8' },
-  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#b87cf4' },
+  { id: 'n2', name: 'Nitrogen', short: 'N₂', a: { N: 2 }, E: 0.94, w: 3.64, sol: [0.0156, 1300], gas: 1, look: '#0000ff', col: '#6394ff' },
+  { id: 'no3', name: 'Nitrate', short: 'HNO₃', a: { H: 1, N: 1, O: 3 }, E: 1.57, w: 4.4, gas: 0, look: '#0000ff', col: '#c1befe' },
   // The smallest molecule there is: it slips through water and membranes faster than the rest, and vent water is
   // loaded with it (up to 16 mM), so each unit of concentration holds more.
-  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, sol: [0.0191, 500], gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#fecebe' },
+  { id: 'h2', name: 'Hydrogen', short: 'H₂', a: { H: 2 }, E: 0.436, w: 2.89, sol: [0.0191, 500], gas: 1, quick: 2.5, rich: 4, look: '#ffffff', col: '#fed7be' },
   // Palmitic acid stands for all of them, as alanine does for amino acids: the commonest in bacterial membranes, cyanobacteria's
   // included. Its bonds are acetate's and fourteen more CH2 links, each a C-C bond (0.347) and two C-H (0.4125, as in methane).
-  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, look: '#f3e3b0', col: '#dafdaf' }, // the membrane's colour, as cells are drawn
+  { id: 'fa', name: 'Fatty acids', short: 'C₁₆H₃₂O₂', a: { C: 16, H: 32, O: 2 }, E: 19.62, w: 4.3, gas: 0, look: '#f3e3b0', col: '#95be74' }, // the membrane's colour, as cells are drawn
   // Phosphoric acid: a P=O bond (0.544), three P-O (0.335) and three O-H (0.46). Rocks give it up slowly, so most water has little.
   // Orange, phosphorus's colour in molecule diagrams (CPK), as oxygen is red and nitrogen blue.
   { id: 'pho', name: 'Phosphate', short: 'H₃PO₄', a: { H: 3, P: 1, O: 4 }, E: 2.93, w: 5.0, gas: 0, look: '#ffa500', col: '#fcd255' },
@@ -48,14 +48,14 @@ export const CHEM = [
   // heat of formation from the atoms. Rust's are set by how readily it takes an electron: from hydrogen, at 0.34 V, as ferrihydrite
   // does at pH 7 beside millimolar Fe²⁺. So rusting iron with oxygen earns about one ATP an iron, and fixing carbon with ferrous iron's
   // electrons is 0.3 V uphill, which light must pay. Iron is also in nearly every complex that moves electrons (ironOf, cell.js).
-  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#008000', col: '#19cc19' },
-  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, solid: 1, look: '#800000', col: '#fd9691' },
+  { id: 'fe2', name: 'Ferrous iron', short: 'Fe(OH)₂', a: { Fe: 1, O: 2, H: 2 }, E: 1.92, w: 4.0, gas: 0, look: '#008000', col: '#0bda35' },
+  { id: 'fe3', name: 'Rust', short: 'Fe(OH)₃', a: { Fe: 1, O: 3, H: 3 }, E: 2.589, w: 30, gas: 0, solid: 1, look: '#800000', col: '#fc9482' },
   // Laughing gas, what denitrifiers give off when they stop one step short of nitrogen, and a greenhouse gas (climate.js). Its bonds are
   // its heat of formation from the atoms. Nitrogen's colour, as ammonia, nitrogen and nitrate have.
-  { id: 'n2o', name: 'Nitrous oxide', short: 'N₂O', a: { N: 2, O: 1 }, E: 1.113, w: 3.3, sol: [0.59, 2700], gas: 1, look: '#0000ff', col: '#d8a0fd' },
+  { id: 'n2o', name: 'Nitrous oxide', short: 'N₂O', a: { N: 2, O: 1 }, E: 1.113, w: 3.3, sol: [0.59, 2700], gas: 1, look: '#0000ff', col: '#9c93cc' },
   // Use the acid formula as for nitrate. HNO2 atomization energy in kJ/mol:
   // 218 + 473 + 2 × 249 + 76.73 (NIST WebBook, nitrous acid, Chase 1998).
-  { id: 'no2', name: 'Nitrite', short: 'HNO₂', a: { H: 1, N: 1, O: 2 }, E: 1.266, w: 4.1, gas: 0, look: '#0000ff', col: '#a28de2' },
+  { id: 'no2', name: 'Nitrite', short: 'HNO₂', a: { H: 1, N: 1, O: 2 }, E: 1.266, w: 4.1, gas: 0, look: '#0000ff', col: '#28a6fb' },
   // Unlimited: the cell sits in it.
   { id: 'h2o', name: 'Water', short: 'H₂O', a: { H: 2, O: 1 }, E: 0.92, w: 2.65, look: '#00ffff', col: '#00ffff' },
 ];
