@@ -30,6 +30,77 @@ simulation resolves daily variability.
 
 The runner's `--ch4` argument uses simulated seconds. `--kox` multiplies modern atmospheric oxidation rates and defaults to 1.
 
+### Atmospheric oxygen budget at high biological production
+
+Two full `hadean-01` histories at revision `c1c5cca` used the pathway
+limiter, `--ptc` and the [pilot settings](goe.md). Both reached 1.7 Gya
+with zero skipped chemistry steps. Around 2.33 Gya, hydrogen oxidation
+accounts for 81% and 70% of atmospheric O₂ demand. The O₂ inventory
+divided by its influx gives about 8–9 hours. This is a bulk turnover time
+inferred from the model. Its 0.25–0.5 Myr steps cannot resolve hourly
+chemistry or vertical mixing.
+
+#### What the fit covers
+
+[Goldblatt et al. (2006)](https://doi.org/10.1038/nature05169), equations
+9–10, give an O₂ sink of Ψ(O) M^0.7 mol/yr and half that CH₄ loss, with O
+and M in mol. The game's [burnsMethane](../js/planet.js) uses the same
+polynomial in log₁₀(O), normalized to modern conditions. It uses a
+first-order methane lifetime and shares the normalized factor with H₂
+and H₂S. The paper gives a range of 10⁸–10²⁰ mol O₂. Both inventories
+at 2.33 Gya (1.41 and 1.65 × 10⁹ mol) are inside it. That range applies
+to the methane fit only.
+
+#### Atmospheric balance with fixed inputs
+
+Average accepted atmospheric transfers and reaction extents over
+2.34–2.31 Gya (elapsed 1860–1890 Myr). In the table, fluxes are
+10¹² mol of the named gas per year. O₂ includes net air–water transfer
+and N₂O photolysis less lightning and weathering. H₂ includes net
+air–water transfer, ammonia photolysis and lightning. CH₄ and H₂S are
+net air–water inputs. Recalculate methane photolysis internally.
+
+| Input or result | 0.5 Myr | 0.25 Myr |
+|---|---:|---:|
+| O₂ input | 1.498262 | 1.638180 |
+| H₂ input | 2.947832 | 2.663489 |
+| CH₄ input | 0.125181 | 0.204978 |
+| H₂S input | 0.047903 | 0.081117 |
+| Full simulation O₂ at 2.33 Gya (PAL) | 3.792 × 10⁻¹¹ | 4.429 × 10⁻¹¹ |
+| Steady O₂ with current rates (PAL) | 3.794 × 10⁻¹¹ | 4.421 × 10⁻¹¹ |
+| Only replace methane oxidation with the published fit | 4.283 × 10⁻¹¹ | 5.389 × 10⁻¹¹ |
+| Only divide H₂ oxidation rate by 10 | 3.310 × 10⁻¹⁰ | 3.669 × 10⁻¹⁰ |
+| Only divide H₂ oxidation rate by 100 | 2.434 × 10⁻⁹ | 2.691 × 10⁻⁹ |
+
+To reproduce the steady states, convert inputs F to mol/yr. For a trial
+oxygen level p in PAL, let k = `burnsMethane(0.15 * p)`. Use O = 3.717 ×
+10¹⁹ p mol for the published fit. Solve for methane M, hydrogen H and
+their oxidation rates B and D in mol of gas per year.
+
+- B = k M / 9.1, or 0.5 Ψ(O) M^0.7 for the published fit.
+- F(CH₄) = B + M / 27000.
+- D = k H / 8.3, divided by the indicated factor in the H₂ tests.
+- F(H₂) + 4 M / 27000 = D + H / 27000.
+- Bisect p between 10⁻¹¹ and 10⁻⁶ until F(O₂) = 2 B + D / 2 + 2 F(H₂S).
+
+At unchanged baseline inventories the game's methane O₂ sink is
+10.1–11.3 times the published fit. After rebalancing, slower oxidation
+leaves more methane for photolysis. Each CH₄ then yields four H₂, which
+together can consume the same two O₂ as direct methane oxidation. In the
+coarse case the CH₄ sink falls from 0.194 to 0.052 Tmol O₂/yr while
+the H₂ sink rises from 1.209 to 1.351. For H₂S the only atmospheric loss
+is oxidation. At fixed supply its lifetime changes the steady inventory
+but cancels from the O₂ budget.
+
+The H₂ rate changes are sensitivity tests, not physical estimates.
+These calculations hold the ocean, ecology, weathering and other inputs
+fixed and only examine the low-O₂ branch. They cannot predict a new GOE
+date. A more physical comparison would use joint H₂ and O₂ photochemical
+loss tables as in [Laakso (2015), §6.3.7](https://nrs.harvard.edu/urn-3:HUL.InstRepos:17467352)
+and check the coupled gas budget against [Wogan et al. (2022)](https://doi.org/10.1073/pnas.2205618119).
+Anoxic sulfur chemistry also allows elemental sulfur deposition
+([Catling and Zahnle, 2020](https://doi.org/10.1126/sciadv.aax1420)).
+
 ## Oxidative weathering
 
 Each entry in `WEATHERING` uses the same mineral transfer as precipitation.
