@@ -11,6 +11,7 @@ import { LIFE } from '../js/planet.js';
 import { analyse } from './goe.mjs';
 
 const target = 2330, tolerance = 100; // Ma before present, so larger means earlier
+const lateStart = 2 * (4200 - 2220); // half-Myr samples from 2.22 Gya through the last sample
 const steps = [0.25, 0.5];
 const text = { type: 'string' };
 
@@ -50,6 +51,7 @@ export function measure(data, seed, { scale, chemistryStepMyr }) {
   return {
     ...result, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
     pal2330: run.oxygen[2 * (4200 - target)] / 0.15,
+    minPAL2220to1700: Math.min(...run.oxygen.slice(lateStart)) / 0.15,
     largestRisePAL: largest / 0.15,
     persistentShare: largest && result.risePAL != null ? result.risePAL * 0.15 / largest : null,
     peakMa: 4200 - run.oxygen.indexOf(peak) / 2,
@@ -87,7 +89,7 @@ function timing(rows, key) {
 export function summarise(rows) {
   if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
   const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
-    'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALAfterRetention', 'minPALFinal300', 'medianPALFinal300',
+    'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
     'lateMinusEarlyPAL', 'lateOverEarly'];
   // Dates alone can describe vanishingly small changes. Show the existing
   // 10^-6 PAL abundance reference separately, never as a timing criterion.
@@ -95,6 +97,8 @@ export function summarise(rows) {
     ...timing(rows, 'midpointMa'),
     laterReversals: rows.filter(r => r.firstDropMa != null).length,
     stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
+    aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r.medianPAL3500to2700).length,
+    finalOverEndpoint: distribution(rows.filter(r => r.endpointPAL > 0).map(r => r.finalPAL / r.endpointPAL)),
     ...Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))])),
     toEnd: {
       ...timing(rows, 'toEndMidpointMa'),
@@ -142,7 +146,7 @@ async function ensemble(config) {
       const data = JSON.parse(readFileSync(file(seed), 'utf8'));
       const row = rows[i] = measure(data, seed, config);
       // Report persistence from 2.22 Gya separately from event selection.
-      late[i] = data.runs[0].oxygen.slice(2 * (4200 - 2220));
+      late[i] = data.runs[0].oxygen.slice(lateStart);
       const width = Math.floor(20 * ++done / seeds.length);
       console.log('[' + '#'.repeat(width) + '-'.repeat(20 - width) + ']', done + '/' + seeds.length, seed,
         row.midpointMa == null ? 'no qualifying rise' : row.midpointMa + ' Ma, gain ' + row.risePAL.toExponential(3) + ' PAL');

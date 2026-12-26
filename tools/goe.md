@@ -7,6 +7,14 @@ saves are preserved. The model uses a 2.4 Gya geological transition for
 submarine inputs. Neither the event date nor an atmospheric oxygen target
 enters the biological simulation.
 
+The median date was **2.3655 Gya in 42 development worlds** and
+**2.42825 Gya in 42 [validation worlds](#validation-on-fresh-seeds)**.
+Both meet the target of 2.33 ± 0.10 Gya. The validation median is close
+to the early edge. Oxygen persisted in the median atmosphere, with
+substantial declines in individual worlds.
+
+### Development histories
+
 [Per-world data](goe-continental.csv) include both groups used to compare
 the geological assumptions. All integrations finished with no skipped
 chemistry. Ages are in Gya and PAL is the present atmospheric level of
@@ -32,7 +40,7 @@ No oxygen threshold selects events, excludes a world or determines the
 median. Four of the 42 qualifying increases were smaller than 10⁻⁶ PAL.
 The median increase was 0.00251 PAL.
 
-### How much oxygen stayed?
+### Persistence in the 42 development histories
 
 At 2.33 Gya, the median atmosphere held 0.00100 PAL. At every sample
 from 2.22 through 1.7 Gya, the median was at least 0.000164 PAL. The
@@ -40,6 +48,13 @@ world supplying that median can change between samples. Measured within
 each world, the median of the final 300 Myr minima was 0.0000290 PAL.
 Thirty-five worlds stayed above their own early median for those last
 300 Myr. Twenty-five remained above 10⁻⁶ PAL for that entire interval.
+
+Over the longer interval from 2.22 through 1.7 Gya, 34 of 42 remained
+above their own early median. The median of the individual minima
+(`minPAL2220to1700`) was 6.95 × 10⁻⁶ PAL. Dividing each world's final
+level by its event endpoint and then taking the median
+(`finalOverEndpoint`) gives 11%. This measures how far oxygen fell
+even in an ensemble that stayed well above its early level.
 
 All 42 later dipped below the selected endpoint, and 26 stayed above
 the start of the selected interval. The median of the 90 Myr immediately
@@ -52,15 +67,79 @@ Seed 10 supplied the initial ensemble's median date. Its oxygen rose to
 minimum of 0.000343 PAL and ended at 0.00141 PAL. Its early median was
 2.34 × 10⁻¹² PAL.
 
-### Reproduction
+### Validation on fresh seeds
 
-Run the following in a fresh directory with Node 26. Follow progress with
-`tail -f /tmp/goe-continental.log`. Omitting `--seeds` runs only seeds 01–21.
+We froze the model at 650× with the 2.4 Gya volcanic transition.
+The first 21 [validation histories](goe-continental-validation.csv)
+missed the window by 4 Myr on the early side. After seeing this result,
+we added 21 more to match the development sample size. Neither the model
+nor the event rule changed. All 84 histories reached 1.7 Gya with zero
+skipped chemistry steps. The pooled result includes the development
+histories that informed the choice of volcanic history.
+
+| Seeds | Median date (Gya) | Middle half (Gya) | Early / in target / late | Early PAL | Final PAL |
+|---|---:|---:|---:|---:|---:|
+| 64–84 | 2.434 | 2.347–2.764 | 12 / 5 / 4 | 9.03 × 10⁻¹² | 4.18 × 10⁻⁴ |
+| 85–105 | 2.414 | 2.3155–2.7995 | 9 / 8 / 4 | 8.23 × 10⁻¹² | 2.24 × 10⁻⁴ |
+| Validation, 42 worlds | 2.42825 | 2.3234–2.7906 | 21 / 13 / 8 | 8.52 × 10⁻¹² | 3.23 × 10⁻⁴ |
+| All 84 worlds | 2.40425 | 2.2639–2.7133 | 33 / 34 / 17 | 1.02 × 10⁻¹¹ | 2.47 × 10⁻⁴ |
+
+The two middle validation dates were 2.4225 and 2.434 Gya. Their
+average lies only 1.75 Myr inside the target. The quarter-Myr digit
+comes from averaging two dates on the half-Myr grid. The spread across
+seeds is much larger than the sampling interval.
+
+### How persistent was the oxygenation?
+
+At each sample from 2.22 to 1.7 Gya, the median oxygen level across
+validation worlds was at least 3.23 × 10⁻⁴ PAL. Yet 41 of 42 eventually
+fell below their event endpoint. A different world can supply the
+median at each sample, so we also followed each individual history.
+
+| Measure | Development (42) | Validation (42) | All (84) |
+|---|---:|---:|---:|
+| Lowest median PAL across worlds, 2.22–1.7 Gya | 1.64 × 10⁻⁴ | 3.23 × 10⁻⁴ | 2.47 × 10⁻⁴ |
+| Median of individual minimum PAL, 2.22–1.7 Gya | 6.95 × 10⁻⁶ | 3.49 × 10⁻¹⁰ | 2.68 × 10⁻⁹ |
+| Worlds always above their own early median, 2.22–1.7 Gya | 34 | 29 | 63 |
+| Median of individual minimum PAL from each event endpoint to 1.7 Gya | 4.38 × 10⁻⁵ | 1.65 × 10⁻⁷ | 2.13 × 10⁻⁵ |
+| Worlds always above 10⁻⁶ PAL from their event endpoint to 1.7 Gya | 24 | 20 | 44 |
+| Median of final oxygen divided by each world's event endpoint | 11.0% | 8.1% | 10.1% |
+
+The fixed calendar interval can include time before a late oxygenation.
+For persistence after each event, take the lower of `endpointPAL` and
+`minPALAfterRetention`. The intervening 90 Myr are at least as high as
+the endpoint by definition. The 10⁻⁶ PAL comparison is an abundance
+diagnostic only. All 84 rises count towards timing, including nine
+smaller than 10⁻⁶ PAL. The median rise was 0.00286 PAL.
+
+Across all 84, the median atmosphere held 0.00124 PAL at 2.33 Gya.
+At 1.7 Gya it still held 0.000247 PAL. The timing result coexists with
+large declines, intermittent returns to near-anoxia and early pulses
+in individual worlds. The absolute oxygen levels remain uncalibrated.
+
+### Running the ensembles
+
+Run from the repository root with Node 26 and fresh output directories.
+Follow progress with `tail -F /tmp/goe-continental.log` or
+`tail -F /tmp/goe-validation.log`. Omitting `--seeds` runs only seeds 01–21.
 
 ```bash
 node tools/ensemble.mjs --out /tmp/goe-continental --jobs 12 \
   --seeds "$(printf 'hadean-%02d\n' {1..21} {43..63} | paste -sd,)" \
   > /tmp/goe-continental.log 2>&1
+
+node tools/ensemble.mjs --out /tmp/goe-validation --jobs 12 \
+  --seeds "$(printf 'hadean-%02d\n' {64..105} | paste -sd,)" \
+  > /tmp/goe-validation.log 2>&1
+```
+
+Combine the saved histories without repeating any simulations.
+
+```bash
+mkdir /tmp/goe-combined
+ln -s /tmp/goe-{continental,validation}/hadean-*.json /tmp/goe-combined/
+node tools/ensemble.mjs --out /tmp/goe-combined --analyse \
+  --seeds "$(printf 'hadean-%02d\n' {1..21} {43..105} | paste -sd,)"
 ```
 
 ### Why compare volcanic histories?

@@ -56,6 +56,23 @@ test('ensemble uses a 0.5 Myr trace for both chemistry steps and preserves pre-r
   }
 });
 
+test('a world can lose most of its oxygen and still stay above its early baseline', () => {
+  const data = fixture(), run = data.runs[0];
+  const start = 2 * (4200 - 2220);
+  run.oxygen.fill(1e-12);
+  run.oxygen.fill(0.015, 3500);
+  run.oxygen.fill(0.015 / 8, start + 1);
+  run.oxygen[start] = 0.015 / 16;
+  const report = () => summarise([measure(data, run.seed, data)]);
+  assert.equal(report().minPAL2220to1700.median, 0.1 / 16);
+  assert.equal(report().aboveEarly2220to1700, 1);
+  assert.equal(report().finalOverEndpoint.median, 1 / 8);
+  run.oxygen[start] = 1e-12;
+  assert.equal(report().aboveEarly2220to1700, 0);
+  run.oxygen.fill(0);
+  assert.equal(report().finalOverEndpoint.n, 0);
+});
+
 test('unverified, failed, incomplete or mismatched runs cannot enter a calibration', () => {
   const data = fixture(), run = data.runs[0];
   assert.equal(measure(data, run.seed, data).midpointMa, null);
