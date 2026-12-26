@@ -46,7 +46,7 @@ import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { CellBudget, feedingSquares, biomass, exchange, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, Transfer, Reaction, System } from './bulk.js';
@@ -504,7 +504,7 @@ export class Planet {
       // cohort at its booked composition rather than rewriting paid mass.
       r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, at, express(s.g));
     }
-    const q = exchange(active, at, r?.recipe);
+    const q = exchangePhenotype(ph, at, r?.recipe);
     s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light, food: at.food }, ph, q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
@@ -908,7 +908,7 @@ class Life {
       const change = pop - (this.#accepted.get(s)?.pop ?? s.pop);
       const old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
-        const body = ex.q.body[i], previous = old ? old[i] : s.mass[i] / s.pop;
+        const body = ex.bodyAt(i), previous = old ? old[i] : s.mass[i] / s.pop;
         // Net stock plus burial avoids subtracting enormous paired fluxes.
         const stock = retired * (previous - body) * retains[i] - body * (change + dead * (1 - retains[i]));
         const v = seconds * ex.chemistry[i] + stock;

@@ -14,12 +14,16 @@ export function appraise(g, at) {
   const stage = e => e.rx.key === 'co2+h2>ace+h2o' ? 0 : e.rx.prL.some(([i]) => i === GLC) ? 1 : 2;
   const order = ph.enz.slice().sort((a, b) => stage(a) - stage(b));
   const buys = e => e.E > 0 && !byLight(e.p), pool = share(ph, at.light, at);
+  // The same temperature and pH apply to every swimming and ATP pace.
+  const base = order.map(e => e.rate * fit(e.p, at.T, at.pH) / e.rx.norm);
+  const suitability = comfort(ph, at.T, at.pH);
   // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
   const run = (drew, f, work) => {
     const supply = drew.slice();
     let atp = -ph.keepUp - work;
-    for (const e of order) {
-      const rx = e.rx, buy = buys(e); let k = e.rate * fit(e.p, at.T, at.pH) / rx.norm;
+    for (let j = 0; j < order.length; j++) {
+      const e = order[j], rx = e.rx, buy = buys(e);
+      let k = base[j];
       if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : pool;
       const capacity = k;
       // Hold back the same share of internally made glucose as imported glucose.
@@ -32,7 +36,7 @@ export function appraise(g, at) {
     supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
     let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
     for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
-    return { atp, t, ph, fit: comfort(ph, at.T, at.pH) };
+    return { atp, t, ph, fit: suitability };
   };
   // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
   // pays, and its paid complexes settle where what they make and the ATP it builds with run out together. Judged flat out

@@ -630,8 +630,17 @@ export function biomass(ph, at, target = ph) {
 // gameplay second. Every solver trial recomputes both the material
 // balance and the ATP balance without touching the standing inventory.
 export class CellBudget {
+  // Keep the public assay immutable. Pack its hot coefficients once so
+  // repeated Newton trials read only dense numeric storage.
+  #body;
+  #draw;
+  #demand;
+  bodyAt(i) { return this.#body[i]; }
   constructor(q) {
     this.q = q;
+    this.#body = new Float64Array(q.body);
+    this.#draw = q.draw && new Float64Array(q.draw);
+    this.#demand = q.draw && new Float64Array(q.demand);
     this.net = new Float64Array(NF);
     this.chemistry = new Float64Array(NF);
     this.rate = this.water = this.starve = this.atp = this.supplyATP = 0;
@@ -657,6 +666,7 @@ export class CellBudget {
 
   evaluate(was, available, trialBit = 0) {
     const { q, paths, terms, net } = this;
+    const draw = this.#draw, body = this.#body;
     if (q.died) { this.starve = 1 / q.died; return 0; }
     net.fill(0);
     let mask = 0, start = 0;
@@ -675,8 +685,8 @@ export class CellBudget {
           // A required external input cannot be supplied by an empty pool.
           const have = available[i];
           if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
-          if (q.draw) {
-            const supplied = have * q.draw[i] / q.demand[i];
+          if (draw) {
+            const supplied = have * draw[i] / this.#demand[i];
             if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
           }
           if (have >= was[i]) time -= n;
@@ -714,19 +724,19 @@ export class CellBudget {
     // even at x = 0. A daughter must fit every material and ATP budget.
     // See tools/goe.md for the constraints.
     if (rate && available) {
-      const u = this.supply, body = q.body;
+      const u = this.supply;
       let compete = false;
       for (const i of this.needs) {
         const have = available[i];
-        u[i] = q.draw ? have * q.draw[i] :
+        u[i] = draw ? have * draw[i] :
           have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
-        if (net[i] < 0 && q.draw) {
+        if (net[i] < 0 && draw) {
           compete = true;
           mask |= 1 << i;
         } else {
           const supported = Math.max(0, (net[i] + u[i]) / body[i]);
           if (supported < rate) {
-            if (q.draw || q.imports[i]) mask |= 1 << i;
+            if (draw || q.imports[i]) mask |= 1 << i;
             rate = supported;
           }
         }
@@ -771,7 +781,7 @@ export class CellBudget {
     }
     this.rate = rate;
     this.water = water;
-    if (rate) for (const i of this.needs) net[i] -= rate * q.body[i];
+    if (rate) for (const i of this.needs) net[i] -= rate * body[i];
     return mask;
   }
 }
@@ -780,7 +790,11 @@ export class CellBudget {
 // material into births. The uptake budget and recurring ATP supply decide
 // whether these reactions can build a complete cell.
 export function exchange(g, at, recipe) {
-  const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
+  return exchangePhenotype(express(g), at, recipe);
+}
+
+export function exchangePhenotype(ph, at, recipe) {
+  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g: ph.g, ph }, 0, 0, () => 0.5);
   // The newborn's gifts of glucose and amino acids are useful locally,
   // but consuming them during an assay can hide a net fixation pathway.
   // Measure only what enters from water or is synthesised here.
