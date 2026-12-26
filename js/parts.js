@@ -186,7 +186,7 @@ export const STARTS = [
   {
     id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thioploca', biome: 'mat', era: 'oxic', // it breathes nitrate, which there is only once there is oxygen
     hue: 48, mp: 0, wall: { type: 'peptidoglycan', nm: 20 },
-    parts: [E('h2s+no3>h2o+n2+so4', 1.8, 38, 6.4, 2.2), E('glc+nh3>aa+h2o', 1.1, 36, 6.8, 1.5), part('movement', { kind: 'flagellum', force: 0.14, size: 2, T: 36, pH: 6.6 }, 'c'), part('micro', { res: IX.no3, size: 2.2, T: 36, pH: 6.6 }, 'd')],
+    parts: [E('h2o+h2s+no3>nh3+so4', 1.8, 38, 6.4, 2.2), E('glc+nh3>aa+h2o', 1.1, 36, 6.8, 1.5), part('movement', { kind: 'flagellum', force: 0.14, size: 2, T: 36, pH: 6.6 }, 'c'), part('micro', { res: IX.no3, size: 2.2, T: 36, pH: 6.6 }, 'd')],
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],
   },
 ];

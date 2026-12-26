@@ -98,6 +98,7 @@ const KNOWN = {
   'ace+so4>co2+h2o+h2s': ['Acetate–sulfate reductase', 'Desulfobacter'],
   'h2s+o2>so4': ['Sulfide oxidase', 'Thiobacillus'],
   'h2s+no3>h2o+n2+so4': ['Sulfide–nitrate oxidase', 'Thiomargarita'],
+  'h2o+h2s+no3>nh3+so4': ['Sulfide-dependent nitrate ammonifier', 'Thioploca'],
   'nh3+o2>h2o+no3': ['Ammonia monooxygenase', 'Nitrospira'],
   'nh3+no3>h2o+n2': ['Hydrazine synthase', 'Brocadia (anammox)'],
   'h2+no3>h2o+n2': ['Denitrification chain', 'Paracoccus'],
