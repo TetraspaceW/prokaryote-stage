@@ -11,19 +11,21 @@ import { HINTS, GUIDE_PLACES } from './copy.js';
 import { Water } from './water.js';
 import { GEO } from './climate.js';
 import { Scene, paintMap } from './scene.js';
-import { newFrame, unfinished, forgetSprites } from './draw.js';
+import { configureSprites, newFrame, unfinished, forgetSprites } from './draw.js';
 import { Editor, esc, portrait } from './editor.js';
 import { processes, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
 const $ = id => document.getElementById(id), KEY = 'prokaryote-stage';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// The shader draws off-screen and is copied into the scene: as its own page layer, a flipped WebGL
-// canvas can lose the part mirrored under an opaque panel.
-const waterCv = document.createElement('canvas');
+// Let the browser composite the water underneath the transparent scene.
+const waterCv = $('water');
+const BORDER = 40; // extra CSS pixels on each side for short camera pans
+const water = new Water(waterCv);
+configureSprites(water.gl);
 const app = {
-  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 1,
-  water: new Water(waterCv), scene: new Scene($('scene')), t: 0,
+  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 2 / 3,
+  water, scene: new Scene($('scene')), t: 0,
 };
 const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
 
@@ -34,8 +36,34 @@ function resize() {
   if (app.mode === 'editor') app.frameCell(); else if (!$('hud').hidden) fold();
 }
 
-// Only the water: giving the scene a size, even the one it has, blanks it until the next frame
-function sharpen(q) { const k = Math.min(app.dpr, 1.5) * (app.wscale = q); waterCv.width = Math.round(innerWidth * k); waterCv.height = Math.round(innerHeight * k); app.stale = true; }
+// Start the water at two thirds resolution. The scene and HUD stay at native resolution.
+function sharpen(q) {
+  const k = Math.min(app.dpr, 1.5) * (app.wscale = q);
+  const width = innerWidth + 2 * BORDER, height = innerHeight + 2 * BORDER;
+  Object.assign(waterCv.style, { left: -BORDER + 'px', top: -BORDER + 'px', width: width + 'px', height: height + 'px' });
+  waterCv.width = Math.round(width * k); waterCv.height = Math.round(height * k);
+  app.stale = true; app.waterAnchor = null;
+}
+
+// Reuse the water for up to 50 ms. Pan and zoom it with the camera every
+// frame, redrawing immediately if the border runs out or the fields change.
+function drawWater(v, cv) {
+  const x = v.x - (v.cx - cv.width / 2) / v.ppu, y = v.y - (v.cy - cv.height / 2) / v.ppu;
+  const ppu = v.ppu * innerWidth / cv.width, a = app.waterAnchor;
+  if (a && Math.abs(ppu / a.ppu - 1) < 0.04 && Math.abs(a.dim - app.dim) < 0.001 && a.version === water.version &&
+      water.moves === water.world.moves && app.t - a.t < 0.05 - 1e-6) {
+    const dx = (a.x - x) * ppu, dy = (a.y - y) * ppu;
+    const scale = ppu / a.ppu;
+    const pad = span => BORDER * scale + span * (scale - 1) / 2;
+    if (Math.abs(dx) < pad(innerWidth) && Math.abs(dy) < pad(innerHeight)) {
+      waterCv.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${scale})`;
+      return;
+    }
+  }
+  waterCv.style.transform = 'none';
+  water.draw({ x, y }, ppu * waterCv.width / (innerWidth + 2 * BORDER), app.t, app.dim, calm);
+  app.waterAnchor = { x, y, ppu, dim: app.dim, t: app.t, version: water.version };
+}
 
 // ---------- camera
 app.frameCell = () => { // in the editor the camera closes in on the draft cell
@@ -80,13 +108,13 @@ function frame(now) {
   }
   if (app.mode === 'editor') app.ed.tick();
   camera(dt); if (live && app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
-  if (!still(app.view)) { draw(); if (raw < 0.2 && document.visibilityState === 'visible') pace(raw); }
+  if (!still(app.view)) { if (raw < 0.2 && document.visibilityState === 'visible') pace(raw); draw(); }
   if (app.mode === 'swim' && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
 }
 function draw() {
-  newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'), wk = waterCv.width / cv.width; app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
-  app.water.draw({ x: v.x - (v.cx - cv.width / 2) / v.ppu, y: v.y - (v.cy - cv.height / 2) / v.ppu }, v.ppu * wk, app.t, app.dim, calm);
-  const s = app.scene; s.backdrop(waterCv);
+  newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'); app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
+  drawWater(v, cv);
+  const s = app.scene; s.clear();
   if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, { mark: app.ed.marked() }); app.ed.draw(s.c, v); } return; }
   s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title', mark: app.mode === 'swim' && app.mark }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
 }

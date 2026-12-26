@@ -187,6 +187,17 @@ function drawInside(c, sh, k, rng, fine, key, tint, tone, milk) {
   } else { c.strokeStyle = lip; c.lineWidth = 0.022; capsule(c, sh, 0.03); c.stroke(); capsule(c, sh, -0.03); c.stroke(); }
 }
 
+// Software WebGL can make the browser emulate GPU drawing for the scene,
+// then copy each sprite across backends. Request CPU backing for both
+// together in that case. Leave accelerated canvases at their defaults.
+let canvasOptions;
+export function configureSprites(gl) {
+  const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  const software = ext && /SwiftShader|llvmpipe|softpipe|Software Rasterizer/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+  canvasOptions = software ? { willReadFrequently: true } : undefined;
+}
+export const spriteContext = cv => cv.getContext('2d', canvasOptions);
+
 // ---- sprites: rigid bodies are cached per genome, growth stage and zoom
 const cache = new Map(), MAX_PX = 16e6; let stamp = 0, held = 0, built = 0, most = 1, owing = false;
 export const newFrame = (n = 1) => { stamp++; built = 0; most = n; owing = false; }; // n: how many sprites it may make
@@ -194,10 +205,10 @@ export const forgetSprites = () => { cache.clear(); held = 0; }; // species ids 
 export const unfinished = () => owing; // did this frame make do without a sprite?
 const canvasFor = (sh, ww, res, old) => {
   const pad = 1.15 + ww, w = 2 * Math.ceil((sh.l / 2 + sh.r + pad) * res), h = 2 * Math.ceil((sh.r + pad) * res), cv = old || document.createElement('canvas');
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else { const c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); }
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else { const c = spriteContext(cv); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h); }
   return cv;
 };
-const centred = (cv, res) => { const c = cv.getContext('2d'); c.setTransform(res, 0, 0, res, cv.width / 2, cv.height / 2); return c; };
+const centred = (cv, res) => { const c = spriteContext(cv); c.setTransform(res, 0, 0, res, cv.width / 2, cv.height / 2); return c; };
 const sprite = (cv, res, ph, d) => { const ends = (type, off) => d.k.rim.filter(a => a.it.p.type === type).map(a => ({ p: a.it.p, q: rim(d.sh, a.s, off + d.ww) })); return { cv, res, ph, sh: d.sh, ww: d.ww, tails: ends('movement', 0.12), spots: d.k.rim.filter(a => a.it.p.type === 'enzyme').map(a => ({ i: a.i, w: widthOf(a.it.p), q: rim(d.sh, a.s) })), used: stamp }; };
 
 // ppu is the zoom to draw for. Few new sprites are made each frame, being the dearest thing there is to draw; past
@@ -222,7 +233,7 @@ export function bodySprite(sp, stage, ppu, must = true) {
 const bench = { wall: {}, inside: {} };
 export function draftSprite(sp, ppu) {
   if (bench.s && bench.s.ph === sp.ph && bench.s.res === ppu) return bench.s;
-  const g = sp.g, sh = shape(g), ww = wallW(g.wall.nm), px = 1 / ppu, cv = bench.cv = canvasFor(sh, ww, ppu, bench.cv), c = cv.getContext('2d'), base = [ppu, sp.hue, sh.r, sh.l];
+  const g = sp.g, sh = shape(g), ww = wallW(g.wall.nm), px = 1 / ppu, cv = bench.cv = canvasFor(sh, ww, ppu, bench.cv), c = spriteContext(cv), base = [ppu, sp.hue, sh.r, sh.l];
   const layer = (only, w, sig) => {
     const L = bench[only]; if (L.sig !== sig) { L.cv = canvasFor(sh, w, ppu, L.cv); drawBody(centred(L.cv, ppu), g, sp.hue, 0, { px, only }); L.sig = sig; }
     c.drawImage(L.cv, (cv.width - L.cv.width) / 2, (cv.height - L.cv.height) / 2);
