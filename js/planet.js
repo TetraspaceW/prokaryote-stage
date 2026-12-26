@@ -293,22 +293,39 @@ export class Planet {
     }
     s.mass = null; s.pop = 0;
   }
-  // A little of the slow work at a time: now and then one more biome settled, and exchanges out of date. ms: how long it may take
-  work(ms) {
-    const w = this.world, end = performance.now() + ms;
-    if (this.t >= this.next) { // as the window would find it, were it to go there now
-      this.next = this.t + SETTLE; const k = BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
-      if (k) w.life.set(k, w.catchUp(w.settlers(k, this.near[k])));
-      for (const [id, biome] of w.life) {
-        if (biome.list.some(s => s.pop >= 0.5)) continue;
-        // A lineage may still have individual survivors in the local patch.
-        const visible = this.inView(id);
-        if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;
-        if (biome.did.size) w.learn(biome);
-        for (const s of biome.list) this.lose(s);
-        biome.list.length = 0;
-        w.immigrate(id, biome, visible);
+  // A new biome tests hundreds of genomes. Yield between species, and
+  // publish the community only if the player has not arrived there first.
+  *settle() {
+    const w = this.world, k = BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
+    if (k) {
+      const l = yield* w.founders(k, this.near[k]);
+      if (!w.life.has(k)) {
+        yield* w.adapt(l);
+        if (!w.life.has(k)) w.life.set(k, l);
       }
+    }
+    for (const [id, biome] of w.life) {
+      if (biome.list.some(s => s.pop >= 0.5)) continue;
+      // A lineage may still have individual survivors in the local patch.
+      const visible = this.inView(id);
+      if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;
+      if (biome.did.size) w.learn(biome);
+      for (const s of biome.list) this.lose(s);
+      biome.list.length = 0;
+      w.immigrate(id, biome, visible);
+      yield;
+    }
+  }
+  work(ms) {
+    if (this.pendingStep) return; // keep assays fixed until the solve commits
+    const end = performance.now() + ms;
+    if (!this.settling && this.t >= this.next) {
+      this.next = this.t + SETTLE;
+      this.settling = this.settle();
+    }
+    while (this.settling) {
+      if (this.settling.next().done) this.settling = null;
+      if (performance.now() >= end) return;
     }
     const l = this.everyone();
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
@@ -337,11 +354,14 @@ export class Planet {
     }
     this.inventory.prepare(h);
   }
-  prepareStep(h) {
+  advanceSources(h) {
     this.t += h;
     const c = this.climate;
     this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
     this.updateSources(h);
+  }
+  prepareStep(h) {
+    this.advanceSources(h);
     this.deaths(h);
   }
   // Run on the worker's disposable copy of a new world. Only the stiff
@@ -352,8 +372,11 @@ export class Planet {
     const initial = this.bulk.order.map(p => p.c.slice());
     this.bulk.step(STEP);
     if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
+    return { ...this.solution(), seed: this.world.seed, modName, initial, inventory: structuredClone(this.inventory.mol) };
+  }
+  solution() {
     return {
-      seed: this.world.seed, modName, initial, inventory:structuredClone(this.inventory.mol), pools: this.bulk.order.map(p => p.c),
+      pools: this.bulk.order.map(p => p.c),
       moved: this.flows.map(f => f.moved), ran: this.burns.map(r => r.ran),
       life: Object.values(this.lives).map(l => l.opening()),
     };
@@ -367,11 +390,59 @@ export class Planet {
       result.inventory[a.id]?.[a.key] !== a.mol)) return false;
     if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
     if (!lives.every((l, i) => l.matches(result.life[i]))) return false;
+    this.acceptSolution(result);
+    return true;
+  }
+  acceptSolution(result) {
     this.bulk.order.forEach((p, i) => p.c.set(result.pools[i]));
     this.flows.forEach((f, i) => f.moved?.set(result.moved[i]));
     this.burns.forEach((r, i) => { r.ran = result.ran[i]; });
-    lives.forEach((l, i) => l.acceptOpening(result.life[i]));
-    return true;
+    Object.values(this.lives).forEach((l, i) => l.acceptOpening(result.life[i]));
+  }
+  // A browser can spend several frames in a single implicit solve. Send
+  // only the fixed inputs to that solve, never the local cells or genomes.
+  // Keep the elapsed time, phage densities and inventories uncommitted so
+  // saving or leaving the game mid-step cannot spend them twice.
+  requestStep() {
+    const phages = [];
+    this.deaths(STEP, phages);
+    const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
+    const pending = this.pendingStep = { species, phages };
+    const { era, t0, T, p, at } = this.climate;
+    this.solver.solve({
+      h: STEP, t: this.t, store: this.store, lifeScale: this.lifeScale,
+      climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
+      pools: this.bulk.order.map(pool => pool.c),
+      life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
+        pop: s.pop, mass: s.mass, capacity: s.capacity, dying: s.dying,
+        replacing: s.replacing && { old: s.replacing.old, left: s.replacing.left },
+        ex: s.ex && { q: s.ex.q, c: s.ex.c },
+      }))]),
+    }).then(result => {
+      if (result) pending.result = result;
+      else {
+        this.solver = this.pendingStep = null;
+        this.catchup = 0; // worker unavailable, repay the backlog in ordinary steps
+      }
+    });
+  }
+  // Worker only. Keep the solver and its matrix storage across requests.
+  solveStep(input) {
+    const { h, climate: c } = input;
+    if (this.climate.era !== c.era) this.begin(c.era);
+    this.t = input.t; this.store = input.store; this.lifeScale = input.lifeScale;
+    this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
+    for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
+    for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
+    this.bulk.order.forEach((pool, i) => pool.c.set(input.pools[i]));
+    for (const [k, list] of input.life) {
+      this.world.life.set(k, { list });
+      this.lives[k].record(null, 0, false);
+    }
+    this.advanceSources(h);
+    this.bulk.step(h);
+    if (this.bulk.skipped) throw Error('Incomplete background chemistry');
+    return this.solution();
   }
   async waitForOpening(chemistry) {
     this.waiting = true;
@@ -382,17 +453,31 @@ export class Planet {
   step(dt, chemistrySteps = 1) {
     this.due += dt;
     if (this.waiting || this.due < STEP) return;
+    const pending = this.pendingStep;
+    if (pending) {
+      if (!pending.result) return;
+      this.pendingStep = null;
+      // Swimming into a new habitat or dividing can change the roster
+      // during a solve. Discard that result and retry the same interval.
+      const now = this.everyone();
+      if (pending.invalid || now.length !== pending.species.length || pending.species.some(
+        ({ s, ex, g, pop, mass }, i) => now[i] !== s || ex !== s.ex || g !== s.g || pop !== s.pop || mass !== s.mass)) return;
+    } else if (this.solver && !this.opening) return this.requestStep();
     // If the player started before the worker finished, repay the
     // elapsed time in ordinary half-Myr steps spaced across frames.
-    if (this.catchup > 0 && (this.catchup -= dt) > 0) return;
+    if (!pending && this.catchup > 0 && (this.catchup -= dt) > 0) return;
     const opening = this.opening;
-    const h = this.catchup != null ? STEP : this.due;
+    const h = pending || this.catchup != null ? STEP : this.due;
     this.due -= h;
     this.catchup = this.due >= STEP ? 0.1 : null;
-    this.prepareStep(h);
+    if (pending) {
+      this.advanceSources(h);
+      for (const [v, pop] of pending.phages) v.pop = pop;
+      this.acceptSolution(pending.result);
+    } else this.prepareStep(h);
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
     if (opening) this.opening = null;
-    if (!opening || !this.useOpening(opening)) {
+    if (!pending && (!opening || !this.useOpening(opening))) {
       // A convergence check can subdivide the chemistry without changing the
       // climate or population clock. Accumulate all accepted fluxes until births.
       this.bulk.step(h / chemistrySteps);
@@ -438,7 +523,7 @@ export class Planet {
   // outbreaks for the same host and changes in food during infection.
   // Starvation follows the ATP balance of each chemistry substep. Store only the
   // virus contribution in s.dying to avoid counting starvation twice.
-  deaths(h) {
+  deaths(h, deferred) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex);
@@ -487,10 +572,12 @@ export class Planet {
         // step. All progeny then decay for the same interval.
         if (!held.has(j) && susceptible[j].length) {
           const particles = outbreak(v.pop, susceptible[j], -Math.expm1(-x) / fade[j]);
-          v.pop = particles * Math.exp(-x);
+          const pop = particles * Math.exp(-x);
+          if (deferred) deferred.push([v, pop]); else v.pop = pop;
           return particles * (x ? -Math.expm1(-x) / x : 1);
         }
-        v.pop = target + excess * Math.exp(-x);
+        const pop = target + excess * Math.exp(-x);
+        if (deferred) deferred.push([v, pop]); else v.pop = pop;
         return target + excess * (x ? -Math.expm1(-x) / x : 1);
       });
       for (const [s, fits] of exposed) for (const [j, m] of fits) s.dying += mean[j] * m.beta;
@@ -521,6 +608,7 @@ export class Planet {
   // Returns news of the planet, if any, for the list of what happened while the player divided.
   evolve(split) {
     const w = this.world, news = [];
+    if (this.pendingStep) this.pendingStep.invalid = true;
     const tell = k => { if (!this.told[k]) { this.told[k] = 1; news.push({ text: PLANET_NEWS[k] }); } };
     if (this.sea.c[FE2] < LOW_IRON) tell('rusted');
     if (this.air.c[O2] > OXIC) tell('oxic');
@@ -610,6 +698,7 @@ class Life {
       s.pop === rows[i].pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying);
   }
   acceptOpening({ water, rows }) {
+    this.record(null, 0, false);
     this.water = water;
     this.P.living(this.k).forEach((s, i) => {
       if (rows[i].accepted) this.#accepted.set(s, rows[i].accepted);

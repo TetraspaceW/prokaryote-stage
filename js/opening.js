@@ -1,5 +1,52 @@
 import { modName } from './geology.js';
 
+function startWorker(path) {
+  // Workers have their own location. Load the same static patch as the game.
+  const url = new URL(path, import.meta.url);
+  if (modName) url.searchParams.set('geology', modName);
+  return new Worker(url, { type: 'module' });
+}
+
+// One solver per live game and one outstanding step at a time. Wait until
+// the worker's module imports finish before sending the first snapshot.
+export function backgroundSolver() {
+  let worker;
+  try { worker = startWorker('./chemistry-worker.js'); }
+  catch { return null; }
+  let ready = false, input, finish;
+  function close() {
+    worker?.terminate();
+    worker = input = null;
+    finish?.(null);
+    finish = null;
+  }
+  function send() {
+    try { worker.postMessage(input); input = null; }
+    catch { close(); }
+  }
+  worker.onerror = worker.onmessageerror = close;
+  worker.onmessage = ({ data }) => {
+    if (data.ready) {
+      ready = true;
+      if (input) send();
+    } else {
+      finish?.(data);
+      finish = null;
+    }
+  };
+  return {
+    close,
+    solve(snapshot) {
+      if (!worker) return Promise.resolve(null);
+      return new Promise(resolve => {
+        finish = resolve;
+        input = snapshot;
+        if (ready) send();
+      });
+    },
+  };
+}
+
 // Keep at most one pending or ready world. A name change has no effect
 // on the web, founders, or chemistry. Replacing a seed cancels its work.
 let pending;
@@ -23,10 +70,7 @@ export function prepareOpening(options) {
   };
   pending = { seed, start, webSeed, chemistry, cancel: () => finish(null) };
   try {
-    // Workers have their own location. Load the same static patch as the game.
-    const url = new URL('./opening-worker.js', import.meta.url);
-    if (modName) url.searchParams.set('geology', modName);
-    worker = new Worker(url, { type: 'module' });
+    worker = startWorker('./opening-worker.js');
     worker.onmessage = ({ data }) => {
       if (data.ready) worker?.postMessage({ seed, start, save });
       else if (data.webSeed != null) web(data.webSeed);

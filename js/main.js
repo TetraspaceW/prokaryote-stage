@@ -5,7 +5,7 @@ import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
 import { World } from './world.js';
 import { AA, GLC, FE2, FE3, BUILD, fit, shape, byLight } from './cell.js';
 import { Game } from './game.js';
-import { prepareOpening, discardOpening } from './opening.js';
+import { prepareOpening, discardOpening, backgroundSolver } from './opening.js';
 import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
 import { HINTS, GUIDE_PLACES } from './copy.js';
@@ -276,7 +276,10 @@ function warm() {
   warmup = setTimeout(() => prepareOpening(choice()), 250);
 }
 $('inSeed').addEventListener('input', warm);
-function useGame(m) { app.m = m; forgetSprites(); app.water.bind(m.world); }
+function useGame(m) {
+  app.m?.world.planet.solver?.close();
+  app.m = m; forgetSprites(); app.water.bind(m.world);
+}
 function toTitle() {
   app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
   // Just water: there is no lineage yet
@@ -319,6 +322,7 @@ $('starts').addEventListener('click', e => { const b = e.target.closest('button'
 $('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); const l = startBtns(), n = l[(l.findIndex(x => x.dataset.s === chosen) + d + l.length) % l.length]; n.click(); n.focus(); n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
 function begin(m) {
   clearTimeout(warmup);
+  m.world.planet.solver = backgroundSolver();
   useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; app.star = null;
   const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); }
 }

@@ -26,6 +26,11 @@ const KINDS = 8, MAX_FOUNDERS = 16; // species per starting biome, and cells per
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
+function finish(iterator) {
+  let part;
+  do part = iterator.next(); while (!part.done);
+  return part.value;
+}
 // Share of the water swapped with the open water around it each second. Glucose, amino acids and nucleotides mix slowly, since they
 // come mostly in patches (upwell); fatty acids come in none, so they come back as fast as the rest.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
@@ -379,7 +384,16 @@ export class World {
   }
   gather() { this.species = this.species.filter(s => s.kin).concat(...Object.keys(this.share).map(k => this.life.get(k).list)); }
   // Life starts out simple everywhere, however late the window gets there
-  settlers(k, site) { const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota(); for (let n = 0; n < KINDS; n++) l.list.push(this.newKind(r, k, l, site)); settleViruses(r, l, k); return l; }
+  settlers(k, site) { return finish(this.founders(k, site)); }
+  *founders(k, site) {
+    const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota();
+    for (let n = 0; n < KINDS; n++) {
+      l.list.push(this.newKind(r, k, l, site));
+      yield;
+    }
+    settleViruses(r, l, k);
+    return l;
+  }
   // Each species' home is well inside its region's pure middle
   newKind(r, k, l, site) {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
@@ -435,8 +449,13 @@ export class World {
     if (how) this.planet.transition(s, parent);
     return how;
   }
-  catchUp(l) { // they went on evolving while nobody looked
-    for (let n = Math.min(8, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) { const at = this.expect(s.home.x, s.home.y); this.mutate(s, at, this.ring, this.worth(l, at, s)); }
+  catchUp(l) { return finish(this.adapt(l)); }
+  *adapt(l) { // they went on evolving while nobody looked
+    for (let n = Math.min(8, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) {
+      const at = this.expect(s.home.x, s.home.y);
+      this.mutate(s, at, this.ring, this.worth(l, at, s));
+      yield;
+    }
     l.ring = this.ring; return l;
   }
   // Each species keeps to its own scattered patches
@@ -778,7 +797,11 @@ export class World {
       const before = this.planet.t;
       this.planet.step(dt);
       if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
-      if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); }
+      this.slow = (this.slow || 0) + dt;
+      if (!this.planet.pendingStep && (this.slow > 0.1 || this.planet.settling)) {
+        this.slow = 0;
+        this.planet.work(3);
+      }
     }
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;
