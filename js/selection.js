@@ -19,12 +19,11 @@ class Gradient {
   constructor(prior, sd) { this.prior = prior; this.sd = sd; this.D = new Array(N * N).fill(0); this.v = new Array(N).fill(0); }
   fade() { this.D = this.D.map(x => x * FADE); this.v = this.v.map(x => x * FADE); }
   see(x, y, w) { const e = y - dot(this.prior, x); for (let i = 0; i < N; i++) { this.v[i] += w * x[i] * e; for (let j = 0; j < N; j++) this.D[i * N + j] += w * x[i] * x[j]; } }
-  // Best guess of the gradients, or with rng a random draw from everything still plausible
-  read(rng) {
+  // Solve for the posterior mean coefficients.
+  mean() {
     const L = new Float64Array(N * N), z = new Array(N);
     for (let i = 0; i < N; i++) for (let j = 0; j <= i; j++) { let s = this.D[i * N + j] + (i === j ? 1 / this.sd ** 2 : 0); for (let k = 0; k < j; k++) s -= L[i * N + k] * L[j * N + k]; L[i * N + j] = i === j ? Math.sqrt(s) : s / L[j * N + j]; }
     for (let i = 0; i < N; i++) { let s = this.v[i]; for (let k = 0; k < i; k++) s -= L[i * N + k] * z[k]; z[i] = s / L[i * N + i]; }
-    if (rng) for (let i = 0; i < N; i++) z[i] += rng.norm();
     for (let i = N - 1; i >= 0; i--) { let s = z[i]; for (let k = i + 1; k < N; k++) s -= L[k * N + i] * z[k]; z[i] = s / L[i * N + i]; }
     return z.map((x, i) => x + this.prior[i]);
   }
@@ -46,8 +45,8 @@ export class Selection {
     }
   }
   // Negative growth predictions penalize fitness.
-  judge(rng) {
-    const g = this.grow.read(rng), d = this.die.read(rng);
+  judge() {
+    const g = this.grow.mean(), d = this.die.mean();
     return x => dot(g, x) - Math.max(0, dot(d, x));
   }
   save() { const r = a => a.map(x => +x.toPrecision(5)); return { m: [this.grow.D, this.grow.v, this.die.D, this.die.v].map(r) }; }

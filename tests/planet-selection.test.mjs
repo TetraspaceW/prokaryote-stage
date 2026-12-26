@@ -78,3 +78,13 @@ test('visible biomes retain only their local cell observations', () => {
   p.evolve();
   assert.deepEqual(l.sel.save(), learned);
 });
+
+test('repeated mutation contests use the same learned growth and mortality weights', () => {
+  const { w, l, s } = setup();
+  const at = w.expect(s.home.x, s.home.y);
+  l.did.set(s, { t: 10, up: 6, dead: 1 });
+  w.learn(l);
+  const score = w.worth(l, at, s)(s.g);
+  assert.ok(Number.isFinite(score));
+  assert.equal(w.worth(l, at, s)(s.g), score);
+});

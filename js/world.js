@@ -335,7 +335,7 @@ export class World {
   // Each species' home is well inside its region's pure middle
   newKind(r, k, l, site) {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
-    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null, r)); s.pop = r.int(11, 16); return s;
+    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null)); s.pop = r.int(11, 16); return s;
   }
   catchUp(l) { // they went on evolving while nobody looked
     for (let n = Math.min(8, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) { const at = this.expect(s.home.x, s.home.y); mutate(s, this.rng, at, this.ring, this.worth(l, at, s)); }
@@ -369,7 +369,7 @@ export class World {
     let s = 0, n = 0; for (const o of l.list) { n += o.pop; if (o !== sp) for (const q of o.ph.sec) s += o.pop * q.power * this.bite(q.p.agent, g); }
     return s / (n || 1);
   }
-  worth(l, at, sp, rng = this.rng) { const judge = l.sel.judge(rng); return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g))); }
+  worth(l, at, sp) { const judge = l.sel.judge(); return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g))); }
   // The biome a cell's life counts for: a wild one's home, or wherever a relative of the player is
   lifeOf(c) { return this.life.get(c.sp.kin ? this.land.regionAt(c.x, c.y).b.id : c.sp.home.k) || LOST; }
   record(l, sp) { let d = l.did.get(sp); if (!d) l.did.set(sp, d = { t: 0, up: 0, dead: 0 }); return d; }
