@@ -194,7 +194,8 @@ const LAND = ago => 0.2 + 0.5 / (1 + Math.exp((ago - 2500) / 20));
 // One geological second spans many seconds of representative activity.
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
-export const LIFE = { buried: 0.1, scale: 1 };
+// Fitted to the 21 Hadean histories in tools/goe.md.
+export const LIFE = { buried: 0.1, scale: 25000 };
 // What the air holds that is no gas, its chemistry's sulfate and nitrate, falls with rain on each biome as it covers the planet: in
 // days, which is all but at once here, a share of it each second
 const RAINED = MEMORY.filter(i => !CHEM[i].gas), RAIN = inverseYears(days(5));
@@ -408,6 +409,7 @@ export class Planet {
     burns.push(this.seaRust = rusting(sea, () => this.acidity()));
     burns.push(oxidizeSulfide(sea));
     this.bulk = new System(BIOMES.map(b => this.water[b.id]), [sea, air], [...flows, ...burns]); // all at once, each step
+    this.bulk.ptc = true; // same fallback as the calibration ensemble
     this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
     const populations = Object.values(lives);
     this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));

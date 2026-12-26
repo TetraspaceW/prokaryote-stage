@@ -1,6 +1,6 @@
 // The planet's chemistry over a whole game, quickly: no cells in sight, only every biome's species by their numbers, the air
 // and what they do to each other (js/planet.js), evolving between generations as in a game.
-//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale 1] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
+//   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc | --no-ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale multiplier] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1] [--crust 2.5e21] [--buried 0.1]
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
 import { World } from '../js/world.js';
@@ -12,7 +12,7 @@ import { Rng } from '../js/util.js';
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const out = args[0] && !args[0].startsWith('--') ? args[0] : null;
 const GEN_S = +opt('gen-s', 90), seconds = +opt('seconds', +opt('gens', 40) * GEN_S);
-const ptc = args.includes('--ptc');
+const ptc = !args.includes('--no-ptc');
 const chemistryStepMyr = +opt('chemistry-step', 0.5);
 if (![0.25, 0.5].includes(chemistryStepMyr)) throw Error('Use --chemistry-step 0.5 or 0.25');
 if (![seconds, GEN_S].every(v => v > 0 && Number.isSafeInteger(v * 2))) throw Error('Use positive multiples of 0.5 seconds');

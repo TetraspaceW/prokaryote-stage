@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { LIFE } from '../js/planet.js';
 import assert from 'node:assert/strict';
 import { measure, options, summarise } from '../tools/ensemble.mjs';
 
@@ -84,4 +86,19 @@ test('a larger temporary pulse is reported independently of the qualifying event
   assert.equal(row.largestRisePAL, 1);
   assert.ok(Math.abs(row.persistentShare - 0.1) < 1e-12);
   assert.ok(row.midpointMa < 4000);
+});
+
+test('the game default reproduces the settings of a complete in-window calibration', () => {
+  const config = options(['--out', '/tmp/test']);
+  assert.equal(config.scale, LIFE.scale);
+  const csv = readFileSync(new URL('../tools/goe-biological-clock.csv', import.meta.url), 'utf8');
+  const [header, ...lines] = csv.trim().split(/\r?\n/).map(s => s.split(','));
+  const rows = lines.map(fields => Object.fromEntries(header.map((k, i) =>
+    [k, k === 'seed' ? fields[i] : fields[i] === '' ? null : Number(fields[i])])))
+    .filter(r => r.scale === config.scale);
+  assert.deepEqual(rows.map(r => r.seed), config.seeds);
+  assert.ok(rows.every(r => r.chemistryStepMyr === config.chemistryStepMyr && r.skippedSubsteps === 0));
+  const summary = summarise(rows);
+  assert.equal(summary.events, rows.length);
+  assert.ok(summary.medianInWindow);
 });

@@ -1,5 +1,105 @@
 # Planetary transport and biological calibration
 
+## Biological clock ensemble
+
+[Per-world measurements](goe-biological-clock.csv) cover seeds
+`hadean-01` through `hadean-21`. Run the following in a fresh directory
+with Node 26. The progress log can be followed with `tail -f /tmp/goe.log`.
+
+```sh
+node tools/ensemble.mjs --out /tmp/goe-clock --scale 25000 --jobs 12 > /tmp/goe.log 2>&1
+```
+
+Histories start at 4.2 Gya and end at 1.7 Gya after 27 full 90 Myr
+generations plus 70 Myr. The [event calculation](goe.mjs) checks all
+5,001 half-Myr samples. It uses the midpoint of the greatest positive
+90 Myr change whose final level is maintained throughout the next 90 Myr.
+The rule is independent of absolute oxygen. A later reversal is reported
+separately. PAL denotes the present atmospheric level of oxygen.
+
+The gameplay and command-line default is **25,000×**. Existing saves
+retain their saved multiplier. Each row below summarises a complete
+ensemble with no skipped chemistry. The [CSV](goe-biological-clock.csv)
+keeps one row per seed and multiplier. These comparisons use the same
+biological population model, with no experimental restriction on which
+photosystems can evolve.
+
+| Multiplier | Median date (Gya) | Middle half (Gya) | Earlier / within / later | Median gain (PAL) | Median peak (PAL) | Later reversals |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20,000× | 2.349 | 1.9935–2.802 | 9 / 4 / 8 | 1.37 × 10⁻¹¹ | 0.139 | 19 / 21 |
+| 25,000× | 2.414 | 2.0835–3.4335 | 10 / 3 / 8 | 0.0380 | 0.509 | 21 / 21 |
+| 30,000× | 2.943 | 2.3385–3.297 | 15 / 1 / 5 | 0.208 | 1.34 | 21 / 21 |
+
+The 20,000× and 25,000× dates meet the target of 2.33 ± 0.10 Gya. At 20,000× eleven
+qualifying rises are at most 1.38 × 10⁻¹¹ PAL. The 25,000× setting
+gives a much larger median rise, at the cost of more variable dates and
+higher peaks. This comparison uses no minimum oxygen concentration.
+
+**The timing fit does not establish permanent oxygenation.** At 25,000×
+dates span 1.902–4.0455 Gya. The median-date world, seed 06, gained
+3.33 PAL, peaked at 7.51 PAL and fell below its qualifying endpoint at
+2.278 Gya. All 21 eventually did so, although some retained appreciable
+oxygen. Median final oxygen is 1.24 × 10⁻¹¹ PAL. The `persistentShare`
+column divides the qualifying gain by the largest 90 Myr gain with the
+same follow-up available, including spikes. Its median is 0.173 at
+25,000× and 0.00233 at 20,000×.
+
+Across 3.5–2.7 Gya the median of world medians is 2.17 × 10⁻¹³ PAL
+at 25,000×. Sixteen worlds rise above 10⁻⁶ PAL at least once in that
+interval. For the 90 Myr immediately preceding each event window the
+median is 1.62 × 10⁻¹² PAL. The respective medians at 20,000× are
+6.86 × 10⁻¹⁵ and 4.05 × 10⁻¹³ PAL. These abundance diagnostics never
+select a date. Tiny simulated concentrations depend on numerical
+precision and do not justify geological inferences.
+
+The 30,000× trial includes a replay of seed 16 after the solver fix
+in `22a4258`. Near-zero inputs had produced unstable numerical
+derivatives. At the subdivision limit the solver now retries with a
+perturbation based on its existing absolute tolerance. It still has to
+pass the same acceptance checks. Previously completed histories never
+used this recovery path. Individual trajectories can be very sensitive
+to solver changes, especially after mutation and population turnover.
+
+### Independent check
+
+The [next 21 worlds](goe-biological-validation.csv) use the chosen
+25,000× without further fitting. To repeat this check, pass
+`--seeds "$(printf 'hadean-%s\n' {22..42} | paste -sd,)"` in Bash
+with a new output directory. **The timing match did not generalise.**
+The median was 2.8865 Gya with a middle half of 2.2365–3.5215 Gya.
+Fourteen dates were early, two within target and five late. Median
+gain was 0.0191 PAL and 20 worlds later reversed. The corresponding
+fixed-interval and pre-event oxygen medians were 7.30 × 10⁻¹³ and
+1.98 × 10⁻¹² PAL. All histories passed the integration checks.
+
+Across the combined 42 worlds the median was 2.63925 Gya. Only five
+dates were in the target window. Treat the selected scale as a
+provisional fit to the original ensemble. A new model needs fresh
+validation if these observations guide its development.
+
+## What can be fitted?
+
+Use the 21-world median to fit one quantity, the mapping from activity
+in a representative patch to global biological throughput (`LIFE.scale`).
+The reference turnover clock sets the corresponding standing inventory.
+An independent multiplier for occupied habitat area would be confounded
+with throughput unless constrained by separate observations.
+
+Other uncertain quantities have different observational checks.
+
+| Quantity | Independent constraint |
+| --- | --- |
+| Organic preservation and recycling | Carbon burial flux and sedimentary organic carbon inventory |
+| Effective phage encounter rate | Host density, phage density and fraction of mortality from infection |
+| Biologically active area and turnover | Standing biomass and primary production together |
+| Reducing gas and ferrous iron supply | Outgassing, hydrothermal fluxes and iron deposition |
+| Acquisition and spread of new metabolic capabilities | Timing and diversity of early metabolisms |
+
+The event date alone cannot distinguish higher oxygen production from
+weaker sinks. Keep the ocean and atmospheric inventories, reaction laws,
+transport velocities and geological clock fixed. For scientific sources
+see the [bibliography](../REFERENCES.md).
+
 ## Standing biomass and geological turnover
 
 One simulated second advances the planet by one million years. The
@@ -35,7 +135,9 @@ without preformed organics. Carbon-fixing reaction centres can use
 unspent light for cyclic ATP synthesis. They cannot use the same energy
 twice. A vacant habitat samples established wild populations in
 proportion to area-weighted abundance among those predicted to grow
-there. Migrants bring their existing biomass. The model assumes
+there. Migrants bring their existing biomass and the same proportion of any
+matching phage population. Fractional virion densities persist across
+generations and saves because one window represents a whole biome. The model assumes
 well-mixed dispersal at this resolution. If no source qualifies, the
 original local recruitment rule still requires a funded founder.
 
