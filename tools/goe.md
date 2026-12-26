@@ -77,6 +77,23 @@ dates were in the target window. Treat the selected scale as a
 provisional fit to the original ensemble. A new model needs fresh
 validation if these observations guide its development.
 
+### Separate reaction-centre experiment
+
+Thirteen of 21 calibration worlds and 15 of 21 independent worlds
+already had a wild species carrying oxygenic carbon fixation at the
+initial census. To test that starting bias, a [separate trial](goe-centre-experiment.csv)
+on seeds 01–21 kept 25,000× and assigned zero proposal weight in
+`species.js` to reactions consuming water and producing O₂ unless the
+genome already had a light reaction centre. This was a hypothetical
+evolutionary prerequisite. It did not change reaction stoichiometry.
+
+None began with oxygenic carbon fixation. Nineteen later had a carrier
+at a recorded census. The median date was 2.8745 Gya, with 14 early,
+four on target and three late. Median gain was 0.0403 PAL and 20 worlds
+later reversed. This trial did not resolve either the timing or the
+frequent reversals, so the extra proposal restriction is absent from
+the game. A genome carrying a pathway does not establish its actual flux.
+
 ## What can be fitted?
 
 Use the 21-world median to fit one quantity, the mapping from activity
