@@ -74,6 +74,35 @@ methanogenesis enzyme, the paired enzymes and the nonMethane combination,
 respectively. The three `final` species counts use the last 0.5 Myr of
 the run. Oxygen levels are in present atmospheric levels (PAL).
 
+### Seed 15 and hydrogen consumption
+
+Only seed 15 retained more than 10⁻⁹ PAL at 1.7 Gya. A temporary
+observer recorded accepted fluxes as in the oxygen budget below.
+The complete JSON output matched the ensemble run byte for byte.
+Two separate replays matched every O₂ sample up to the intervention.
+Each comparison spans one generation.
+
+* At 2.040 Gya (2160 Myr elapsed), the ice population of *Cyanococcus
+  agilis* (ID 47) gained the Wood–Ljungdahl complex, which converts
+  CO₂ and H₂ into acetate and water. Its net H₂ release fell from 0.431
+  to 0.164 Tmol/yr over 5 Myr. Its O₂ output also fell, from 0.216 to
+  0.162 Tmol/yr. At two H₂ per O₂, the reduction in potential oxygen
+  demand exceeded the lost production by about 0.080 Tmol O₂/yr.
+  Restoring only this species' previous genome after evolution and
+  before refreshing assays gave 9.74 × 10⁻¹⁰ PAL after 5 Myr, compared
+  with 3.64 × 10⁻⁴ PAL in the original. After 90 Myr the values were
+  6.14 × 10⁻¹⁰ and 2.11 × 10⁻⁴ PAL.
+* At 1.950 Gya (2250 Myr elapsed), skipping the entire planetary
+  evolution update left 2.07 × 10⁻⁴ PAL after 2.5 Myr. The original
+  peaked at 2.08 × 10⁻³ PAL then. Compared with the preceding 10 Myr,
+  mean biological O₂ output rose from 4.77 to 4.92 Tmol/yr and methane
+  oxidation demand fell from 1.13 to 0.96 Tmol O₂/yr. This test does
+  not isolate a specific mutation at the second jump.
+
+By 1.7 Gya, oxygen was declining again. Hydrogen and methane oxidation
+together consumed about 86% of net biological oxygen output over the
+last 20 Myr. The simulation ends before the long-term outcome is known.
+
 ## 350,000× ensemble after removing growth floors
 
 The [21 histories](goe-350000.csv) at commit `40fcb55` used posterior
