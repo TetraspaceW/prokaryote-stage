@@ -69,6 +69,9 @@ export function analyse({ seed, rows, oxygen, skipped }) {
     flatSteps: oxygen.filter((v, i) => i > 0 && v === oxygen[i - 1]).length,
     peakPAL: Math.max(...pal), finalPAL: pal.at(-1), finalFe2: last.fe2,
     endpointPAL: fine && pal[end],
+    // How much of the original rise survives even at the lowest point
+    // from its endpoint to 1.7 Ga? Negative means below the starting level.
+    retainedGainPAL: fine && (Math.min(...oxygen.slice(end)) - oxygen[fine.start]) / 0.15,
     firstDropMa: drop > 0 ? GEO.hadean - drop * 0.5 : null,
     minPALAfterRetention: later.length ? Math.min(...later) : null,
     toEndMidpointMa: toEnd?.midpointMa ?? null,

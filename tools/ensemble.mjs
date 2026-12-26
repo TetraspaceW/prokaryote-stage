@@ -87,13 +87,14 @@ function timing(rows, key) {
 export function summarise(rows) {
   if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
   const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
-    'endpointPAL', 'peakPAL', 'finalPAL', 'minPALAfterRetention', 'minPALFinal300', 'medianPALFinal300',
+    'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALAfterRetention', 'minPALFinal300', 'medianPALFinal300',
     'lateMinusEarlyPAL', 'lateOverEarly'];
   // Dates alone can describe vanishingly small changes. Show the existing
   // 10^-6 PAL abundance reference separately, never as a timing criterion.
   return {
     ...timing(rows, 'midpointMa'),
     laterReversals: rows.filter(r => r.firstDropMa != null).length,
+    stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
     ...Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))])),
     toEnd: {
       ...timing(rows, 'toEndMidpointMa'),

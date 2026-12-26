@@ -48,6 +48,19 @@ test('a smaller sustained rise can outlast a larger qualifying event', () => {
   assert.equal(event(o2, 90).start, 0);
 });
 
+test('the original event can lose some or all of its gain after the 90 Myr hold', () => {
+  const oxygen = Array(5001).fill(0.15).fill(0.45, 180).fill(0.3, 361);
+  const run = { seed: 'test', rows: [{ t: 2500, climate: { ago: 1700 } }], oxygen };
+  const partial = analyse(run);
+  assert.equal(partial.retainedGainPAL, 1);
+  assert.ok(partial.firstDropMa);
+  oxygen[5000] = 0.15;
+  assert.equal(analyse(run).retainedGainPAL, 0);
+  oxygen[5000] = 0;
+  assert.equal(analyse(run).retainedGainPAL, -1);
+  assert.equal(analyse(run).midpointMa, partial.midpointMa);
+});
+
 test('persistence to the end requires the full retention window and keeps the earlier tied rise', () => {
   assert.equal(eventToEnd([0, 0, 0, 1], 90), null);
   assert.equal(eventToEnd([0, 0, 1, 1], 90).start, 1);
