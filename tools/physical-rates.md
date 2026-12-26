@@ -31,6 +31,29 @@ body to its biome's water, including the last cells at extinction. A
 population that dies out partway through a step cannot continue consuming
 resources.
 
+### Food in swimming water
+
+The dissolved concentration describes what remains after uptake. Cells
+in the live window can also intercept fresh debris. Each accepted
+population step records the mass of the dead across all chemistry
+substeps. The biomass conversion gives the gross amount returned
+before other cells feed. This quantity is sampled
+for gameplay only. It is already included in the planetary mass balance.
+
+For glucose, amino acids and nucleotides, the biome stores `CLUMPS` times
+the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
+release as particulate and samples the same fraction of the
+population as it does for living cells. Half the particulate protein
+and sugar goes into flakes, as in local cell lysis. Patches release the
+rest into the shared water grid where the player and wild cells feed.
+
+Newly explored water samples each biome's recent debris. The expected
+amount decays with the existing 200-second patch and 380-second flake
+times on the swimming clock. These are gameplay approximations. New
+worlds and older saves initialize this estimate from the particulate
+share of the biome's water inventory. New saves retain the estimate.
+Actual positions are sampled when water comes into view.
+
 ### Competition and infection
 
 The solver estimates the number of competitors in a step as the residents

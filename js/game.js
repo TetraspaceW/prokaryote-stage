@@ -142,6 +142,7 @@ export class Game {
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
+      remains: structuredClone(this.world.remains),
       chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c)])),
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: s.pop })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
     };
@@ -159,7 +160,7 @@ export class Game {
     for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
     w.restore(d.chem, d.planet.turnover ?? 1);
-    w.populate(ringAt(m.gen - 1)); w.eaten = d.eaten;
+    w.populate(ringAt(m.gen - 1), structuredClone(d.remains)); w.eaten = d.eaten;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {
       [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load;

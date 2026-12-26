@@ -95,6 +95,7 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   close(released(IX.ace), 0.75);
   assert.equal(p.crustMol.organic, 0);
   p.lose(s);
+  close(life.dead[IX.aa] * HOLDS[IX.aa] * p.squaresPerPopulation, 2);
   close(released(IX.aa), 2);
   close(released(IX.ace), 3);
   assert.equal(p.crustMol.organic, 0);

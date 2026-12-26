@@ -118,25 +118,31 @@ test('one 0.5 Myr step respects both limits of fast iron oxidation', () => {
   }
 });
 
-test('biology multiplies bulk exchanges and mortality once, leaving local clumps alone', () => {
+test('biology scales bulk exchanges and the debris from accepted mortality once', () => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const mass = new Float64Array(c.length), sum = new ReactionSum();
   mass[IX.glc] = 2;
   sum.run(RX['co2+h2o>glc+o2'], 1 / 6);
   const q = sum.exchange(1, 0, mass, 0);
   c[IX.co2] = 0.1;
-  p.living = () => [{ pop: 2, mass, dying: 0.1, ex: { live: true, q, c } }];
+  const s = { pop: 2, capacity: 2, dying: 0.1, ex: { live: true, q, c } };
+  p.living = () => [s];
   const measure = scale => {
     p.lifeScale = scale;
+    s.pop = 2;
+    s.mass = mass.map(n => n * s.pop);
     const f = new Float64Array(c.length);
     life.flow((_, i, v) => { f[i] += v; });
-    life.record();
+    life.record(null, 0.25);
+    life.record(null, 0.25, true);
+    assert.equal(life.dead[IX.glc], 0);
+    life.commit();
     return { f, glc: life.dead[IX.glc] };
   };
   const a = measure(1), b = measure(10);
   assert.ok(a.f[IX.o2] > 0 && a.f[IX.co2] < 0 && a.f[IX.glc] > 0 && a.glc > 0);
   for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], 10 * a.f[i]);
-  close(b.glc, a.glc);
+  close(b.glc, 10 * a.glc);
 });
 
 test('save and restore the population multiplier, including old saves', () => {
@@ -216,6 +222,12 @@ test('short-lived copies return all fixed carbon to the water', () => {
   close(f[IX.fe2], 0);
   assert.equal(p.crustMol.organic, 0);
   close(6 * f[IX.glc], -f[IX.co2]);
+  const recycled = life.dead[IX.glc] * HOLDS[IX.glc] * p.squaresPerFlux;
+  close(recycled, 1);
+  life.commit(); // No new accepted steps, hence no more debris.
+  close(life.dead[IX.glc] * HOLDS[IX.glc] * p.squaresPerFlux, recycled);
+  life.record(null, 0);
+  assert.equal(life.dead[IX.glc], 0);
 });
 
 test('legacy body inventories return to water before refounding, current saves keep them', () => {

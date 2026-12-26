@@ -120,7 +120,9 @@ export class Planet {
     this.world = world; this.land = world.land; this.t = 0; this.due = 0; this.turn = 0; this.next = SETTLE;
     this.told = {}; this.oxicStart = false; // told: the planet's news already told
     const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
-    this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)])); // what each biome's dead come apart into, of food, each second (Life)
+    // Gross returns from dead cells over the last planet step, before
+    // uptake by other cells. The window samples these without changing the pools.
+    this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
     this.climate.carbon = k => this.land.chem[k][CO2] / this.land.from[k][CO2]; // each biome's pH follows its own carbon
     this.pools(); this.processes(); this.ground();
@@ -266,6 +268,7 @@ export class Planet {
   lose(s) {
     const p = this.water[s.home.k], n = this.squaresPerPopulation;
     if (s.mass && p) {
+      this.recordDebris(s.home.k, s.mass, 1);
       for (let i = 0; i < NF; i++) p.add(i, s.mass[i] / (n * HOLDS[i]));
     }
     s.mass = null; s.pop = 0;
@@ -291,6 +294,12 @@ export class Planet {
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
   }
 
+  // The water budget already includes these returns. Record the gross
+  // release before uptake so the swimming window can sample fresh debris.
+  recordDebris(k, mass, count) {
+    const per = count / this.squaresPerPopulation;
+    for (const i of MADE) this.dead[k][i] += mass[i] * per / HOLDS[i];
+  }
   // Hold inventories fixed for the solve. Even at full oxygen, weathering
   // and river export together can consume at most the starting inventory.
   updateSources(h) {
@@ -649,20 +658,15 @@ class Life {
   // Only accepted substeps reach record(). Newton trials must never
   // change the population or the inventory of solvent.
   record(into, h = 0, more = false) {
-    if (!more) { this.#accepted.clear(); this.water = 0; }
-    // Clumps are instantaneous, in local units, also requested at startup.
-    const per = 1 / (DEPTH * this.P.world.F[0].length);
-    this.dead.fill(0);
+    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); }
+    if (!h) return;
     for (const [s, rate, , water, starve] of this.going()) {
-      if (!h) {
-        for (const i of MADE) this.dead[i] += ((s.dying ?? rate) + starve) * s.mass[i] * per / HOLDS[i];
-        continue;
-      }
       const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
-      if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0 });
+      if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
       a.pop = step.pop; a.left = step.left;
       a.minutes += step.seconds / 60;
+      a.retired += step.retired;
       a.born += step.born;
       a.dead += step.dead;
       // Births at the feeding-area limit displace residents. These
@@ -670,15 +674,10 @@ class Life {
       // intrinsic mortality of a rare mutant in the same environment.
       a.intrinsic = (a.intrinsic || 0) + (starve + (s.dying ?? 0)) * step.seconds;
       this.water += step.seconds * water / this.P.squaresPerPopulation;
-      for (const i of MADE) {
-        const old = s.replacing ? s.replacing.old[i] : s.mass[i] / s.pop;
-        const released = step.retired * old + (step.dead - step.retired) * s.ex.q.body[i];
-        this.dead[i] += released * per / (h * TURNOVER * HOLDS[i]);
-      }
     }
   }
   commit(observed) {
-    for (const [s, { born, dead: deaths, minutes, pop, left, intrinsic }] of this.#accepted) {
+    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic }] of this.#accepted) {
       const body = s.ex.q.body;
       if (observed) {
         // Population is per representative window.
@@ -692,6 +691,8 @@ class Life {
       }
       if (!born && !deaths) continue;
       const r = s.replacing;
+      if (deaths > retired) this.P.recordDebris(this.k, body, deaths - retired);
+      if (retired) this.P.recordDebris(this.k, r ? r.old : s.mass, r ? retired : retired / s.pop);
       const incoming = Math.max(0, pop - left);
       for (let i = 0; i < NF; i++) {
         const survivor = r ? left * r.old[i] : (left / s.pop) * s.mass[i];

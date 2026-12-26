@@ -8,7 +8,7 @@ import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
-import { Planet, CLUMPS, CLUMPED, DEPTH, KIN_FEW } from './planet.js';
+import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
 import { Transfer, Grid } from './bulk.js';
 import { bodyColor } from './pigment.js';
 
@@ -29,6 +29,9 @@ export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: n
 // Share of the water swapped with the open water around it each second. Glucose, amino acids and nucleotides mix slowly, since they
 // come mostly in patches (upwell); fatty acids come in none, so they come back as fast as the rest.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
+// The renderer already saturates the tint. A concentrated food patch
+// must still hold its full payload when more arrives or a cell takes a bite.
+const level = (i, v, ceiling) => CLUMPED.includes(i) ? Math.max(0, v) : clamp(v, 0, ceiling);
 
 // Beside what cells take up and give off, the window's water changes by three transfers (bulk.js), square by square:
 // Each square evens out with the four beside it, gases faster.
@@ -70,18 +73,19 @@ class Spill extends Transfer {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (s.r * s.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    if (sum) for (const [k, g] of ks) w.F[s.i][k] = clamp(w.F[s.i][k] + amt * g / sum / HOLDS[s.i] / w.Hg[k], 0, 1.3);
+    if (sum) for (const [k, g] of ks) w.F[s.i][k] = level(s.i, w.F[s.i][k] + amt * g / sum / HOLDS[s.i] / w.Hg[k], 1.3);
   }
   // into the one square at x, y
-  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = clamp(w.F[i][k] + amt / HOLDS[i] / w.Hg[k], 0, 2.5); }
+  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = level(i, w.F[i][k] + amt / HOLDS[i] / w.Hg[k], 2.5); }
 }
-// The dead of a biome's life come apart in clumps, which turn up in the window as patches welling up and as flakes, as often as the
-// biome makes them (clumps). PATCH: how much of what the dead of a window full of the biome give back it sees as clumps, the rest
-// already dissolved in the water it evens out with; fitted so that each start finds about the food it used to. A patch holds 60-130
-// of one food, a flake 10-34 of protein or sugar (FLAKE), which hold FLAKED of those two, as a dying cell's do (lyse). Water nobody
-// has watched holds what turned up over the last WELL_AGE or FLAKE_AGE seconds, mostly come apart.
-const PATCH = 0.25, WELL_SIZE = 95, FLAKE_SIZE = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
+// CLUMPS is total / dissolved. Split the particulate share between
+// patches and flakes as for a local death (lyse). Ages are residence
+// times in seconds of swimming for water outside the live window.
+const PATCH = 1 - 1 / CLUMPS, WELL_SIZE = 95, FLAKE_SIZE = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
 const FLAKE = { protein: AA, sugar: GLC }, FLAKY = Object.values(FLAKE), flaked = i => (FLAKY.includes(i) ? FLAKED : 0);
+function portions(amount) {
+  return { well: CLUMPED.map(i => amount(i) * (1 - flaked(i))), flake: FLAKY.map(i => amount(i) * flaked(i)) };
+}
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
 
@@ -183,11 +187,13 @@ export class World {
   }
   solidsNear(x, y) { const i = Math.floor((x - this.ox) / 10) + 2, j = Math.floor((y - this.oy) / 10) + 2; return i < 0 || j < 0 || i >= RX10 || j >= RY10 ? NONE : this.rocks[j * RX10 + i]; }
   // Food and cells for a rectangle nobody has been watching, as many as such an area usually has. cells: and cells, not food only
-  furnish([x, y, w, h], cells = true) {
-    const r = this.rng, part = w * h / (W * H), some = n => Math.floor(n * part + r()), c = this.clumps(x + w / 2, y + h / 2);
-    for (let i = some(sum(c.well) / WELL_SIZE * WELL_AGE); i > 0; i--) this.spawnWell(true, r.range(x, x + w), r.range(y, y + h));
-    for (let i = some(sum(c.flake) / FLAKE_SIZE * FLAKE_AGE); i > 0; i--) this.debris(r.range(x, x + w), r.range(y, y + h));
-    if (this.peopled && cells) { this.people(); for (const s of this.species) for (let i = some(this.localCount(s)); i > 0; i--) this.addCell(s, [x, y, w, h]); furnishViruses(this, [x, y, w, h], part); }
+  furnish(box, cells = true) {
+    this.scatterFood(box, true);
+    if (!this.peopled || !cells) return;
+    this.people();
+    const part = box[2] * box[3] / (W * H);
+    for (const s of this.species) for (let i = Math.floor(this.localCount(s) * part + this.rng()); i > 0; i--) this.addCell(s, box);
+    furnishViruses(this, box, part);
   }
 
   cellIx(x, y) { return clamp(Math.floor((y - this.oy) / GS), 0, GY - 1) * GX + clamp(Math.floor((x - this.ox) / GS), 0, GX - 1); }
@@ -239,30 +245,54 @@ export class World {
       avail: i => fed(i) * HOLDS[i] * thin, // half of this, taken by richness, leaves every square at least half what it held
       give: (i, a) => {
         const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
-        for (const [k, f] of share) F[k] = clamp(F[k] + a / (HOLDS[i] * w.Hg[k]) * f * (a < 0 ? F[k] / s : 1), 0, 2.5);
+        for (const [k, f] of share) F[k] = level(i, F[k] + a / (HOLDS[i] * w.Hg[k]) * f * (a < 0 ? F[k] / s : 1), 2.5);
       },
     };
   }
   zone(x, y) { return this.land.regionAt(x, y).b.name; }
 
-  // Food in a biome's water is not spread evenly: the dead come apart in clumps, which dissolve slowly, so nothing pops into view.
-  // What the dead of the biome at x, y give back each second, in the window's amounts (PATCH): for patches, of each food that comes in
-  // clumps (CLUMPED), and for flakes, of protein and of sugar
-  clumps(x, y) {
-    const k = this.land.regionAt(x, y).b.id, d = this.planet.dead[k], per = PATCH * DEPTH * GX * GY * this.sampleFraction(k);
-    const of = i => Math.max(0, d[i]) * HOLDS[i] * per;
-    return { well: CLUMPED.map(i => of(i) * (1 - flaked(i))), flake: FLAKY.map(i => of(i) * flaked(i)) };
+  // An unseen window contains recent debris. The live window gets only
+  // new arrivals. Its cells compete for the same finite patches in F.
+  arrivals(k) {
+    const d = this.planet.dead[k], per = PATCH * GX * GY * this.sampleFraction(k);
+    return portions(i => d[i] * HOLDS[i] * per);
+  }
+  clumps(x, y, old = false) {
+    const k = this.land.regionAt(x, y).b.id;
+    return old && this.remains ? this.remains[k] : this.arrivals(k);
+  }
+  // Keep the expected inventory for a window entering each biome.
+  // Sample cohorts when they die, so a later population change cannot
+  // retroactively multiply or erase their debris.
+  recycle(dt) {
+    const well = Math.exp(-dt / WELL_AGE), flake = Math.exp(-dt / FLAKE_AGE);
+    for (const [k, stock] of Object.entries(this.remains)) {
+      const add = this.arrivals(k);
+      for (let i = 0; i < stock.well.length; i++) stock.well[i] = stock.well[i] * well + add.well[i];
+      for (let i = 0; i < stock.flake.length; i++) stock.flake[i] = stock.flake[i] * flake + add.flake[i];
+    }
+    this.scatterFood(this.window(), false);
+  }
+  scatterFood([x, y, w, h], old) {
+    const r = this.rng, c = this.clumps(x + w / 2, y + h / 2, old);
+    const part = w * h / (W * H), count = (mass, mean) => Math.floor(sum(mass) / mean * part + r());
+    const inset = old ? 0 : 8;
+    for (let n = count(c.well, WELL_SIZE); n > 0; n--)
+      this.spawnWell(old, x + r.range(inset, w - inset), y + r.range(inset, h - inset));
+    const edge = old ? 0 : 4;
+    for (let n = count(c.flake, FLAKE_SIZE); n > 0; n--)
+      this.debris(x + r.range(edge, w - edge), y + r.range(edge, h - edge), old);
   }
   spawnWell(old, x, y) {
-    const r = this.rng; if (!old) { x = this.ox + r.range(8, W - 8); y = this.oy + r.range(8, H - 8); }
-    const c = this.clumps(x, y).well; if (!c.some(v => v > 0)) return;
+    const r = this.rng, c = this.clumps(x, y, old).well;
+    if (!c.some(v => v > 0)) return;
     const w = { i: r.weighted(CLUMPED, (_, k) => c[k]), x, y, r: r.range(6, 11), left: r.range(60, 130), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
     this.wells.push(w);
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }
   pour(w, amt) { this.spill.pour(w, amt); }
   spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
-  debris(x, y) { const r = this.rng, c = this.clumps(x, y).flake; if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(Object.keys(FLAKE), (_, k) => c[k]), r.range(10, FLAKE_SIZE * 2 - 10)); }
+  debris(x, y, old = false) { const r = this.rng, c = this.clumps(x, y, old).flake; if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(Object.keys(FLAKE), (_, k) => c[k]), r.range(10, FLAKE_SIZE * 2 - 10)); }
 
   // The resting water in sight, two rows at a time, as its biomes' water changes
   restRows() { for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY); }
@@ -287,10 +317,6 @@ export class World {
   upwell(dt) {
     for (const w of this.wells) { const p = Math.min(w.left, 22 * dt); this.pour(w, p); w.left -= p; w.x += w.dx * dt; w.y += w.dy * dt; }
     this.wells = this.wells.filter(w => w.left > 0);
-    // Clumps of the dead turn up as often as the biome's life makes them, whether they get eaten or not
-    const r = this.rng, eye = this.player || this.eye || { x: this.ox + W / 2, y: this.oy + H / 2 }, c = this.clumps(eye.x, eye.y);
-    for (let n = Math.floor(sum(c.well) / WELL_SIZE * dt + r()); n > 0; n--) this.spawnWell();
-    if (r() < sum(c.flake) / FLAKE_SIZE * dt) { const x = this.ox + r.range(4, W - 4), y = this.oy + r.range(4, H - 40); if (Math.abs(x - eye.x) > 70 || y < eye.y - 45) this.debris(x, y); }
   }
 
   flow(x, y) {
@@ -319,10 +345,14 @@ export class World {
 
   // ---------- who lives here. Each biome has its own species, the same ones wherever on the map it turns up. They evolve apart
   // from everyone else's, with a record of what pays there. pop, on each species: how many cells a window full of its biome holds.
-  // The window's first life, and the clumps its biomes' dead have left, once what they do is known (Planet.work, flux)
-  populate(ring) {
+  // The dissolved fraction is already in F. Start unseen water with
+  // the particulate remainder of that same biome inventory.
+  populate(ring, remains) {
     this.ring = ring; this.peopled = true; this.people(); this.settle();
-    const P = this.planet; P.work(1e9); for (const k in this.share) P.lives[k].record(); this.furnish(this.window(), false);
+    this.planet.work(1e9);
+    this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
+      [k, portions(i => c[i] * (CLUMPS - 1) * HOLDS[i] * BIOME[k].food * GX * GY)]));
+    this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
@@ -740,7 +770,10 @@ export class World {
   step(dt) {
     this.t += dt; this.fieldT += dt; const eye = this.player || this.eye; if (eye) this.focus(eye.x, eye.y);
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.restRows(); this.fieldT = 0; }
-    this.planet.step(dt); if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); } // the planet's slow work, ten times a second
+    const before = this.planet.t;
+    this.planet.step(dt);
+    if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
+    if ((this.slow = (this.slow || 0) + dt) > 0.1) { this.slow = 0; this.planet.work(3); } // the planet's slow work, ten times a second
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;
     const all = this.buildHash();

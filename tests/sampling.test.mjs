@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, biota, W, H, GX, GY } from '../js/world.js';
-import { IX } from '../js/chem.js';
+import { IX, HOLDS } from '../js/chem.js';
+import { Game } from '../js/game.js';
+import { CLUMPED, CLUMPS } from '../js/planet.js';
+import { newCell, live } from '../js/cell.js';
 
 test('sampling a dense biome preserves species ratios, area shares and sparse neighbours', () => {
   const w = new World('sampling', 'open');
@@ -69,8 +72,74 @@ test('immigration, wells and flakes share the cell sampling fraction without sca
   for (const kind of ['well', 'flake']) {
     const sum = a => a.reduce((x, y) => x + y, 0);
     assert.ok(sum(sample[kind]) > 0);
-    assert.equal(sum(sample[kind]), sum(full[kind]) * 128 / s.pop);
+    assert.ok(Math.abs(sum(sample[kind]) / sum(full[kind]) - 128 / s.pop) < 1e-15);
   }
   assert.equal(d[IX.glc], 1 / (GX * GY));
   assert.equal(s.pop, GX * GY);
+});
+
+test('new water remembers recent debris even when the dissolved pool is empty', () => {
+  const w = new World('turnover', 'open'), p = w.planet, i = IX.aa;
+  w.land.regionAt = () => ({ b: { id: 'open' } });
+  for (const c of Object.values(w.land.chem)) for (const j of CLUMPED) c[j] = 0;
+  w.populate(0);
+  w.F[i].fill(0);
+  assert.equal(w.wells.length + w.flakes.length, 0);
+  // An accepted release, with all its dissolved material already scavenged.
+  p.dead.open[i] = 1200 / (GX * GY * HOLDS[i]);
+  const fresh = w.clumps(0, 0);
+  const protein = fresh.flake[0];
+  assert.ok(Math.abs(2 * protein - 1200 * (1 - 1 / CLUMPS) * w.sampleFraction('open')) < 1e-10);
+  w.recycle(0.5);
+  assert.deepEqual(w.clumps(0, 0, true), fresh);
+  p.dead.open.fill(0);
+  w.wells.length = w.flakes.length = 0;
+  w.recycle(0.5);
+  assert.equal(w.wells.length + w.flakes.length, 0);
+  assert.ok(w.clumps(0, 0, true).flake[0] < protein);
+  w.furnish(w.window(), false);
+  assert.ok(w.flakes.some(f => f.k === 'protein'));
+  assert.ok(w.F[i].some(v => v > 0.06)); // above the water shader's background
+  assert.equal(p.water.open.c[i], 0);
+});
+
+test('player and other cells can compete for the same finite amino acid patch', () => {
+  const game = new Game({ seed: 'race', start: 'heterotroph', name: 'test' });
+  const w = game.world, p = w.player, i = IX.aa;
+  w.land.regionAt = () => ({ b: { id: 'open' } });
+  w.F[i].fill(0);
+  w.wells.length = w.flakes.length = 0;
+  w.planet.dead.open[i] = 1000 / (GX * GY * HOLDS[i]);
+  w.recycle(0.5);
+  const well = w.wells.find(a => a.i === i);
+  assert.ok(well);
+  w.upwell(0.2);
+  p.x = well.x; p.y = well.y;
+  // Overlapping releases can exceed the display range. They still
+  // belong to the patch, even when a cell starts feeding.
+  w.add(i, p.x, p.y, 12);
+  w.pour({ i, x: p.x, y: p.y, r: 3 }, 24);
+  const competitor = newCell(p.sp, p.x, p.y, w.rng);
+  competitor.dir = p.dir;
+  const amount = () => w.F[i].reduce((n, v, j) => n + v * HOLDS[i] * w.Hg[j], 0);
+  const before = amount();
+  assert.ok(Math.abs(before - 36 - 4.4 * w.wells.length) < 1e-5);
+  for (const cell of [competitor, p]) {
+    cell.st[i] = 0;
+    live(cell, w.envAt(cell.x, cell.y, cell), 0.1, { growth: 0 });
+  }
+  assert.ok(competitor.st[i] > p.st[i] && p.st[i] > 0);
+  assert.ok(Math.abs(before - amount() - p.st[i] - competitor.st[i]) < 1e-5);
+});
+
+test('saves retain the recent debris stock independently of later play', () => {
+  const game = new Game({ seed: 'stock', start: 'fermenter', name: 'test' });
+  game.world.recycle(20);
+  const saved = game.save();
+  const loaded = Game.load(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(loaded.world.remains, game.world.remains);
+  game.world.recycle(20);
+  assert.deepEqual(loaded.world.remains, saved.remains);
+  delete saved.remains;
+  assert.ok(Game.load(saved).world.remains.mud.flake[0] > 0);
 });
