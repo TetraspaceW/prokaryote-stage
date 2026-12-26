@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, LIPOGENESIS, neutralAt } from './chem.js';
+import { CHEM, IX, RX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, LIPOGENESIS, neutralAt } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, ironOf, centre } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
@@ -378,6 +378,7 @@ export function live(c, env, dt, o = {}) {
     if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
     if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, ease, dt);
     if (ext <= 0) continue;
+    o.reactions?.run(rx, ext);
     for (const [i, n] of rx.reL) st[i] -= ext * n;
     for (const [i, n] of rx.prL) st[i] += ext * n;
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
@@ -388,6 +389,7 @@ export function live(c, env, dt, o = {}) {
   const short = Math.min((ph.cost.fa - c.gFa) / GLC_PER_FA, ph.caps[FA]) - st[FA];
   if (short > 0 && st[ACE] > 0) {
     const f = Math.min(short, ph.lipo * dt, st[ACE] / ACE_PER_FA); st[ACE] -= f * ACE_PER_FA;
+    o.reactions?.run(LIPOGENESIS, f / FA_MADE);
     for (const [i, n] of LIPOGENESIS.prL) if (i < NF) { st[i] += f * n / FA_MADE; if (o.trace) CAME[i] += f * n / FA_MADE; }
     if (o.trace) WENT[ACE] += f * ACE_PER_FA;
   }
@@ -410,10 +412,9 @@ export function live(c, env, dt, o = {}) {
       const need = ph.cost.fe * n / ph.cost.all, have = st[FE2] + st[FE3]; f = need > have ? have / need : 1;
       const two = Math.min(st[FE2], need * f), three = need * f - two; st[FE2] -= two; st[FE3] -= three;
       if (o.trace) { WENT[FE2] += two; WENT[FE3] += three; }
-      if (o.lay) { o.lay[FE2] += two; o.lay[FE3] += three; }
       n *= f;
     }
-    BUILD.forEach((b, i) => { const k = ks[i] * f; st[b.i] -= k / b.per; c[b.g] += k; if (o.trace) WENT[b.i] += k / b.per; if (o.lay) o.lay[b.i] += k / b.per; });
+    BUILD.forEach((b, i) => { const k = ks[i] * f; st[b.i] -= k / b.per; c[b.g] += k; if (o.trace) WENT[b.i] += k / b.per; });
     c.atp -= copy = COPY_ATP * n;
     c.grow = laid(c) / ph.cost.all;
     if (c.grow > 0.9995) c.grow = 1;
@@ -430,12 +431,11 @@ export function live(c, env, dt, o = {}) {
   }
 }
 
-// The water right around one cell, which it runs down as it feeds and which refills from the water beyond. gave: every unit it
-// takes up (below zero) or gives off, by compound, from the time count is set.
+// The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
 function pond(ph, at, v, dt) {
   const food = at.food || 1, Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
-  const s = Float64Array.from(at.c), gave = new Float64Array(NF); // what is left around it
-  return { T: at.T, pH: at.pH, light: at.light, gave, count: false, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (this.count) gave[i] += a; if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
+  const s = Float64Array.from(at.c); // what is left around it
+  return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
 // down the water around it as it feeds. at: T, pH, light, concentrations c and food, how much the water carries
@@ -472,22 +472,41 @@ export function ironIn(c) {
   const fe = (c.sp.ph.cost.fe || 0) * (1 + c.grow), s = c.st[FE2] + c.st[FE3], r = s > 0 ? c.st[FE3] / s : 0;
   return [fe * (1 - r), fe * r];
 }
+// Only balanced reactions can add to the net chemical change. Include solvent
+// water even though it isn't a limited cell store. Each daughter withdraws
+// exactly the body that the population gains, including its starting stores.
+export class ReactionSum {
+  #net = new Float64Array(CHEM.length);
+  run(rx, extent) {
+    if (RX[rx.key] !== rx || !(extent >= 0 && Number.isFinite(extent))) throw Error('Invalid reaction extent');
+    for (const [i, n] of rx.re) this.#net[i] -= n * extent;
+    for (const [i, n] of rx.pr) this.#net[i] += n * extent;
+  }
+  // Snapshot both sides together so callers cannot edit a product or a
+  // daughter's composition independently after measuring the exchange.
+  exchange(span, rate, body, upkeep, died = 0) {
+    if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
+        body.length !== NF || !body.every(Number.isFinite)) throw Error('Invalid cell exchange');
+    const q = new Array(NF);
+    for (let i = 0; i < NF; i++) q[i] = this.#net[i] / span - rate * body[i];
+    return Object.freeze(Object.assign(q, { rate, body: Object.freeze(Array.from(body)), upkeep, died, water: this.#net[IX.h2o] / span }));
+  }
+}
+
 export function exchange(g, at) {
   const ph = express(g), dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  let copies = 0, g0 = 0, st0 = null, t0 = 0, end = 120, whole = false, born = null; const dead = new Float64Array(NF); // what went into its bodies and its daughters' stores, and what it held as the count began
-  const count = t => { env.count = true; t0 = t; g0 = c.grow; st0 = Float64Array.from(c.st); born = contents(c); };
+  let copies = 0, g0 = 0, t0 = 0, end = 120, whole = false, born = null, reactions;
+  const count = t => { reactions = new ReactionSum(); t0 = t; g0 = c.grow; born = contents(c); };
   for (let t = 0; t < end; t += dt) {
-    if (c.grow >= 1) { // divides
-      for (let i = 0; i < NF; i++) { if (env.count) dead[i] += c.st[i] * 0.5; c.st[i] *= 0.5; } c.atp *= 0.5; unlaid(c);
-      if (env.count) { copies++; if (whole) { end = t; break; } } else if (t >= 5) { count(t); whole = true; }
+    if (c.grow >= 1) {
+      for (let i = 0; i < NF; i++) c.st[i] *= 0.5;
+      c.atp *= 0.5; unlaid(c);
+      if (reactions) { copies++; if (whole) { end = t; break; } } else if (t >= 5) { count(t); whole = true; }
     }
-    if (!env.count && t >= 30) { count(t); end = t + 40; }
-    live(c, env, dt, { work, lay: env.count ? dead : null }); env.settle();
-    if (c.hp <= 0) return Object.assign(new Float64Array(NF), { rate: 0, dead: new Float64Array(NF), died: t + dt, body: contents(c) }); // and how long it lasted
+    if (!reactions && t >= 30) { count(t); end = t + 40; }
+    live(c, env, dt, { work, reactions }); env.settle();
+    if (c.hp <= 0) return new ReactionSum().exchange(1, 0, contents(c), 0, t + dt);
   }
-  // As it would go on for good: each copy one more cell like the first, so what its stores gained or lost while it was watched came from
-  // the water or went back to it instead
   const span = end - t0, rate = (copies + c.grow - g0) / span;
-  for (let i = 0; i < NF; i++) dead[i] = (dead[i] + c.st[i] - st0[i]) / span;
-  return Object.assign(env.gave.map((a, i) => a / span - (rate * born[i] - dead[i])), { rate, body: born, upkeep: (ph.keepUp + work) / (COPY_ATP * ph.cost.all) });
+  return reactions.exchange(span, rate, born, (ph.keepUp + work) / (COPY_ATP * ph.cost.all));
 }

@@ -1,0 +1,104 @@
+# Planetary rates on the geological clock
+
+The [bibliography](../REFERENCES.md) groups sources by process and lists
+background reading on possible changes to oxidative weathering separately.
+
+[Planet chemistry](../js/planet.js) converts years to simulated seconds with
+`GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
+inventory and area. The geological clock, population multiplier, 90-second
+generation, immediate burial fraction at death and local cell metabolism are unchanged.
+
+These are fixed physical reference conditions. Modern budgets, laboratory
+measurements and early-Earth estimates have different domains. Where the
+model lacks a reservoir or reaction intermediate, the approximation is
+described below. No rate was fitted to an oxygenation date.
+
+## Air
+
+Values are e-folding times unless specified. Several removal routes can act
+on the same gas. The implicit integrator solves their rates together over
+a 0.5 Myr step. A five-day atmospheric lifetime does not imply that the
+simulation resolves daily variability.
+
+| Pathway | Reference and implementation |
+|---|---|
+| O₂ weathering | [Three coupled rock oxidation pathways](#oxidative-weathering) consume 9.10 Tmol O₂/yr at modern oxygen. |
+| Atmospheric oxidation | Normalize the existing [Goldblatt oxygen dependence](https://www.gfy.ku.dk/~kaas/Bornoecourse/Material/Goldblattetal2006.pdf) at modern O₂. Use [9.1 years for methane](https://www.ipcc.ch/report/ar6/wg1/chapter/chapter-5/), [8.3 years for hydrogen chemistry](https://assets.publishing.service.gov.uk/media/624eca7fe90e0729f4400b99/atmospheric-implications-of-increased-hydrogen-use.pdf#page=53) and [3 days for sulfide](https://wwwn.cdc.gov/Tsp/PHS/PHS.aspx?phsid=387&toxid=67). The CH₄ and H₂S values are whole-atmosphere benchmarks used as proxies. All three share the same oxygen dependence. This first-order approximation omits the full methane dependence and radical network. |
+| Photolysis and escape | [NH₃ photolysis](https://public.websites.umich.edu/~atreya/Articles/1979_Ammonia_Photolysis.pdf#page=6) uses a nominal 10 years without UV shielding. Keep the existing ozone dependence, 0.12 years for unshielded N₂O, 27,000 years for upper-atmosphere CH₄ photolysis and 27,000 years for H₂ escape. |
+| Rainout | Five days for soluble non-gases, an effective [aerosol lifetime](https://www.nescaum.org/documents/memo3-traject.pdf#page=12). The global loss is distributed over biome areas once. |
+| Lightning | [5 Tg N/yr](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2026JD046484) in the oxygen pathway at modern O₂. Retain the primitive estimate of 6.7 × 10⁷ mol N atoms/yr at 0.1 bar CO₂. Both are divided by two to obtain N₂ molecules. Neither depends on the rock sink. |
+
+The runner's `--ch4` argument uses simulated seconds. `--kox` multiplies modern atmospheric oxidation rates and defaults to 1.
+
+## Oxidative weathering
+
+Each entry in `WEATHERING` uses the same mineral transfer as precipitation.
+It removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
+sulfate and ferric particles to the deep ocean. Water follows the accepted
+reaction extent. The formulas use the game's representations of sulfate
+and rust. FeO stands for the ferrous component of minerals.
+
+| Rock oxidation | Modern reference | Tmol O₂/yr | Oxygen dependence |
+|---|---|---:|---|
+| CH₂O + O₂ → CO₂ + H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Square root as a simplified global approximation discussed by [Daines2017](https://doi.org/10.1038/ncomms14379) |
+| FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Square root using the laboratory oxygen order from [Johnson2019](https://doi.org/10.1016/j.gca.2019.01.022) as a global proxy |
+| FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3) gives 1 Tmol O₂/yr, equivalent to 4 Tmol Fe/yr | 1.00 | Linear as a model assumption |
+
+Rates scale with atmospheric O₂ relative to today and stop increasing at
+one present atmospheric level (PAL). Below 10⁻⁸ PAL the square-root laws
+continue linearly to zero to keep a finite slope for the solver. The crust
+is an external source with fixed modern exposure throughout the simulation.
+This can overstate early weathering, especially before substantial organic
+burial. The model also assumes all ferric particles reach the sea.
+
+The modern inventory divided by total demand gives 4.083 Myr. The optional
+`--air-o2` override sets that ratio in simulated seconds and rescales all
+three rates together. No extra rock sink or pyrite-derived H₂S source runs.
+
+## Water, particles and sediments
+
+| Process | Reference and implementation |
+|---|---|
+| Dissolved H₂S | [26-hour half-life](https://publications.gc.ca/collections/collection_2026/mpo-dfo/fs70-5/Fs70-5-2025-016-eng.pdf#page=9) at the reference open-water oxygen concentration. The rate is proportional to both reactants. Sulfur oxidation intermediates are combined into sulfate. |
+| Dissolved CH₄ and H₂ | Assume negligible direct cold-water oxidation by molecular oxygen without catalysts. [Methane](https://www.nature.com/articles/s42004-022-00803-3) and [hydrogen](https://www.skb.se/publikation/977598/TR-05-09.pdf#page=67) have kinetic barriers. Microbial pathways and atmospheric oxidation still operate. |
+| Ferric particles | Use [5 m/day](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2020.00568/full) as a representative aggregate speed. Divide each layer depth by that speed. Both layers retain the model's direct export to crust. Phosphate scavenging uses the actual settling rate and the existing partition coefficient. |
+| Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
+| Pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. |
+| Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
+| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. Direct burial at death remains separate and the combined burial flux is unconstrained. |
+| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |
+| Ammonium adsorption | [15 Gt sediment/yr](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2024GB008155) times a [10 mL/g partition coefficient](https://www.iemjournal.com.my/index.php/iem/article/view/209) gives 1.5 × 10¹¹ m³/yr equivalent removal. Applying a local adsorption measurement to global burial assumes retained adsorbate. |
+| Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
+
+## Geological inputs and vents
+
+Global starting budgets are distributed over eligible biome area. Existing
+crustal reduction and volcanic geography factors apply subsequently. Initial
+biome concentrations are transient. Gas inventories inferred from the ocean
+are capped by geological supply where atmospheric loss exceeds supply.
+
+| Input | Reference mol/yr |
+|---|---:|
+| [Riverine dissolved phosphate](https://www.nature.com/articles/s43017-024-00603-4) | 2.8 × 10¹⁰ |
+| [Riverine dissolved Fe, low estimate](https://digital.library.unt.edu/ark%3A/67531/metadc785734/m2/1/high_res_d/842552.pdf#page=16) | 3 × 10⁹ |
+| Existing deep hydrothermal Fe supply, counted once | 7 × 10¹¹ |
+| [Early Earth H₂ outgassing scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5) | 3 × 10¹² |
+| [Volcanic H₂S](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.235.pdf#page=19) | 5 × 10¹⁰ |
+| Evaporites plus [volcanic sulfur](https://doi.org/10.5194/gmd-2022-12) represented as sulfate | 1.5 × 10¹² + 8 × 10¹¹ |
+| [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
+| [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
+
+Vent synthesis uses a [fluid throughput of 1.8 × 10¹³ kg/yr](https://www.sciencedirect.com/science/article/pii/0012821X96000970)
+shared over vent area. Nominal product ceilings per kg of processed water are
+[10 µmol acetate](https://www.sciencedirect.com/science/article/pii/S001670370900684X),
+[200 µmol methane](https://geosci.uchicago.edu/~kite/doc/Kasting_and_Catling_2003.pdf#page=26),
+[1 µmol ammonium](https://www.jamstec.go.jp/jdb/ronbun/Ks00041842.pdf#page=4),
+[1 µmol amino acids](https://www.sciencedirect.com/science/article/pii/S0146638013002520)
+and 10 × 0.7¹⁴ µmol fatty acids using the existing chain-growth approximation.
+The rates decline linearly below 10 mmol/kg H₂. The reaction system consumes
+all required substrates. Fluid concentrations provide approximate production bounds.
+Abiotic yields remain uncertain. Direct geological inputs and local synthesis
+may overlap in the observations.
+
+Run the regression checks with `node --test --test-isolation=none tests/*.test.mjs`.
+The earlier oxygenation ensembles predate these changes.
