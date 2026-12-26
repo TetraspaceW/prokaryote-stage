@@ -1,5 +1,58 @@
 # Planetary transport and biological calibration
 
+## Default geology after the data migration
+
+The [new default at 3dce17a](https://github.com/TetraspaceW/prokaryote-stage/commit/3dce17a)
+gave a **median event date of 2.6245 Gya**, 194.5 Myr earlier than the
+early edge of the 2.33 ± 0.10 Gya target. We reran the same 21 development
+seeds as [the previous hydrology study](#independent-habitat-areas) with
+650× biological throughput, no mod and no fitting.
+
+| Measure | Previous (524b489) | New (3dce17a) |
+|---|---:|---:|
+| Median event, Gya | 2.4005 | 2.6245 |
+| Middle half, Gya | 2.1745–3.232 | 2.1745–3.3005 |
+| Full range, Gya | 1.842–3.8845 | 1.9025–3.7945 |
+| Early / in target / late | 9 / 6 / 6 | 12 / 1 / 8 |
+| Median first low-iron snapshot, Gya | 3.48 | 3.63 |
+| Median deep Fe²⁺ at 4.17 Gya, µM | 105.8 | 105.9 |
+| Median of individual O₂ medians from 3.5 to 2.7 Gya, PAL | 3.43 × 10⁻¹³ | 4.51 × 10⁻¹³ |
+| Median O₂ at 2.22 Gya, PAL | 1.74 × 10⁻⁴ | 5.24 × 10⁻¹¹ |
+| Median O₂ at 1.7 Gya, PAL | 2.47 × 10⁻³ | 1.68 × 10⁻³ |
+| Worlds continuously above 10⁻⁶ PAL from 2.22 to 1.7 Gya | 8 | 7 |
+
+Nine seeds shifted earlier, nine later and three kept their dates. The
+median absolute change was 360 Myr, with a maximum of 1,557 Myr for
+seed 18. The difference between ensemble medians was 224 Myr even though
+the median signed change in paired histories was zero.
+
+The [event rule](goe.mjs) uses only the 90 Myr rise and 90 Myr retention
+windows. PAL denotes the present atmospheric level of oxygen. The 10⁻⁶ PAL
+comparison is a separate abundance diagnostic. In each ensemble eight
+selected gains were below 10⁻⁶ PAL. In the new run the world at the median
+date (09) gained only 1.18 × 10⁻¹⁰ PAL. The only world in the target
+window (19) gained 8.91 × 10⁻¹² PAL at 2.3735 Gya. The lowest ensemble
+median after 2.22 Gya was 8.64 × 10⁻¹² PAL at 1.92 Gya.
+
+The pull changed [geological reactions and reservoir accounting](physical-rates.md#mineral-and-solvent-accounting)
+and removed direct burial of 10% of organic matter at death. As a check,
+we used `--buried 0` with `tools/planet.mjs` at `524b489` for three seeds.
+Seed 01 moved from 2.160 to 2.337 Gya with that change alone and to
+2.679 Gya on the new default. Seed 09 gave 2.9845, 2.353 and 2.6245 Gya
+respectively. Seed 02 gave 3.770 Gya in all three runs. The burial change
+alone cannot reproduce every new trajectory. These three checks do not
+isolate a particular reaction or establish the effect on the full ensemble.
+
+All 21 histories ran from 4.2 to 1.7 Gya at 1 Myr/s, with 27 generations
+of 90 seconds and a final 70 seconds. No chemistry steps were skipped.
+A separate scan of all 5,001 half-Myr samples per world reproduced every
+event date. Run at `3dce17a` with a fresh output directory and follow
+progress with `tail -F /tmp/goe-geology.log`.
+
+```sh
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe-geology --jobs 11 --scale 650 --chemistry-step 0.5 > /tmp/goe-geology.log 2>&1
+```
+
 ## Independent habitat areas
 
 The following 21-seed study used the [hydrology branch at 524b489](https://github.com/TetraspaceW/prokaryote-stage/commit/524b4898958a4b68f533da0b3d5f41dcf887515c).
