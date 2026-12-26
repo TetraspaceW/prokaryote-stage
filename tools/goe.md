@@ -40,7 +40,8 @@ from persistence in a particular history.
 - Taking the median across the worlds at each sample, oxygen was
   2.9 × 10⁻⁴ PAL at 2.33 Gya and never fell below 2.06 × 10⁻⁴ PAL from
   2.22 Gya through 1.7 Gya. The median at 1.7 Gya was 6.02 × 10⁻⁴ PAL.
-  Different worlds can supply that median at different times.
+  Different worlds can supply that median at different times. The
+  ensemble report calls this minimum `minMedianPAL2220to1700`.
 - Taking the minimum in each world over the last 300 Myr first, the
   median was 6.07 × 10⁻⁵ PAL. Eleven worlds remained above 10⁻⁶ PAL
   throughout this period, compared with zero in the previous 25,000×
@@ -75,11 +76,23 @@ volcanism around 2.5 Gya was changed in this fit. The latter influences
 the timing of the fall in reducing inputs. The simulated dates are
 conditional on these geological assumptions.
 
+### Sensitivity to the multiplier
+
+A [750× comparison](goe-persistence-750.csv) on the same 21 seeds
+gave an earlier median event at 2.513 Gya and a wider middle half of
+2.350–3.2545 Gya. Thirteen were early, three within target and five
+late. The median increase was 0.00676 PAL. The final median fell to
+0.000138 PAL. Increasing throughput changes the competition for substrates,
+the subsequent lineages and the history of oxygen sinks, so the final
+abundance need not increase in proportion. Use `--scale 750` and a new
+output directory for this comparison.
+
 ## Previous biological clock ensemble
 
 [Per-world measurements](goe-biological-clock.csv) cover seeds
-`hadean-01` through `hadean-21`. Run the following in a fresh directory
-with Node 26. The progress log can be followed with `tail -f /tmp/goe.log`.
+`hadean-01` through `hadean-21`. These are historical results. Use the code at
+`49118a5` with Node 26 to repeat this older model. Follow its progress with
+`tail -f /tmp/goe.log`.
 
 ```sh
 node tools/ensemble.mjs --out /tmp/goe-clock --scale 25000 --jobs 12 > /tmp/goe.log 2>&1

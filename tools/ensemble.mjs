@@ -105,10 +105,19 @@ export function summarise(rows) {
   };
 }
 
+// The world at the median can change from one sample to the next.
+// This answers a different question from the median of individual minima.
+export function minimumOfMedians(traces) {
+  let low = Infinity;
+  for (let i = 0; i < traces[0].length; i++)
+    low = Math.min(low, distribution(traces.map(t => t[i])).median);
+  return low;
+}
+
 async function ensemble(config) {
   const { dir, seeds, scale, chemistryStepMyr, jobs, analyseOnly } = config;
   const file = seed => join(dir, seed + '.json');
-  const rows = new Array(seeds.length);
+  const rows = new Array(seeds.length), late = new Array(seeds.length);
   if (!analyseOnly) {
     mkdirSync(dir, { recursive: true });
     if ([...seeds, 'summary'].some(s => existsSync(file(s)))) throw Error('Use a fresh directory or --analyse');
@@ -130,7 +139,10 @@ async function ensemble(config) {
         const [code, signal] = await once(child, 'close');
         if (code !== 0) throw Error(seed + ' failed with ' + (signal ?? code));
       }
-      const row = rows[i] = measure(JSON.parse(readFileSync(file(seed), 'utf8')), seed, config);
+      const data = JSON.parse(readFileSync(file(seed), 'utf8'));
+      const row = rows[i] = measure(data, seed, config);
+      // Report persistence from 2.22 Gya separately from event selection.
+      late[i] = data.runs[0].oxygen.slice(2 * (4200 - 2220));
       const width = Math.floor(20 * ++done / seeds.length);
       console.log('[' + '#'.repeat(width) + '-'.repeat(20 - width) + ']', done + '/' + seeds.length, seed,
         row.midpointMa == null ? 'no qualifying rise' : row.midpointMa + ' Ma, gain ' + row.risePAL.toExponential(3) + ' PAL');
@@ -144,6 +156,7 @@ async function ensemble(config) {
     process.off('SIGTERM', stop);
   }
   const stats = summarise(rows);
+  stats.minMedianPAL2220to1700 = minimumOfMedians(late) / 0.15;
   const keys = Object.keys(rows[0]);
   writeFileSync(join(dir, 'summary.csv'), [keys.join(','), ...rows.map(r => keys.map(k => r[k]).join(','))].join('\n') + '\n');
   writeFileSync(file('summary'), JSON.stringify({ scale, chemistryStepMyr, ...stats, rows }, null, 2) + '\n');

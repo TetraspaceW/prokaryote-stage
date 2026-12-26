@@ -2,7 +2,15 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { LIFE } from '../js/planet.js';
 import assert from 'node:assert/strict';
-import { measure, options, summarise } from '../tools/ensemble.mjs';
+import { measure, minimumOfMedians, options, summarise } from '../tools/ensemble.mjs';
+
+test('the ensemble can stay elevated while individual histories dip at different times', () => {
+  const traces = [[0, 3, 3], [4, 0, 4], [2, 2, 0]];
+  assert.equal(minimumOfMedians(traces), 2);
+  assert.ok(traces.every(t => Math.min(...t) === 0));
+  traces[0][2] = 0;
+  assert.equal(minimumOfMedians(traces), 0);
+});
 
 test('default calibration uses the historical 21 seeds and caps concurrent jobs', () => {
   const args = ['--out', '/tmp/test'];
