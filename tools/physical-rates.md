@@ -5,7 +5,8 @@ background reading on possible changes to oxidative weathering separately.
 
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
-inventory and area. The [GOE fit](goe.md) sets the biological multiplier.
+inventory and area. The biological multiplier comes from the
+[earlier GOE fit](goe.md#previous-calibration-with-map-based-areas).
 The geological clock, 90-second generation, immediate burial fraction at
 death and local cell metabolism are unchanged.
 
@@ -300,6 +301,45 @@ organics or the carbonate and phosphate bound in ferrous minerals. Erosion,
 exhumation delays, new igneous crust, metamorphism and subduction are not
 modelled. Bulk inventory serves as a proxy for exposed material.
 
+## Habitat areas and water exchange
+
+The [hydrology table](../js/hydrology.js) sets planetary areas and
+connections. The swimming map still determines which habitats are nearby.
+Each planetary pool represents 50 m of water over its assigned footprint,
+including the water around seafloor habitats. The fixed modern analogues
+are a modelling choice. Actual Hadean habitat areas remain uncertain.
+
+| Habitat | Area and assumptions | Exchange with deep ocean |
+|---|---|---|
+| Shallows, mud and microbial mats | Split the 8.91% shelf share from [Harris et al. (2014), Table 6](https://doi.org/10.1016/j.margeo.2014.01.011) equally. | 4 m/yr |
+| Polar waters | Assign the fraction of a sphere poleward of 70° in both hemispheres, about 6.03%. This latitude represents the cold biome. Actual ice cover varies with climate. | 4 m/yr |
+| Cold seeps | Use the 10,000 km² estimate from [Ramirez-Llodra (2020)](https://doi.org/10.1163/9789004391567_004). | 4 m/yr |
+| Alkaline vents and black smokers | Divide the upper estimate of 50 km² of active habitat from [Orcutt et al. (2020)](https://doi.org/10.1002/lno.11403) equally. | 720 pool volumes/yr |
+| Open water | Remainder of the ocean, about 85.06%. The model assigns each patch to exactly one marine habitat. | 4 m/yr |
+| Soda lakes | Use one Lake Van as a scenario, rounding 3,570 km² from [Litt et al. (2009)](https://doi.org/10.1016/j.quascirev.2009.03.002) to 3,600 km². [Reimer et al. (2009)](https://doi.org/10.1007/s10498-008-9049-9) describe the closed basin. | None |
+| Hot springs and acid pools | Assume 50 km² each. These are illustrative areas with no global estimate in the model. | None |
+
+Ordinary marine exchange uses [François and Gérard (1986)](https://doi.org/10.1029/pa001i004p00355),
+giving one renewal per 12.5 years. [German and Seyfried (2014)](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
+describe entrainment of 100–1,000 volumes of seawater per volume of vent
+fluid near a plume source. Using the low end for both vent types gives
+100 × 1.8 × 10¹³ kg/yr ÷ 1,000 kg/m³ = 1.8 × 10¹² m³/yr across 2.5 km³
+of habitat. This recirculates existing seawater. The [geological iron
+input](#geological-inputs-and-vents) enters the deep ocean once.
+
+Marine areas sum to one ocean. Inland pools add 185 km³ and retain
+their own dissolved minerals. They exchange gases with air and receive
+rain. Groundwater supply, runoff and drainage between basins are omitted.
+Vents and seeps exchange gases through the deep sea and receive no rain.
+CO₂ remains part of the shared air–ocean carbon buffer. Rainfall fluxes
+are normalised over exposed area to preserve the atmospheric lifetime.
+
+The same physical areas weight solute transfers, deposits, biological
+inventories and dispersal. Loading an older save keeps concentrations,
+population densities and any saved solvent total. The new areas apply
+from that point, so a reconstructed global inventory can differ from
+one calculated with the old map weights.
+
 ## Water, particles and sediments
 
 | Process | Reference and implementation |
@@ -317,8 +357,9 @@ modelled. Bulk inventory serves as a proxy for exposed material.
 
 ## Geological inputs and vents
 
-Global starting budgets are distributed over eligible biome area. Existing
-crustal reduction and volcanic geography factors apply subsequently. Initial
+Global starting budgets are distributed over eligible marine area. Sulfate
+enters the shallows and geological H₂ enters through the two vent types.
+Crustal reduction and volcanic geography factors apply subsequently. Initial
 biome concentrations are transient. Gas inventories inferred from the ocean
 are capped by geological supply where atmospheric loss exceeds supply.
 

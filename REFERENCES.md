@@ -30,6 +30,8 @@
 ## Reservoirs and reactions in [planet.js](js/planet.js) and [chem.js](js/chem.js)
 
 - Ocean volume and area — [NOAAVolume](https://oceanservice.noaa.gov/facts/oceanwater.html), [NOAAArea](https://oceanexplorer.noaa.gov/ocean-fact/explored/)
+- [Marine habitat areas and plume entrainment](js/hydrology.js) — [Harris2014](https://doi.org/10.1016/j.margeo.2014.01.011), [RamirezLlodra2020](https://doi.org/10.1163/9789004391567_004), [Orcutt2020](https://doi.org/10.1002/lno.11403), [German2014](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
+- Lake Van as a closed soda lake analogue — [Litt2009](https://doi.org/10.1016/j.quascirev.2009.03.002), [Reimer2009](https://doi.org/10.1007/s10498-008-9049-9)
 - Upwelling, air–sea exchange and solubility — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Zeebe2001](https://doi.org/10.1016/S0422-9894(01)X8001-X), [Sander2015](https://doi.org/10.5194/acp-15-4399-2015)
 - Ferrous iron oxidation and hydrothermal supply — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Millero1987](https://doi.org/10.1016/0016-7037(87)90093-7), [Kump2005](https://doi.org/10.1016/j.epsl.2005.04.040)
 - Phosphorus regeneration and oxygen feedback — [Ingall1994](https://doi.org/10.1016/0016-7037(94)90033-7), [VanCappellen1996](https://doi.org/10.1126/science.271.5248.493)

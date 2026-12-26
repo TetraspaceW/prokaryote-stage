@@ -78,6 +78,31 @@ test('a sharp transition in net growth converges without cascades of subdivision
   assert.ok(Math.abs(pool.c[0] - (1 + width * Math.atanh(0.6))) < 1e-15);
 });
 
+test('rapid plume exchange converges to the implicit solution within rounding precision', () => {
+  const w = new Pool('plume'), sea = new Pool('deep', undefined, { endless: true });
+  w.c[0] = 0.1; sea.c[0] = 0.07;
+  const exchange = new Transfer('entrainment', w, sea, 720e6, { independent: true, of: [0] });
+  const system = new System([], [w], [exchange]);
+  system.step(0.5);
+  const expected = (0.1 + 3.6e8 * 0.07) / (1 + 3.6e8);
+  assert.ok(Math.abs(w.c[0] - expected) <= expected * Number.EPSILON);
+  assert.equal(system.misses, 0);
+  assert.equal(system.substeps, 1);
+  // A stiff row cannot excuse a resolvable error in a different solute.
+  system.F[1] = 1e-12;
+  assert.equal(system.atPrecision(), false);
+});
+
+test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
+  const life = new World('near-capacity', 'shallows').planet.lives.spring;
+  const s = { pop: 246.4802187412357, capacity: 246.48021874123572 };
+  for (const [h, expected] of [[0.5, s.capacity], [0.5 / 2 ** 40, s.pop]]) {
+    const step = life.census(s, 8.63e-27, 0, h);
+    assert.ok(Math.abs(step.seconds / (s.pop * h * TURNOVER) - 1) < 1e-14);
+    assert.equal(step.pop, expected);
+  }
+});
+
 test('regrowth from a tiny remnant keeps population and cell time finite', () => {
   const life = new World('regrowth', 'shallows').planet.lives.open;
   const s = { pop: Math.exp(-715), capacity: 100 };
@@ -115,6 +140,27 @@ test('a change in allocation at stable ATP supply does not cause repeated time s
   assert.ok(ex.atp < 1.1);
   assert.equal(ex.starve, 0);
   assert.ok(ex.rate > 0);
+});
+
+test('a release into a depleted pool can cross a sharp substrate response', () => {
+  const pool = new Pool('spring');
+  const release = {
+    pool, reads: [pool], dependsOn: [0],
+    flow(add, trial, compound, h) {
+      if (pool.c0[0]) return;
+      // Like displacement at a change of generation, the amount returned
+      // once is independent of how far the initial step is subdivided.
+      const x = pool.c[0];
+      add(pool, 0, 3e-10 / h);
+      add(pool, 1, (x / (x + 1e-200)) * 1e-12 / h);
+    },
+    record() {},
+  };
+  const system = new System([], [pool], [release]);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  assert.equal(pool.c[0], 3e-10);
+  assert.equal(pool.c[1], 1e-12);
 });
 
 test('a trace concentration cannot amplify rounding noise into a skipped step', () => {

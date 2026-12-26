@@ -1,11 +1,57 @@
 # Planetary transport and biological calibration
 
-## Current calibration
+## Current model with independent habitat areas
 
 New worlds use **650× biological throughput**. Recorded multipliers in
 saves are preserved. The model uses a 2.4 Gya geological transition for
-submarine inputs. Neither the event date nor an atmospheric oxygen target
-enters the biological simulation.
+submarine inputs. The [hydrology table](physical-rates.md#habitat-areas-and-water-exchange)
+sets water volumes and exchange independently of swimming distances and
+how often habitats appear on the map. We carried over the earlier fit
+without changing the multiplier, iron supply or reaction rates.
+
+For seeds `hadean-01` through `hadean-21`, the **median date was
+2.4005 Gya**, within the [target](#calibration-procedure) of 2.33 ± 0.10
+Gya. The range was **1.842–3.8845 Gya** and the middle half spanned
+2.1745–3.232 Gya. Nine events were early, six inside the target window
+and six late. The same 21 development seeds previously gave 2.304 Gya.
+This comparison includes the solver corrections and changes to the game
+since the earlier study. Reusing development seeds limits what this
+comparison can tell us about new worlds.
+
+**Oxygen did not persist reliably.** The [event rule](goe.mjs) dates
+the largest positive gain in 90 Myr whose endpoint holds for the next
+90 Myr. It imposes no minimum gain. Eight qualifying rises were smaller
+than 10⁻¹⁰ of the present atmospheric level (PAL), up from two in the
+archived runs for these seeds. Six of those eight worlds also reached
+peaks above 0.1 PAL. Nineteen of 21 histories later dipped below their
+selected endpoint.
+
+| Oxygen statistic | PAL |
+|---|---:|
+| Median of individual medians from 3.5 to 2.7 Gya | 3.43 × 10⁻¹³ |
+| Median at 2.33 Gya | 1.23 × 10⁻¹¹ |
+| Median at 2.22 Gya | 1.74 × 10⁻⁴ |
+| Lowest ensemble median from 2.22 to 1.7 Gya, at 2.1925 Gya | 2.13 × 10⁻¹¹ |
+| Median at 1.7 Gya | 2.47 × 10⁻³ |
+
+At 4.17 Gya, the first 30 Myr snapshot, deep-water Fe²⁺ ranged from
+99 to 180 µM with a median of 106 µM. None had fallen below the game's
+low-iron notice at about 45 µM. The median first low-iron snapshot
+moved from 4.17 to 3.48 Gya. All 84 archived histories below were
+already low at 4.17 Gya. Iron scarcity does not enter the oxygenation
+calculation.
+
+Each world ran from 4.2 to 1.7 Gya at 1 Myr per second, with 27 full
+90-second generations and a final 70 seconds. All 5,001 half-Myr oxygen
+samples were available in every history, with no skipped chemistry.
+Run in a fresh directory and follow progress with
+`tail -F /tmp/goe-hydrology.log`.
+
+```sh
+node tools/ensemble.mjs --out /tmp/goe-hydrology --jobs 10 > /tmp/goe-hydrology.log 2>&1
+```
+
+## Previous calibration with map-based areas
 
 The median date was **2.3655 Gya in 42 development worlds** and
 **2.42825 Gya in 42 [validation worlds](#validation-on-fresh-seeds)**.
@@ -119,7 +165,8 @@ in individual worlds. The absolute oxygen levels remain uncalibrated.
 
 ### Running the ensembles
 
-Run from the repository root with Node 26 and fresh output directories.
+For the map-based results use revision `275b76f`, Node 26 and fresh
+output directories. Run from the repository root.
 Follow progress with `tail -F /tmp/goe-continental.log` or
 `tail -F /tmp/goe-validation.log`. Omitting `--seeds` runs only seeds 01–21.
 
@@ -184,7 +231,7 @@ material also changes the selection environment.
 
 Use revision `d0a4636` to reproduce this section. It has the same
 [population rules](physical-rates.md#competition-and-infection) as
-the current calibration.
+the map-based calibration above.
 
 The [original 650× data](https://github.com/TetraspaceW/prokaryote-stage/blob/275b76fafee5efe2eeed6b46f3769b2ac45b40eb/tools/goe-persistence.csv)
 cover all 21 seeds from `hadean-01` through `hadean-21`, with no skipped
@@ -1338,15 +1385,16 @@ These results give no reliable fitted scale. The next diagnostic is to separate 
 
 ## Physical inventories and transport
 
-The one-bar atmosphere holds 1.77 × 10²⁰ mol as in the carbon cycle. The water pools partition [NOAA's ocean volume](https://oceanservice.noaa.gov/facts/oceanwater.html) of 1.335 × 10¹⁸ m³. The biomes share a 50 m layer over [3.6 × 10¹⁴ m²](https://oceanexplorer.noaa.gov/ocean-fact/explored/), weighted by map coverage. This is a representative surface layer for the model, including its vent and sediment habitats. The remaining 1.317 × 10¹⁸ m³ is the deep ocean. These modern Earth dimensions are approximations for early Earth.
+The one-bar atmosphere holds 1.77 × 10²⁰ mol as in the carbon cycle. Marine water pools partition [NOAA's ocean volume](https://oceanservice.noaa.gov/facts/oceanwater.html) of 1.335 × 10¹⁸ m³. They share a 50 m layer over [3.6 × 10¹⁴ m²](https://oceanexplorer.noaa.gov/ocean-fact/explored/). The remaining 1.317 × 10¹⁸ m³ is the deep ocean. Historical runs weighted every habitat by map coverage. The [current model](physical-rates.md#habitat-areas-and-water-exchange) assigns separate areas to inland waters and separate exchange rates to vent plumes. These modern Earth dimensions are approximations for early Earth.
 
 At 25 °C, the O₂ Ostwald coefficient (0.0318) converts 0.21 bar of atmospheric O₂ to 0.269 mol/m³ in equilibrium with air. That corresponds to 0.12 in open water. One concentration unit for O₂ or Fe²⁺ therefore represents 2.245 mol/m³. In mixed-layer inventory units, depth is 1 for the surface, 73.17 for deep water and 6132.43 for air. Neither the geological clock nor the iron setting changes these sizes. The default initial Fe²⁺ concentration of 0.4 corresponds to about 0.90 mM. The low-iron game announcement now checks the same 0.02 dissolved concentration as before.
 
 | Process | Physical input | Implied timescale |
 |---|---:|---:|
 | Open-water gas exchange | 4.2 m/day | 11.9 days for 50 m of water |
-| Mixed-layer renewal | 4 m/year | 12.5 years |
-| Deep-water turnover | Same volume flux | 915 years |
+| Ordinary marine layer renewal | 4 m/year | 12.5 years |
+| Vent renewal | 1.8 × 10¹² m³/year over 50 km² | 12.2 hours |
+| Deep-water turnover | Ordinary marine exchange plus vent entrainment | 913 years |
 
 The transfer velocity follows the representative example in [Zeebe and Wolf-Gladrow (2001)](https://pangea.stanford.edu/ftp/dunbar/PICRC-2022-IAEA-Training/Background/Zeebe%20and%20Wolf-Gladrow%202001%20-%20CO2%20In%20Seawater%20Ch%201%20-%20CO2%20in%20seawater%20-%20equilibrium%2C%20kinetics%2C%20isotopes.pdf). The upwelling estimate comes from [François and Gérard (1986)](https://orbi.uliege.be/bitstream/2268/27385/1/Francois_et_al-1986-Paleoceanography.pdf). Gas exchange retains biome exposure, ice, solubility and ionization effects. Only surface water exchanges gas directly with air. CO₂ retains the carbon cycle's buffered ocean store. Local rock sources still use their historical reference rates so that faster transport does not multiply the inferred sources. The nominal hydrothermal iron input remains 7 × 10¹¹ mol/year before submarine volcanism declines.
 
@@ -1380,7 +1428,9 @@ The ordinary reaction machinery supplies stoichiometry and implicit integration.
 
 If subdividing a step eight times still fails, the solver uses continuation. It increases the coefficient of the rate term from a tiny value to the requested timestep while keeping the original inventory fixed. Only the final solution advances time. If continuation fails, shorter substeps are allowed, with at most 512 rejected trials, a limit of 16,384 accepted substeps per original step and a depth limit of 40. After 128 rejected trials, the solver reuses a successful step size, periodically allowing a larger step. A failed branch stops further identical retries. The command-line simulator stops on skipped chemistry.
 
-## Run a new ensemble with the current code
+## Historical 10× and 65,000× commands
+
+For the current model use the [650× command](#current-model-with-independent-habitat-areas).
 
 Watch progress in another terminal with `tail -f /tmp/goe-physical.log`.
 

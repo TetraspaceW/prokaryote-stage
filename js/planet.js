@@ -7,14 +7,14 @@
 // comes from nowhere or goes nowhere: what one pool loses, another gains, save what rock and volcanoes give, and what is buried in rock
 // or escapes to space. Each kind of process is one table, a reaction or a mineral to an entry, and what the era starts with is
 // worked out from the same processes (ground).
-//   Pools: each biome's water; the sea at large, which every biome's water mixes through; the air every biome shares; and the crust,
+//   Pools: each biome's water; the deep ocean, which only marine waters mix through; the air every biome shares; and the crust,
 //   the mantle and space, which nothing here can use up or fill.
 //   Geology, the only source of anything that life and sunlight do not make: volcanoes breathe out CO2 (climate.js) and hydrothermal
-//   water brings ferrous iron to the sea; each biome's own rock gives its water what rock there gives (rock, biomes.js), as vent fluid,
-//   volcanic gas, seeps, springs and rivers, sharing a global flux, and less of what is
+//   water brings ferrous iron to the sea; marine habitats receive geological inputs (rock, biomes.js) from vent fluid,
+//   volcanic gas, seeps and rivers, sharing a global flux, and less of what is
 //   reduced as the crust oxidizes (CRUST) and volcanism moves onto land (LAND); and oxygen weathers pyrite into sulfate, as silicate
 //   rock weathers CO2 away (climate.js).
-//   Exchange: each biome's water mixes through the sea at large (RENEWAL), and trades gases with the air as fast as its surface lets
+//   Exchange: marine waters mix through the deep ocean. Exposed water trades gases with the air as fast as its surface lets
 //   it, quickly in open sunlit water and hardly at all in deep or buried water (biome air), towards as much as the gas's solubility
 //   says water holds against the air (sol in chem.js); the deep sea exchanges gases through biome waters. CO2 dissolves as carbonate,
 //   which is part of the air's own buffered store (climate.js). What the air holds that is no gas falls with rain (RAIN).
@@ -30,12 +30,10 @@
 //   Ozone, which oxygen in the air makes, shades the ultraviolet that breaks up ammonia and nitrous oxide and rusts iron (shade), and
 //   that lets oxygen burn methane in the air (burnsMethane). Each biome's pH follows the carbon dissolved in it (climate.js), so life that draws
 //   it down raises the pH, and with it how fast iron rusts and how much ammonia and sulfide water holds.
-// The Archean sea is full of dissolved ferrous iron, which mixes into each biome's water and so is drawn down as it rusts there or the
-// sea's own surface rusts it, and volcanoes add more: together they burn oxygen wherever life makes it, so the water stays all but
-// free of it. Rusting by life counts too: iron oxidizers and photoferrotrophs drain the sea as well, and iron reducers give some
-// back. Once life has rusted the last of the sea's iron, faster than volcanoes add more, oxygen builds up everywhere the air reaches:
-// the Great Oxygenation, after which the iron left in each biome is what its own rock gives it. Rock gives ever less of what burns
-// oxygen as hydrogen escapes to space and oxidizes the crust (CRUST) and volcanism moves onto land (LAND), which brings it on.
+// The Archean sea starts rich in ferrous iron. Marine waters exchange iron with the deep sea. Both precipitation
+// and oxidation draw it down, while hydrothermal sources and iron reducers replenish it. Oxygen can accumulate
+// when production exceeds all sinks, including reduced gases and weathering. Hydrogen escape oxidizes the crust
+// (CRUST), and the shift in volcanic activity onto land (LAND) reduces the submarine supply of reductants.
 // Food (sugar, amino acids, fatty acids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life eats it again, or it is buried, some of the dead as they die
@@ -44,6 +42,7 @@
 // makes them (world.js). The window is a sample of its biomes, far too little of them to change them.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS, RX } from './chem.js';
+import { OCEAN, VENT_FLOW, WATERS, COVER, RAIN_AREA, INLAND_M3 } from './hydrology.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
 import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, MIN_COPY_SECONDS } from './cell.js';
@@ -52,6 +51,7 @@ import { Climate, BACKGROUND, MIX, OUT, GEO, NA, buffered, perSecond } from './c
 import { Pool, Transfer, Reaction, System } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
 
+export { OCEAN };
 export const DEPTH = 1; // the mixed layer defines one unit of water inventory per unit area
 // Physical inputs and their limitations are listed in tools/physical-rates.md.
 // Convert durations once. Rates below are per simulation second.
@@ -64,13 +64,13 @@ const ORGANIC_BURIAL = inverseYears(660 / 0.16); // Pg C / (Pg C per year)
 // One unit of depth is the area-weighted biome layer. Convert the atmosphere
 // to the same units using O2's 25 C Ostwald coefficient and the ideal gas law.
 // NOAA ocean volume and surface area, assuming a representative 50 m mixed layer.
-export const OCEAN = Object.freeze({ m3: 1.335e18, area: 3.6e14, mixedMetres: 50 });
 // François and Gérard (1986), 4 m/year of upwelling. Zeebe & Wolf-Gladrow
 // (2001), 4.2 m/day gas transfer velocity in open water.
-export const RENEWAL = YEARS(OCEAN.mixedMetres / 4);
+export const RENEWAL = YEARS(1 / WATERS.open.exchangesPerYear);
 export const KX = 1 / YEARS(OCEAN.mixedMetres / (4.2 * 365.25));
 const mixed = OCEAN.area * OCEAN.mixedMetres;
 export const OCEAN_MOLES = OCEAN.m3 * 1000 / 0.01801528; // water at 1000 kg/m³
+export const WATER_MOLES = OCEAN_MOLES + INLAND_M3 * 1000 / 0.01801528;
 const MOLES_PER_UNIT = NA * MIX(IX.o2) / HOLDS[IX.o2];
 const molPerM3 = 1e5 / (8.314462618 * 298.15) * CHEM[IX.o2].sol[0] * 0.21 / BIOME.open.c[IX.o2];
 export const AIR = NA * MIX(IX.o2) / (molPerM3 * mixed);
@@ -196,10 +196,9 @@ const LAND = ago => 0.2 + 0.5 / (1 + Math.exp((ago - 2400) / 20));
 // One geological second spans many seconds of representative activity.
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
-// Fitted to the 21 Hadean histories in tools/goe.md.
+// Scale fitted before separating planetary areas from map frequencies. See tools/goe.md.
 export const LIFE = { buried: 0.1, scale: 650 };
-// What the air holds that is no gas, its chemistry's sulfate and nitrate, falls with rain on each biome as it covers the planet: in
-// days, which is all but at once here, a share of it each second
+// Rain distributes non-gaseous products across exposed waters in proportion to their surface areas.
 const RAINED = MEMORY.filter(i => !CHEM[i].gas), RAIN = inverseYears(days(5));
 // What only life and the chemistry here make, which rock never gives: food. What of it reaches the sea uneaten is buried there, at
 // ORGANIC_BURIAL, and some of the dead in each biome (LIFE).
@@ -218,7 +217,6 @@ export const ROCK_MOL_YR = Object.freeze({
 // Hydrothermal flow in kg/year and reference product yields in mol/kg.
 // Limit synthesis by available hydrogen. Each extent still consumes the
 // balanced reaction's substrates, including CO2, nitrogen and solvent.
-const VENT_FLOW = 1.8e13;
 export const ABIOTIC = Object.freeze({
   'co2+h2>ace+h2o': 1e-5, 'co2+h2+nh3>aa+h2o': 1e-6,
   'co2+h2>fa+h2o': 1e-5 * 0.7 ** 14, 'co2+h2>ch4+h2o': 2e-4, 'h2+n2>nh3': 1e-6,
@@ -287,24 +285,23 @@ const MINERALS = [
 // illumination. Use the initial reference Fe inventory, independent of --iron.
 const PHOTO = perSecond(FE2, 1e13) * AIR;
 
-// How much of the map each biome covers, and the stretch of each nearest the middle
+// The map locates representative habitat for the ecology, never planetary areas.
 function survey(land) {
-  const n = {}, near = {}; let all = 0;
+  const near = {};
   for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
-    const s = land.site(i, j), b = s.b.id, d = i * i + j * j; n[b] = (n[b] || 0) + 1; all++;
+    const s = land.site(i, j), b = s.b.id, d = i * i + j * j;
     if (!near[b] || d < near[b].d) near[b] = { s, d };
   }
-  for (const k in n) n[k] /= all;
-  return { cover: n, near: Object.fromEntries(Object.entries(near).map(([k, v]) => [k, v.s])) };
+  return Object.fromEntries(Object.entries(near).map(([k, v]) => [k, v.s]));
 }
 
 export class Planet {
   constructor(world) {
     this.lifeScale = LIFE.scale;
-    this.waterMol = OCEAN_MOLES;
+    this.waterMol = WATER_MOLES;
     this.world = world; this.land = world.land; this.t = 0; this.due = 0; this.turn = 0; this.next = SETTLE;
     this.told = {}; this.oxicStart = false; // told: the planet's news already told
-    const { cover, near } = survey(this.land); this.cover = cover; this.near = near;
+    this.cover = COVER; this.near = survey(this.land);
     // Gross returns from dead cells over the last planet step, before
     // uptake by other cells. The window samples these without changing the pools.
     this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
@@ -349,7 +346,8 @@ export class Planet {
     const ventArea = BIOMES.reduce((a, b) => a + (b.vent ? this.cover[b.id] || 0 : 0), 0);
     for (const b of BIOMES) {
       const k = b.id, w = this.water[k], cover = this.cover[k] || 0, T = () => Math.max(-1.8, b.T + c.at[k].dT), pH = () => b.pH + c.at[k].dpH;
-      flows.push(new Transfer(k + ' and the sea', w, sea, i => (i === CO2 ? 0 : 1 / RENEWAL), { share: cover, independent: true }));
+      const { exchangesPerYear, sky } = WATERS[k], mixing = exchangesPerYear / YEARS(1);
+      if (mixing) flows.push(new Transfer(k + ' and the sea', w, sea, i => i === CO2 ? 0 : mixing, { share: cover, independent: true }));
       const rock = new Transfer(k + "'s rock", w, this.crust, null, { independent: true, of: (b.rock || []).map(id => IX[id]), flux: i => this.rock[k][i] * this.gives(b, i) });
       flows.push(rock);
       track(rock, 'ferrous', FE2);
@@ -367,8 +365,9 @@ export class Planet {
         lastPH = ph;
       };
       const rate = i => {
-        const kx = KX * b.air * c.at[k].air;
-        if (i === CO2) return kx + 1 / RENEWAL;
+        const kx = sky ? KX * b.air * c.at[k].air : 0;
+        // Dissolved carbon is in the buffered air–ocean reservoir.
+        if (i === CO2) return kx + mixing;
         refresh();
         return kx / dissolved[i];
       };
@@ -379,7 +378,7 @@ export class Planet {
       };
       flows.push(this.exchange(k, new Transfer(k + ' and the air', w, air, rate,
         { independent: true, of: GAS, share: cover, eq })));
-      flows.push(new Transfer(k + "'s rain", w, air, null, { independent: true, share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR }));
+      if (sky) flows.push(new Transfer(k + "'s rain", w, air, null, { independent: true, share: cover, of: RAINED, flux: i => RAIN * air.c[i] * AIR / RAIN_AREA }));
       const bottom = new Transfer(k + "'s bottom", w, this.crust, i => (i === FE3 ? 1 / SINKS : 0), { independent: true, of: [FE3] });
       flows.push(bottom);
       track(bottom, 'ferric', FE3);
@@ -457,7 +456,7 @@ export class Planet {
   rusts(r, cover) { (this.rusting || (this.rusting = [])).push([r, cover]); return r; }
   // A biome's water that is even with v of CO2 in the air: its carbonate, which holds dissolved carbon as the square root of the air's CO2
   carbonate(k, v) { return this.land.from[k][CO2] * Math.sqrt(Math.max(0, v) / this.x0[CO2]); }
-  // Distribute each annual flux among the eligible rock types by area.
+  // Distribute each annual flux to the marine habitats receiving it, by area.
   // The initial concentrations describe a transient, not a maintained state.
   ground() {
     this.crustMol = { ...MODERN_CRUST };
@@ -472,7 +471,7 @@ export class Planet {
     s.set(from.open); s[CO2] = 0; s[FE2] = ox ? 0 : IRON.start; s[SO4] = ox ? SEA : 0;
     x0[CO2] = c.ref.p / MIX(CO2); x0[CH4] = BACKGROUND[c.era] / MIX(CH4); x0[O2] = ox ? TODAY : 0;
     for (const [id, annual] of Object.entries(ROCK_MOL_YR)) {
-      const i = IX[id], rocks = BIOMES.filter(b => b.rock?.includes(id) && !(b.vent && i === FE2));
+      const i = IX[id], rocks = BIOMES.filter(b => WATERS[b.id].exchangesPerYear && b.rock?.includes(id) && !(b.vent && i === FE2));
       const area = rocks.reduce((sum, b) => sum + (this.cover[b.id] || 0), 0);
       for (const b of rocks) this.rock[b.id][i] = area ? AIR * perSecond(i, annual) / area : 0;
     }
@@ -874,7 +873,7 @@ export class Planet {
     this.due = d.due ?? 0;
     this.catchup = this.due >= STEP ? 0 : null;
     this.lifeScale = d.lifeScale ?? LIFE.scale;
-    this.waterMol = d.waterMol ?? OCEAN_MOLES;
+    this.waterMol = d.waterMol ?? WATER_MOLES;
     if (d.oxic) this.oxic(); else this.oxicStart = false;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
     this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
@@ -960,7 +959,13 @@ class Life {
     const initial = Math.min(start, limit);
     let pop = initial, seconds = initial * duration;
     if (initial && net) {
-      const fill = net > 0 ? (Math.log(limit) - Math.log(initial)) / net : Infinity;
+      // Adjacent populations can have the same rounded logarithm.
+      // Subtracting rounded logs then gives zero time to reach capacity,
+      // and dividing the apparent gain by a tiny net rate invents cell-time.
+      // For large ratios use separate logs so the ratio cannot overflow.
+      const fill = net <= 0 ? Infinity : (limit < 2 * initial
+        ? Math.log1p((limit - initial) / initial)
+        : Math.log(limit) - Math.log(initial)) / net;
       const t = Math.min(duration, fill);
       // A tiny remnant can undergo more than 709 e-folds before
       // reaching capacity. The growth factor alone would overflow.

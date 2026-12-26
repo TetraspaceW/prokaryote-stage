@@ -183,6 +183,7 @@ export class Reaction {
 // Try a finer local slope if the usual, less noisy estimate stalls.
 const FINE = 1e-11;
 const ABS_TOL = 1e-14;
+const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
 const MAX_DEPTH = 40;
 const UNSETTLED = 1e5; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
 export class System {
@@ -253,9 +254,26 @@ export class System {
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c;
-      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / (1e-8 * Math.max(Math.abs(c[i]), c0[r]) + ABS_TOL)); }
+      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / tolerance(c[i], c0[r])); }
     }
     return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
+  }
+  // For rapid exchange the change in flux between adjacent representable
+  // concentrations can exceed the ordinary residual tolerance. Stop only
+  // if every unresolved row is within that rounding error and the whole
+  // solution already meets the usual end-of-iteration acceptance test.
+  atPrecision() {
+    const { order, N, J, F, c0 } = this;
+    for (let k = 0; k < order.length; k++) {
+      const c = order[k].c;
+      for (let i = 0; i < NF; i++) {
+        const r = k * NF + i, error = Math.abs(F[r]);
+        if (error <= tolerance(c[i], c0[r])) continue;
+        const slope = Math.abs(J[r * (N + 1)]);
+        if (!Number.isFinite(slope) || error > slope * Math.abs(c[i]) * Number.EPSILON) return false;
+      }
+    }
+    return true;
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
   jacobian(h, relative = 1e-7, probe = 1e-200) {
@@ -303,6 +321,7 @@ export class System {
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, e;
     for (; n < 16 && (e = this.residual(h)) > 1; n++) {
+      if (n >= 2 && e <= UNSETTLED && this.atPrecision()) break;
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was = e;
       this.correct(n >= 4 ? this.predict : undefined);
@@ -321,7 +340,13 @@ export class System {
       // solves still fail at maximum depth, retry with the probe
       // scaled to the absolute concentration tolerance. This changes
       // only the Jacobian, never the concentrations or acceptance test.
-      if (!settled && depth === MAX_DEPTH) settled = this.retry(h, FINE * ABS_TOL);
+      if (!settled && depth === MAX_DEPTH) {
+        settled = this.retry(h, FINE * ABS_TOL);
+        // A sudden release into an exhausted pool can cross the entire
+        // substrate response below ABS_TOL. Try a secant across that
+        // range and require the full residual tolerance on this last try.
+        if (!settled) settled = this.retry(h, ABS_TOL) && this.residual(h) <= 1;
+      }
       if (settled) refine = this.refine?.(h);
       else if (++this.rejects >= 128) this.maxStep = h / 2;
     }
