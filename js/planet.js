@@ -609,11 +609,13 @@ export class Planet {
     if (!(next >= 0 && Number.isFinite(next))) throw Error('Reaction exceeds available ocean water');
     this.waterMol = next;
   }
+  inView(k) { return this.world.share && k in this.world.share; }
   // Commit the same growth and mortality that the solver integrated in water.
   births() {
     const kin = this.kin();
-    for (const k of this.world.life.keys()) {
-      this.lives[k].commit();
+    for (const [k, l] of this.world.life) {
+      // Visible biomes already record the individual cells in World.step.
+      this.lives[k].commit(this.inView(k) ? null : l);
       if (kin && kin.home.k === k) kin.pop = Math.max(kin.pop, KIN_FEW);
     }
   }
@@ -631,9 +633,13 @@ export class Planet {
     if (this.told.snowball && c.ice < 0.3) { tell('thaw'); delete this.told.snowball; }
     if (this.told.ice && c.edge > 72) delete this.told.ice;
     for (const [k, l] of w.life) {
+      // Include species about to go extinct, while their genomes are still
+      // the ones that produced these observations.
+      const visible = this.inView(k);
+      if (!visible && l.did.size) w.learn(l);
       const here = this.living(k), all = here.reduce((a, s) => a + s.pop, 0);
       if (l.list.some(s => s.pop >= 0.5)) l.list = l.list.filter(s => s.pop >= 0.5 || this.lose(s));
-      if (w.share && k in w.share) continue; // in sight, the window's own evolution has done the rest (World.evolve)
+      if (visible) continue; // World.evolve already learned and mutated here
       w.catchUp(l); drift(w.rng, l, k);
       if (split) for (const s of here) if (s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's
         const at = w.expect(s.home.x, s.home.y), d = branch(s, w.rng, at, w.ring, s.home, w.species.map(q => q.name).concat(l.list.map(q => q.name)), w.worth(l, at, s));
@@ -751,19 +757,31 @@ class Life {
       for (const i of MADE) this.dead[i] += d * s.mass[i] * per / HOLDS[i];
       if (!h) continue;
       let a = this.#accepted.get(s);
-      if (!a) this.#accepted.set(s, a = { born: 0, lost: 0 });
+      if (!a) this.#accepted.set(s, a = { born: 0, lost: 0, minutes: 0 });
+      a.minutes += s.pop * h / 60;
       const active = s.pop * x * h, q = s.ex.q;
       a.born += active * q.rate;
       a.lost += d * h;
       this.water += s.pop * h * water / this.P.squaresPerPopulation;
     }
   }
-  commit() {
-    for (const [s, { born, lost }] of this.#accepted) {
+  commit(observed) {
+    for (const [s, { born, lost, minutes }] of this.#accepted) {
       const body = s.ex.q.body;
+      const deaths = lost * s.pop;
+      if (observed) {
+        // Population is per representative window. The bulk model has
+        // no queue for division, so all cell-minutes count as growth time.
+        const did = this.P.world.record(observed, s);
+        did.t += minutes;
+        did.tg += minutes;
+        did.up += born;
+        did.dead += deaths;
+        observed.births += born;
+      }
       this.P.buryBody(this.k, s.mass, lost);
       for (let i = 0; i < NF; i++) s.mass[i] += born * body[i] - lost * s.mass[i];
-      s.pop += born - lost * s.pop;
+      s.pop += born - deaths;
     }
     this.#accepted.clear();
   }

@@ -1,5 +1,24 @@
 # Planetary transport and biological calibration
 
+## Learning from planetary populations
+
+Each offscreen biome trains its [selection model](../js/selection.js)
+once per generation with the births and deaths committed by
+[planetary chemistry](../js/planet.js). For each species, sum fractional
+births and deaths separately. Divide by cell-minutes of exposure, using
+the population at the start of each step times the accepted duration in
+seconds divided by 60. Bulk populations have no wait for division, so
+growth and mortality use the same exposure. The population represents a
+single window. Biome area and the biology multiplier scale chemical fluxes
+but do not multiply the statistical weight of observations.
+
+The update happens before extinct species are removed and before the next
+mutations are scored. Visible biomes continue to use the individual cells
+observed by [World](../js/world.js). The mutation proposal weights, trait
+definitions, minimum observation time and regression priors are unchanged.
+
+The histories below predate learning from offscreen populations.
+
 ## Substrate limitation by pathway
 
 The [cell](../js/cell.js) records how far each reaction ran, its ATP
