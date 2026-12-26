@@ -3,7 +3,7 @@
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
-import { newSpecies, mutate, branch, dress } from './species.js';
+import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, wallOf } from './parts.js';
 import { stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
@@ -353,9 +353,29 @@ export class World {
     }
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
-  // A newcomer pays for its body from the biome before any cells appear.
+  // Dispersal into empty patches. Sample established populations by
+  // total abundance, screening for growth in the destination water.
+  // Populations and biomass are densities, so transfer by area.
+  colonise(k, site) {
+    const p = this.planet, area = p.cover[k];
+    if (!area) return null;
+    const { x, y } = site, at = this.expect(x, y);
+    const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
+      s.ex?.active && !s.replacing && p.cover[s.home.k] && Number.isFinite(appraise(s.ex.active, at).t));
+    if (!sources.length) return null;
+    const a = this.rng.weighted(sources, s => s.pop * p.cover[s.home.k]);
+    const b = colony(a, { k, x, y }, at, this.rng);
+    const ratio = p.cover[a.home.k] / area;
+    const f = Math.min(0.5, this.rng.int(11, MAX_FOUNDERS) / (a.pop * ratio));
+    b.pop = a.pop * f * ratio;
+    b.mass = a.mass.map(n => n * f * ratio);
+    a.pop *= 1 - f;
+    for (let i = 0; i < NF; i++) a.mass[i] *= 1 - f;
+    return b;
+  }
   immigrate(k, l, visible) {
-    const s = this.newKind(this.rng, k, l, visible ? this.sites[k] : this.planet.near[k]);
+    const site = visible ? this.sites[k] : this.planet.near[k];
+    const s = this.colonise(k, site) || this.newKind(this.rng, k, l, site);
     l.list.push(s);
     this.planet.freshen(s);
     if (visible) {

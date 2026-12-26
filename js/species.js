@@ -187,6 +187,13 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
 // A copy of a genome that can change without changing the one it was copied from
 export const cloneG = g => ({ items: g.items.map(i => ({ ...i })), wall: { ...g.wall }, extra: g.extra || 0 });
 
+// Settle a new patch with a copy of the actual migrant phenotype.
+export function colony(source, home, at, rng) {
+  const { name, hue, nerve } = source;
+  return dress({ id: nextId++, name, hue, nerve, g: cloneG(source.ex.active),
+    home: { ...home, T: at.T, pH: at.pH }, born: 0, deaths: 0, kills: 0 }, rng);
+}
+
 // A daughter species: kin in name, colour and genome, a few steps of selection towards its own home.
 export function branch(sp, rng, at, ring, home, taken, worth) {
   const genus = sp.name.split(' ')[0]; let name = sp.name;

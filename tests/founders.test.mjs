@@ -38,3 +38,26 @@ test('a biome selects its first wild founder without drawing from the initial or
   assert.ok(first.includes('co2+glc+nh3+pho>h2o+nuc'));
   assert.ok(l.list.slice(1).every(s => s.g.items.length === 2));
 });
+
+test('dispersal conserves area-weighted bodies and does not charge the destination twice', () => {
+  const w = new World('disperse', 'open'), p = w.planet;
+  const source = w.settlers('open', p.near.open);
+  w.life.set('open', source);
+  const [a] = source.list;
+  source.list.length = 1;
+  p.freshen(a);
+  const before = a.mass.slice(), n = a.pop;
+  const k = 'shallows', site = p.near[k];
+  const water = p.water[k].c.slice();
+  const at = w.expect(site.x, site.y);
+  at.c.fill(1);
+  w.expect = () => at;
+  const b = w.colonise(k, site);
+  assert.ok(b && b.pop > 0 && a.pop < n);
+  assert.notEqual(b.id, a.id);
+  assert.deepEqual(a.g, b.g);
+  p.freshen(b);
+  assert.deepEqual(water, p.water[k].c);
+  for (let i = 0; i < NF; i++)
+    assert.ok(Math.abs((before[i] - a.mass[i]) * p.cover.open - b.mass[i] * p.cover[k]) < 1e-10);
+});
