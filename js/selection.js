@@ -48,12 +48,13 @@ export class Selection {
   }
   // Minutes a full-grown cell waits for room to divide: the fuller the pool, the more survival matters
   get wait() { return this.waited / (this.births + 1); }
-  // Births less deaths per minute, as a function of traits
+  // Negative growth predictions penalize fitness. Only positive growth incurs a division wait.
   judge(rng) {
     const g = this.grow.read(rng), d = this.die.read(rng), wait = this.wait;
     return x => {
-      const growth = Math.max(0, dot(g, x));
-      return growth / (1 + growth * wait) - Math.max(0, dot(d, x));
+      const growth = dot(g, x);
+      const adjusted = growth > 0 ? growth / (1 + growth * wait) : growth;
+      return adjusted - Math.max(0, dot(d, x));
     };
   }
   save() { const r = a => a.map(x => +x.toPrecision(5)); return { w: r([this.waited, this.births]), m: [this.grow.D, this.grow.v, this.die.D, this.die.v].map(r) }; }
