@@ -92,8 +92,8 @@ const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of
 // One geological second spans many seconds of representative activity.
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
-// Scale fitted before separating planetary areas from map frequencies. See tools/goe.md.
-export const LIFE = { scale: 650 };
+// Fitted with explicit membrane synthesis in wild producers. See tools/goe.md.
+export const LIFE = { scale: 150 };
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows

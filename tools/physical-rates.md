@@ -6,7 +6,7 @@ background reading on possible changes to oxidative weathering separately.
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
 inventory and area. The biological multiplier comes from the
-[earlier GOE fit](goe.md#previous-calibration-with-map-based-areas).
+[GOE fit with explicit membrane synthesis](goe.md#explicit-membrane-synthesis).
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 
@@ -137,9 +137,18 @@ They do not determine the game's burst sizes or encounter rates.
 
 ### Wild evolution
 
+The first wild producer in a community is evaluated without organic
+food. It makes acetate from hydrogen and carbon dioxide or from sugar
+made by an anoxygenic photosystem. A separate enzyme converts acetate
+to fatty acids, carbon dioxide and water. The cell pays the usual costs
+of encoding and building that enzyme. Other cells can import fatty acids
+or acquire synthesis through mutation. The assay changes no reservoir.
+
 An offscreen population able to reproduce without preformed organic
 building blocks or acetate competes in that same water for a whole-lineage
 replacement. The cell assay ranks candidates by complete, funded copies.
+For lineages without a fatty acid synthesis pathway, the assay retains
+the local fatty acid concentration for both the parent and its competitors.
 This prevents a mutant that depends on the parent's organic output from
 replacing the entire parent population on the strength of that subsidy.
 This simplification can miss transitions to cross-feeding. Other lineages
@@ -148,8 +157,12 @@ An unfinished replacement cannot branch offscreen and a failed mutation
 does not create another identical planetary population.
 
 Wild oxygen-evolving enzyme proposals require an existing light reaction
-centre. A mutation changing the donor for light-driven carbon fixation
-must hit the existing centre and inherits its other properties.
+centre. When the enzyme draw proposes a different electron donor for
+light-driven carbon fixation, an existing compatible centre can change
+donors while keeping its other properties. Previously the proposal
+also had to hit that exact gene in a second random draw from all parts.
+Removing this draw increases the frequency of donor substitutions in
+larger genomes. A candidate must still outcompete its parent.
 [Cardona (2019)](https://doi.org/10.1098/rsob.180246) discusses the shared
 evolutionary history of reaction centres. The prerequisites, mutation
 probabilities and representation of a photosystem by a game part are

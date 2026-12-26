@@ -12,8 +12,8 @@ import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
 import { Transfer, Grid } from './bulk.js';
 import { bodyColor } from './pigment.js';
 
-function withoutFood(at) {
-  for (const b of BUILD) at.c[b.i] = 0;
+function producerWater(at, needsLipids = false) {
+  for (const b of BUILD) if (!needsLipids || b.i !== IX.fa) at.c[b.i] = 0;
   at.c[IX.ace] = 0;
   return at;
 }
@@ -397,10 +397,10 @@ export class World {
   // Each species' home is well inside its region's pure middle
   newKind(r, k, l, site) {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
-    // Each community starts with a primary producer. Compare candidates
-    // without inherited organic food, then fund them from the real water.
+    // Choose the first producer without preformed organic food. Fund
+    // the population from the actual water once it has a genome.
     const producer = !l.list.length;
-    if (producer) withoutFood(at);
+    if (producer) producerWater(at);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
   // Dispersal into empty patches. Sample established populations by
@@ -487,12 +487,11 @@ export class World {
     return s / (n || 1);
   }
   worth(l, at, sp) {
-    // A habitat-wide replacement must compete in the ancestral niche.
-    // For a self-sufficient producer, test each candidate without a
-    // handout of organic food from the very population it would replace.
-    // Use the same complete-copy budget as the planetary census.
+    // A mutant replacing an entire producer population cannot rely on
+    // that population to supply its building blocks. Keep the local
+    // fatty acids for lineages that already have to import them.
     if (sp && !this.planet.inView(sp.home.k)) {
-      const bare = withoutFood({ ...at, c: at.c.slice() });
+      const bare = producerWater({ ...at, c: at.c.slice() }, !sp.ph.makes.includes(IX.fa));
       const parent = exchange(sp.g, bare);
       if (parent.rate > 0) {
         const initial = sp.g;

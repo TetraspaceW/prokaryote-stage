@@ -95,9 +95,9 @@ function randomPart(rng, at, ring, type, items, rx) {
   return makePart(type, o, rng);
 }
 
-// Primary producers can build all four organic components from inorganic
-// substrates. The membrane's own lipogenesis uses acetate in either case.
-// The first carbon fixation step varies with the local electron donors.
+// The founding assay supplies no organic food. These producers make
+// acetate, so they can build membranes with an ordinary enzyme. A
+// producer sampled with external fatty acids can still depend on them.
 const BEFORE_OXYGEN = REACTIONS.filter(q => !q.prL.some(([i]) => i === IX.o2));
 const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
 const PHOTOSYSTEMS = [...FIXATION.slice(1), RX['co2+h2o>glc+o2']];
@@ -119,6 +119,7 @@ function producerGenome(rng, at, ring) {
     items.push(spot(rng, randomPart(rng, at, ring, 'antenna', items)));
     add(RX['glc>ace']);
   }
+  if (!at.c[IX.fa]) add(RX['ace>co2+fa+h2o']);
   add(RX['glc+nh3>aa+h2o']);
   add(RX['co2+glc+nh3+pho>h2o+nuc']);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
@@ -180,9 +181,9 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
       // and habitat preferences. Never edit the parent's shared part.
       const old = t === 'enzyme' && PHOTOSYSTEMS.includes(RX[p.rx]) &&
         g.items.find(x => centre(x.p) && PHOTOSYSTEMS.includes(RX[x.p.rx]) && p.rx !== x.p.rx);
-      // A substitution, unlike adding a new gene, has to hit that
-      // particular complex in the genome. Sample one locus per attempt.
-      if (old && rng.pick(g.items) !== old) continue;
+      // This proposal already selects a compatible centre. Drawing a
+      // second random locus would penalise every unrelated gene in the
+      // genome, including the enzymes needed to build a membrane.
       if (old) old.p = { ...old.p, rx: p.rx, name: p.name };
       else g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
