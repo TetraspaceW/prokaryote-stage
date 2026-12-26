@@ -1,4 +1,5 @@
 // The water: one full-screen shader fed by the simulation's own fields, so what you see is what is there.
+import { labString } from './colour.js';
 import { CHEM, NF } from './chem.js';
 import { GX, GY, W, H } from './world.js';
 
@@ -10,9 +11,23 @@ const SHRINK = 4;
 // one. For the repeat to be seamless every pattern below has a pitch that divides PERIOD into multiples of 256 steps.
 const PERIOD = 12800;
 const HEAD = `precision highp float;
-uniform vec2 res,cam,off;uniform float ppu,time,calm,dim;uniform sampler2D env,food,back;uniform vec4 vent[4];
+uniform vec2 res,cam,off;uniform float ppu,time,calm,dim;uniform sampler2D env,back;uniform highp sampler2D food;uniform vec4 vent[4];
 float h0(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float h1(vec2 p){return h0(mod(p,256.));}
+// Undo concentration weighting, then convert D50 Lab to sRGB for compositing.
+// Same inverse transfer and matrix as labToRGB in colour.js.
+float inverseLab(float t){return t>6./29.?t*t*t:3.*(6./29.)*(6./29.)*(t-4./29.);}
+float encode(float c){return c<=.0031308?12.92*c:1.055*pow(c,1./2.4)-.055;}
+vec3 tint(vec4 f){
+ if(f.a<=.004)return vec3(1.);
+ vec3 lab=(f.rgb/f.a)*vec3(100.,256.,256.)-vec3(0.,128.,128.);
+ float y=(lab.x+16.)/116.;
+ vec3 xyz=vec3(inverseLab(y+lab.y/500.),inverseLab(y),inverseLab(y-lab.z/200.));
+ vec3 rgb=clamp(mat3(3.0222336523,-0.9438482462,0.0693862739,
+                    -1.6173859980,1.9162543774,-0.2289767598,
+                    -0.4048476543,0.0275938688,1.1595904859)*xyz,0.,1.);
+ return vec3(encode(rgb.r),encode(rgb.g),encode(rgb.b));
+}
 vec2 at(vec2 w){return (w-off)/vec2(${W}.,${H}.);}
 `;
 const BACK = HEAD + `float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
@@ -37,7 +52,7 @@ void main(){
  for(int i=0;i<4;i++){vec2 d=w-vent[i].xy;float up=-d.y+3.;if(up>0.&&up<95.){float wd=2.2+up*.17;float m=(vn(vec2(d.x*.2,up*.12-time*.9))-.5)*up*.16;
   float s=exp(-(d.x+m)*(d.x+m)/(wd*wd))*(1.-up/95.)*smoothstep(0.,3.,up)*(.35+1.1*fbm(vec2(w.x*.4,w.y*.28+time*1.7)))*min(1.,vent[i].w*1.3);
   c=mix(c,vent[i].z>0.?vec3(.90,.88,.86):vec3(.075,.06,.065),clamp(s,0.,.78));}}
- float A=f.a*1.6;vec3 fc=f.a>.004?f.rgb/max(f.a,.004):vec3(1.);
+ float A=f.a*1.6;vec3 fc=tint(f);
  float d=A*(.45+1.15*n2);
  c=mix(c,mix(c,fc,.8),smoothstep(.05,.95,d)*.62);
  gl_FragColor=vec4(c,1.);}`;
@@ -45,7 +60,7 @@ const FRONT = HEAD + `vec2 h2(vec2 p){p=mod(p,256.);float n=h0(p);return vec2(n,
 void main(){
  vec2 w=cam+(gl_FragCoord.xy*vec2(1.,-1.)+vec2(-.5,.5)*res)/ppu;
  vec3 c=texture2D(back,gl_FragCoord.xy/res).rgb;
- vec4 f=texture2D(food,at(w));vec3 fc=f.a>.004?f.rgb/max(f.a,.004):vec3(1.);
+ vec4 f=texture2D(food,at(w));vec3 fc=tint(f);
  // dissolved molecules, denser where there is more to eat
  for(int k=0;k<2;k++){float g=k==0?50./81.:50./122.;vec2 q=w/g+float(k)*17.3;vec2 id=floor(q);vec2 r=h2(id+float(k)*31.);
   vec2 j=.5+.3*(r-.5)+(calm>.5?vec2(0.):.06*vec2(sin(time*(1.5+r.x*3.)+r.y*40.),cos(time*(1.3+r.y*3.)+r.x*40.)));
@@ -59,8 +74,10 @@ void main(){
 
 export class Water {
   constructor(canvas) {
-    this.cv = canvas; this.food = new Uint8Array(GX * GY * 4); this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false); this.mix = new Float32Array(GX * GY * 4);
-    this.cols = CHEM.slice(0, NF).map(c => [1, 3, 5].map(i => parseInt(c.col.slice(i, i + 2), 16)));
+    this.cv = canvas; this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false); this.food = new Float32Array(GX * GY * 4);
+    // Normalise only for texture storage. The same encoding works on devices
+    // limited to byte textures. Blend in Lab before converting to display RGB.
+    this.cols = CHEM.slice(0, NF).map(({ lab: [l, a, b] }) => [l / 100, a / 256 + 0.5, b / 256 + 0.5]);
     const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false });
     if (!gl) { this.c2 = canvas.getContext('2d', { alpha: false }); return; }
     this.setup();
@@ -69,6 +86,8 @@ export class Water {
   }
   setup() {
     const gl = this.gl, mk = (p, t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(p, o); return o; };
+    this.bytes = gl.getExtension('OES_texture_float') && gl.getExtension('OES_texture_float_linear')
+      ? null : new Uint8ClampedArray(this.food.length);
     this.pass = [BACK, FRONT].map(src => {
       const p = gl.createProgram(), sh = [mk(p, gl.VERTEX_SHADER, VS), mk(p, gl.FRAGMENT_SHADER, src)]; gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); return { p, sh };
     });
@@ -83,7 +102,8 @@ export class Water {
   }
   upload(i, data) {
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i);
-    if (this.sent[i]) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GX, GY, gl.RGBA, gl.UNSIGNED_BYTE, data); else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GX, GY, 0, gl.RGBA, gl.UNSIGNED_BYTE, data); this.sent[i] = true; }
+    const type = data instanceof Float32Array ? gl.FLOAT : gl.UNSIGNED_BYTE;
+    if (this.sent[i]) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GX, GY, gl.RGBA, type, data); else { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, GX, GY, 0, gl.RGBA, type, data); this.sent[i] = true; }
   }
   bind(world) {
     this.world = world; this.moves = world.moves;
@@ -92,13 +112,16 @@ export class Water {
   }
   // Tint = the compounds currently being sensed, weighted by concentration (alpha premultiplied)
   refresh() {
-    const w = this.world, F = this.food, M = this.mix, N = GX * GY; M.fill(0);
+    const w = this.world, M = this.food, N = GX * GY; M.fill(0);
     for (let i = 0; i < NF; i++) if (this.show[i]) {
-      const f = w.F[i], [r, g, b] = this.cols[i], gas = CHEM[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
-      for (let j = 0, q = 0; j < N; j++, q += 4) { const v = (f[j] - base) * k; if (v > 0) { M[q] += r * v; M[q + 1] += g * v; M[q + 2] += b * v; M[q + 3] += v; } }
+      const f = w.F[i], [l, a, b] = this.cols[i], gas = CHEM[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
+      for (let j = 0, q = 0; j < N; j++, q += 4) { const v = (f[j] - base) * k; if (v > 0) { M[q] += l * v; M[q + 1] += a * v; M[q + 2] += b * v; M[q + 3] += v; } }
     }
-    for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; F[q] = M[q] * m; F[q + 1] = M[q + 1] * m; F[q + 2] = M[q + 2] * m; F[q + 3] = a * m * 255; }
-    if (this.gl && !this.lost) this.upload(1, F);
+    for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; M[q] *= m; M[q + 1] *= m; M[q + 2] *= m; M[q + 3] = a * m; }
+    if (this.gl && !this.lost) {
+      if (this.bytes) for (let i = 0; i < M.length; i++) this.bytes[i] = M[i] * 255;
+      this.upload(1, this.bytes || M);
+    }
   }
   draw(cam, ppu, time, dim = 0, calm = false) {
     const w = this.world; if (!w || this.lost) return;
@@ -116,6 +139,14 @@ export class Water {
   flat(cam, ppu, dim) { // no WebGL: a plain gradient of the same light
     const c = this.c2, cv = this.cv, w = this.world, g = c.createLinearGradient(0, 0, 0, cv.height), at = y => { const L = w.light(cam.x, y) * (1 - dim); return `rgb(${20 + 130 * L | 0},${60 + 150 * L | 0},${72 + 120 * L | 0})`; };
     for (let i = 0; i <= 4; i++) g.addColorStop(i / 4, at(cam.y + (i / 4 - 0.5) * cv.height / ppu)); c.fillStyle = g; c.fillRect(0, 0, cv.width, cv.height);
-    const s = 2.5 * ppu; for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { const k = (j * GX + i) * 4, x = (w.ox + i * 2.5 - cam.x) * ppu + cv.width / 2, y = (w.oy + j * 2.5 - cam.y) * ppu + cv.height / 2; if (x < -s || y < -s || x > cv.width || y > cv.height || this.food[k + 3] < 12) continue; const a = this.food[k + 3] / 255; c.fillStyle = `rgba(${this.food[k] / a | 0},${this.food[k + 1] / a | 0},${this.food[k + 2] / a | 0},${a * 0.6})`; c.fillRect(x, y, s + 1, s + 1); }
+    const s = 2.5 * ppu, F = this.food;
+    for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+      const k = (j * GX + i) * 4, x = (w.ox + i * 2.5 - cam.x) * ppu + cv.width / 2, y = (w.oy + j * 2.5 - cam.y) * ppu + cv.height / 2;
+      const alpha = F[k + 3];
+      if (x < -s || y < -s || x > cv.width || y > cv.height || alpha < 12 / 255) continue;
+      const lab = [100 * F[k] / alpha, 256 * F[k + 1] / alpha - 128, 256 * F[k + 2] / alpha - 128];
+      c.fillStyle = labString(lab, alpha * 0.6);
+      c.fillRect(x, y, s + 1, s + 1);
+    }
   }
 }

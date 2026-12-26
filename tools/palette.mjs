@@ -5,11 +5,11 @@
 //
 // Every compound has a look in js/chem.js: the colour to start from. The look is the colour people know the compound by, as sugar is
 // pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
-// atoms' colours in chemical diagrams: hydrogen white, carbon black, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.
+// base atom’s Jmol colour (see js/chem.js). Water stays cyan and is excluded from pair scoring.
 // Each compound may stray up to STRAY (distance in CIELAB) from its look.
 // Compounds are drawn on dark water, so a look too dark to read there is first lifted to the darkest readable lightness, keeping its hue
 // and as much of its saturation as a screen can show, as molecule viewers draw carbon grey on a dark background. It strays from there.
-// Lifting keeps hue in OKLab, where a lighter blue stays blue; in CIELAB it turns violet.
+// Lifting, candidate generation and CIE76 scoring all use CSS D50 Lab.
 // Within that, compounds are pushed apart the more often they share a cell. A player needs to tell apart what is in their own cell's
 // store list and reactions, and never needs to tell apart two compounds that no cell has together: such a pair puts no limit on either
 // colour, and a compound that no cell has at all keeps its look, so adding one moves no other colour. How often two share a cell is
@@ -20,6 +20,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { once } from 'node:events';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
+import { rgbToLab, labToRGB, linearRGB } from '../js/colour.js';
 import { Rng } from '../js/util.js';
 
 // ---- Sample cells while preparing colours ----
@@ -40,42 +41,37 @@ const missing = CHEM.filter(c => !c.look);
 if (missing.length) { console.error('Give these a look in js/chem.js first:', missing.map(c => c.id).join(', ')); process.exit(1); }
 
 // ---- Colour ----
-const toLab = hex => {
-  const lin = c => (c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92), [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
-  const f = v => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
-  const X = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), Y = f(0.2126 * r + 0.7152 * g + 0.0722 * b), Z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
-  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
-};
-const lab = new Map(), L = hex => lab.get(hex) || (lab.set(hex, toLab(hex)), lab.get(hex));
-const dE = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
-// OKLab, to and from a screen colour (null if no screen can show it)
-const toOk = hex => {
-  const lin = c => (c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92), [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
-};
-const fromOk = (Lo, a, b) => {
-  const l = (Lo + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (Lo - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (Lo - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
-  if (rgb.some(v => v < -0.0005 || v > 1.0005)) return null;
-  return '#' + rgb.map(v => Math.round(255 * Math.min(1, Math.max(0, v > 0.0031308 ? 1.055 * v ** (1 / 2.4) - 0.055 : 12.92 * v))).toString(16).padStart(2, '0')).join('');
-};
-const READ = 62; // the darkest CIELAB lightness that reads on the dark water and panels
-// The lightest a colour of this hue and saturation can be shown at OKLab lightness Lo: its saturation cut until it fits the screen
-const fit = (Lo, a, b) => { let lo = 0, hi = 1; for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (fromOk(Lo, a * m, b * m)) lo = m; else hi = m; } return fromOk(Lo, a * lo, b * lo); };
+const dE = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+const inGamut = rgb => rgb.every(v => v >= -1e-12 && v <= 1 + 1e-12);
+const READ = 62;
+const allowed = (p, look) => p[0] >= READ && dE(p, look) <= STRAY && inGamut(labToRGB(p));
+// Raise L* to the readability floor, reducing chroma along the same
+// D50 Lab hue angle only as far as necessary to stay inside sRGB.
 const lift = look => {
-  look = look.toLowerCase(); if (L(look)[0] >= READ) return look;
-  const [l0, a, b] = toOk(look); let lo = l0, hi = 1;
-  for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; if (L(fit(m, a, b))[0] >= READ + 0.5) hi = m; else lo = m; }
-  return fit(hi, a, b);
+  const base = rgbToLab(linearRGB(look));
+  if (base[0] >= READ) return base;
+  const at = scale => [READ, base[1] * scale, base[2] * scale];
+  if (inGamut(labToRGB(at(1)))) return at(1);
+  let lo = 0, hi = 1;
+  for (let k = 0; k < 30; k++) {
+    const mid = (lo + hi) / 2;
+    if (inGamut(labToRGB(at(mid)))) lo = mid; else hi = mid;
+  }
+  return at(lo);
 };
-const hex = (h, s, l) => { // from hue, saturation and lightness, each 0 to 1
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q, t = x => { x = (x + 1) % 1; return x < 1 / 6 ? p + (q - p) * 6 * x : x < 0.5 ? q : x < 2 / 3 ? p + (q - p) * (2 / 3 - x) * 6 : p; };
-  return '#' + [t(h + 1 / 3), t(h), t(h - 1 / 3)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
-};
-// Colours bright enough to read on the dark water and panels
-const looks = CHEM.map(c => lift(c.look)), grid = [];
-for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 0; s <= 100; s += 6) { const c = hex(h / 360, s / 100, l / 100); if (L(c)[0] >= READ) grid.push(c); }
+// Sample concentric shells directly in Lab. Fibonacci directions cover
+// each sphere at roughly two units between neighbours, including its poles.
+const directions = count => Array.from({ length: count }, (_, i) => {
+  const y = 1 - 2 * i / (count - 1), r = Math.sqrt(1 - y * y);
+  const angle = i * Math.PI * (3 - Math.sqrt(5));
+  return [y, r * Math.cos(angle), r * Math.sin(angle)];
+});
+const move = (p, direction, step) => p.map((v, k) => v + step * direction[k]);
+const looks = CHEM.map(c => lift(c.look));
+const offsets = [];
+for (let r = 2; r <= STRAY; r += 2) {
+  for (const dir of directions(Math.ceil(Math.PI * r * r))) offsets.push(dir.map(v => v * (r - 1e-12)));
+}
 // Prepare candidate lists for each distinct look while the workers are sampling.
 const ONLY = (k => (k >= 0 ? process.argv[k + 1].split(',') : null))(process.argv.indexOf('--only'));
 const fixed = i => ONLY && !ONLY.includes(ids[i]);
@@ -83,15 +79,20 @@ const COARSE = 5;
 function prepare(cs) {
   // Thin nearest the look first.
   const p = new Float64Array(cs.length * 3);
-  cs.forEach((c, k) => { const lab = L(c); for (let d = 0; d < 3; d++) p[3 * k + d] = lab[d]; });
+  cs.forEach((c, k) => p.set(c, 3 * k));
   const step = (a, b) => { const x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z); };
   const kept = [], distances = cs.map(c => dE(c, cs[0])), indices = cs.map((_, k) => k);
   for (const k of indices.slice().sort((a, b) => distances[a] - distances[b])) if (kept.every(m => step(k, m) >= COARSE)) kept.push(k);
   return { cs, p, kept, tree: group(p, indices) };
 }
 const byLook = new Map();
-for (const [i, a] of looks.entries()) if (!fixed(i) && !byLook.has(a)) byLook.set(a, prepare([a, ...grid.filter(c => dE(c, a) <= STRAY)]));
-
+for (const [i, a] of looks.entries()) {
+  const key = CHEM[i].look;
+  if (!fixed(i) && !byLook.has(key)) {
+    const grid = offsets.map(v => move(a, v, 1)).filter(p => allowed(p, a));
+    byLook.set(key, prepare([a, ...grid]));
+  }
+}
 // ---- How often each pair of compounds shares a cell ----
 const cells = (await sampling).flat();
 const share = Array.from({ length: n }, () => new Array(n).fill(0));
@@ -103,9 +104,9 @@ const weight = (i, j) => (share[i][j] > 0 ? 1 / Math.sqrt(Math.max(Math.min(1, s
 const used = ids.map((_, i) => share[i][i] > 0), moving = ids.map((_, i) => i).filter(i => used[i]);
 
 const prepared = looks.map((a, i) => {
-  if (fixed(i)) return prepare([CHEM[i].col]);
+  if (fixed(i)) return prepare([CHEM[i].lab]);
   if (!used[i]) return prepare([a]);
-  return byLook.get(a);
+  return byLook.get(CHEM[i].look);
 });
 const cand = prepared.map(r => r.cs), P = prepared.map(r => r.p), thin = prepared.map(r => r.kept);
 
@@ -126,47 +127,152 @@ const gap = (col, i, j) => (weight(i, j) === Infinity ? Infinity : dE(col[i], co
 // colour stays only while every other compound still has some colour far enough from it. It colours next the compound with fewest
 // colours left for how often its constraints have caused dead ends, and goes back when a compound has none left.
 const COUNT = cand.map(c => c.length);
-const resid = ids.map((_, j) => ids.map((_, k) => (j === k ? null : new Int32Array(COUNT[j]).fill(-1)))); // the colour of k that last let j's stay
 const wdeg = ids.map(() => new Float64Array(n).fill(1));
-const aliveOf = (D, k) => { const a = new Uint8Array(COUNT[k]); for (const c of D) a[c] = 1; return a; };
-let steps = 0;
+// One bit per colour, in thin order, with each compound starting on a word boundary.
+// Reuse one set of domains and counts per depth so backtracking needs no allocation.
+const words = thin.map(d => Math.ceil(d.length / 32));
+const offset = [0];
+for (const w of words) offset.push(offset.at(-1) + w);
+const stack = Array.from({ length: n + 1 }, () => new Int32Array(offset[n]));
+const sizes = Array.from({ length: n + 1 }, () => new Int32Array(n));
+const queue = [];
+let steps = 0, generation = 0;
+const masks = thin.map(() => words.map(() => null));
 function palette(t) {
-  const x = ids.map((_, i) => (used[i] ? -1 : 0)); // compounds no cell has are coloured from the start
-  const revise = (dom, alive, j, k) => { // j's colours that still have a far enough colour in k
-    const Dj = dom[j], Dk = dom[k], al = alive[k], r = resid[j][k]; let out = null, m = 0;
-    for (let s = 0; s < Dj.length; s++) {
-      const b = Dj[s], c = r[b]; let ok = c >= 0 && al[c] === 1 && far(j, b, k, c) >= t;
-      if (!ok) for (let u = 0; u < Dk.length; u++) if (far(j, b, k, Dk[u]) >= t) { r[b] = Dk[u]; ok = true; break; }
-      if (ok) { if (out) out[m++] = b; } else if (!out) { out = new Int32Array(Dj.length); out.set(Dj.subarray(0, s)); m = s; }
+  const x = ids.map((_, i) => (used[i] ? -1 : 0));
+  // Process four candidates together. Each group of four has 16 possible
+  // subsets. For each, cache which colours of j conflict with the entire subset.
+  // The last word marks which threshold the row was computed for.
+  generation++;
+  // An empty row means this subset supports every colour of j. Skip such
+  // arcs entirely when the compound indices fit in one bit mask.
+  const possible = thin.map((d, k) => {
+    let neighbours = 0;
+    for (let j = 0; j < n; j++) if (j !== k && W[j][k] !== Infinity) neighbours |= 1 << j;
+    return new Int32Array(words[k] * 8 * 16).fill(neighbours);
+  });
+  let uncoloured = 0;
+  for (const j of moving) uncoloured |= 1 << j;
+  const push = (dom, k, skip) => {
+    let needed = skip < 0 ? uncoloured : uncoloured & ~(1 << skip);
+    if (n <= 32) {
+      const p = possible[k];
+      for (let w = words[k] - 1; w >= 0 && needed; w--) {
+        let bits = dom[offset[k] + w];
+        while (bits && needed) {
+          const sub = 7 - (Math.clz32(bits) >>> 2), mask = (bits >>> (sub * 4)) & 15;
+          bits ^= mask << (sub * 4);
+          needed &= p[(8 * w + sub) * 16 + mask];
+        }
+      }
+      for (; needed; needed &= needed - 1) queue.push(31 - Math.clz32(needed & -needed), k);
+      return;
     }
-    return out ? out.subarray(0, m) : Dj;
+    for (let j = 0; j < n; j++) if (j !== skip && j !== k && x[j] < 0 && W[j][k] !== Infinity) queue.push(j, k);
   };
-  const settle = (dom, alive, queue) => { // arc consistency over the uncoloured compounds; false if one runs out
+  const conflicts = (k, j, group, mask, cache) => {
+    const len = words[j], index = group * 16 + mask, row = index * (len + 1);
+    if (cache[row + len] === generation) return row;
+    const bit = mask & -mask;
+    let any = 0;
+    if (mask === bit) {
+      const a = thin[k][4 * group + 31 - Math.clz32(bit)];
+      // The root domain only shrinks. Colours already gone there cannot
+      // reappear in any branch at this threshold.
+      const p = P[k], q = P[j], l = p[3 * a], u = p[3 * a + 1], v = p[3 * a + 2], weight = W[k][j];
+      for (let w = 0; w < len; w++) {
+        let bad = 0;
+        for (let left = stack[0][offset[j] + w]; left; left &= left - 1) {
+          const bit = left & -left, b = thin[j][32 * w + 31 - Math.clz32(bit)] * 3;
+          const dx = l - q[b], dy = u - q[b + 1], dz = v - q[b + 2];
+          if (Math.sqrt(dx * dx + dy * dy + dz * dz) * weight < t) bad |= bit;
+        }
+        cache[row + w] = bad;
+        any |= bad;
+      }
+    } else {
+      const left = conflicts(k, j, group, bit, cache), right = conflicts(k, j, group, mask ^ bit, cache);
+      for (let u = 0; u < len; u++) {
+        cache[row + u] = cache[left + u] & cache[right + u];
+        any |= cache[row + u];
+      }
+    }
+    if (!any) possible[k][index] &= ~(1 << j);
+    cache[row + len] = generation;
+    return row;
+  };
+  // A colour of j is unsupported only if it conflicts with EVERY remaining
+  // colour of k. Intersect rows, trying colours farthest from the look first.
+  const unsupported = new Int32Array(Math.max(...words));
+  const revise = (dom, j, k) => {
+    const start = offset[j], len = words[j];
+    for (let w = 0; w < len; w++) unsupported[w] = dom[start + w];
+    let cache = masks[k][j];
+    if (!cache) cache = masks[k][j] = new Int32Array(8 * words[k] * 16 * (len + 1));
+    for (let w = words[k] - 1; w >= 0; w--) {
+      let bits = dom[offset[k] + w];
+      while (bits) {
+        const sub = 7 - (Math.clz32(bits) >>> 2);
+        const mask = (bits >>> (sub * 4)) & 15;
+        bits ^= mask << (sub * 4);
+        const group = 8 * w + sub;
+        const row = (group * 16 + mask) * (len + 1);
+        if (cache[row + len] !== generation) conflicts(k, j, group, mask, cache);
+        let any = 0;
+        for (let u = 0; u < len; u++) {
+          unsupported[u] &= cache[row + u];
+          any |= unsupported[u];
+        }
+        if (!any) return 0;
+      }
+    }
+    let removed = 0;
+    for (let w = 0; w < len; w++) {
+      dom[start + w] ^= unsupported[w];
+      for (let bits = unsupported[w]; bits; bits &= bits - 1) removed++;
+    }
+    return removed;
+  };
+  const settle = (dom, size) => {
     while (queue.length) {
-      const [j, k] = queue.pop(), D = revise(dom, alive, j, k);
-      if (D === dom[j]) continue;
-      if (!D.length) { wdeg[j][k]++; wdeg[k][j]++; return false; }
-      dom[j] = D; alive[j] = aliveOf(D, j);
-      for (let h = 0; h < n; h++) if (h !== j && h !== k && x[h] < 0) queue.push([h, j]);
+      const k = queue.pop(), j = queue.pop();
+      const removed = revise(dom, j, k);
+      if (!removed) continue;
+      size[j] -= removed;
+      if (!size[j]) { wdeg[j][k]++; wdeg[k][j]++; queue.length = 0; return false; }
+      push(dom, j, k);
     }
     return true;
   };
-  const go = (dom, alive) => {
+  const go = depth => {
+    const dom = stack[depth], size = sizes[depth];
     let i = -1, bi = Infinity;
-    for (let k = 0; k < n; k++) if (x[k] < 0) { let w = 0; for (let h = 0; h < n; h++) if (h !== k && x[h] < 0) w += wdeg[k][h]; const v = dom[k].length / (w || 1); if (v < bi) { bi = v; i = k; } }
+    for (let k = 0; k < n; k++) if (x[k] < 0) { let w = 0; for (let h = 0; h < n; h++) if (h !== k && x[h] < 0) w += wdeg[k][h]; const v = size[k] / (w || 1); if (v < bi) { bi = v; i = k; } }
     if (i < 0) return true;
-    for (const a of dom[i]) {
+    // Visit low bits first to preserve the original candidate order.
+    for (let w = offset[i]; w < offset[i + 1]; w++) for (let bits = dom[w]; bits; bits &= bits - 1) {
       steps++;
-      const d2 = dom.slice(), a2 = alive.slice(); d2[i] = Int32Array.of(a); a2[i] = aliveOf(d2[i], i); x[i] = a;
-      const queue = []; for (let j = 0; j < n; j++) if (x[j] < 0) queue.push([j, i]);
-      if (settle(d2, a2, queue) && go(d2, a2)) return true;
+      const bit = bits & -bits;
+      x[i] = thin[i][32 * (w - offset[i]) + 31 - Math.clz32(bit)];
+      const d2 = stack[depth + 1], s2 = sizes[depth + 1];
+      d2.set(dom); d2.fill(0, offset[i], offset[i + 1]); d2[w] = bit;
+      s2.set(size); s2[i] = 1;
+      uncoloured &= ~(1 << i);
+      push(d2, i, -1);
+      if (settle(d2, s2) && go(depth + 1)) return true;
+      uncoloured |= 1 << i;
       x[i] = -1;
     }
     return false;
   };
-  const dom = thin.map(o => Int32Array.from(o)), alive = dom.map(aliveOf), queue = [];
-  for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) if (j !== k) queue.push([j, k]);
-  return settle(dom, alive, queue) && go(dom, alive) ? x : null;
+  const dom = stack[0], size = sizes[0];
+  dom.fill(-1);
+  for (let j = 0; j < n; j++) {
+    size[j] = thin[j].length;
+    if (size[j] % 32) dom[offset[j + 1] - 1] >>>= 32 - size[j] % 32;
+    for (let k = 0; k < n; k++) if (j !== k && W[j][k] !== Infinity) queue.push(j, k);
+  }
+  return settle(dom, size) && go(0) ? x : null;
 }
 const minGap = x => { let m = Infinity; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m = Math.min(m, far(i, x[i], j, x[j])); return m; };
 let coarse = palette(0), lo = minGap(coarse), hi = lo + 2 * COARSE;
@@ -254,8 +360,7 @@ function descend(x) {
   }
   return { x, v: pairs(x) };
 }
-const today = CHEM.map((c, i) => (used[i] ? cand[i].indexOf(c.col) : 0));
-const starts = [coarse, looks.map(() => 0)].concat(today.every(k => k >= 0) ? [today] : []);
+const starts = [coarse, looks.map(() => 0)];
 let won = null;
 for (const s of starts) { const got = descend(s.slice()); if (!won || beats(got.v, won.v)) won = got; }
 const rng = Rng('palette/restarts');
@@ -266,24 +371,75 @@ for (let r = 0; r < RESTARTS; r++) {
   if (beats(got.v, won.v)) won = got;
 }
 const col = won.x.map((a, i) => cand[i][a]);
+const now = CHEM.map(c => c.lab);
+const score = cols => {
+  const v = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) v.push(gap(cols, i, j));
+  return v.sort((a, b) => a - b);
+};
+// Refine off the grid with progressively smaller floating-point moves.
+const dirs = directions(48);
+function polish(cols) {
+  let best = score(cols);
+  for (let step = 1; step >= 0.001; step /= 2) {
+    for (let pass = 0; pass < 8; pass++) {
+      let changed = false;
+      for (const i of moving) if (!fixed(i)) {
+        const p = cols[i];
+        // Only gaps touching i change. Reject obvious losses before sorting
+        // all pairs, leaving the same tolerance for ties as the grid search.
+        const near = moving.filter(j => j !== i && W[i][j] !== Infinity);
+        const minimum = value => {
+          let g = Infinity;
+          for (const j of near) g = Math.min(g, W[i][j] * dE(value, cols[j]));
+          return g;
+        };
+        let choice = p, min = minimum(p);
+        for (const dir of dirs) {
+          const trial = move(p, dir, step);
+          if (!allowed(trial, looks[i])) continue;
+          const g = minimum(trial);
+          if (g < min - best.length * EPS) continue;
+          cols[i] = trial;
+          const v = score(cols);
+          if (beats(v, best)) { best = v; choice = trial; min = g; }
+        }
+        cols[i] = choice;
+        if (choice !== p) changed = true;
+      }
+      if (!changed) break;
+    }
+  }
+  return best;
+}
+const refined = polish(col);
+// Keep a better previously saved solution, including colours between grid points.
+if (now.every((p, i) => fixed(i) || (used[i] ? allowed(p, looks[i]) : dE(p, looks[i]) === 0)) && beats(score(now), refined)) col.splice(0, n, ...now);
 
 // ---- Report ----
-const now = CHEM.map(c => c.col);
+const format = p => '[' + p.map(v => v.toFixed(4)).join(', ') + ']';
 const closest = (cols, k) => {
   const out = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) out.push([gap(cols, a, b), a, b]);
   return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ΔE ${dE(cols[a], cols[b]).toFixed(1)} (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
 };
 console.log(`${cells.length} plausible cells. Share of cells counted for colour separation: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
 console.log(`\nExhaustive search on candidates ΔE ${COARSE} apart (${thin.map(t => t.length).join(', ')} per compound): the closest pair is at best ${lo.toFixed(3)}, proven (${steps} steps, ${(exhaustive / 1000).toFixed(1)} s).`);
-console.log(`Refined on the full grid: the closest gaps are ${won.v.slice(0, 4).map(v => v.toFixed(3)).join(', ')} (${((Date.now() - started - exhaustive) / 1000).toFixed(1)} s).`);
+console.log(`After continuous refinement: the closest gaps are ${score(col).slice(0, 4).map(v => v.toFixed(3)).join(', ')} (${((Date.now() - started - exhaustive) / 1000).toFixed(1)} s).`);
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
 console.log('Closest pairs for how often they share a cell, solved: ' + closest(col, 5) + '\n');
-CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${dE(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', excluded from pair scoring'}`));
+CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${format(now[i])} -> ${format(col[i])}   ΔE ${dE(col[i], looks[i]).toFixed(2)} from ${format(looks[i])}${used[i] ? '' : ', excluded from pair scoring'}`));
 
 if (process.argv.includes('--write')) {
   const file = new URL('../js/chem.js', import.meta.url);
-  let src = readFileSync(file, 'utf8');
-  CHEM.forEach((c, i) => { src = src.replace(new RegExp(`(\\{ id: '${c.id}',[^\\n]*?col: ')#[0-9a-fA-F]{6}(')`), `$1${col[i]}$2`); });
-  writeFileSync(file, src);
-  console.log('\nWritten to js/chem.js.');
+  const src = readFileSync(file, 'utf8');
+  let written = 0;
+  const out = src.replace(/(\{ id: '(\w+)',[^\n]*?lab: )\[[^\]]+\]/g, (_, prefix, id) => {
+    const i = ids.indexOf(id);
+    if (i < 0) throw new Error('Unknown compound ' + id);
+    written++;
+    return prefix + JSON.stringify(col[i]);
+  });
+  if (written !== n) throw new Error('Expected one Lab triple per compound');
+  writeFileSync(file, out);
+  console.log('Written to js/chem.js.');
 }

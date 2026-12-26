@@ -1,17 +1,27 @@
 // Cells and their parts, drawn like a molecular cross-section: flat colour, dark keyline, lumpy proteins.
 // Everything here works in micrometres; callers set the scale.
 import { Rng, TAU, clamp, lerp, smooth } from './util.js';
+import { labString, linearRGB, rgbToLab } from './colour.js';
 import { CHEM } from './chem.js';
 import { wallOf, isBare, AGENTS, TYPES, rxOf } from './parts.js';
 import { shape, pack, rim, widthOf, radiusOf, driven, byLight, filamentOf } from './cell.js';
 import { pigmentOf, pigmentColor, tintOf, antennaColor, milkOf, SULFUR, CYTO } from './pigment.js';
 
 const INK = [12, 36, 45], PAPER = [255, 252, 238];
+// Keep derived compound shades in CSS's D50 Lab space, including nested shades.
+const inkLab = rgbToLab(linearRGB('#0c242d')), paperLab = rgbToLab(linearRGB('#fffcee'));
 const memo = new Map();
 const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
 export function shade(c, k) {
   const key = c + k; let v = memo.get(key);
-  if (!v) { const a = hex(c), b = k < 0 ? INK : PAPER, t = Math.abs(k); v = '#' + a.map((x, i) => Math.round(lerp(x, b[i], t)).toString(16).padStart(2, '0')).join(''); memo.set(key, v); }
+  if (!v) {
+    const lab = c.startsWith('lab('), t = Math.abs(k);
+    const a = lab ? c.slice(4, -1).split(' ').map(Number) : hex(c);
+    const b = lab ? (k < 0 ? inkLab : paperLab) : (k < 0 ? INK : PAPER);
+    const mix = a.map((x, i) => lerp(x, b[i], t));
+    v = lab ? labString(mix) : '#' + mix.map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+    memo.set(key, v);
+  }
   return v;
 }
 export function hsl(h, s, l) {

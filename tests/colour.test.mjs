@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CHEM, IX } from '../js/chem.js';
+import { linearRGB, rgbToLab, labToRGB } from '../js/colour.js';
+import { shade } from '../js/draw.js';
+
+const close = (a, b, tol = 1e-9) => {
+  assert.equal(a.length, b.length);
+  a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < tol, `${v} vs ${b[i]}`));
+};
+
+test('D50 Lab matches CSS reference colours', () => {
+  close(rgbToLab([1, 0, 0]), [54.2905, 80.8049, 69.8910], 0.001);
+  close(rgbToLab([1, 1, 1]), [100, 0, 0]);
+  close(rgbToLab([0, 0, 0]), [0, 0, 0]);
+  close(CHEM[IX.h2o].lab, rgbToLab(linearRGB('#00ffff')));
+});
+
+test('fractional colour channels survive Lab conversion', () => {
+  for (const rgb of [[0.00013, 0.00273, 0.0048], [0.456789, 0.123456, 0.999987]]) {
+    close(labToRGB(rgbToLab(rgb)), rgb);
+  }
+});
+
+test('compound colours are readable, in gamut and stay in Lab when shaded', () => {
+  for (const { lab, col } of CHEM) {
+    assert.ok(lab[0] >= 62);
+    assert.ok(labToRGB(lab).every(c => c >= -1e-12 && c <= 1 + 1e-12));
+    assert.ok(col.startsWith('lab('));
+    close(col.slice(4, -1).split(' ').map(Number), lab);
+    const shaded = shade(shade(col, -0.12), 0.38);
+    assert.ok(shaded.startsWith('lab(') && shaded.slice(4, -1).split(' ').map(Number).every(Number.isFinite));
+  }
+  assert.equal(shade('#ffffff', -1), '#0c242d');
+});
