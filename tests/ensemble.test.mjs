@@ -15,6 +15,7 @@ test('the ensemble can stay elevated while individual histories dip at different
 test('default calibration uses the historical 21 seeds and caps concurrent jobs', () => {
   const args = ['--out', '/tmp/test'];
   const config = options(args);
+  assert.equal(config.scale, LIFE.scale);
   assert.equal(config.seeds.length, 21);
   assert.equal(config.seeds[0], 'hadean-01');
   assert.equal(config.seeds[20], 'hadean-21');
@@ -113,9 +114,8 @@ test('a larger temporary pulse is reported independently of the qualifying event
   assert.ok(row.midpointMa < 4000);
 });
 
-test('the archived map-based calibration uses the default biological scale and chemistry step', () => {
-  const config = options(['--out', '/tmp/test']);
-  assert.equal(config.scale, LIFE.scale);
+test('the archived map-based calibration retains its original scale and timing statistics', () => {
+  const config = options(['--out', '/tmp/test', '--scale', '650']);
   // Only the fields asserted below, from tools/goe-continental.csv at 275b76f.
   const csv = readFileSync(new URL('fixtures/calibration.csv', import.meta.url), 'utf8');
   const [header, ...lines] = csv.trim().split(/\r?\n/).map(s => s.split(','));
@@ -136,6 +136,21 @@ test('the archived map-based calibration uses the default biological scale and c
   assert.ok(summary.lateMinusEarlyPAL.median > 0);
   assert.ok(summary.minPALFinal300.median > summary.medianPAL3500to2700.median);
   assert.ok(rows.every(r => r.retainedGainPAL <= r.risePAL));
+});
+
+test('count continuous oxygenation for each world including both endpoints of the late interval', () => {
+  const rows = [0, 1, 2].map(i => {
+    const data = fixture(), run = data.runs[0];
+    run.seed = 'staggered-' + i;
+    run.oxygen.fill(0.015, 3740);
+    if (i < 2) run.oxygen[3960 + 1040 * i] = 0;
+    return measure(data, run.seed, data);
+  });
+  const stats = summarise(rows);
+  assert.equal(stats.gainsAbove1e_6PAL, 3);
+  assert.equal(stats.sustainedAbove1e_6PAL2220to1700, 1);
+  assert.equal(stats.minPAL2220to1700.median, 0);
+  assert.ok(stats.medianInWindow);
 });
 
 test('report a trace gain separately from absent gains, larger rises and later reversals', () => {

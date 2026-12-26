@@ -100,6 +100,8 @@ export function summarise(rows) {
     laterReversals: rows.filter(r => r.firstDropMa != null).length,
     stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
     aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r.medianPAL3500to2700).length,
+    gainsAbove1e_6PAL: rows.filter(r => r.risePAL > 1e-6).length,
+    sustainedAbove1e_6PAL2220to1700: rows.filter(r => r.minPAL2220to1700 > 1e-6).length,
     finalOverEndpoint: distribution(rows.filter(r => r.endpointPAL > 0).map(r => r.finalPAL / r.endpointPAL)),
     ...Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))])),
     toEnd: {
