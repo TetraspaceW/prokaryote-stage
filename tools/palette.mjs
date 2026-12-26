@@ -14,10 +14,8 @@
 // store list and reactions, and never needs to tell apart two compounds that no cell has together: such a pair puts no limit on either
 // colour, and a compound that no cell has at all keeps its look, so adding one moves no other colour. How often two share a cell is
 // measured on plausible cells: wild species made in every biome, and each start with a few complexes from near it on its web.
-// Telling apart is judged at the size compounds are drawn, small: store dots, bars and text. On small marks blue–yellow differences fade
-// first and lightness differences last (Stone, Szafir and Setlur, An engineering model for color difference as a function of size, 2014),
-// so pale yellow beside white is no difference at all. Straying from a look is judged by plain distance in CIELAB, which stays meaningful
-// for large moves: 32 from white is a pastel. (CIEDE2000, made for small differences, squashes big ones: 32 from white reaches neon green.)
+// Telling apart and straying from a look are both judged by plain distance in CIELAB (CIE76 ΔE), which stays meaningful for large
+// differences: 32 from white is a pastel. (CIEDE2000, made for small differences, squashes big ones: 32 from white reaches neon green.)
 import { readFileSync, writeFileSync } from 'fs';
 import { once } from 'node:events';
 import { availableParallelism } from 'node:os';
@@ -49,10 +47,7 @@ const toLab = hex => {
   return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
 };
 const lab = new Map(), L = hex => lab.get(hex) || (lab.set(hex, toLab(hex)), lab.get(hex));
-const stray = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
-// How many 50%-noticeable steps apart two colours are on a mark SIZE degrees across: about 0.4° for a store dot seen from 60 cm
-const SIZE = 0.4, ND = [5.079 + 0.751 / SIZE, 5.339 + 1.541 / SIZE, 5.349 + 2.871 / SIZE];
-const apart = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot((p[0] - q[0]) / ND[0], (p[1] - q[1]) / ND[1], (p[2] - q[2]) / ND[2]); };
+const dE = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
 // OKLab, to and from a screen colour (null if no screen can show it)
 const toOk = hex => {
   const lin = c => (c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92), [r, g, b] = [1, 3, 5].map(i => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -84,18 +79,18 @@ for (let h = 0; h < 360; h += 3) for (let l = 45; l <= 97; l += 3) for (let s = 
 // Prepare candidate lists for each distinct look while the workers are sampling.
 const ONLY = (k => (k >= 0 ? process.argv[k + 1].split(',') : null))(process.argv.indexOf('--only'));
 const fixed = i => ONLY && !ONLY.includes(ids[i]);
-const COARSE = 0.5;
+const COARSE = 5;
 function prepare(cs) {
-  // Scale distances to noticeable steps, then thin nearest the look first.
+  // Thin nearest the look first.
   const p = new Float64Array(cs.length * 3);
-  cs.forEach((c, k) => { const lab = L(c); for (let d = 0; d < 3; d++) p[3 * k + d] = lab[d] / ND[d]; });
+  cs.forEach((c, k) => { const lab = L(c); for (let d = 0; d < 3; d++) p[3 * k + d] = lab[d]; });
   const step = (a, b) => { const x = p[3 * a] - p[3 * b], y = p[3 * a + 1] - p[3 * b + 1], z = p[3 * a + 2] - p[3 * b + 2]; return Math.sqrt(x * x + y * y + z * z); };
-  const kept = [], distances = cs.map(c => stray(c, cs[0])), indices = cs.map((_, k) => k);
+  const kept = [], distances = cs.map(c => dE(c, cs[0])), indices = cs.map((_, k) => k);
   for (const k of indices.slice().sort((a, b) => distances[a] - distances[b])) if (kept.every(m => step(k, m) >= COARSE)) kept.push(k);
   return { cs, p, kept, tree: group(p, indices) };
 }
 const byLook = new Map();
-for (const [i, a] of looks.entries()) if (!fixed(i) && !byLook.has(a)) byLook.set(a, prepare([a, ...grid.filter(c => stray(c, a) <= STRAY)]));
+for (const [i, a] of looks.entries()) if (!fixed(i) && !byLook.has(a)) byLook.set(a, prepare([a, ...grid.filter(c => dE(c, a) <= STRAY)]));
 
 // ---- How often each pair of compounds shares a cell ----
 const cells = (await sampling).flat();
@@ -117,7 +112,7 @@ const cand = prepared.map(r => r.cs), P = prepared.map(r => r.p), thin = prepare
 // ---- Solve ----
 // The aim, in order: the pair that looks most alike for how often it shares a cell should look as unalike as any palette can make it;
 // then the next closest pair, and so on (leximin: the smallest gap as large as it can be, then the next smallest, and so on).
-// 1. Exhaustive search on a thinned grid, where each compound keeps candidates at least COARSE noticeable steps apart. For a threshold,
+// 1. Exhaustive search on a thinned grid, where each compound keeps candidates at least COARSE apart. For a threshold,
 //    it either finds a palette that keeps every pair at least that far apart or proves there is none; halving the threshold closes in on
 //    the best palette there is on that grid.
 // 2. Refinement on the full grid by local search, from that palette, from today's colours and from the looks, then from many random
@@ -125,7 +120,7 @@ const cand = prepared.map(r => r.cs), P = prepared.map(r => r.p), thin = prepare
 const RESTARTS = 200, started = Date.now();
 const W = ids.map((_, i) => ids.map((_, j) => weight(i, j)));
 const far = (i, a, j, b) => { const p = P[i], q = P[j], x = p[3 * a] - q[3 * b], y = p[3 * a + 1] - q[3 * b + 1], z = p[3 * a + 2] - q[3 * b + 2]; return W[i][j] === Infinity ? Infinity : Math.sqrt(x * x + y * y + z * z) * W[i][j]; };
-const gap = (col, i, j) => (weight(i, j) === Infinity ? Infinity : apart(col[i], col[j]) * weight(i, j));
+const gap = (col, i, j) => (weight(i, j) === Infinity ? Infinity : dE(col[i], col[j]) * weight(i, j));
 
 // A palette whose every pair is at least t apart, or null if there is none. The search keeps every compound's colours arc-consistent: a
 // colour stays only while every other compound still has some colour far enough from it. It colours next the compound with fewest
@@ -174,9 +169,9 @@ function palette(t) {
   return settle(dom, alive, queue) && go(dom, alive) ? x : null;
 }
 const minGap = x => { let m = Infinity; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) m = Math.min(m, far(i, x[i], j, x[j])); return m; };
-let coarse = palette(0), lo = minGap(coarse), hi = lo + 1;
-while (palette(hi)) hi += 1;
-while (hi - lo > 0.002) { const mid = (lo + hi) / 2, x = palette(mid); if (x) { coarse = x; lo = minGap(x); } else hi = mid; }
+let coarse = palette(0), lo = minGap(coarse), hi = lo + 2 * COARSE;
+while (palette(hi)) hi += 2 * COARSE;
+while (hi - lo > 0.01) { const mid = (lo + hi) / 2, x = palette(mid); if (x) { coarse = x; lo = minGap(x); } else hi = mid; }
 const exhaustive = Date.now() - started;
 
 // 2. Leximin: u beats v if, both sorted smallest first, u's first difference from v is larger
@@ -276,14 +271,14 @@ const col = won.x.map((a, i) => cand[i][a]);
 const now = CHEM.map(c => c.col);
 const closest = (cols, k) => {
   const out = []; for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) out.push([gap(cols, a, b), a, b]);
-  return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ${apart(cols[a], cols[b]).toFixed(1)} steps (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
+  return out.sort((x, y) => x[0] - y[0]).slice(0, k).map(([, a, b]) => `${ids[a]}–${ids[b]} ΔE ${dE(cols[a], cols[b]).toFixed(1)} (share ${(share[a][b] * 100).toFixed(0)}%)`).join(', ');
 };
 console.log(`${cells.length} plausible cells. Share of cells counted for colour separation: ` + ids.map((id, i) => `${id} ${(share[i][i] * 100).toFixed(0)}%`).join(', '));
-console.log(`\nExhaustive search on candidates ${COARSE} steps apart (${thin.map(t => t.length).join(', ')} per compound): the closest pair is at best ${lo.toFixed(3)}, proven (${steps} steps, ${(exhaustive / 1000).toFixed(1)} s).`);
+console.log(`\nExhaustive search on candidates ΔE ${COARSE} apart (${thin.map(t => t.length).join(', ')} per compound): the closest pair is at best ${lo.toFixed(3)}, proven (${steps} steps, ${(exhaustive / 1000).toFixed(1)} s).`);
 console.log(`Refined on the full grid: the closest gaps are ${won.v.slice(0, 4).map(v => v.toFixed(3)).join(', ')} (${((Date.now() - started - exhaustive) / 1000).toFixed(1)} s).`);
 console.log('\nClosest pairs for how often they share a cell, now:   ' + closest(now, 5));
 console.log('Closest pairs for how often they share a cell, solved: ' + closest(col, 5) + '\n');
-CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${stray(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', excluded from pair scoring'}`));
+CHEM.forEach((c, i) => console.log(`${c.id.padEnd(4)} ${c.col} -> ${col[i]}   ${dE(col[i], looks[i]).toFixed(0).padStart(2)} from its look ${looks[i]}${looks[i] === c.look.toLowerCase() ? '' : ` (lifted from ${c.look})`}${used[i] ? '' : ', excluded from pair scoring'}`));
 
 if (process.argv.includes('--write')) {
   const file = new URL('../js/chem.js', import.meta.url);
