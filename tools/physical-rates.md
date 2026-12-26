@@ -101,6 +101,53 @@ and check the coupled gas budget against [Wogan et al. (2022)](https://doi.org/1
 Anoxic sulfur chemistry also allows elemental sulfur deposition
 ([Catling and Zahnle, 2020](https://doi.org/10.1126/sciadv.aax1420)).
 
+#### Where the atmospheric inputs come from
+
+For the same 30 Myr interval, integrate each accepted process flux over
+its duration and biome area. Divide by 30 million years. The following
+rates are Tmol/yr of each gas. The ocean life row includes recycling at
+death. Atmospheric methane photolysis is excluded as above.
+
+| Source | O₂ | H₂ | CH₄ | H₂S |
+|---|---:|---:|---:|---:|
+| Ocean life, 0.5 Myr | 1.555 | 2.379 | 0.1238 | 0.0418 |
+| Rocks, 0.5 Myr | 0 | 0.490 | 0.0014 | 0.0103 |
+| Net ocean to air, 0.5 Myr | 1.481 | 2.869 | 0.1252 | 0.0479 |
+| Ocean life, 0.25 Myr | 1.587 | 2.024 | 0.2032 | 0.0704 |
+| Rocks, 0.25 Myr | 0 | 0.623 | 0.0018 | 0.0131 |
+| Net ocean to air, 0.25 Myr | 1.517 | 2.648 | 0.2050 | 0.0811 |
+
+Iron and sulfide oxidation remove the difference in O₂ before exchange.
+N₂O photolysis adds 0.018 and 0.122 Tmol O₂/yr to air. Ammonia photolysis
+adds 0.079 and 0.016 Tmol H₂/yr. The 3 Tmol/yr geological H₂ reference
+is multiplied by the remaining crustal reducing capacity (about 23% and
+29%) and weighted for declining submarine volcanism. Vent biomes account
+for 44.65% of the H₂ source area and retain 37.5% of their initial
+volcanism factor. This gives an area-weighted factor of 0.721.
+
+For each species, integrate the limited per-cell exchange times population,
+area and bulk conversion. Of positive microbial H₂ releases, 98% and 85%
+come from species with water splitting as their only H₂-producing reaction.
+For CH₄, 97% and 96% come from species with glucose breakdown as their
+only methane source. These are classifications by reaction list, not
+measurements of individual enzyme turnover. Oxidizing the biological
+H₂, CH₄ and H₂S alone would consume about 98% of the biological O₂ in
+both runs. This comparison excludes nitrogen chemistry and escape.
+
+A potential bias in [cell exchange](../js/cell.js) affects the absolute
+rates. Species with **only** water splitting in their reaction lists
+release 0.565 and 0.338 Tmol H₂/yr. This uphill reaction earns no ATP.
+A cell can survive the measurement using its initial ATP reserve.
+In a separate diagnostic, retain only the water-splitting enzyme and
+non-enzyme parts of species 92 at 180 Myr in the coarse run. At 25 °C,
+pH 8, light and food 1 and all solutes 0.1, the exchange reports H₂
+release of 2.109 game units/s, zero births and no death. Continuing
+the same cell with the same maintenance, swimming and water renewal
+rules gives energy starvation at 169.5 s. The measurement ends at 70 s.
+This test shows how unsustainable activity can be counted. It does
+not quantify the effect on oxygenation because water splitting also
+produces one O₂ per two H₂.
+
 ## Oxidative weathering
 
 Each entry in `WEATHERING` uses the same mineral transfer as precipitation.
