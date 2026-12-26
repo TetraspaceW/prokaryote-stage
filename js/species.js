@@ -1,6 +1,6 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
+import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, FA, BUILD, byLight, drive, drawRate, cruise, cruiseCost } from './cell.js';
@@ -9,7 +9,7 @@ import { express, fit, comfort, AA, GLC, ACE, FA, BUILD, byLight, drive, drawRat
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
 // t: seconds to copy itself.
 export function appraise(g, at) {
-  const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
+  const ph = express(g), drawn = v => RESOURCES.map((c, i) => at.c[i] * drawRate(ph, i, v, at.food) * (c.gas ? 0.6 : 1));
   const order = ph.enz.slice().sort((a, b) => (a.rx.prL.some(x => x[0] === GLC) ? 0 : 1) - (b.rx.prL.some(x => x[0] === GLC) ? 0 : 1));
   const buys = e => e.E > 0 && !byLight(e.p);
   // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best

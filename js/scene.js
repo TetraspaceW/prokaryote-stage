@@ -1,6 +1,6 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
-import { CHEM, IX, NF } from './chem.js';
+import { CHEM, IX } from './chem.js';
 import { AGENTS, TYPES } from './parts.js';
 import { REGION } from './biomes.js';
 
@@ -140,7 +140,7 @@ export class Scene {
     const q = w.player, c = this.c, p = v.ppu, m = Math.max(p, v.near || 0), ph = q.sp.ph, R = (ph.L + q.grow * (ph.sh.l + 1.5 * ph.sh.r)) / 2 * p + 1.15 * m, x = this.sx(v, q.x), y = this.sy(v, q.y); q.sense = q.sense || {};
     let slot = 0;
     for (const i of ph.use) {
-      if (i === IX.co2 || i >= NF) continue; const need = 1 - q.st[i] / ph.caps[i]; let bx = 0, by = 0, top = 0; const here = w.conc(i, q.x, q.y);
+      if (i === IX.co2 || CHEM[i].unlimited) continue; const need = 1 - q.st[i] / ph.caps[i]; let bx = 0, by = 0, top = 0; const here = w.conc(i, q.x, q.y);
       for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; for (const d of [7, 15]) { const u = q.x + Math.cos(a) * d, z = q.y + Math.sin(a) * d, n = Math.max(0, w.conc(i, u, z) - here); bx += Math.cos(a) * n / d; by += Math.sin(a) * n / d; top = Math.max(top, n); } }
       const str = clamp(top * 2.4) * clamp(need * 1.6), S = q.sense[i] = q.sense[i] || { x: bx, y: by, s: 0 }; S.x += (bx - S.x) * 0.06; S.y += (by - S.y) * 0.06; S.s += (str - S.s) * 0.06;
       if (S.s < 0.12) continue; const a = Math.atan2(S.y, S.x), rr = R + slot++ * 0.28 * m, z = (0.16 + 0.2 * S.s) * m;

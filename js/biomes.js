@@ -1,7 +1,7 @@
 // The lie of the land: an endless map of big regions, worked out from the seed alone, so any spot can be asked about
 // at any time. The live part of the world (world.js) is a small window that slides over it.
 import { Rng, clamp, lerp, hashStr } from './util.js';
-import { CHEM, IX, NF, RX } from './chem.js';
+import { CHEM, IX, RESOURCES, RX } from './chem.js';
 import { PLACES } from './copy.js';
 
 // Micrometres between the middles of neighbouring regions: a little further than a cell with one flagellum gets in a generation
@@ -19,7 +19,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).
 // silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
-const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || 0.42) });
+const B = (id, T, pH, light, like, c, o) => ({ id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from(RESOURCES, compound => c[compound.id] || 0.42) });
 export const BIOMES = [
   B('shallows', 26, 7.7, 0.85, [0.4, 0.85, 0.5], { co2: 0.36, o2: 0.16, nh3: 0.19, glc: 0.045, aa: 0.045, ace: 0.05, ch4: 0.03, h2s: 0.02, so4: 0.28, h2: 0.01, no3: 0.26, fa: 0.004, pho: 0.03, nuc: 0.02 },
     { food: 0.3, rocks: [2, 1.6, 4.2, ['quartz', 'quartz', 'clay']] }),
@@ -55,7 +55,7 @@ export const lit = (rx, light, E = rx.E) => clamp(sunlit(light) * FULL_SUN * rx.
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
-const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
+const USUAL = RESOURCES.map((_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
 export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
 // What life there has used up, or let build up, against how the water started out
 export const shifted = (b, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - b.c[i]) > 0.04).sort((x, y) => Math.abs(c[y] - b.c[y]) - Math.abs(c[x] - b.c[x])); return { less: l.filter(i => c[i] < b.c[i] * 0.7), more: l.filter(i => c[i] > b.c[i] * 1.4) }; };
@@ -71,7 +71,7 @@ export class Land {
   constructor(seed, home) {
     this.seed = seed; this.sites = new Map(); this.marks = new Map(); this.di = this.dj = 0;
     this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.c.slice()])); // the water of each biome as life has made it
-    this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, food: 1, c: new Float64Array(NF) };
+    this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, food: 1, c: new Float64Array(RESOURCES.length) };
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);
   }
@@ -132,17 +132,17 @@ export class Land {
   // The resting state of the water. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
     this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = o.food = 0; c.fill(0);
-    for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; o.food += w * b.food; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i]; }
+    for (let k = 0; k < 9; k++) { const w = this.W[k], b = this.hood[k].b; if (!w) continue; o.T += w * b.T; o.pH += w * b.pH; o.light += w * b.light; o.silt += w * b.silt; o.food += w * b.food; for (let i = 0; i < RESOURCES.length; i++) c[i] += w * this.chem[b.id][i]; }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const n = 0.5 + 0.25 * Math.sin(x * 0.05 + y * 0.03) + 0.25 * Math.sin(x * 0.021 - y * 0.06 + 2), m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
     o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120); o.light *= 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4);
-    for (let i = 0; i < NF; i++) c[i] *= 0.72 + 0.56 * (i & 1 ? n : 1 - n);
+    for (let i = 0; i < RESOURCES.length; i++) c[i] *= 0.72 + 0.56 * (i & 1 ? n : 1 - n);
     if (vents) for (const v of vents) {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
       o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
       if (v.k === 'alk') { c[IX.h2] += 0.5 * far; c[IX.ch4] += 0.18 * far; c[IX.nh3] += 0.08 * far; } else { c[IX.h2s] += 0.3 * far; c[IX.co2] += 0.12 * far; c[IX.h2] += 0.08 * far; }
     }
-    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
+    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < RESOURCES.length; i++) c[i] = clamp(c[i], 0, 1.2);
     return o;
   }
   // A square of scenery: rocks, and in vent fields sometimes a chimney standing on a heap of rubble

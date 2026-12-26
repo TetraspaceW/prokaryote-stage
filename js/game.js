@@ -1,6 +1,6 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World, biota } from './world.js';
-import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost } from './parts.js';
+import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, enzymeName } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
 import { dress, setNextId } from './species.js';
@@ -134,7 +134,12 @@ export class Game {
   }
   static load(d) {
     if (!d) return null;
-    const G = g => ({ wall: g.w, extra: g.e, items: g.i }), at = d.p ? [d.p.x, d.p.y] : null;
+    const G = g => {
+      // Names are derived from the current catalogue and the enzyme's power source.
+      for (const { p } of g.i) if (p.type === 'enzyme') p.name = enzymeName(p);
+      return { wall: g.w, extra: g.e, items: g.i };
+    };
+    const at = d.p ? [d.p.x, d.p.y] : null;
     const m = new Game({ start: d.start, seed: d.seed, name: d.name, bare: true, at }), w = m.world;
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;

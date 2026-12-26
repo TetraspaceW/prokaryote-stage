@@ -1,7 +1,7 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, HOLDS } from './chem.js';
+import { CHEM, IX, RESOURCES, HOLDS } from './chem.js';
 import { live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BLOCKS, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
@@ -55,9 +55,9 @@ export class World {
     this.land = new Land(seed, home);
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
-    this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
+    this.F = RESOURCES.map(grid); this.B = RESOURCES.map(grid); this.tmp = grid();
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid(); this.Hg = grid().fill(1);
-    this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
+    this.due = new Float32Array(RESOURCES.length); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.away = []; this.species = []; this.fx = [];
     this.life = new Map(); // what lives in each biome the window has been to
@@ -107,12 +107,12 @@ export class World {
   // Move every grid by whole squares and work out the squares that were not there before
   slide(di, dj) {
     const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
-    for (const l of [this.F, this.B]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
+    for (const l of [this.F, this.B]) for (let i = 0; i < RESOURCES.length; i++) l[i] = move(l[i]);
     for (const k of ['Tg', 'Pg', 'Lg', 'Sg', 'Hg']) this[k] = move(this[k]);
     for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
       if (i + di >= 0 && i + di < GX && j + dj >= 0 && j + dj < GY) { i = Math.min(GX, GX - di) - 1; continue; } // this whole run came along
       const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
-      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; this.Hg[k] = o.food; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
+      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; this.Hg[k] = o.food; for (let q = 0; q < RESOURCES.length; q++) this.F[q][k] = this.B[q][k] = o.c[q];
     }
   }
   layRocks() {
@@ -154,7 +154,7 @@ export class World {
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))) };
+    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: RESOURCES.map((_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {
@@ -228,23 +228,23 @@ export class World {
   // Chimneys keep their biome's water topped up with whatever cells leave uneaten, so what is eaten at a chimney never gets
   // out into the rest of the field: crowd the chimneys and the water between them goes lean.
   weather(dt) {
-    for (let i = 0; i < NF; i++) {
+    for (let i = 0; i < RESOURCES.length; i++) {
       const F = this.F[i], B = this.B[i]; let s = 0, n = 0; for (let k = i; k < F.length; k += 7) { s += B[k] - F[k]; n++; }
       const food = BLOCKS.has(i), out = (food ? Math.max(0, s) : s) / n * mixing(i) * dt; // food that nobody eats is lost
       for (const k in this.share) { const c = this.land.chem[k]; c[i] = clamp(c[i] - out * this.share[k] / DEPTH + (BIOME[k].c[i] - c[i]) * dt / (CHEM[i].renew || RENEWAL), 0, 1.2); }
     }
     for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY);
   }
-  rest(j) { for (let i = 0; i < GX; i++) { const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][j * GX + i] = o.c[q]; } }
+  rest(j) { for (let i = 0; i < GX; i++) { const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < RESOURCES.length; q++) this.B[q][j * GX + i] = o.c[q]; } }
   // Water of these make-ups, as saved
   restore(chem) {
     for (const k in chem) chem[k].forEach((v, i) => { this.land.chem[k][i] = v; });
     const was = this.B.map(b => b.slice()); for (let j = 0; j < GY; j++) this.rest(j);
-    for (let q = 0; q < NF; q++) for (let k = 0; k < GX * GY; k++) this.F[q][k] = Math.max(0, this.F[q][k] + this.B[q][k] - was[q][k]);
+    for (let q = 0; q < RESOURCES.length; q++) for (let k = 0; k < GX * GY; k++) this.F[q][k] = Math.max(0, this.F[q][k] + this.B[q][k] - was[q][k]);
   }
   stepFields(dt) {
-    for (let i = 0; i < NF; i++) this.due[i] += dt;
-    for (let n = Math.ceil(NF * dt / 0.22); n > 0; n--) { const i = this.turn = (this.turn + 1) % NF; if (this.due[i] > 0) { this.diffuse(i, Math.min(this.due[i], 0.5)); this.due[i] = 0; } }
+    for (let i = 0; i < RESOURCES.length; i++) this.due[i] += dt;
+    for (let n = Math.ceil(RESOURCES.length * dt / 0.22); n > 0; n--) { const i = this.turn = (this.turn + 1) % RESOURCES.length; if (this.due[i] > 0) { this.diffuse(i, Math.min(this.due[i], 0.5)); this.due[i] = 0; } }
   }
   upwell(dt) {
     for (const w of this.wells) { const p = Math.min(w.left, 22 * dt); this.pour(w, p); w.left -= p; w.x += w.dx * dt; w.y += w.dy * dt; }
@@ -414,7 +414,7 @@ export class World {
     if (c !== this.player) this.record(this.lifeOf(c), c.sp).dead++;
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
-    for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
+    for (let i = 0; i < RESOURCES.length; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
     // Half its body and all it was laying down for the next come out as what they were built from, the membrane as fatty acids and the
     // genome as nucleotides; the other half of its protein and sugar is left in flakes
     const body = release(this, c);
@@ -450,7 +450,7 @@ export class World {
     o.x += (c.x - o.x) * k; o.y += (c.y - o.y) * k; o.sunk = clamp(m.t);
     if (m.t >= 1) {
       const co = release(this, o); this.record(this.lifeOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
-      for (let i = 0; i < NF; i++) { // everything it was made of and carried; what does not fit spills out
+      for (let i = 0; i < RESOURCES.length; i++) { // everything it was made of and carried; what does not fit spills out
         const b = BUILD.find(b => b.i === i), got = o.st[i] + (b ? (co[b.k] + o[b.g]) / b.per : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
         c.st[i] += take; if (got > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, got - take);
       }
@@ -594,7 +594,7 @@ export class World {
     const sp = c.sp, a = c.dir, L = sp.ph.L * 0.55;
     const d = newCell(sp, c.x - Math.cos(a) * L, c.y - Math.sin(a) * L); d.dir = a + Math.PI; d.want = d.dir;
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
-    for (let i = 0; i < NF; i++) { c.st[i] *= 0.5; d.st[i] = c.st[i]; }
+    for (let i = 0; i < RESOURCES.length; i++) { c.st[i] *= 0.5; d.st[i] = c.st[i]; }
     c.atp *= 0.5; d.atp = c.atp; d.hp = c.hp; unlaid(c);
     if (c.load) { const q = c.load; for (const k of ['n', 'nuc']) q[k] *= 0.5; d.load = { ...q }; }
     this.say('split', c.x, c.y);

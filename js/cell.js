@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, neutralAt } from './chem.js';
+import { CHEM, IX, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, neutralAt } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf } from './parts.js';
 import { lit } from './biomes.js';
 import { replicate } from './virus.js';
@@ -158,7 +158,7 @@ export function express(g) {
   const spare = g.extra / 4;
   const ph = { g, sh, V, SA, cap, L: l + 2 * r, nuc: sh.nuc, cx: complexity(g), genome: genomeSize(g), need: sh.need, copies: sh.copies };
   ph.dna = ph.genome * sh.copies;
-  ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
+  ph.M = new Float64Array(RESOURCES.length); ph.caps = new Float64Array(RESOURCES.length).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0;
   const use = new Set(BLOCKS).add(ACE), makes = new Set(); // acetate for the membrane's fatty acids (live)
   let size = 0, aa = 0;
@@ -181,7 +181,7 @@ export function express(g) {
     else if (p.type === 'plasmid') ph.mpBonus += p.mp * Math.pow(0.8, ph.nPlasmid = (ph.nPlasmid || 0) + 1) / 0.8;
   });
   ph.mpBonus = Math.round(ph.mpBonus);
-  ph.keep = CHEM.slice(0, NF).map((_, i) => use.has(i) || ph.M[i] > 0);
+  ph.keep = RESOURCES.map((_, i) => use.has(i) || ph.M[i] > 0);
   // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
   for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
@@ -266,11 +266,11 @@ export const comfort = (ph, T, pH) => mean(ph, p => fit(p, T, pH));
 export const suited = (ph, at) => mean(ph, p => works(p, at));
 
 export function newCell(sp, x, y, rng = Math.random) {
-  const ph = sp.ph, st = new Float64Array(NF);
+  const ph = sp.ph, st = new Float64Array(RESOURCES.length);
   st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
     sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, gFa: 0, gNuc: 0, grow: 0,
-    want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), came: new Float64Array(NF), went: new Float64Array(NF),
+    want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(RESOURCES.length + 1), came: new Float64Array(RESOURCES.length), went: new Float64Array(RESOURCES.length),
   };
 }
 
@@ -288,7 +288,7 @@ const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !byLight(e.p);
 // What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
 // takes in is used as fast as it arrives, and its level then shows nothing of either
-const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
+const CAME = new Float64Array(RESOURCES.length), WENT = new Float64Array(RESOURCES.length);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
@@ -309,7 +309,7 @@ export function live(c, env, dt, o = {}) {
   const ph = c.sp.ph, st = c.st, SA = ph.SA * ph.wf;
   const before = o.trace ? Float64Array.from(st) : null, atp0 = c.atp;
   if (o.trace) { CAME.fill(0); WENT.fill(0); }
-  for (let i = 0; i < NF; i++) {
+  for (let i = 0; i < RESOURCES.length; i++) {
     const ce = env.conc(i), cap = ph.caps[i];
     let d;
     if (CHEM[i].gas || !ph.keep[i]) {
@@ -354,7 +354,7 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) { WENT[ACE] += f * ACE_PER_FA; CAME[FA] += f; }
   }
   // what does not fit leaves again
-  for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
+  for (let i = 0; i < RESOURCES.length; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
@@ -363,7 +363,7 @@ export function live(c, env, dt, o = {}) {
   if (c.load) { // a virus has taken over
     const was = o.trace ? Float64Array.from(st) : null;
     replicate(c, env, dt);
-    if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
+    if (o.trace) for (let i = 0; i < RESOURCES.length; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > 0.12) {
     const rate = dt / 45 * (o.growth || 1);
     let n = 0;
@@ -382,8 +382,8 @@ export function live(c, env, dt, o = {}) {
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (o.trace) {
-    for (let i = 0; i < NF; i++) { c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * ease; c.came[i] += (CAME[i] / dt - c.came[i]) * ease; c.went[i] += (WENT[i] / dt - c.went[i]) * ease; }
-    c.net[NF] += ((c.atp - atp0) / dt - c.net[NF]) * ease;
+    for (let i = 0; i < RESOURCES.length; i++) { c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * ease; c.came[i] += (CAME[i] / dt - c.came[i]) * ease; c.went[i] += (WENT[i] / dt - c.went[i]) * ease; }
+    c.net[RESOURCES.length] += ((c.atp - atp0) / dt - c.net[RESOURCES.length]) * ease;
     const r = c.run; r.keep += (ph.keepUp + mend / dt - r.keep) * ease; r.swim += ((o.work || 0) - r.swim) * ease; r.copy += (copy / dt - r.copy) * ease;
   }
 }
@@ -397,7 +397,7 @@ export function forecast(g, at) {
   const food = at.food || 1, Q = HOLDS.map(h => h * food * Math.max(1, ph.L / 2.5)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
   const water = () => {
     const s = Float64Array.from(at.c); // what is left around it
-    return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
+    return { T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < RESOURCES.length; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
   };
   const run = (c, env, o) => { live(c, env, dt, o); env.settle(); };
   const able = newCell(sp, 0, 0, () => 0.5), near = water(); for (let i = 0; i < 100; i++) { able.atp = ph.atpCap * 0.5; run(able, near, { trace: true }); } // never so full of ATP that it rests
