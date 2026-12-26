@@ -636,6 +636,7 @@ export class CellBudget {
     this.chemistry = new Float64Array(NF);
     this.rate = this.water = this.starve = this.atp = this.supplyATP = 0;
     this.supply = new Float64Array(NF);
+    this.fixed = new Float64Array(NF);
     this.needs = [];
     for (let i = 0; i < NF; i++) if (q.body[i]) this.needs.push(i);
     // Pack (compound, amount) pairs in pathway order. Each path starts
@@ -647,7 +648,8 @@ export class CellBudget {
     };
     const paths = q.paths.map(p => ({
       fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
-      atp: p.atp, limited: 0, baseRate: 0,
+      atp: p.atp, limited: 0, baseRate: 0, activity: 0,
+      shared: p.inputs.some(([i]) => q.body[i] > 0),
     }));
     this.paths = paths;
     this.terms = terms;
@@ -690,6 +692,7 @@ export class CellBudget {
           mask |= limited;
         }
       }
+      path.activity = x;
       for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
       start = end;
       water += x * path.water;
@@ -706,12 +709,10 @@ export class CellBudget {
     this.starve = q.copyATP ? Math.max(0, -surplus / q.copyATP) : 0;
     let rate = q.copyATP ? Math.min(q.limit, Math.max(0, surplus / q.copyATP)) : q.limit;
     // Allocate shared imports to chemistry and to the daughter together.
-    // With activity x in [0,1] and birth rate r, every building block
-    // requires r * body[i] <= supply[i] + x * chemistry[i]. ATP requires
-    // r * copyATP + upkeep <= x * atp. For a net consumer, eliminate x
-    // against each producer (including ATP) to bound r, then retain the
-    // greatest activity compatible with that rate. No free iron when
-    // photoferrotrophy and structural iron compete for the same transport.
+    // Maximise birth rate r, then the activity x of paths competing
+    // for structural imports. Fixed paths contribute to supply and ATP
+    // even at x = 0. A daughter must fit every material and ATP budget.
+    // See tools/goe.md for the constraints.
     if (rate && available) {
       const u = this.supply, body = q.body;
       let compete = false;
@@ -730,24 +731,41 @@ export class CellBudget {
           }
         }
       }
-      if (compete && rate) {
-        for (const i of this.needs) {
-          const used = -net[i];
-          if (used <= 0 || u[i] >= used + rate * body[i]) continue;
-          rate = Math.min(rate, u[i] / body[i]);
-          if (q.copyATP) rate = Math.min(rate,
-            Math.max(0, u[i] * atp - used * q.upkeep) / (body[i] * atp + used * q.copyATP));
-          for (const j of this.needs) if (net[j] > 0) {
-            mask |= 1 << j;
-            rate = Math.min(rate, (u[i] * net[j] + used * u[j]) / (body[i] * net[j] + used * body[j]));
-          }
+      if (compete && rate && this.needs.some(i => net[i] < 0 && u[i] < rate * body[i] - net[i])) {
+        // Only paths consuming a structural import compete. Internal
+        // matching guarantees that all paths agree on the sign of each
+        // solute, so slowing these cannot starve an independent path.
+        const fixed = this.fixed.fill(0);
+        let power = 0, solvent = 0;
+        for (const p of paths) if (!p.shared) {
+          for (let k = p.fluxStart; k < p.end; k += 2) fixed[terms[k]] += p.activity * terms[k + 1];
+          power += p.activity * p.atp;
+          solvent += p.activity * p.water;
         }
+        // At full activity a decreasing import bound can fall below
+        // the minimum of the constant and increasing bounds. Intersect
+        // the lines directly to avoid subtracting two near-equal rates
+        // and then dividing that error by a trace consumption flux.
         let x = 1;
-        for (const i of this.needs) if (net[i] < 0) x = Math.min(x, Math.max(0, u[i] - rate * body[i]) / -net[i]);
+        for (const i of this.needs) {
+          const used = -net[i], b = body[i];
+          if (used <= 0 || u[i] >= used + rate * b) continue;
+          let bound = Math.max(0, (u[i] - q.limit * b) / used);
+          if (q.copyATP) bound = Math.max(bound,
+            (u[i] * q.copyATP + b * (q.upkeep - power)) / (used * q.copyATP + b * (atp - power)));
+          for (const j of this.needs) if (net[j] >= 0) {
+            mask |= 1 << j;
+            bound = Math.max(bound, (u[i] * body[j] - b * (u[j] + fixed[j])) /
+              (used * body[j] + b * (net[j] - fixed[j])));
+          }
+          x = Math.min(x, bound);
+        }
         if (x < 1) {
-          for (let i = 0; i < NF; i++) this.chemistry[i] = net[i] *= x;
-          water *= x;
-          this.atp *= x;
+          for (let i = 0; i < NF; i++) this.chemistry[i] = net[i] = fixed[i] + x * (net[i] - fixed[i]);
+          water = solvent + x * (water - solvent);
+          this.atp = power + x * (atp - power);
+          if (q.copyATP) rate = Math.min(rate, Math.max(0, (this.atp - q.upkeep) / q.copyATP));
+          for (const i of this.needs) if (net[i] >= 0) rate = Math.min(rate, (net[i] + u[i]) / body[i]);
         }
       }
     }

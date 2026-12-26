@@ -19,15 +19,31 @@ Body mass, founder uptake, extinctions and direct losses of standing
 biomass all use that stock conversion. Changing the multiplier changes
 both stock and flux together in this fixed ratio.
 
-The exchange assay charges substrates for every copy. For B accepted
-representative births and D deaths, gross production is T × B copies.
-The same interval retires D + (T − 1) × B cells, leaving population
-change B − D. Deaths displace the older cohort first, returning its
-actual composition to water less the organic burial fraction. Once that
-cohort runs out, further deaths return the incoming composition. The
-[solver](../js/bulk.js) uses the trial interval to cap this displacement
-and only accepted steps consume the cohort. This is an oldest-first
-approximation without an additional fitted timescale.
+For a geological substep h the [planet](../js/planet.js) integrates
+representative cell counts over h × T seconds. While there is room,
+population grows exponentially at the per-cell birth rate less starvation
+and infection. At the feeding-area or phage limit, additional births
+replace residents. If I is the integral of population over cell time,
+gross births are b × I and deaths are gross births minus the change
+in population. Multiply each per-cell metabolic flux by I and apply the
+stock conversion once. This avoids applying T twice. The oldest cohort
+dies first and returns its actual composition less burial. The
+[solver](../js/bulk.js) commits these transfers only on accepted steps.
+
+Each wild community has an anoxygenic producer screened in water
+without preformed organics. Carbon-fixing reaction centres can use
+unspent light for cyclic ATP synthesis. They cannot use the same energy
+twice. A vacant habitat samples established wild populations in
+proportion to area-weighted abundance among those predicted to grow
+there. Migrants bring their existing biomass. The model assumes
+well-mixed dispersal at this resolution. If no source qualifies, the
+original local recruitment rule still requires a funded founder.
+
+Selection observes births, deaths and cell-minutes. A death due to
+displacement still recycles a body but does not count towards the
+estimated intrinsic mortality of a rare mutant. Training on total deaths
+at capacity would teach the regression that every extra birth predicts
+an extra death even when maintenance is covered and infection absent.
 
 After mutation or branching, the [planetary assay](../js/planet.js)
 continues using the parent's reactions. The proposed phenotype supplies
@@ -68,20 +84,28 @@ A reaction portion still requiring an external ATP source cannot run.
 The available water and transport capacity constrain the remaining
 pathways. For each compound i let Rᵢ be metabolic output minus use,
 Uᵢ the maximum uptake at the current concentration, and Bᵢ the amount
-in one daughter. After charging enzyme costs and maintenance, the
-funded copy rate per cell per gameplay second is
+in one daughter. Split the matched pathways into those consuming
+structural imports (R, ATP) and the independent remainder (F, power).
+Only the first group shares the activity fraction x. Maximise births b
+subject to the following constraints, then use the greatest compatible
+activity.
 
 ```
-b = max(0, min(1/45, surplusATP / copyATP, min((Rᵢ + Uᵢ) / Bᵢ for Bᵢ > 0)))
+0 ≤ b ≤ 1/45
+0 ≤ x ≤ 1
+b × Bᵢ ≤ Fᵢ + x × Rᵢ + Uᵢ
+b × copyATP + upkeep ≤ power + x × ATP
 ```
 
-All components use the same b. Before decomposition the exchange with
-water is Rᵢ − b × Bᵢ. The [turnover calculation](../js/planet.js)
-uses b for standing births, displacement, recycling and burial.
+This lets the cell reserve an imported nutrient such as iron for
+construction even when a metabolic pathway could consume the entire
+supply. Exchange before decomposition is Fᵢ + x × Rᵢ − b × Bᵢ.
 A maintenance deficit can cause starvation but cannot also fund births.
 Only accepted steps train selection. Rates are estimates of sustainable
 production under the sampled metabolism, not counts of observed
 divisions. The local playable cell still has its own explicit stores.
+
+## Historical experiments before biological population dynamics
 
 #### Four-seed verification
 

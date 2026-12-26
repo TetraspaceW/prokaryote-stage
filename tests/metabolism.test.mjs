@@ -479,3 +479,18 @@ test('ATP left in a startup store cannot sustain an unpowered reaction', () => {
   body[IX.glc] = -1;
   assert.throws(() => sum.exchange(1, 1, body, 0));
 });
+
+test('reserving glucose for growth leaves unrelated water splitting unchanged', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.glc] = 2;
+  sum.run(RX['glc>ch4+co2'], 1, 10);
+  sum.run(RX['h2o>h2+o2'], 1);
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  draw[IX.glc] = 1.5;
+  const q = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  close(q.rate, 14 / 22);
+  close(q[IX.glc], -1.5);
+  close(q[IX.o2], 1);
+  close(q[IX.h2], 2);
+  close(q.water, -2);
+});
