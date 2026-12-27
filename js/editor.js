@@ -117,7 +117,7 @@ export class Editor {
   }
   head(p) { return `<div class="tilehead"><canvas data-icon="${esc(p.id)}"></canvas><div><h2>${esc(p.name)}</h2><span class="tag">${p.type === 'phago' ? 'The end of this stage' : TYPES[p.type].name}</span></div></div>`; }
   factsHtml(p) {
-    let h = ''; if (p.type === 'enzyme') { const r = rxOf(p); h += `<div class="rx">${formula(r, true)}</div><p class="note">${r.who ? 'Seen in ' + (r.who.startsWith('nearly') ? r.who : `<i>${esc(r.who)}</i>`) + '.' : 'Balanced and possible, but not known from any living cell.'}${neutralAt(r, p.T) ? ' Nearly neutral, so driven by ATP.' : p.source ? ` Driven by ${p.source}.` : ''}</p>`; }
+    let h = ''; if (p.type === 'enzyme') { const r = rxOf(p); h += `<div class="rx">${formula(r, true)}</div><p class="note">${r.who ? 'Seen in ' + (r.who === 'prokaryotes' ? r.who : `<i>${esc(r.who)}</i>`) + '.' : 'No example recorded.'}${neutralAt(r, p.T) ? ' Nearly neutral, so driven by ATP.' : p.source ? ` Driven by ${p.source}.` : ''}</p>`; }
     if (p.type === 'secretion') h += `<p class="note">${AGENTS[p.agent].does}</p>`;
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;

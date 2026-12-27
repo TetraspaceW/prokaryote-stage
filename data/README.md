@@ -83,6 +83,9 @@ formula and element counts from the same `formula` string.
 
 ### Chemistry assumptions
 
+The lipid pool (`fa`) uses palmitic acid (C₁₆H₃₂O₂) for mass and energy
+calculations. It represents both bacterial and archaeal membrane lipids.
+
 The widths use kinetic diameters for small molecules and approximate
 volumes for larger ones. A fatty acid can thread its chain through a channel.
 Hydrogen crosses membranes quickly and can reach high concentrations in

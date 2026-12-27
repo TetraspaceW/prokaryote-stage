@@ -198,8 +198,8 @@ function metab(p, T, pH, light) {
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
 // Which way a store is going: up when more comes in than goes out by a fifth, down when more goes out by a fifth, and both at once
-// when it is used about as fast as it arrives, as a small cell's fatty acids are, so that something shows even when the level holds
-// still. A flow counts from a hundredth of the store a second, up to 0.04: one fatty acid goes as far as four glucose, and a cell may
+// when it is used about as fast as it arrives, as a small cell's lipids are, so that something shows even when the level holds
+// still. A flow counts from a hundredth of the store a second, up to 0.04: one lipid goes as far as four glucose, and a cell may
 // hold well under one.
 const ARROWS = { up: '▲', dn: '▼', both: '<span>▲</span><span>▼</span>', '': '' };
 function trend(p, i, cap) {
@@ -207,7 +207,7 @@ function trend(p, i, cap) {
   return a <= tiny && b <= tiny ? '' : a > 1.2 * b ? 'up' : b > 1.2 * a ? 'dn' : 'both';
 }
 // The copy bar's piece for each block, in the block's own colour, and what to call one and several
-const COPIED = { aa: ['bAa', 'amino acid', 'amino acids'], glc: ['bGlc', 'glucose', 'glucose'], fa: ['bFa', 'fatty acid', 'fatty acids'], nuc: ['bNuc', 'nucleotide', 'nucleotides'] };
+const COPIED = { aa: ['bAa', 'amino acid', 'amino acids'], glc: ['bGlc', 'glucose', 'glucose'], fa: ['bFa', 'lipid', 'lipids'], nuc: ['bNuc', 'nucleotide', 'nucleotides'] };
 for (const b of BUILD) $(COPIED[b.k][0]).style.background = CHEM[b.i].col;
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
@@ -263,7 +263,7 @@ function mineralGuide() {
     <table><tr><th>Process</th><th>Balanced reaction</th></tr>${rows.join('')}</table></details>`;
 }
 function guide() {
-  sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide: amino acids and glucose for its complexes and wall, fatty acids for its membrane, and nucleotides for its genome. Every cell makes fatty acids from acetate, but nucleotides it has to find, unless it evolves a complex that makes them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
+  sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide: amino acids and glucose for its complexes and wall, lipids for its membrane, and nucleotides for its genome. Every cell makes lipids from acetate, but nucleotides it has to find, unless it evolves a complex that makes them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Feeding on flakes</h3><p>Protease turns purple protein flakes into amino acids. Glycosidase turns yellow sugar flakes into glucose. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
 <h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>

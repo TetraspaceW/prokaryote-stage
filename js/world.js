@@ -27,7 +27,7 @@ export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wi
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
 // Share of the water swapped with the open water around it each second. Glucose, amino acids and nucleotides mix slowly, since they
-// come mostly in patches (upwell); fatty acids come in none, so they come back as fast as the rest.
+// come mostly in patches (upwell); lipids come in none, so they come back as fast as the rest.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
 // The renderer already saturates the tint. A concentrated food patch
 // must still hold its full payload when more arrives or a cell takes a bite.
@@ -626,7 +626,7 @@ export class World {
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
-    // Half its body and all it was laying down for the next come out as what they were built from, the membrane as fatty acids and the
+    // Half its body and all it was laying down for the next come out as what they were built from, the membrane as lipids and the
     // genome as nucleotides; the other half of its protein and sugar is left in flakes
     const body = release(this, c);
     for (const b of BUILD) this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, (c[b.g] + body[b.k] * (1 - flaked(b.i))) / b.per);

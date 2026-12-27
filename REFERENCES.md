@@ -55,6 +55,61 @@
 - Population and resource limits in [planet.js](js/planet.js) — [Thingstad2000](https://doi.org/10.4319/lo.2000.45.6.1320), [Kooijman2010](https://doi.org/10.1017/cbo9780511805400)
 - Spectral rendering in [pigment.js](js/pigment.js) — [Wyman2013](https://www.jcgt.org/published/0002/02/01/)
 
+## Named metabolic complexes in [chem.js](js/chem.js)
+
+The comments beside each reaction explain where the game simplifies the substrates, products or electron carriers.
+
+### Photosynthesis and carbon fixation
+
+- Water oxidation and photosynthetic electron transport — [Brudvig2008](https://doi.org/10.1098/rstb.2007.2217), [Johnson2026](https://doi.org/10.1093/femsre/fuag030)
+- Ferredoxin and hydrogen production — [Gutekunst2014](https://doi.org/10.1074/jbc.m113.526376), [Chandrasekhar2015](https://doi.org/10.3390/ijms16048266)
+- Purple sulfur bacteria and carbon fixation in green sulfur bacteria — [Madigan2024](https://doi.org/10.1111/1462-2920.16591), [Berg2011](https://doi.org/10.1128/aem.02473-10), [Tang2010](https://doi.org/10.1074/jbc.m110.157834)
+- Acetyl-CoA synthase and the reversible Wood–Ljungdahl pathway — [Hegg2004](https://doi.org/10.1021/ar040002e), [Hattori2005](https://doi.org/10.1128/jb.187.10.3471-3476.2005)
+
+### Fermentation and biosynthesis
+
+- Acetogenesis and hydrogen exchange — [Durre2014](https://doi.org/10.1128/microbiolspec.tbs-0010-2012), [Smith2019](https://doi.org/10.1080/19490976.2018.1546522)
+- Alanine dehydrogenase, alanine fermentation and paired Stickland reactions — [Vancurova1989](https://doi.org/10.1002/jobm.3620290317), [Donig2018](https://doi.org/10.1128/aem.02023-18), [Adams2006](https://doi.org/10.1128/aem.72.2.1079-1085.2006), [Stickland1935](https://doi.org/10.1042/bj0290288)
+- Hydrogen production in *Thermotoga* — [Singh2019](https://doi.org/10.1016/j.ijhydene.2019.01.124), [Chongdar2020](https://doi.org/10.1007/s00775-019-01747-1)
+- Amino acid and purine biosynthesis — [HernandezMontes2008](https://doi.org/10.1186/gb-2008-9-6-r95), [CostaBrandaoCruz2019](https://doi.org/10.1093/gbe/evz035)
+- Adenosine fermentation and bacterial purine metabolism — [Reece1976](https://doi.org/10.1099/00221287-97-1-63), [Grove2025](https://doi.org/10.1007/s44351-025-00025-7)
+- Adenine utilization and the reclassification of purine fermenters — [Durre1981](https://doi.org/10.1099/00207713-31-2-184), [Poehlein2017](https://doi.org/10.1099/ijsem.0.002008)
+- Separate fates of the sugar and base in nucleoside metabolism — [Mura1978](https://doi.org/10.1016/s0021-9258(17)34457-5), [Rimaux2011](https://doi.org/10.1128/aem.00498-11)
+- Bacterial fatty acid synthesis and carbon sources for lipids — [Hopf2022](https://doi.org/10.3389/fmicb.2022.891610), [Lennen2012](https://doi.org/10.1016/j.tibtech.2012.09.006), [Wijker2019](https://doi.org/10.1073/pnas.1818372116), [Hu2013](https://doi.org/10.1016/j.apenergy.2012.08.047)
+- Archaeal membrane ether lipid synthesis — [Jain2014](https://doi.org/10.3389/fmicb.2014.00641)
+
+### Alternative nutrient sources and scavenging
+
+- Nitrate and nitrite assimilation in *Klebsiella oxytoca* — [Wu1998](https://doi.org/10.1128/jb.180.5.1311-1322.1998)
+- Acetate assimilation and alanine synthesis in *Escherichia coli* — [Clark2005](https://doi.org/10.1128/ecosalplus.3.4.4), [Kim2010](https://doi.org/10.1128/jb.00738-10)
+- Alanine as a carbon source and precursors for purine synthesis — [DiazPascual2021](https://doi.org/10.7554/elife.70794), [HoveJensen2017](https://doi.org/10.1128/mmbr.00040-16)
+- Fatty acids from alanine in *Shewanella piezotolerans* — [Chen2022](https://doi.org/10.1016/j.chemgeo.2022.120963)
+- Extracellular DNA digestion and lipid scavenging in *Vibrio cholerae* — [Pressler2019](https://doi.org/10.3389/fmicb.2019.02057), [McDonough2016](https://doi.org/10.1111/mmi.13128), [Pride2013](https://doi.org/10.1128/mbio.00305-13)
+
+### Respiration and methane oxidation
+
+- Oxygen respiration and terminal oxidases — [Morris2013](https://doi.org/10.1038/nrmicro2970), [Abramson2000](https://doi.org/10.1038/82824)
+- Acetate and amino acid catabolism in *Escherichia coli* — [Orr2019](https://doi.org/10.1128/jb.00410-18), [Reitzer2005](https://doi.org/10.1128/ecosalplus.3.4.7)
+- Methane oxidation with nitrate or nitrite — [Arshad2015](https://doi.org/10.3389/fmicb.2015.01423), [GuerreroCruz2019](https://doi.org/10.1128/aem.00124-19)
+- Anaerobic methane oxidation and electron transfer to sulfate reducers — [Scheller2017](https://doi.org/10.1007/978-3-319-33598-8_3-1), [McGlynn2015](https://doi.org/10.1038/nature15512), [Yu2025b](https://doi.org/10.1126/sciadv.adw4289)
+- Sulfate reducers and dissimilatory sulfite reduction — [Visser2014](https://doi.org/10.4056/sigs.4718645), [Venceslau2013](https://doi.org/10.1016/j.bbrc.2013.10.116)
+
+### Nitrogen metabolism
+
+- Nitrogen fixation — [Brill1980](https://doi.org/10.1128/mr.44.3.449-467.1980)
+- Ammonia oxidation, nitrite oxidation and complete nitrification — [Shrestha2001](https://doi.org/10.1385/abab:90:3:221), [DiSpirito1986](https://doi.org/10.1016/s0021-9258(18)67417-4), [Daims2015](https://doi.org/10.1038/nature16461), [Kits2017](https://doi.org/10.1038/nature23679)
+- Anammox bacteria and coupling to iron-dependent ammonium oxidation — [Lodha2021](https://doi.org/10.1016/j.syapm.2021.126272), [ClaretFernandez2026](https://doi.org/10.1128/spectrum.01011-26), [RuizUriguen2018](https://doi.org/10.1128/aem.02029-18), [Gonzalez2024](https://doi.org/10.1016/j.biortech.2024.130334)
+- Hydrogen-dependent nitrate reduction in *Escherichia coli* — [Laurinavichene2001](https://doi.org/10.1111/j.1574-6968.2001.tb10790.x)
+- Denitrification with glucose or acetate and nitrous oxide release — [Hunt1983](https://doi.org/10.1128/jb.154.2.793-802.1983), [Sun2024](https://doi.org/10.1016/j.isci.2024.110599), [Lecomte2020](https://doi.org/10.1093/femsec/fiaa233)
+- Nitrous oxide reduction and nitrate ammonification — [Luckmann2014](https://doi.org/10.1099/mic.0.079293-0), [Hein2017](https://doi.org/10.1111/1462-2920.13935), [Yoon2023](https://doi.org/10.1128/mbio.01540-23)
+- Acetate-fed ammonification and *Geobacter lovleyi* — [vandenBerg2015](https://doi.org/10.1038/ismej.2015.26), [Sung2006](https://doi.org/10.1128/aem.72.4.2775-2782.2006), [Tabares2025](https://doi.org/10.1093/ismejo/wraf054)
+
+### Iron oxidation with nitrate and nitrite
+
+- Nitrate reduction by *Pseudogulbenkiania* strain 2002 — [Weber2006](https://doi.org/10.1128/aem.72.1.686-694.2006), [Zhao2013](https://doi.org/10.1016/j.gca.2013.05.033)
+- Chemical and biological contributions to iron oxidation — [Klueglein2015](https://doi.org/10.1111/gbi.12125), [Jamieson2018](https://doi.org/10.1021/acs.est.8b01122)
+- Nitrate and nitrite reduction in enrichment cultures — [Huang2023](https://doi.org/10.1128/aem.00196-23), [Yu2025a](https://doi.org/10.7185/gold2025.26818)
+
 ## Background reading for possible model changes
 
 - Pyrite oxidation, exposure and burial — [Gu2020](https://doi.org/10.1126/science.abb8092), [Johnson2021](https://doi.org/10.1126/sciadv.abj0108), [Mertens2025](https://doi.org/10.1038/s41561-025-01855-5)
