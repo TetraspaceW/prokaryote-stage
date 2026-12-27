@@ -4,7 +4,7 @@ import { RX, REACTIONS } from '../js/chem.js';
 import { makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
-test('the default catalog resolves 52 distinct curated reactions with biological examples', () => {
+test('the default catalog resolves 54 distinct curated reactions with biological examples', () => {
   const names = new Set();
   for (const r of REACTIONS) {
     assert.equal(r.known, Boolean(r.who), r.key);
@@ -13,7 +13,7 @@ test('the default catalog resolves 52 distinct curated reactions with biological
     names.add(r.name);
     assert.equal(socketName(r.key), r.name);
   }
-  assert.equal(names.size, 52);
+  assert.equal(names.size, 54);
 });
 
 test('nitrogen fixation keeps its biological name and example', () => {
@@ -47,8 +47,18 @@ test('iron-coupled sulfate reduction has a curated partner example', () => {
   assert.equal(r.who, 'Candidatus Desulfofervidus');
 });
 
+test('the two ferredoxin steps have distinct biological examples', () => {
+  const photosystems = RX['fe3>fe2+h2o+o2'];
+  const hydrogenase = RX['fe2+h2o>fe3+h2'];
+  assert.equal(photosystems.name, 'Oxygenic photosynthetic electron transport chain');
+  assert.equal(photosystems.who, 'Cyanobacteria');
+  assert.equal(hydrogenase.name, 'Ferredoxin-dependent hydrogenase');
+  assert.equal(hydrogenase.who, 'Synechocystis');
+});
+
 test('named constituents can replace aggregate balances with matching intermediate fluxes', () => {
   for (const [target, a, m, b, n, count] of [
+    ['h2o>h2+o2', 'fe3>fe2+h2o+o2', 1, 'fe2+h2o>fe3+h2', 2, 1],
     ['ch4+so4>co2+h2o+h2s', 'ch4+fe3>co2+fe2+h2o', 1, 'fe2+h2o+so4>fe3+h2s', 1, 1],
     ['glc>ch4+co2', 'glc>ace', 1, 'ace>ch4+co2', 3, 1],
     ['glc+so4>co2+h2o+h2s', 'glc>ace', 1, 'ace+so4>co2+h2o+h2s', 3, 1],

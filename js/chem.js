@@ -93,6 +93,9 @@ recordReaction('h2+no3>h2o+nh3', 'Hydrogen-dependent nitrate ammonifier', 'Wolin
 recordReaction('ace+no3>co2+h2o+nh3', 'Acetate-dependent nitrate ammonifier', 'Geobacter lovleyi');
 
 // Iron
+// For these two steps Fe(III) and Fe(II) stand in for oxidized and reduced ferredoxin.
+recordReaction('fe3>fe2+h2o+o2', 'Oxygenic photosynthetic electron transport chain', 'Cyanobacteria');
+recordReaction('fe2+h2o>fe3+h2', 'Ferredoxin-dependent hydrogenase', 'Synechocystis');
 recordReaction('fe2+h2o+o2>fe3', 'Iron oxidase', 'Gallionella');
 recordReaction('fe3+h2>fe2+h2o', 'Iron-reducing hydrogenase', 'Pyrobaculum islandicum');
 recordReaction('ace+fe3>co2+fe2+h2o', 'Acetate–iron respiratory chain', 'Geobacter');

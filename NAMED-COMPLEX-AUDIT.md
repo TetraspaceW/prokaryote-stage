@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**52 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 41, removes 13 and adds 11. Two other candidate steps still lack biological examples and remain procedural.
+**54 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 41, removes 13 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -11,7 +11,7 @@ This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-
 <a id="proposed-catalog"></a>
 ## Catalog changes
 
-The 51 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
+The 53 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
 
 | Key | Previous name | New name | Previous “Found in” group | New “Found in” group | Wikipedia page | Why |
 |---|---|---|---|---|---|---|
@@ -44,7 +44,9 @@ The 51 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `ace+no3>co2+h2o+n2` | Acetate nitrate oxidoreductase | **Acetate denitrification chain** | — | **Paracoccus denitrificans** | [Denitrification](https://en.wikipedia.org/wiki/Denitrification) | Acetate supports nitrate respiration with loss of fixed nitrogen as N₂. |
 | `ace+no3>co2+h2o+nh3` | Acetate nitrate oxidoreductase | **Acetate-dependent nitrate ammonifier** | — | **Geobacter lovleyi** | [Dissimilatory nitrate reduction to ammonium](https://en.wikipedia.org/wiki/Dissimilatory_nitrate_reduction_to_ammonium) | The same donor and acceptor yield ammonium, retaining fixed nitrogen. |
 | `ace+h2o>co2+h2` | Acetate dehydrogenase | **Reverse Wood–Ljungdahl complex** | — | **Thermacetogenium phaeum** | [Wood–Ljungdahl pathway](https://en.wikipedia.org/wiki/Wood–Ljungdahl_pathway) | The pathway runs in reverse during acetate oxidation while a partner removes hydrogen. |
-| `h2o>h2+o2` | Photosystem II core | **Water dehydrogenase** | Cyanobacteria | **—** | [Photosystem II](https://en.wikipedia.org/wiki/Photosystem_II) | Photosystem II splits water and a hydrogenase produces H₂. The name covers both ends of the modeled chain. |
+| `fe3>fe2+h2o+o2` | Rust lyase | **Oxygenic photosynthetic electron transport chain** | — | **Cyanobacteria** | [Photosystem](https://en.wikipedia.org/wiki/Photosystem) | Photosystems II and I transfer electrons from water to ferredoxin. The game represents reduction of the carrier with Fe³⁺ → Fe²⁺. |
+| `fe2+h2o>fe3+h2` | Iron dehydrogenase | **Ferredoxin-dependent hydrogenase** | — | **Synechocystis** | [Hydrogenase](https://en.wikipedia.org/wiki/Hydrogenase) | Reduced ferredoxin supplies electrons for H₂ production. Fe²⁺ → Fe³⁺ represents oxidation of the carrier. |
+| `h2o>h2+o2` | Photosystem II core | **Water dehydrogenase** | Cyanobacteria | **—** | [Photosystem II](https://en.wikipedia.org/wiki/Photosystem_II) | Photosystem II splits water and a hydrogenase produces H₂. The combined balance stays procedural. |
 | `glc+h2o>co2+h2` | Dark-fermentation hydrogenase | **Glucose dehydrogenase** | Thermotoga | **—** | [Dark fermentation](https://en.wikipedia.org/wiki/Dark_fermentation) | Dark fermentation identifies the source of H₂. Thermotoga yields four H₂ per glucose in its acetate-producing route, while the model yields twelve. |
 | `glc>ch4+co2` | Methanogenic consortium chain | **Glucose lyase** | anaerobic digesters | **—** | [Methanogenesis](https://en.wikipedia.org/wiki/Methanogenesis) | This digester balance spans fermenters that break down sugar and methanogens that consume their products. |
 | `aa+h2o>ch4+co2+nh3` | Methanogenic consortium chain | **Amino acid lyase** | anaerobic digesters | **—** | [Methanogenesis](https://en.wikipedia.org/wiki/Methanogenesis) | Amino acid fermenters release ammonia. Methanogens use the fermentation products. |
@@ -84,6 +86,7 @@ These pairs reproduce the net balance. A cell or community still needs access to
 | `ch4+no3>co2+h2o+n2` | 2 × Methane–nitrate respiratory chain · `ch4+no3>co2+h2o+no2` · **added** · Candidatus Methanoperedens | 1 × Nitrite-dependent methane oxidation chain · `ch4+no2>co2+h2o+n2` · **added** · Candidatus Methylomirabilis | Eight nitrites cancel. [Both partners consume methane](https://journals.asm.org/doi/10.1128/AEM.00124-19). |
 | `fe3+nh3>fe2+h2o+n2` | 1 × Nitrite-forming Feammox complex · `fe3+nh3>fe2+h2o+no2` · **added** · Acidimicrobiaceae sp. strain A6 | 1 × Anammox complex · `nh3+no2>h2o+n2` · existing · Candidatus Brocadiia | One nitrite cancels. Each step consumes one ammonia. [Coupling is documented](https://www.sciencedirect.com/science/article/abs/pii/S0960852424000361). |
 | `ch4+so4>co2+h2o+h2s` | 1 × Iron-dependent methane oxidase · `ch4+fe3>co2+fe2+h2o` · existing · Candidatus Methanoperedens | 1 × Iron–sulfate respiratory chain · `fe2+h2o+so4>fe3+h2s` · **added** · Candidatus Desulfofervidus | Eight Fe²⁺ and eight Fe³⁺ cancel. These examples illustrate the two game roles. The actual partnership can transfer electrons directly. Both game steps cost ATP at 25 °C. |
+| `h2o>h2+o2` | 1 × Oxygenic photosynthetic electron transport chain · `fe3>fe2+h2o+o2` · **added** · Cyanobacteria | 2 × Ferredoxin-dependent hydrogenase · `fe2+h2o>fe3+h2` · **added** · Synechocystis | Four Fe³⁺ and four Fe²⁺ cancel, leaving 2 H₂O → 2 H₂ + O₂. Both steps can take place in one cell. |
 
 ### Exact sums with unresolved biology
 
@@ -100,7 +103,6 @@ These parts cannot yet run independently. The names identify proposed roles. Org
 
 | Parent losing its example | Proposed steps | Missing chemistry or model change |
 |---|---|---|
-| `h2o>h2+o2` | **Photosystem II** → **Photosystem I** → **Hydrogenase** | Cyanobacteria illustrate photosynthetic electron transfer. [Direct photolysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC4425080/) needs electron carriers including ferredoxin to separate the steps. |
 | `aa+h2o>ace+nh3` | **Alanine dehydrogenase** → **Pyruvate oxidation complex** → **Acetate kinase**, with hydrogenase for electron disposal | Aminobacterium colombiense illustrates alanine fermentation. Pyruvate and activated acetate intermediates are absent. [Alanine fermentation](https://journals.asm.org/doi/10.1128/AEM.72.2.1079-1085.2006) can also produce CO₂ and H₂. For the methane route, the existing Methyl-CoM reductase in Methanobacteriales, `co2+h2>ch4+h2o`, can use these alongside the acetate-consuming partner. |
 | `h2o+nuc>ace+co2+nh3+pho` | **AMP nucleosidase** → separate **Purine fermentation complex** and **Ribose phosphate catabolic chain** | In [Escherichia coli](https://link.springer.com/article/10.1007/s44351-025-00025-7), AMP cleavage can yield adenine and ribose phosphate. Both are missing. The sugar branch must also account for phosphate. [Purine fermentation](https://journals.asm.org/doi/10.1128/microbiolspec.tbs-0010-2012) can yield formate. The aerobic parent also needs an **Aerobic purine degradation chain** for the base. |
 
@@ -131,6 +133,8 @@ For nitrogen respiration, distinguish chains by their electron donor and nitroge
 
 | Existing key | Name and evidence | Why it matters |
 |---|---|---|
+| `fe3>fe2+h2o+o2` | **Oxygenic photosynthetic electron transport chain**, [Cyanobacteria](https://academic.oup.com/femsre/article/doi/10.1093/femsre/fuag030/8734846) | The two photosystems reduce ferredoxin using light and electrons from water. Carbon fixation is a separate use of that reducing power. |
+| `fe2+h2o>fe3+h2` | **Ferredoxin-dependent hydrogenase**, [Synechocystis sp. PCC 6803](https://pubmed.ncbi.nlm.nih.gov/24311779/) | The bidirectional NiFe hydrogenase can accept electrons from ferredoxin or flavodoxin. The game uses its iron pools as a proxy for the carrier. These studies do not establish direct use of environmental iron for either reaction. |
 | `fe2+h2o+so4>fe3+h2s` | **Iron–sulfate respiratory chain**, [Candidatus Desulfofervidus](https://pubmed.ncbi.nlm.nih.gov/40845095/) | The measured ANME-1 partnership conducts electrons through redox-active material consistent with multiheme cytochromes. The game substitutes its existing iron pools. |
 | `ch4+no2>co2+h2o+n2` | **Nitrite-dependent methane oxidation chain**, [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) | The example moved here from the nitrate reaction. |
 | `fe3+nh3>fe2+h2o+no2` | **Nitrite-forming Feammox complex**, [Acidimicrobiaceae sp. A6](https://journals.asm.org/doi/10.1128/AEM.02029-18) | The A6 attribution moved here. Keep a descriptive label until the catalyst is established. The model charges energy at 25 °C, so review its energetics separately. |
@@ -167,6 +171,6 @@ Purine utilization alone does not establish the fate of ribose. Complete glucose
 
 - All 977 balances and energy values are unchanged. The [catalog](js/chem.js#L36) rejects duplicate keys and missing examples. Unattributed reactions use generated labels, which can repeat.
 - [Discovery](js/parts.js#L43) gives curated reactions 20 times the base weight. [Genome generation](js/species.js#L91) gives them 32 times the weight in one selection step and [restricts the initial power pool](js/species.js#L155) to curated reactions. Catalog membership can change seeded worlds.
-- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and seven constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
+- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and eight constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
 
 </details>
