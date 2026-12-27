@@ -6,7 +6,6 @@ import { facts, makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
 const enzyme = (rx, source) => makePart('enzyme', { rx, source, T: 25, pH: 7, ring: 1 }, Rng(42));
-const inferred = part => Object.fromEntries(facts(part))['Inferred name'];
 
 test('only light-powered enzymes use photosystem names', () => {
   for (const rx of ['co2+h2o>glc+o2', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc', 'h2o>h2+o2']) {
@@ -59,16 +58,13 @@ test('generated names, including power-specific variants, never reuse curated na
   }
 });
 
-test('shared names have explicit substrates and products in the editor', () => {
-  const nitrate = enzyme('glc+no3+pho>co2+h2o+nuc', 'atp');
-  const nitrite = enzyme('glc+no2+pho>co2+h2o+nuc', 'atp');
-  assert.equal(nitrate.name, nitrite.name);
-  for (const html of [false, true]) {
-    const details = p => Object.fromEntries(facts(p, html));
-    assert.match(details(nitrate).Substrates, /Nitrate/);
-    assert.match(details(nitrite).Substrates, /Nitrite/);
-    assert.match(details(nitrate).Products, /Nucleotides/);
-    assert.equal(details(nitrate)['Inferred name'], 'glucose:nitrate oxidoreductase');
+test('complex details omit substrate, product and inferred name rows', () => {
+  for (const p of [enzyme('glc+no3+pho>co2+h2o+nuc', 'atp'), enzyme('co2+h2o>glc+o2', 'light')]) {
+    for (const html of [false, true]) {
+      const details = Object.fromEntries(facts(p, html));
+      assert.ok(details.Rate);
+      for (const label of ['Substrates', 'Products', 'Inferred name']) assert.ok(!(label in details));
+    }
   }
 });
 
@@ -91,9 +87,9 @@ test('loading a save refreshes enzyme names even without a web tile', () => {
   assert.equal(enzyme.p.name, 'Oxygen-evolving glucose synthase');
 });
 
-test('details name the donor first and omit ambiguous pairs', () => {
-  assert.equal(inferred(enzyme('ch4+nh3+o2>aa+h2o', 'atp')), 'methane:oxygen oxidoreductase');
-  assert.equal(inferred(enzyme('co2+h2o+nuc>aa+o2+pho', 'light')), undefined);
+test('systematic names put the donor first and omit ambiguous pairs', () => {
+  assert.equal(RX['ch4+nh3+o2>aa+h2o'].systematic, 'methane:oxygen oxidoreductase');
+  assert.equal(RX['co2+h2o+nuc>aa+o2+pho'].systematic, undefined);
 });
 
 test('oxidation and reduction of one element can involve one or two substrates', () => {
@@ -111,9 +107,9 @@ test('hydrolysis requires evidence of a bound group, and water alone is insuffic
 test('ligase requires an ATP-powered two-molecule join', () => {
   const rx = 'ch4+co2>ace', light = enzyme(rx, 'light'), atp = enzyme(rx, 'atp');
   assert.equal(light.name, 'Methane carboxylase');
-  assert.equal(inferred(light), 'acetate carboxy-lyase');
+  assert.equal(RX[rx].systematic, 'acetate carboxy-lyase');
   assert.equal(atp.name, 'Methane–carbon dioxide ligase');
-  assert.equal(inferred(atp), 'methane:carbon dioxide ligase');
+  assert.equal(RX[rx].ligase.systematic, 'methane:carbon dioxide ligase');
   assert.doesNotMatch(enzyme('ch4+co2>glc', 'atp').name, /ligase/);
 });
 
