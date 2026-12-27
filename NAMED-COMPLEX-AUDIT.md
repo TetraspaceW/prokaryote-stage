@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**57 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 44, removes 10 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
+**58 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 44, removes 10 and adds 14. The hydrogen-producing reverse of methanogenesis still lacks a biological example and remains procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -11,7 +11,7 @@ This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-
 <a id="proposed-catalog"></a>
 ## Catalog changes
 
-The 53 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
+The 54 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
 
 | Key | Previous name | New name | Previous “Found in” group | New “Found in” group | Wikipedia page | Why |
 |---|---|---|---|---|---|---|
@@ -62,6 +62,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `fe3+nh3>fe2+h2o+no2` | Ammonia rust oxidoreductase | **Nitrite-forming Feammox complex** | — | **Acidimicrobiaceae sp. strain A6** | [Iron cycle](https://en.wikipedia.org/wiki/Iron_cycle) | A6 produces nitrite during iron-dependent ammonium oxidation. The evidence is specific to this strain. |
 | `ch4+fe3>co2+fe2+h2o` | Iron-dependent methane oxidase | Iron-dependent methane oxidase | Methanoperedens | **Candidatus Methanoperedens** | [Anaerobic oxidation of methane](https://en.wikipedia.org/wiki/Anaerobic_oxidation_of_methane) | Iron-reducing members of this genus oxidize methane without oxygen. |
 | `fe2+h2o+no3>fe3+no2` | Iron nitrate oxidoreductase | **Iron-dependent nitrate reductase** | — | **Pseudogulbenkiania sp. strain 2002** | [Iron-oxidizing bacteria](https://en.wikipedia.org/wiki/Iron-oxidizing_bacteria) | Washed cells reduced nitrate to nitrite with Fe²⁺. The assay leaves growth on this reaction alone unverified. |
+| `fe2+h2o+no2>fe3+n2` | Iron nitrite oxidoreductase | **Iron–nitrite respiratory chain** | — | **Pseudogulbenkiania sp. strain 2002** | [Denitrification](https://en.wikipedia.org/wiki/Denitrification) | The attribution is inferred from the transient nitrite observed as strain 2002 reduced nitrate to N₂ with Fe²⁺. The experiment started with nitrate. |
 | `fa+h2o>ace+h2` | Syntrophic beta-oxidation | **Syntrophic beta-oxidation chain** | Syntrophomonas | Syntrophomonas | [Beta oxidation](https://en.wikipedia.org/wiki/Beta_oxidation) | The chain releases acetate and hydrogen. A partner removes hydrogen. |
 | `nh3+o2>h2o+n2o` | Nitrifier denitrification | **Nitrifier denitrification chain** | Nitrosomonas | Nitrosomonas | [Nitrification](https://en.wikipedia.org/wiki/Nitrification) | The name identifies the chain that produces N₂O. |
 | `ace+fe3>co2+fe2+h2o` | Iron respiratory chain | **Acetate–iron respiratory chain** | Geobacter | Geobacter | [Geobacter](https://en.wikipedia.org/wiki/Geobacter) | Acetate supplies electrons for iron reduction. |
@@ -119,9 +120,7 @@ Two other routes need changes to represent the biology directly. Methane oxidati
 
 - [Photosystem II](https://pmc.ncbi.nlm.nih.gov/articles/PMC2614092/) releases electrons and protons. Hydrogen production requires additional machinery.
 - [Thermotoga fermentation](https://www.sciencedirect.com/science/article/pii/S0360319919302563) retains carbon in organic acids.
-- **Iron–nitrate respiratory chain.** Two runs of Iron-dependent nitrate reductase followed by one run of `fe2+h2o+no2>fe3+n2` give the same overall balance. The isolated nitrite-to-N₂ step remains unattributed because the growth experiment tested nitrate as the starting substrate.
 - [Acidovorax experiments](https://pubmed.ncbi.nlm.nih.gov/25612223/) leave a role for cosubstrates and chemical oxidation. [Direct electron transfer](https://www.nature.com/articles/nature15512) can couple methane oxidation to sulfate reduction without a hydrogen intermediate.
-- The [iron–nitrite control](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) and the hydrogen-producing reverse of methanogenesis remain in the analysis above only.
 
 ## Newly curated reactions
 
@@ -142,6 +141,7 @@ For nitrogen respiration, distinguish chains by their electron donor and nitroge
 | `ace+h2o>co2+h2` | **Reverse Wood–Ljungdahl complex**, [Thermacetogenium phaeum](https://journals.asm.org/doi/10.1128/jb.187.10.3471-3476.2005) | Reverse of the starter's Wood–Ljungdahl reaction. The bacterium performs this half while a partner removes hydrogen. The game charges energy at 25 °C. |
 | `ch4+no3>co2+h2o+nh3` | **Methane-dependent nitrate ammonifier**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | Qualify as the ammonium branch. Nitrite is also a major endpoint. |
 | `fe2+h2o+no3>fe3+no2` | **Iron-dependent nitrate reductase**, [strain 2002](https://www.sciencedirect.com/science/article/pii/S0016703713003207) and [nitrite endpoint](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) | Washed cells reduced nitrate to nitrite with Fe²⁺. The assay leaves growth on this reaction alone unverified. |
+| `fe2+h2o+no2>fe3+n2` | **Iron–nitrite respiratory chain**, [strain 2002](https://www.sciencedirect.com/science/article/pii/S0016703713003207) | Two runs of Iron-dependent nitrate reductase supply the two nitrites consumed by one run of this chain. Together they reproduce the Iron–nitrate respiratory chain. [Mixed cultures supplied with nitrite](https://goldschmidtabstracts.info/2025/26818.pdf) support biological iron oxidation at low nitrite levels. Growth of strain 2002 on nitrite alone remains unverified. |
 
 ## Why prioritize acetate for palmitate?
 
@@ -167,6 +167,6 @@ Purine utilization alone does not establish the fate of ribose. Complete glucose
 
 - All 977 balances and energy values are unchanged. The [catalog](js/chem.js#L36) rejects duplicate keys and missing examples. Unattributed reactions use generated labels, which can repeat.
 - [Discovery](js/parts.js#L43) gives curated reactions 20 times the base weight. [Genome generation](js/species.js#L91) gives them 32 times the weight in one selection step and [restricts the initial power pool](js/species.js#L155) to curated reactions. Catalog membership can change seeded worlds.
-- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and ten constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
+- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and eleven constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
 
 </details>
