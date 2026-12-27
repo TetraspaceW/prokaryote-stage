@@ -12,7 +12,7 @@ import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
 import { BIOME } from '../js/biomes.js';
 import { GEO } from '../js/climate.js';
-import { analyse, duration, eras } from './goe.mjs';
+import { analyse, duration, eras, sulfateAgeMa } from './goe.mjs';
 
 // Centre the model's ±100 Myr window on the rapid transition [@Luo2016].
 // The earlier onset [@Gumsley2017] and later persistence [@Poulton2021]
@@ -24,8 +24,7 @@ const target = 2330, tolerance = 100; // Ma before present, so larger means earl
 const minPAL = 0.01, maxPAL = 0.10;
 const inBand = x => x >= minPAL && x <= maxPAL;
 // Allow ten times the Archean seawater upper bound inferred by [@Crowe2014].
-// The 2.8 Ga checkpoint is a prediction only for worlds started earlier.
-const sulfateAgeMa = GEO.archean, sulfateLimitUM = 25;
+const sulfateLimitUM = 25;
 const lateStart = era => 2 * Math.max(GEO[era] - 2220, 0);
 const steps = [0.25, 0.5];
 const text = { type: 'string' };

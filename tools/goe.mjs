@@ -44,6 +44,9 @@ function median(values) {
 }
 
 export const eras = ['hadean', 'archean', 'oxic'];
+// Both early starts simulate this checkpoint before the GOE target window.
+export const sulfateAgeMa = 2500;
+
 export function duration(era) {
   if (!eras.includes(era) || GEO.myr !== 1) throw Error('Expected a known era and a 1 Myr clock');
   return GEO[era] - 1700;

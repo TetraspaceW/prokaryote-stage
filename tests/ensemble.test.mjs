@@ -33,13 +33,13 @@ function fixture() {
   const run = {
     seed: 'hadean-01', home: 'shallows', skipped: 0,
     rows: [{ t: 2500, climate: { ago: 1700 }, air: { o2: 0 } }],
-    checkpoints: { 2800: { deepSulfateUM: 1 } },
+    checkpoints: { 2800: { deepSulfateUM: 100 }, 2500: { deepSulfateUM: 1 } },
     oxygen: Array(5001).fill(0),
   };
   return { era: 'hadean', seconds: 2500, genS: 90, scale: 350000, ptc: true, chemistryStepMyr: 0.25, runs: [run] };
 }
 
-test('Archean sulfate is a strict ensemble median limit independent of oxygen timing and persistence', () => {
+test('the 2.5 Ga sulfate limit uses the strict ensemble median independently of oxygen timing and persistence', () => {
   const report = (values, dip = false) => {
     const late = [];
     const rows = values.map((deepSulfateUM, i) => {
@@ -48,8 +48,8 @@ test('Archean sulfate is a strict ensemble median limit independent of oxygen ti
       run.oxygen.fill(0.04 * TODAY, 2 * (4200 - 2285));
       if (dip) run.oxygen[4000] = 0;
       late.push(run.oxygen.slice(2 * (4200 - 2220)));
-      if (deepSulfateUM === undefined) delete run.checkpoints;
-      else run.checkpoints = { 2800: { deepSulfateUM }, 2200: { deepSulfateUM: 3000 } };
+      if (deepSulfateUM === undefined) delete run.checkpoints[2500];
+      else run.checkpoints[2500].deepSulfateUM = deepSulfateUM;
       return measure(data, run.seed, data);
     });
     return assess(rows, late);
@@ -57,7 +57,7 @@ test('Archean sulfate is a strict ensemble median limit independent of oxygen ti
   const pass = report([5000, 0, 24.999]);
   assert.equal(pass.abundance.medianTargetsMet, true);
   assert.deepEqual(pass.archeanSulfate, {
-    applicable: true, ageMa: 2800, limitUM: 25, measured: 3, medianUM: 24.999,
+    applicable: true, ageMa: 2500, limitUM: 25, measured: 3, medianUM: 24.999,
     worldsBelowLimit: 2, medianBelowLimit: true,
   });
   for (const values of [[24, 26], [1, 25, 26], [5213]]) {
@@ -294,7 +294,6 @@ function later(era, seconds, home) {
 
 test('a Neoarchean record uses absolute ages and only the available pre-event interval', () => {
   const data = later('archean', 1100, 'mud'), run = data.runs[0];
-  run.checkpoints[2800].deepSulfateUM = 100; // a supplied initial condition
   run.oxygen.fill(1e-9 * TODAY, 0, 200);
   run.oxygen.fill(0.04 * TODAY, 2 * (2800 - 2285));
   const row = measure(data, run.seed, data);
@@ -305,11 +304,26 @@ test('a Neoarchean record uses absolute ages and only the available pre-event in
   assert.equal(row.pal2200, 0.04);
   assert.equal(row.medianPAL3500to2700, undefined);
   assert.equal(row.medianPAL2800to2700, 1e-9);
-  assert.equal(row.archeanSulfateUM, null);
-  assert.equal(summarise([row]).archeanSulfate.applicable, false);
-  assert.equal(summarise([row]).abundance.medianTargetsMet, true);
   assert.throws(() => measure(data, run.seed, { ...data, home: 'open' }), /Unexpected/);
   assert.throws(() => measure(data, run.seed, { ...data, era: 'hadean' }), /Mismatched/);
+});
+
+test('a Neoarchean start must predict low sulfate 300 Myr after initialization', () => {
+  const data = later('archean', 1100, 'shallows'), run = data.runs[0];
+  run.oxygen.fill(0.04 * TODAY, 2 * (2800 - 2285));
+  const report = () => assess([measure(data, run.seed, data)], [run.oxygen.slice(2 * (2800 - 2220))]);
+  const pass = report();
+  assert.equal(pass.archeanSulfate.applicable, true);
+  assert.equal(pass.archeanSulfate.medianUM, 1);
+  assert.equal(pass.abundance.medianTargetsMet, true);
+  run.checkpoints[2800].deepSulfateUM = 1;
+  run.checkpoints[2500].deepSulfateUM = 25;
+  const fail = report();
+  assert.equal(fail.abundance.oxygenTargetsMet, true);
+  assert.equal(fail.abundance.medianTargetsMet, false);
+  delete run.checkpoints[2500];
+  assert.equal(report().archeanSulfate.medianUM, null);
+  assert.equal(report().abundance.medianTargetsMet, false);
 });
 
 test('a Paleoproterozoic rebound is never counted as the GOE', () => {

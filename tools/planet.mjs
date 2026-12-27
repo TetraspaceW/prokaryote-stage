@@ -11,6 +11,7 @@ import { MEMORY, IRON, AIR_BUF, BURN, CRUST, LIFE } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 import { globalMol, OCEAN } from '../js/processes.js';
 import { Rng } from '../js/util.js';
+import { sulfateAgeMa } from './goe.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const out = args[0] && !args[0].startsWith('--') ? args[0] : null;
@@ -29,12 +30,12 @@ const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // as game.js
 const r3 = v => +v.toPrecision(3);
 
 let start;
-// The regular 30 Myr snapshots miss both later starting dates. Compare
-// the actual deep ocean at each date with the independent initial states.
+// Record the actual deep ocean at the later starts and the sulfate
+// checkpoint. The regular 30 Myr snapshots can miss these ages.
 // globalMol converts one unit in one mixed layer to moles. Dividing by
 // that layer's volume gives mol/m³ at any depth.
 const perM3 = globalMol / (OCEAN.area * OCEAN.mixedMetres);
-const ages = new Set([GEO.archean, GEO.oxic, 1700]);
+const ages = new Set([GEO.archean, sulfateAgeMa, GEO.oxic, 1700]);
 function checkpoint(p, samples) {
   const age = p.climate.ago(p.t);
   if (!ages.has(age)) return;

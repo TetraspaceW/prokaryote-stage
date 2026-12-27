@@ -35,20 +35,20 @@ the start for a younger world. The world at the median can change.
 
 ### Archean sulfate
 
-For worlds starting in the Hadean, the ensemble median **deep-ocean
-sulfate at 2.8 Gya must be below 25 µM**. Exactly 25 µM fails. This is
+For each Hadean and Neoarchean ensemble, median **deep-ocean sulfate
+at 2.5 Gya must be below 25 µM**. Exactly 25 µM fails. This is
 a modelling tolerance of ten times the upper bound inferred by
 [Crowe et al. (2014)](https://doi.org/10.1126/science.1258966).
-Use the exact checkpoint from each continuous history. At 2.8 Gya the
-Neoarchean start supplies its own initial sulfate, and Paleoproterozoic
-runs have yet to begin. The check is inapplicable to both later starts.
+Use the exact checkpoint after 1,700 Myr of Hadean simulation or
+300 Myr of Neoarchean simulation. The 2.8 Gya measurement remains a
+diagnostic. The Paleoproterozoic start postdates this test.
 
 The ensemble report gives the measured median and count below the limit
 in `archeanSulfate`. The CSV records each prediction in `archeanSulfateUM`.
 `abundance.oxygenTargetsMet` reports the oxygen checks separately.
 `abundance.medianTargetsMet` requires oxygen and all applicable reservoir
-checks. Hadean archives without the checkpoint cannot pass. Sulfate
-does not enter GOE dating or the individual oxygen counts.
+checks. Hadean and Neoarchean archives missing the 2.5 Gya measurement
+cannot pass. Sulfate does not enter GOE dating or individual oxygen counts.
 
 ### Later starts
 
@@ -125,7 +125,7 @@ The default home is `shallows` for paired comparisons. Use `--home mud`,
 `--home open` or `--home mat` to vary it. These are offscreen planetary
 histories. Player actions and local swimming are outside this assay.
 The `checkpoints` in each history and summary use exact ages, including
-2.8, 2.2 and 1.7 Ga where covered. They report the deep pool itself in
+2.8, 2.5, 2.2 and 1.7 Ga where covered. They report the deep pool itself in
 µM alongside atmospheric PAL and crustal stocks in moles.
 
 #### Validation against continuous histories
@@ -165,11 +165,19 @@ the geological estimates above, even when the atmospheric target passes.
 | 2.8 | 1.42 × 10⁻⁹ | 0.666 | 5,213 | 2.66 | 5.43 × 10²⁰ | 5.66 × 10¹⁸ |
 | 2.2 | 1.83 | 1.16 × 10⁻⁷ | 8,239 | 2.20 | 6.05 × 10²⁰ | 2.54 × 10¹⁸ |
 
-The original Hadean ensemble passes the oxygen checks but fails the
-sulfate criterion. At 2.8 Ga, 0 of 21 worlds are below 25 µM and the
-median is about 209 times the calibration limit. In 20 worlds dissolved
-ferrous iron is below 40 µM, with a median about 1/60 of that value.
-At 2.2 Ga, the Lomagundi sulfate constraint is a lower bound, so exceeding the chosen
+All three ensembles covering 2.5 Ga pass the oxygen checks but fail the
+sulfate criterion. The results use the Hadean sulfate traces at exactly
+2.5 Ga and replays of the first 300 Myr of both Neoarchean ensembles.
+
+| Start and seeds | Median sulfate at 2.5 Ga (µM) | Range (µM) | Worlds below 25 µM |
+|---|---:|---:|---:|
+| Hadean, original | 6,166 | 1,108–7,594 | 0 / 21 |
+| Neoarchean, original | 983 | 611–3,490 | 0 / 21 |
+| Neoarchean, fresh | 924 | 609–3,454 | 0 / 21 |
+
+At 2.8 Ga, dissolved ferrous iron is below 40 µM in 20 Hadean worlds,
+with a median about 1/60 of that value. At 2.2 Ga, the Lomagundi
+sulfate constraint is a lower bound, so exceeding the chosen
 3 mM cannot on its own reject a history. The later starts test how the
 model evolves from plausible reservoirs. They do not establish that
 the model builds those reservoirs correctly.
