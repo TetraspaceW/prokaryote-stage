@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../js/world.js';
-import { AA, GLC, FA, NUC, BUILD, express, live, newCell } from '../js/cell.js';
+import { AA, GLC, express, live, newCell } from '../js/cell.js';
 import { HOLDS } from '../js/chem.js';
-import { AGENTS, makePart, offensive } from '../js/parts.js';
+import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
 function pond() {
@@ -159,51 +159,3 @@ test('a broken tether cannot deliver a remote attack or spend resources', () => 
   assert.equal(prey.hp, hp);
   assert.equal(w.puffs.length, 0);
 });
-
-for (const [agent, kind, i, other] of [['lipase', 'membrane', FA, 'dna'], ['nuclease', 'dna', NUC, 'membrane']]) {
-  test(agent + ' recovers only matching debris without attacking live cells', () => {
-    const w = pond(), c = cell(agent), prey = cell('slime');
-    assert.equal(AGENTS[agent].who, 'Vibrio cholerae');
-    assert.equal(offensive(agent), false);
-    assert.equal(w.bite(agent, prey.sp.g), 0);
-    const hp = prey.hp;
-    w.cells = [prey];
-    w.spawnFlake(1, 0, kind, 12);
-    w.spawnFlake(1, 0, other, 12);
-    assert.ok(w.secrete(c, 0));
-    w.buildHash();
-    for (let n = 0; n < 50; n++) w.stepPuffs(0.02);
-    assert.equal(prey.hp, hp);
-    assert.equal(prey.danger, undefined);
-    assert.equal(w.flakes[1].m, 12);
-    const released = w.F[i].reduce((a, b) => a + b, 0) * HOLDS[i];
-    assert.ok(released > 0 && Math.abs(released + w.flakes[0].m - 12) < 1e-5);
-  });
-
-  test(agent + ' guides a wild cell to matching debris', () => {
-    const w = pond(), c = cell('pilus', agent);
-    c.st[i] = 0;
-    w.spawnFlake(0, 0, other, 20);
-    w.spawnFlake(1, 0, kind, 12);
-    w.think(c);
-    assert.equal(c.harvest?.flake, w.flakes[1]);
-    assert.ok(c.st[i] > 0);
-  });
-
-  test(agent + ' can harvest a single lysed cell through a pilus without creating mass', () => {
-    const w = pond(), prey = cell('slime'), c = cell('pilus', agent);
-    w.player = prey;
-    prey.st.fill(0);
-    w.lyse(prey);
-    const f = w.flakes.find(f => f.k === kind);
-    const b = BUILD.find(b => b.i === i);
-    const total = prey.sp.ph.cost[b.k] / b.per;
-    assert.ok(Math.abs(f.m - total / 2) < 1e-6);
-    c.st[i] = 0;
-    assert.equal(w.attach(c, { flake: f }), 'flake');
-    assert.ok(w.secrete(c, 0));
-    assert.ok(c.st[i] > 0);
-    const dissolved = w.F[i].reduce((a, b) => a + b, 0) * HOLDS[i];
-    assert.ok(Math.abs(c.st[i] + f.m + dissolved - total) < 1e-5);
-  });
-}

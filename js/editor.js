@@ -2,7 +2,7 @@
 import { TAU, clamp } from './util.js';
 import { CHEM, neutralAt } from './chem.js';
 import { REGION, richIn, shifted, sunlit } from './biomes.js';
-import { offensive, TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName, centre } from './parts.js';
+import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName, centre } from './parts.js';
 import { infects } from './virus.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited, pigmented } from './cell.js';
@@ -118,10 +118,7 @@ export class Editor {
   head(p) { return `<div class="tilehead"><canvas data-icon="${esc(p.id)}"></canvas><div><h2>${esc(p.name)}</h2><span class="tag">${p.type === 'phago' ? 'The end of this stage' : TYPES[p.type].name}</span></div></div>`; }
   factsHtml(p) {
     let h = ''; if (p.type === 'enzyme') { const r = rxOf(p); h += `<div class="rx">${formula(r, true)}</div><p class="note">${r.who ? 'Seen in ' + (r.who === 'prokaryotes' ? r.who : `<i>${esc(r.who)}</i>`) + '.' : 'No example recorded.'}${neutralAt(r, p.T) ? ' Nearly neutral, so driven by ATP.' : p.source ? ` Driven by ${p.source}.` : ''}</p>`; }
-    if (p.type === 'secretion') {
-      const a = AGENTS[p.agent];
-      h += `<p class="note">${a.does}${a.who ? ' Seen in <i>' + esc(a.who) + '</i>.' : ''}</p>`;
-    }
+    if (p.type === 'secretion') h += `<p class="note">${AGENTS[p.agent].does}</p>`;
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
     if (p.type === 'antenna') h += `<p class="note">Pigment held in proteins, catching light for the cell's reaction centres. What every antenna catches is pooled and shared among them, and none runs faster than it can. One can light about two reaction centres its size.</p>`;
@@ -157,7 +154,7 @@ export class Editor {
   mapPanel() {
     const m = this.m, n = m.world.census(), W = m.world, l = W.species.filter(s => !s.kin).sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0));
     const eats = s => { const p = s.g.items.find(i => i.p.type === 'enzyme'); return p ? p.p.name : 'No enzymes'; };
-    const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && offensive(i.p.agent)); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${isBare(s.g.wall) ? BARE.name : `${wallOf(s.g.wall).name} wall, ${s.g.wall.nm} nm`}.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
+    const row = s => { const sec = s.g.items.find(i => i.p.type === 'secretion' && i.p.agent !== 'slime'); return `<div class="sp"><canvas data-sp="${s.id}"></canvas><div><b>${esc(s.name)}</b><br>${n[s.id] || 0} cells${s.kin ? ', you among them' : `, ${W.zone(s.home.x, s.home.y).toLowerCase()}`}<br>${esc(eats(s))}. ${isBare(s.g.wall) ? BARE.name : `${wallOf(s.g.wall).name} wall, ${s.g.wall.nm} nm`}.${sec ? ` <span class="poor">Secretes ${AGENTS[sec.p.agent].name.toLowerCase()}.</span>` : ''}</div></div>`; };
     const at = W.player ? W.land.regionAt(W.player.x, W.player.y).b.id : null, life = at && W.life.get(at), seen = new Map();
     for (const v of W.virions) seen.set(v.s, (seen.get(v.s) || 0) + 1); for (const c of W.cells) if (c.load) seen.set(c.load.s, (seen.get(c.load.s) || 0) + 1);
     const vir = life ? life.strains.filter(s => seen.get(s)).sort((a, b) => seen.get(b) - seen.get(a)).slice(0, 6) : [];

@@ -2,10 +2,10 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
-import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, FA, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
+import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
 import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
-import { AGENTS, offensive, wallOf } from './parts.js';
+import { AGENTS, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
@@ -26,7 +26,8 @@ const KINDS = 8, MAX_FOUNDERS = 16; // species per starting biome, and cells per
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
-// Clumped nutrients mix slowly because much of the supply arrives in patches and debris.
+// Share of the water swapped with the open water around it each second. Glucose, amino acids and nucleotides mix slowly, since they
+// come mostly in patches (upwell); lipids come in none, so they come back as fast as the rest.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
 // The renderer already saturates the tint. A concentrated food patch
 // must still hold its full payload when more arrives or a cell takes a bite.
@@ -81,22 +82,13 @@ class Spill extends Transfer {
 // patches and flakes as for a local death (lyse). Ages are residence
 // times in seconds of swimming for water outside the live window.
 const PATCH = 1 - 1 / CLUMPS, WELL_SIZE = 95, FLAKE_SIZE = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
-// One membrane can contain less than the cutoff for a drifting aggregate.
-const spent = f => f.m <= Math.min(0.6, f.m0 * 0.1);
-export const flakeRadius = f => Math.max(0.14, 0.26 * Math.sqrt(f.m));
-export const flakeEnzyme = { protein: 'protease', sugar: 'glycosidase', membrane: 'lipase', dna: 'nuclease' };
-const digestive = new Set(Object.values(flakeEnzyme));
+export const flakeRadius = f => 0.26 * Math.sqrt(f.m);
+export const flakeEnzyme = { protein: 'protease', sugar: 'glycosidase' };
 const tetherLimit = (c, o) => (c.sp.ph.L + o.sp.ph.L) * 0.42 + 0.25 + c.sp.ph.reach * 1.8 + c.sp.ph.grip;
 const flakeGap = (c, f) => lineDist(c, f.x, f.y) - c.sp.ph.radius - flakeRadius(f);
-const MAX_FLAKES = 110;
-// Save order is protein, sugar, membrane, DNA.
-const FLAKE = { protein: AA, sugar: GLC, membrane: FA, dna: NUC };
-const flakeKind = new Map(Object.entries(FLAKE).map(([kind, i]) => [i, kind]));
+const FLAKE = { protein: AA, sugar: GLC }, FLAKY = Object.values(FLAKE), flaked = i => (FLAKY.includes(i) ? FLAKED : 0);
 function portions(amount) {
-  return {
-    well: CLUMPED.map(i => amount(i) * (flakeKind.has(i) ? 1 - FLAKED : 1)),
-    flake: Object.values(FLAKE).map(i => CLUMPED.includes(i) ? amount(i) * FLAKED : 0),
-  };
+  return { well: CLUMPED.map(i => amount(i) * (1 - flaked(i))), flake: FLAKY.map(i => amount(i) * flaked(i)) };
 }
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
@@ -305,7 +297,7 @@ export class World {
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }
   pour(w, amt) { this.spill.pour(w, amt); }
-  spawnFlake(x, y, k, m) { if (this.flakes.length < MAX_FLAKES) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
+  spawnFlake(x, y, k, m) { if (this.flakes.length < 110) this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, w: this.rng.range(-0.2, 0.2), dig: 0 }); }
   debris(x, y, old = false) { const r = this.rng, c = this.clumps(x, y, old).flake; if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(Object.keys(FLAKE), (_, k) => c[k]), r.range(10, FLAKE_SIZE * 2 - 10)); }
 
   // The resting water in sight, two rows at a time, as its biomes' water changes
@@ -314,13 +306,8 @@ export class World {
     for (let i = 0; i < GX; i++) { const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][k] = o.c[q]; this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; }
   }
   // Water of these make-ups, as saved
-  restore(chem, savedTurnover, oldDebris = false) {
-    for (const k in chem) {
-      const water = this.land.chem[k];
-      water.fill(0); water.set(chem[k]);
-      // Old saves kept the entire lipid inventory dissolved.
-      if (oldDebris && CLUMPED.includes(FA)) water[FA] /= CLUMPS;
-    }
+  restore(chem, savedTurnover) {
+    for (const k in chem) { this.land.chem[k].fill(0); this.land.chem[k].set(chem[k]); }
     if (savedTurnover != null) this.planet.restoreBiomass(savedTurnover);
     this.rewater();
   }
@@ -372,16 +359,6 @@ export class World {
     if (!preview) this.planet.work(1e9);
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
       [k, portions(i => c[i] * (CLUMPS - 1) * HOLDS[i] * BIOME[k].food * GX * GY)]));
-    // Preserve the protein and sugar slots. Split old DNA patches and the newly particulate lipid share.
-    if (remains) for (const [k, stock] of Object.entries(remains)) {
-      if (stock.flake.length !== 2) continue;
-      const dna = CLUMPED.indexOf(NUC), lipid = CLUMPED.indexOf(FA);
-      const nucleotides = dna < 0 ? 0 : stock.well[dna] * FLAKED;
-      const total = lipid < 0 ? 0 : this.land.chem[k][FA] * (CLUMPS - 1) * HOLDS[FA] * BIOME[k].food * GX * GY;
-      if (dna >= 0) stock.well[dna] -= nucleotides;
-      if (lipid >= 0) stock.well[lipid] = total * (1 - FLAKED);
-      stock.flake.push(total * FLAKED, nucleotides);
-    }
     this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
@@ -603,14 +580,14 @@ export class World {
       c.cd = 0.9 / all;
       const power = i => sec.at[i].p.power * (0.35 + 0.65 * f[i]) * go[i] / all;
       const dose = go.reduce((sum, _, i) => sum + power(i), 0);
-      if (victim && offensive(sec.p.agent)) {
+      if (victim) {
         this.strike(victim, c, sec.p.agent, dose, c.x, c.y);
         return true;
       }
       if (flake && flakeEnzyme[flake.k] === sec.p.agent) {
         // One second's worth of enzyme delivered down the tether, instead of a free puff.
         this.dissolve(flake, 11 * dose, c);
-        if (spent(flake)) this.release(c);
+        if (flake.m <= 0.6) this.release(c);
         return true;
       }
       sec.at.forEach((a, i) => {
@@ -633,7 +610,7 @@ export class World {
   }
 
   strike(c, by, agent, dose, x, y) {
-    if (!offensive(agent) || dose <= 0 || c.sp === by.sp) return;
+    if (dose <= 0 || c.sp === by.sp) return;
     this.damage(c, 15 * dose * this.bite(agent, c.sp.g), by, 'lysed by ' + AGENTS[agent].name.toLowerCase());
     if (c !== this.player) c.danger = { x, y, until: this.t + 1.2 };
   }
@@ -649,21 +626,17 @@ export class World {
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
-    // Convert body units to molecules before dividing the yield. Spill overflow directly.
+    // Half its body and all it was laying down for the next come out as what they were built from, the membrane as lipids and the
+    // genome as nucleotides; the other half of its protein and sugar is left in flakes
     const body = release(this, c);
-    for (const [n, b] of BUILD.entries()) {
-      const amount = body[b.k] / b.per, fragment = amount * FLAKED;
-      const angle = c.dir + n * TAU / BUILD.length;
-      const shed = fragment > 0 && this.flakes.length < MAX_FLAKES ? fragment : 0;
-      if (shed) this.spawnFlake(c.x + Math.cos(angle), c.y + Math.sin(angle), flakeKind.get(b.i), shed);
-      this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, c[b.g] / b.per + amount - shed);
-    }
+    for (const b of BUILD) this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, (c[b.g] + body[b.k] * (1 - flaked(b.i))) / b.per);
     if (c.sp.ph.cost.fe) { const [fe2, fe3] = ironIn(c); this.pour({ i: IX.fe2, x: c.x, y: c.y, r: 3.5 }, fe2); this.pour({ i: IX.fe3, x: c.x, y: c.y, r: 3.5 }, fe3); } // its iron (cell.js)
+    Object.entries(FLAKE).forEach(([k, i], n) => this.spawnFlake(c.x + n, c.y + 0.6 * n, k, body[CHEM[i].id] * FLAKED));
     this.say('lyse', c.x, c.y, { col: bodyColor(c.sp.g, c.sp.ph.sh), r: c.sp.ph.L });
   }
 
   canGrip(c, f) {
-    return c.sp.ph.reach > 0 && !spent(f) && flakeGap(c, f) <= c.sp.ph.reach + (c.hold?.flake === f ? c.sp.ph.grip : 0) && this.flakes.includes(f);
+    return c.sp.ph.reach > 0 && f.m > 0.6 && flakeGap(c, f) <= c.sp.ph.reach + (c.hold?.flake === f ? c.sp.ph.grip : 0) && this.flakes.includes(f);
   }
   // Players grab the nearest surface. Wild cells can specify their intended meal.
   attach(c, target) {
@@ -796,7 +769,7 @@ export class World {
     let best, score = 0, slot;
     for (const f of this.flakes) {
       const d = Math.hypot(c.x - f.x, c.y - f.y);
-      if (d > 14 || spent(f)) continue;
+      if (d > 14 || f.m < 2) continue;
       const i = FLAKE[f.k], hunger = 1 - c.st[i] / ph.caps[i];
       if (hunger < 0.15) continue;
       const k = ph.sec.findIndex(s => s.p.agent === flakeEnzyme[f.k]);
@@ -856,7 +829,7 @@ export class World {
       c.want = Math.atan2(c.y - rock.y, c.x - rock.x) + (Math.random() < 0.5 ? -1 : 1);
       return;
     }
-    if (ph.sec.some(s => digestive.has(s.p.agent)) && this.forage(c)) return;
+    if (ph.sec.some(s => s.p.agent === 'protease' || s.p.agent === 'glycosidase') && this.forage(c)) return;
     if (c.sp.hunter && c.atp > ph.atpCap * 0.4 && this.hunt(c)) return;
     if (c.hold && !c.hold.solid) this.release(c);
 
@@ -894,7 +867,7 @@ export class World {
   }
   bite(agent, g) {
     if (agent === 'bacteriocin') return 1.25 * 32 / (32 + g.wall.nm);
-    if (!offensive(agent)) return 0;
+    if (agent === 'slime') return 0;
     return wallOf(g.wall).by === agent ? 1.35 : 0.1; // a bare membrane has nothing for them to cut
   }
 
@@ -933,11 +906,9 @@ export class World {
         if (p.agent === 'slime') c.slow = Math.max(c.slow, 0.5);
         else this.strike(c, p.c, p.agent, dose * dt, p.x, p.y);
       }
-      if (digestive.has(p.agent) || p.agent === 'lysozyme') for (const f of this.flakes) {
+      if (p.agent === 'protease' || p.agent === 'glycosidase' || p.agent === 'lysozyme') for (const f of this.flakes) {
         if (Math.hypot(f.x - p.x, f.y - p.y) > p.r + 1) continue;
-        const match = flakeEnzyme[f.k] === p.agent;
-        if (!match && (AGENTS[p.agent].debrisOnly || AGENTS[flakeEnzyme[f.k]].debrisOnly)) continue;
-        const good = match ? 1 : p.agent === 'lysozyme' && f.k === 'sugar' ? 0.3 : 0.05;
+        const good = (f.k === 'protein') === (p.agent === 'protease') ? (p.agent === 'lysozyme' ? 0.3 : 1) : 0.05;
         this.dissolve(f, 11 * p.pow * good * dt);
       }
     }
@@ -991,10 +962,10 @@ export class World {
     for (const f of this.flakes) {
       const [u, v] = this.flow(f.x, f.y); f.x += u * 0.7 * dt; f.y += (v * 0.7 + 0.32) * dt; f.a += f.w * dt; f.dig = Math.max(0, f.dig - dt);
       for (const s of this.solidsNear(f.x, f.y)) { const dx = f.x - s.x, dy = f.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { f.x = s.x + dx / d * s.r; f.y = s.y + dy / d * s.r; } }
-      const leak = Math.min(f.m, 0.14 * dt, f.m0 * dt / 20); f.m -= leak; this.add(FLAKE[f.k], f.x, f.y, leak);
+      const leak = Math.min(f.m, 0.14 * dt); f.m -= leak; this.add(FLAKE[f.k], f.x, f.y, leak);
     }
-    for (const f of this.flakes) if (spent(f) && this.inside(f.x, f.y, 2)) this.add(FLAKE[f.k], f.x, f.y, f.m);
-    this.flakes = this.flakes.filter(f => !spent(f) && this.inside(f.x, f.y, 2));
+    for (const f of this.flakes) if (f.m <= 0.6 && this.inside(f.x, f.y, 2)) this.add(FLAKE[f.k], f.x, f.y, f.m);
+    this.flakes = this.flakes.filter(f => f.m > 0.6 && this.inside(f.x, f.y, 2));
     for (const e of this.fx) e.t += dt; this.fx = this.fx.filter(e => e.t < 3);
     const p = this.player;
     if (p && !p.dead && p.hp <= 0) this.lyse(p);
