@@ -4,7 +4,7 @@ import { CHEM, IX, RX, REACTIONS } from '../js/chem.js';
 import { makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
-test('the default catalog resolves 58 distinct curated reactions with biological examples', () => {
+test('the default catalog resolves 63 distinct curated reactions with biological examples', () => {
   const names = new Set();
   for (const r of REACTIONS) {
     assert.equal(r.known, Boolean(r.who), r.key);
@@ -13,7 +13,7 @@ test('the default catalog resolves 58 distinct curated reactions with biological
     names.add(r.name);
     assert.equal(socketName(r.key), r.name);
   }
-  assert.equal(names.size, 58);
+  assert.equal(names.size, 63);
 });
 
 test('both prokaryotic lipid synthesis routes use the palmitic acid representative', () => {
@@ -26,6 +26,19 @@ test('both prokaryotic lipid synthesis routes use the palmitic acid representati
     const r = RX[input + '>co2+fa+h2o'];
     assert.equal(r.name, label + '-fed lipid synthesis complex');
     assert.equal(r.who, 'prokaryotes');
+  }
+});
+
+test('alternative biosynthesis routes have distinct names and examples', () => {
+  for (const [key, name, who] of [
+    ['glc+no3>aa+co2+h2o', 'Nitrate assimilation chain', 'Klebsiella oxytoca'],
+    ['glc+no2>aa+co2+h2o', 'Nitrite assimilation chain', 'Klebsiella oxytoca'],
+    ['ace+nh3>aa+h2o', 'Acetate-fed amino acid synthesis complex', 'Escherichia coli'],
+    ['aa+co2+nh3+pho>h2o+nuc', 'Amino acid-fed purine synthesis pathway', 'Escherichia coli'],
+    ['aa+h2o>co2+fa+nh3', 'Amino acid-fed lipid synthesis complex', 'Shewanella piezotolerans'],
+  ]) {
+    assert.equal(RX[key].name, name);
+    assert.equal(RX[key].who, who);
   }
 });
 

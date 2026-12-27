@@ -52,7 +52,7 @@
     }
   },
   "reservoirs": {
-    "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc"], "capacity": 2.5},
+    "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc", "fa"], "capacity": 2.5},
     "sea": {"type": "pool", "depth": "deepDepth", "pH": "deepPH"},
     "air": {"type": "pool", "depth": "airDepth"},
     "water": {"type": "inventory", "stocks": {

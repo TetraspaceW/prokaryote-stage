@@ -148,6 +148,11 @@ recordReaction('fe2+h2o+no2>fe3+n2', 'Iron–nitrite respiratory chain', 'Pseudo
 recordReaction('fe3+nh3>fe2+h2o+no2', 'Nitrite-forming Feammox complex', 'Acidimicrobiaceae sp. strain A6');
 
 // Biosynthesis
+// K. oxytoca can use either ion as its nitrogen source. These balances include carbon assimilation into alanine. [Wu1998]
+recordReaction('glc+no3>aa+co2+h2o', 'Nitrate assimilation chain', 'Klebsiella oxytoca');
+recordReaction('glc+no2>aa+co2+h2o', 'Nitrite assimilation chain', 'Klebsiella oxytoca');
+// Acetate assimilation supplies carbon skeletons for alanine synthesis. [Clark2005, Kim2010]
+recordReaction('ace+nh3>aa+h2o', 'Acetate-fed amino acid synthesis complex', 'Escherichia coli');
 // Distribution of amino acid biosynthesis across prokaryotes. [HernandezMontes2008]
 recordReaction('glc+nh3>aa+h2o', 'Transaminase', 'prokaryotes');
 recordReaction('ace>glc', 'Glyoxylate shunt', 'Escherichia coli');
@@ -156,6 +161,11 @@ recordReaction('ace>glc', 'Glyoxylate shunt', 'Escherichia coli');
 recordReaction('ace>co2+fa+h2o', 'Acetate-fed lipid synthesis complex', 'prokaryotes');
 // Central carbon metabolism supplies lipid precursors. [Wijker2019, Hu2013]
 recordReaction('glc>co2+fa+h2o', 'Glucose-fed lipid synthesis complex', 'prokaryotes');
+// WP3 makes fatty acids when grown on alanine. The game pools those products as palmitate. [Chen2022]
+recordReaction('aa+h2o>co2+fa+nh3', 'Amino acid-fed lipid synthesis complex', 'Shewanella piezotolerans');
+// Inferred from aerobic growth on alanine and de novo purine synthesis. Alanine stands in for multiple
+// amino acid donors and carbon for the ribose backbone. The balance omits growth respiration. [DiazPascual2021, HoveJensen2017, Grove2025]
+recordReaction('aa+co2+nh3+pho>h2o+nuc', 'Amino acid-fed purine synthesis pathway', 'Escherichia coli');
 // Purine biosynthesis varies across prokaryotes. [CostaBrandaoCruz2019]
 recordReaction('co2+glc+nh3+pho>h2o+nuc', 'Purine synthesis pathway', 'prokaryotes');
 

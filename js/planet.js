@@ -38,7 +38,7 @@
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and lipids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
 // and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
-// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
+// Most of a biome's sugar, amino acids, nucleotides and lipids are in clumps of the dead (CLUMPS). The window sees these as welling patches
 // and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
@@ -96,7 +96,7 @@ export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 export const LIFE = { scale: 650 };
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
-// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
+// Most of a biome's sugar, amino acids, nucleotides and lipids are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps.map(k => IX[k]);
 // The player's lineage can recruit up to one representative per window

@@ -2,7 +2,7 @@
 import { clamp, speciesName } from './util.js';
 import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
+import { offensive, makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
@@ -140,9 +140,9 @@ export function dress(sp, rng) {
   const k = sp.g.items.filter(i => i.p.type === 'enzyme').map(i => i.p.rx).join(' ');
   if (!sp.name) sp.name = speciesName(rng, {
     methane: k.includes('ch4'), light: sp.g.items.some(i => i.p.source === 'light'), sulfur: /h2s|so4/.test(k), nitrogen: /no[23]|n2/.test(k),
-    hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => s.p.agent !== 'slime'), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
+    hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => offensive(s.p.agent)), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
   });
-  sp.hunter = sp.ph.sec.some(s => s.p.agent !== 'slime') && sp.nerve > 0.45;
+  sp.hunter = sp.ph.sec.some(s => offensive(s.p.agent)) && sp.nerve > 0.45;
   return sp;
 }
 

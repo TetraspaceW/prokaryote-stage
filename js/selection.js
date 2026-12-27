@@ -2,6 +2,7 @@
 // Every generation each species is one observation: how fast its cells grew, how often they died, and what they were
 // like. Two regressions turn that into selection gradients: growth and death per minute, for a little more of each trait.
 import { clamp } from './util.js';
+import { offensive } from './parts.js';
 import { appraise } from './species.js';
 import { swimSpeed } from './cell.js';
 
@@ -10,7 +11,7 @@ const N = TRAITS.length, FADE = 0.85; // old generations count for less, since t
 
 // threat: how hard the toxins around would bite this wall. exposed: how many viruses around fit it
 export function traits(g, at, threat, exposed) {
-  const a = appraise(g, at), ph = a.ph, tox = ph.sec.filter(s => s.p.agent !== 'slime').reduce((s, q) => s + q.power, 0), slime = ph.sec.filter(s => s.p.agent === 'slime').reduce((s, q) => s + q.power, 0);
+  const a = appraise(g, at), ph = a.ph, tox = ph.sec.filter(s => offensive(s.p.agent)).reduce((s, q) => s + q.power, 0), slime = ph.sec.filter(s => s.p.agent === 'slime').reduce((s, q) => s + q.power, 0);
   return [1, 60 / Math.max(45, a.t), clamp(a.atp * 60 / ph.costATP, -1, 3) / 2, a.fit, swimSpeed(ph, at) / 15, Math.min(tox, 4) / 1.5, Math.min(slime, 4) / 1.5, Math.min(ph.grip, 4) / 1.5, Math.min(3, ph.M.reduce((s, v) => s + v, 0) / 50), g.wall.nm / 25, threat, ph.V / 2, exposed];
 }
 

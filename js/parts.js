@@ -36,8 +36,14 @@ export const AGENTS = {
   lysozyme: { name: 'Lysozyme', noun: 'wall enzyme', col: '#ff9d5c', does: 'Cuts peptidoglycan walls. Weak on anything else.', cost: { aa: 1, atp: 2 } },
   protease: { name: 'Protease', noun: 'digestive enzyme', col: '#d08bff', does: 'Cuts glycoprotein walls and digests protein flakes into amino acids.', cost: { aa: 0.8, atp: 1.6 } },
   glycosidase: { name: 'Glycosidase', noun: 'digestive enzyme', col: '#d6e06a', does: 'Cuts polysaccharide walls and digests sugar flakes into glucose.', cost: { aa: 0.8, atp: 1.6 } },
+  // V. cholerae digests extracellular DNA with Xds and Dns. VolA is surface-bound in nature.
+  // The game lets both activities travel in secreted puffs. [Pressler2019, McDonough2016, Pride2013]
+  lipase: { name: 'Lipase', noun: 'digestive enzyme', col: '#ffc964', does: 'Digests membrane flakes into lipids.', who: 'Vibrio cholerae', cost: { aa: 0.8, atp: 1.6 }, debrisOnly: true },
+  nuclease: { name: 'Nuclease', noun: 'digestive enzyme', col: '#64e1e3', does: 'Digests DNA flakes into nucleotides.', who: 'Vibrio cholerae', cost: { aa: 0.8, atp: 1.6 }, debrisOnly: true },
   slime: { name: 'Exopolysaccharide', noun: 'slime', col: '#a5e8dc', does: 'A slime capsule: soaks up toxins for a while and bogs down cells that swim into it.', cost: { glc: 2, atp: 1.5 } },
 };
+
+export const offensive = agent => agent !== 'slime' && !AGENTS[agent].debrisOnly;
 
 const pct = v => Math.round(v * 100) / 100;
 const KNOWN_W = r => (r.known ? 7 : 0.35);

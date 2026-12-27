@@ -78,6 +78,14 @@ The comments beside each reaction explain where the game simplifies the substrat
 - Bacterial fatty acid synthesis and carbon sources for lipids — [Hopf2022](https://doi.org/10.3389/fmicb.2022.891610), [Lennen2012](https://doi.org/10.1016/j.tibtech.2012.09.006), [Wijker2019](https://doi.org/10.1073/pnas.1818372116), [Hu2013](https://doi.org/10.1016/j.apenergy.2012.08.047)
 - Archaeal membrane ether lipid synthesis — [Jain2014](https://doi.org/10.3389/fmicb.2014.00641)
 
+### Alternative nutrient sources and scavenging
+
+- Nitrate and nitrite assimilation in *Klebsiella oxytoca* — [Wu1998](https://doi.org/10.1128/jb.180.5.1311-1322.1998)
+- Acetate assimilation and alanine synthesis in *Escherichia coli* — [Clark2005](https://doi.org/10.1128/ecosalplus.3.4.4), [Kim2010](https://doi.org/10.1128/jb.00738-10)
+- Alanine as a carbon source and precursors for purine synthesis — [DiazPascual2021](https://doi.org/10.7554/elife.70794), [HoveJensen2017](https://doi.org/10.1128/mmbr.00040-16)
+- Fatty acids from alanine in *Shewanella piezotolerans* — [Chen2022](https://doi.org/10.1016/j.chemgeo.2022.120963)
+- Extracellular DNA digestion and lipid scavenging in *Vibrio cholerae* — [Pressler2019](https://doi.org/10.3389/fmicb.2019.02057), [McDonough2016](https://doi.org/10.1111/mmi.13128), [Pride2013](https://doi.org/10.1128/mbio.00305-13)
+
 ### Respiration and methane oxidation
 
 - Oxygen respiration and terminal oxidases — [Morris2013](https://doi.org/10.1038/nrmicro2970), [Abramson2000](https://doi.org/10.1038/82824)

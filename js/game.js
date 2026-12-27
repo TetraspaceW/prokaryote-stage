@@ -167,7 +167,7 @@ export class Game {
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, inventory(d.kin));
     for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
-    w.restore(d.chem, d.planet.turnover ?? 1);
+    w.restore(d.chem, d.planet.turnover ?? 1, Object.values(d.remains ?? {})[0]?.flake.length === 2);
     w.populate(ringAt(m.gen - 1), structuredClone(d.remains)); w.eaten = d.eaten;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {

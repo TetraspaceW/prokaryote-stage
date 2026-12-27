@@ -143,3 +143,20 @@ test('saves retain the recent debris stock independently of later play', () => {
   delete saved.remains;
   assert.ok(Game.load(saved).world.remains.mud.flake[0] > 0);
 });
+
+test('legacy debris stocks split DNA patches and retain total lipid concentration', () => {
+  const saved = new Game({ seed: 'legacy', start: 'fermenter', name: 'test' }).save();
+  for (const stock of Object.values(saved.remains)) {
+    stock.flake.length = 2;
+    stock.well.length = 3;
+    stock.well[CLUMPED.indexOf(IX.nuc)] = 42;
+  }
+  saved.chem.mud[IX.fa] = 0.125;
+  const w = Game.load(saved).world;
+  const stock = w.remains.mud;
+  assert.equal(stock.well[CLUMPED.indexOf(IX.nuc)], 21);
+  assert.equal(stock.flake[3], 21);
+  assert.equal(stock.well[CLUMPED.indexOf(IX.fa)], stock.flake[2]);
+  assert.ok(stock.flake[2] > 0);
+  assert.ok(Math.abs(w.land.chem.mud[IX.fa] * CLUMPS - 0.125) < 1e-6);
+});
