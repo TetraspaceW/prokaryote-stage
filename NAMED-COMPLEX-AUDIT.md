@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**50 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 40, removes 14 and adds 10. Two other candidate steps still lack biological examples and remain procedural.
+**51 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 41, removes 13 and adds 10. Two other candidate steps still lack biological examples and remain procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -11,7 +11,7 @@ This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-
 <a id="proposed-catalog"></a>
 ## Catalog changes
 
-The 51 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
+The 50 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
 
 | Key | Previous name | New name | Previous “Found in” group | New “Found in” group | Wikipedia page | Why |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,6 @@ The 51 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `nh3+o2>h2o+no3` | Complete nitrification | **Comammox respiratory chain** | Nitrospira | **Nitrospira inopinata** | [Comammox](https://en.wikipedia.org/wiki/Comammox) | Complete nitrification occurs in a subset of Nitrospira. This species carries out both steps. |
 | `nh3+no2>h2o+n2` | Anammox pathway | **Anammox complex** | Brocadia | **Candidatus Brocadiia** | [Anammox](https://en.wikipedia.org/wiki/Anammox) | This class includes multiple anammox genera, including Brocadia and Scalindua. |
 | `h2+no3>h2o+no2` | Nitrate reductase | **Hydrogen-dependent nitrate reductase** | Paracoccus | **Escherichia coli** | [Nitrate reductase](https://en.wikipedia.org/wiki/Nitrate_reductase) | Its hydrogenases support nitrate reduction to nitrite. The ammonium endpoint requires a further reduction step. |
-| `h2+n2>nh3` | Nitrogenase | **Dinitrogen–ammonia reductase** | Azotobacter | **—** | [Nitrogenase](https://en.wikipedia.org/wiki/Nitrogenase) | Azotobacter uses nitrogenase, but the enzyme spends ATP and evolves H₂. The modeled reaction consumes H₂ and can earn ATP. |
 | `co2+h2o+h2s>glc+so4` | Purple sulfur photosystem | Purple sulfur photosystem | Allochromatium | **Chromatiaceae** | [Purple sulfur bacteria](https://en.wikipedia.org/wiki/Purple_sulfur_bacteria) | Purple sulfur bacteria in this family use light and sulfide to fix carbon. The model includes oxidation of stored sulfur to sulfate. |
 | `co2+h2>glc+h2o` | Reverse Krebs complex | Reverse Krebs complex | Chlorobium | **Chlorobiaceae** | [Reverse Krebs cycle](https://en.wikipedia.org/wiki/Reverse_Krebs_cycle) | The reverse citric acid cycle is characteristic of green sulfur bacteria. The electron donor varies among species. |
 | `glc+nh3>aa+h2o` | Transaminase | Transaminase | nearly all cells | **prokaryotes** | [Amino acid synthesis](https://en.wikipedia.org/wiki/Amino_acid_synthesis) | Both domains make amino acids from central carbon intermediates and assimilated nitrogen. Alanine represents the amino acid pool. |
@@ -69,7 +68,7 @@ The 51 rows compare the base branch with this PR. **Bold** marks differences. A 
 
 ## Constituent reactions behind removed attributions
 
-All 14 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
+All 13 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
 
 ### Routes with independently attributed steps
 
@@ -102,7 +101,6 @@ These parts cannot yet run independently. The names identify proposed roles. Org
 | `h2o>h2+o2` | **Photosystem II** → **Photosystem I** → **Hydrogenase** | Cyanobacteria illustrate photosynthetic electron transfer. [Direct photolysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC4425080/) needs electron carriers including ferredoxin to separate the steps. |
 | `aa+h2o>ace+nh3` | **Alanine dehydrogenase** → **Pyruvate oxidation complex** → **Acetate kinase**, with hydrogenase for electron disposal | Aminobacterium colombiense illustrates alanine fermentation. Pyruvate and activated acetate intermediates are absent. [Alanine fermentation](https://journals.asm.org/doi/10.1128/AEM.72.2.1079-1085.2006) can also produce CO₂ and H₂. For the methane route, the existing Methyl-CoM reductase in Methanobacteriales, `co2+h2>ch4+h2o`, can use these alongside the acetate-consuming partner. |
 | `h2o+nuc>ace+co2+nh3+pho` | **AMP nucleosidase** → separate **Purine fermentation complex** and **Ribose phosphate catabolic chain** | In [Escherichia coli](https://link.springer.com/article/10.1007/s44351-025-00025-7), AMP cleavage can yield adenine and ribose phosphate. Both are missing. The sugar branch must also account for phosphate. [Purine fermentation](https://journals.asm.org/doi/10.1128/microbiolspec.tbs-0010-2012) can yield formate. The aerobic parent also needs an **Aerobic purine degradation chain** for the base. |
-| `h2+n2>nh3` | **Uptake hydrogenase** and an electron carrier feeding **Nitrogenase** | Azotobacter illustrates fixation. An energy correction is essential. Nitrogenase consumes ATP and evolves H₂. Some cells recycle hydrogen, but there is no obligatory second partner. The current net reaction cannot express those costs. |
 
 Two other routes need changes to represent the biology directly. Methane oxidation with sulfate needs **Reverse methanogenesis** and **Sulfate reduction** complexes linked by electron transfer. A faithful *Thermotoga* route needs a **Glucose fermentation complex** producing two acetate, two CO₂ and four H₂ per glucose. The unique-balance rule cannot select that ratio.
 
@@ -116,10 +114,11 @@ Two other routes need changes to represent the biology directly. Methane oxidati
 - **Escherichia coli.** Evidence covers [acetate consumption](https://pmc.ncbi.nlm.nih.gov/articles/PMC6304666/), [alanine use](https://journals.asm.org/doi/full/10.1128/ecosalplus.3.4.7), [lipids from glucose](https://pmc.ncbi.nlm.nih.gov/articles/PMC6589753/) and [hydrogen oxidation coupled to nitrate reduction](https://pubmed.ncbi.nlm.nih.gov/11506918/). The last study found no corresponding coupling to nitrite.
 - **Nitrogen metabolism.** [Nitrosomonas](https://pubmed.ncbi.nlm.nih.gov/11318035/) and [Nitrobacter](https://pubmed.ncbi.nlm.nih.gov/3733717/) illustrate successive steps. [Nitrospira inopinata](https://pubmed.ncbi.nlm.nih.gov/28847001/) performs both. [Candidatus Brocadiia](https://www.sciencedirect.com/science/article/pii/S0723202021000953) groups anammox bacteria. [Pseudomonas aeruginosa](https://pubmed.ncbi.nlm.nih.gov/6404887/) and [Agrobacterium fabrum](https://pubmed.ncbi.nlm.nih.gov/33206969/) illustrate different denitrification endpoints.
 - **Carbon metabolism.** [Hydrogen-consuming methanogens](https://pmc.ncbi.nlm.nih.gov/articles/PMC6546324/), [purple sulfur bacteria](https://doi.org/10.1111/1462-2920.16591) and [green sulfur bacteria](https://pmc.ncbi.nlm.nih.gov/articles/PMC2975208/) illustrate the group-level choices for methane production and anoxygenic carbon fixation.
+- **Nitrogen fixation.** The game retains **Nitrogenase** and *Azotobacter* for `h2+n2>nh3`. The energy discrepancy is a separate issue. [Nitrogenase](https://journals.asm.org/doi/10.1128/mr.44.3.449-467.1980) consumes ATP and releases hydrogen.
 
 ## Why the combined reactions remain procedural
 
-- [Nitrogenase](https://journals.asm.org/doi/10.1128/mr.44.3.449-467.1980) consumes ATP and releases hydrogen. [Photosystem II](https://pmc.ncbi.nlm.nih.gov/articles/PMC2614092/) releases electrons and protons. Neither alone establishes the modeled balance.
+- [Photosystem II](https://pmc.ncbi.nlm.nih.gov/articles/PMC2614092/) releases electrons and protons. Hydrogen production requires additional machinery.
 - [Thermotoga fermentation](https://www.sciencedirect.com/science/article/pii/S0360319919302563) retains carbon in organic acids. [Stickland fermentation](https://portlandpress.com/biochemj/article-pdf/29/2/288/790723/bj0290288.pdf) pairs distinct amino acids.
 - [Acidovorax experiments](https://pubmed.ncbi.nlm.nih.gov/25612223/) leave a role for cosubstrates and chemical oxidation. [Direct electron transfer](https://www.nature.com/articles/nature15512) can couple methane oxidation to sulfate reduction without a hydrogen intermediate.
 - The [iron–nitrite control](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) and the hydrogen-producing reverse of methanogenesis remain in the analysis above only.

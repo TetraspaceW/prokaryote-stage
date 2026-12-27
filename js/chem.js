@@ -75,6 +75,7 @@ recordReaction('h2s+no3>h2o+n2+so4', 'Sulfide denitrification chain', 'Thiobacil
 recordReaction('h2o+h2s+no3>nh3+so4', 'Sulfide-dependent nitrate ammonifier', 'Thioploca');
 
 // Nitrogen
+recordReaction('h2+n2>nh3', 'Nitrogenase', 'Azotobacter');
 recordReaction('nh3+o2>h2o+no2', 'Ammonia oxidation chain', 'Nitrosomonas');
 recordReaction('no2+o2>no3', 'Nitrite oxidoreductase', 'Nitrobacter');
 recordReaction('nh3+o2>h2o+no3', 'Comammox respiratory chain', 'Nitrospira inopinata');

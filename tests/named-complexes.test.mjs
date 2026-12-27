@@ -4,7 +4,7 @@ import { RX, REACTIONS } from '../js/chem.js';
 import { makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
-test('the default catalog resolves 50 distinct curated reactions with biological examples', () => {
+test('the default catalog resolves 51 distinct curated reactions with biological examples', () => {
   const names = new Set();
   for (const r of REACTIONS) {
     assert.equal(r.known, Boolean(r.who), r.key);
@@ -13,12 +13,19 @@ test('the default catalog resolves 50 distinct curated reactions with biological
     names.add(r.name);
     assert.equal(socketName(r.key), r.name);
   }
-  assert.equal(names.size, 50);
+  assert.equal(names.size, 51);
+});
+
+test('nitrogen fixation keeps its biological name and example', () => {
+  const reaction = RX['h2+n2>nh3'];
+  assert.equal(reaction.known, true);
+  assert.equal(reaction.name, 'Nitrogenase');
+  assert.equal(reaction.who, 'Azotobacter');
 });
 
 test('unsupported balances remain playable with generated names and ordinary discovery weights', () => {
   for (const key of [
-    'ch4+no3>co2+h2o+n2', 'ch4+so4>co2+h2o+h2s', 'glc+so4>co2+h2o+h2s', 'h2+n2>nh3',
+    'ch4+no3>co2+h2o+n2', 'ch4+so4>co2+h2o+h2s', 'glc+so4>co2+h2o+h2s',
     'co2+h2+nh3>aa+h2o', 'h2o>h2+o2', 'glc+h2o>co2+h2', 'glc>ch4+co2', 'aa+h2o>ch4+co2+nh3',
     'aa+h2o>ace+nh3', 'h2o+nuc>ace+co2+nh3+pho', 'h2o+nuc+o2>co2+nh3+pho', 'fe2+h2o+no3>fe3+n2',
     'fe3+nh3>fe2+h2o+n2', 'ch4+h2o>co2+h2', 'fe2+h2o+no2>fe3+n2',
