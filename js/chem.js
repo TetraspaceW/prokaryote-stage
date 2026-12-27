@@ -68,6 +68,8 @@ recordReaction('h2+o2>h2o', 'Knallgas hydrogenase', 'Aquifex');
 
 // Sulfur
 recordReaction('h2+so4>h2o+h2s', 'Hydrogen–sulfate respiratory chain', 'Desulfovibrio');
+// Environmental iron stands in for redox conduction between the methane oxidizer and sulfate reducer.
+recordReaction('fe2+h2o+so4>fe3+h2s', 'Iron–sulfate respiratory chain', 'Candidatus Desulfofervidus');
 recordReaction('ace+so4>co2+h2o+h2s', 'Acetate–sulfate respiratory chain', 'Desulfobacter');
 recordReaction('fa+so4>co2+h2o+h2s', 'Fatty acid–sulfate respiratory chain', 'Desulfococcus');
 recordReaction('h2s+o2>so4', 'Sulfide oxidase', 'Thiobacillus');

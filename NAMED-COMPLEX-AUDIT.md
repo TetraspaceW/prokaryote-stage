@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**51 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 41, removes 13 and adds 10. Two other candidate steps still lack biological examples and remain procedural.
+**52 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 41, removes 13 and adds 11. Two other candidate steps still lack biological examples and remain procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -11,7 +11,7 @@ This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-
 <a id="proposed-catalog"></a>
 ## Catalog changes
 
-The 50 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
+The 51 rows compare the base branch with this PR. **Bold** marks differences. A dash in the new group column means the name is generated from the formula and receives no discovery bonus. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
 
 | Key | Previous name | New name | Previous “Found in” group | New “Found in” group | Wikipedia page | Why |
 |---|---|---|---|---|---|---|
@@ -23,6 +23,7 @@ The 50 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `ch4+no2>co2+h2o+n2` | Methane nitrite oxidoreductase | **Nitrite-dependent methane oxidation chain** | — | **Candidatus Methylomirabilis** | [Methane monooxygenase](https://en.wikipedia.org/wiki/Methane_monooxygenase) | Internally generated oxygen activates methane. The nitrogen substrate is nitrite. |
 | `ch4+no3>co2+h2o+no2` | Methane nitrate oxidoreductase | **Methane–nitrate respiratory chain** | — | **Candidatus Methanoperedens** | [Anaerobic oxidation of methane](https://en.wikipedia.org/wiki/Anaerobic_oxidation_of_methane) | Nitrate reduction to nitrite is documented in Candidatus Methanoperedens nitroreducens. |
 | `ch4+no3>co2+h2o+nh3` | Methane nitrate oxidoreductase | **Methane-dependent nitrate ammonifier** | — | **Candidatus Methanoperedens nitroreducens** | [Dissimilatory nitrate reduction to ammonium](https://en.wikipedia.org/wiki/Dissimilatory_nitrate_reduction_to_ammonium) | The proposed ammonifying branch reduces nitrite further. Evidence for this endpoint is narrower. |
+| `fe2+h2o+so4>fe3+h2s` | Iron sulfate oxidoreductase | **Iron–sulfate respiratory chain** | — | **Candidatus Desulfofervidus** | [Sulfate-reducing microorganism](https://en.wikipedia.org/wiki/Sulfate-reducing_microorganism) | Environmental iron represents electron transfer from a methane-oxidizing partner. Direct use of dissolved ferrous iron remains unverified. |
 | `h2+so4>h2o+h2s` | Sulfate reductase | **Hydrogen–sulfate respiratory chain** | Desulfovibrio | Desulfovibrio | [Sulfate-reducing microorganism](https://en.wikipedia.org/wiki/Sulfate-reducing_microorganism) | Hydrogen supplies the electrons for sulfate reduction to sulfide. |
 | `ace+so4>co2+h2o+h2s` | Acetate–sulfate reductase | **Acetate–sulfate respiratory chain** | Desulfobacter | Desulfobacter | [Sulfate-reducing microorganism](https://en.wikipedia.org/wiki/Sulfate-reducing_microorganism) | Complete acetate oxidation supplies electrons for sulfate respiration. |
 | `glc+so4>co2+h2o+h2s` | Sulfate respiratory chain | **Glucose sulfate oxidoreductase** | Desulfotomaculum | **—** | [Sulfate-reducing microorganism](https://en.wikipedia.org/wiki/Sulfate-reducing_microorganism) | Glucose use occurs in Desulfotomaculum, but complete oxidation to CO₂ needs strain-level evidence. |
@@ -82,6 +83,7 @@ These pairs reproduce the net balance. A cell or community still needs access to
 | `glc+h2o>co2+h2` | 1 × Homoacetogenic complex · `glc>ace` · existing · Moorella thermoacetica | 3 × Reverse Wood–Ljungdahl complex · `ace+h2o>co2+h2` · **added** · Thermacetogenium phaeum | Three acetate oxidations yield twelve H₂. This alternative needs a hydrogen sink in nature. It does not establish that yield for Thermotoga. |
 | `ch4+no3>co2+h2o+n2` | 2 × Methane–nitrate respiratory chain · `ch4+no3>co2+h2o+no2` · **added** · Candidatus Methanoperedens | 1 × Nitrite-dependent methane oxidation chain · `ch4+no2>co2+h2o+n2` · **added** · Candidatus Methylomirabilis | Eight nitrites cancel. [Both partners consume methane](https://journals.asm.org/doi/10.1128/AEM.00124-19). |
 | `fe3+nh3>fe2+h2o+n2` | 1 × Nitrite-forming Feammox complex · `fe3+nh3>fe2+h2o+no2` · **added** · Acidimicrobiaceae sp. strain A6 | 1 × Anammox complex · `nh3+no2>h2o+n2` · existing · Candidatus Brocadiia | One nitrite cancels. Each step consumes one ammonia. [Coupling is documented](https://www.sciencedirect.com/science/article/abs/pii/S0960852424000361). |
+| `ch4+so4>co2+h2o+h2s` | 1 × Iron-dependent methane oxidase · `ch4+fe3>co2+fe2+h2o` · existing · Candidatus Methanoperedens | 1 × Iron–sulfate respiratory chain · `fe2+h2o+so4>fe3+h2s` · **added** · Candidatus Desulfofervidus | Eight Fe²⁺ and eight Fe³⁺ cancel. These examples illustrate the two game roles. The actual partnership can transfer electrons directly. Both game steps cost ATP at 25 °C. |
 
 ### Exact sums with unresolved biology
 
@@ -129,6 +131,7 @@ For nitrogen respiration, distinguish chains by their electron donor and nitroge
 
 | Existing key | Name and evidence | Why it matters |
 |---|---|---|
+| `fe2+h2o+so4>fe3+h2s` | **Iron–sulfate respiratory chain**, [Candidatus Desulfofervidus](https://pubmed.ncbi.nlm.nih.gov/40845095/) | The measured ANME-1 partnership conducts electrons through redox-active material consistent with multiheme cytochromes. The game substitutes its existing iron pools. |
 | `ch4+no2>co2+h2o+n2` | **Nitrite-dependent methane oxidation chain**, [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) | The example moved here from the nitrate reaction. |
 | `fe3+nh3>fe2+h2o+no2` | **Nitrite-forming Feammox complex**, [Acidimicrobiaceae sp. A6](https://journals.asm.org/doi/10.1128/AEM.02029-18) | The A6 attribution moved here. Keep a descriptive label until the catalyst is established. The model charges energy at 25 °C, so review its energetics separately. |
 | `ch4+no3>co2+h2o+no2` | **Methane–nitrate respiratory chain**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | This branch supplies nitrite to the methane oxidizer above. Together the two reactions explain the community balance. |
@@ -164,6 +167,6 @@ Purine utilization alone does not establish the fate of ribose. Complete glucose
 
 - All 977 balances and energy values are unchanged. The [catalog](js/chem.js#L36) rejects duplicate keys and missing examples. Unattributed reactions use generated labels, which can repeat.
 - [Discovery](js/parts.js#L43) gives curated reactions 20 times the base weight. [Genome generation](js/species.js#L91) gives them 32 times the weight in one selection step and [restricts the initial power pool](js/species.js#L155) to curated reactions. Catalog membership can change seeded worlds.
-- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and six constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
+- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and seven constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
 
 </details>
