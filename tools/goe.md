@@ -1,13 +1,112 @@
 # Planetary transport and biological calibration
 
+## Timing and atmospheric oxygen
+
+The calibration uses two sets of 21 Hadean histories, seeds 01–21 and
+106–126. We examined both sets during development, so the comparison
+measures variation between ensembles. Independent validation would
+require fresh seeds.
+The clock advances one Myr per simulated second from 4.2 to 1.7 Gya.
+After 27 generations of 90 seconds, the final interval lasts 70 seconds.
+
+[Event selection](goe.mjs) considers every 90 Myr window on the 0.5 Myr
+grid. The endpoint must be equalled or exceeded at every sample over
+the next 90 Myr. Of the eligible increases, the largest in absolute
+units determines the midpoint date, with the earliest winning a tie.
+The target is 2.33 ± 0.10 Gya. Even very small rises can qualify, so the
+[ensemble report](ensemble.mjs) separately quantifies abundance.
+
+One present atmospheric level (PAL) is today's atmospheric oxygen.
+The scenario target of **1–10% PAL** corresponds to about 0.21–2.1%
+of a one-bar atmosphere. [Liu et al. (2021)](https://doi.org/10.1038/s41467-020-20484-7)
+estimated about 1.6% PAL for much of the Proterozoic. The abundance
+during the event itself [remains uncertain](https://doi.org/10.1038/s43247-026-03518-8).
+The range is a modelling choice.
+
+For each world, measure the median O₂ from the end of its selected rise
+through 1.7 Gya, including both endpoints. The ensemble passes the
+abundance check if the median of these values and the median at 1.7 Gya
+are both in the band. A world without a qualifying event has no post-event
+median. Its final O₂ still counts. The report also lists the actual worlds
+at the middle date ranks and counts how many individual histories meet all
+three criteria. For persistence, examine the lowest cross-world median
+from 2.22 to 1.7 Gya as well as the minima on individual planets.
+
+### Physical assumptions
+
+New worlds use **150× biological throughput**. Loading a world with a saved
+multiplier preserves that value. Increasing throughput alone did not reliably
+maintain late oxygen at the desired level in the pilot histories. These
+runs use [finite sedimentary inventories](physical-rates.md#finite-crustal-inventories),
+organic carbon subduction and [oxygen-dependent weathering](physical-rates.md#oxidative-weathering).
+Only the biological multiplier is a fitting parameter. The weathering
+curves, reference fluxes and stock sizes come from modern budgets and
+published models. Applying them to early Earth is an assumption.
+
+The simulation still prescribes a shift in the geography of volcanism
+around 2.4 Gya. That shift helps set the date by lowering the supply of
+reduced material. There is no prescribed oxygen concentration or event.
+
+### Results
+
+The baseline at `4661330` already met the timing criterion but ended
+at only 0.142% PAL. On seeds 02, 05, 09, 12, 16 and 19, increasing
+biological throughput to 200×, 250× or 300× moved the median date to
+2.80, 3.03 or 2.92 Gya respectively. All three ended below 0.5% PAL.
+At 900× the median date was 3.80 Gya and median oxygen over 3.5–2.7 Gya
+was already 17% PAL. These exploratory runs used the baseline geology.
+
+The following comparison keeps throughput at 150×. The intermediate
+model used subduction and the new weathering curves but retained the
+unlimited sulfate source. The revised model at `59b83ec` also recycles
+gypsum. Changing the chemistry can change which lineages evolve.
+
+| Model and seeds | Median date (Gya) | Early / in window / late | Median post-event O₂ (% PAL) | Median final O₂ (% PAL) | Lowest late median (% PAL) | Worlds meeting all targets |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline, all 42 | 2.388 | 12 / 25 / 5 | 0.314 | 0.142 | 0.135 | 3 |
+| Intermediate, all 42 | 2.355 | 7 / 21 / 14 | 2.04 | 1.11 | 1.04 | 11 |
+| Revised, 01–21 | 2.378 | 4 / 12 / 5 | 2.06 | 2.11 | 1.67 | 8 |
+| Revised, 106–126 | 2.373 | 4 / 13 / 4 | 2.67 | 1.59 | 1.36 | 10 |
+| **Revised, all 42** | **2.3755** | **8 / 25 / 9** | **2.16** | **1.73** | **1.53** | **18** |
+
+Every revised history reached 1.7 Gya with no skipped chemistry.
+An independent scan of all 5,001 samples per world reproduced all 42
+dates. The middle half of dates spanned 2.277–2.403 Gya, with a full
+range of 1.976–3.9745 Gya. Seeds 08, 09 and 19 qualified on gains
+smaller than 10⁻⁶ PAL. They keep their dates under the stated rule.
+The median of the individual 3.5–2.7 Gya medians was 1.15 × 10⁻¹¹ PAL.
+Only one world had a median above 10⁻⁶ PAL over that early interval.
+
+From 2.22 to 1.7 Gya the cross-world median stayed between 1.53% and
+2.37% PAL at all 1,041 samples. Only 25 individual worlds stayed above
+10⁻⁶ PAL throughout that interval. The 25 worlds with an event in the
+timing window had a post-event median of 2.06% PAL and a final median
+of 1.65% PAL. Of those 25 worlds, 18 met both abundance checks.
+
+The two histories bracketing the pooled median date illustrate why
+the joint count matters. Seed 09 (2.378 Gya) peaked below 3 × 10⁻¹¹ PAL.
+Seed 124 (2.373 Gya) had a post-event median of 1.49% PAL and finished
+at 0.896% PAL. Neither met all three criteria. The multiplier was left
+unchanged to avoid fitting the outcome of individual seeds.
+
+### Reproducing the ensemble
+
+Run from the repository root in Bash. Follow progress with
+`tail -F /tmp/goe.log`. Use a fresh directory for each simulation.
+
+```bash
+seeds=$(printf 'hadean-%02d\n' {1..21} {106..126} | paste -sd,)
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe --seeds "$seeds" --jobs 10 > /tmp/goe.log 2>&1
+```
+
+The JSON summary stores concentrations as fractions of PAL and dates
+in Ma. The CSV has one row per seed. Use the same arguments with
+`--analyse` to repeat the measurements without rerunning the simulation.
+
 ## Explicit membrane synthesis
 
-New worlds use **150× biological throughput**. Loading a world with a
-saved multiplier preserves that value. The clock, inventories, transport,
-geological fluxes, oxidation laws and the [event rule](goe.mjs) are
-unchanged. The simulation still has a prescribed 2.4 Gya shift in the
-geography of volcanism. That shift influences the date by lowering the
-supply of reduced material.
+This earlier experiment established the 150× multiplier. Its results
+predate the sedimentary and weathering changes above.
 
 These results use the shared development checkout at `9b75634` including
 the concurrent cell changes. In particular, the cells in these runs have
