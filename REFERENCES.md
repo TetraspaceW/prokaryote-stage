@@ -2,6 +2,8 @@
 
 [REFERENCES.bib](REFERENCES.bib) contains the full citations. Each key below links to the source. The model notes explain how the estimates were applied. A paper can constrain one input without establishing the entire model rule.
 
+Search for `@Key` (for example, `@Millero1987`) to find where a source is used. JavaScript uses inline comments. The JSON tables use `$comment` strings that the loader discards before applying mods or computing experiment IDs.
+
 ## Timing and abundance in [the GOE calibration](tools/goe.md)
 
 - Onset, rapid transition and permanent oxygenation — [Gumsley2017](https://doi.org/10.1073/pnas.1608824114), [Luo2016](https://doi.org/10.1126/sciadv.1600134), [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7)
@@ -27,13 +29,13 @@
 - Riverine iron and geological gas inputs — [Fantle2004](https://doi.org/10.1016/j.epsl.2004.10.013), [Claire2014](https://doi.org/10.1016/j.gca.2014.06.032), [Aiuppa2025](https://doi.org/10.5802/crgeos.235), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Thompson2022](https://doi.org/10.1073/pnas.2117933119), [Stueken2025](https://doi.org/10.7185/geochemlet.2517)
 - Hydrothermal circulation and vent chemistry — [Baker1996](https://doi.org/10.1016/0012-821x(96)00097-0), [Lang2010](https://doi.org/10.1016/j.gca.2009.10.045), [Kasting2003](https://doi.org/10.1146/annurev.astro.41.071601.170049), [Nishizawa2014](https://doi.org/10.1016/j.gca.2014.04.021), [Fuchida2014](https://doi.org/10.1016/j.orggeochem.2013.11.008)
 
-## Reservoirs and reactions in [planet.js](js/planet.js) and [chem.js](js/chem.js)
+## Reservoirs and reactions in [geology.json](data/geology.json), [molecules.json](data/molecules.json) and [processes.js](js/processes.js)
 
 - Ocean volume and area — [NOAAVolume](https://oceanservice.noaa.gov/facts/oceanwater.html), [NOAAArea](https://oceanexplorer.noaa.gov/ocean-fact/explored/)
 - [Marine habitat areas and plume entrainment](data/geology.json) — [Harris2014](https://doi.org/10.1016/j.margeo.2014.01.011), [RamirezLlodra2020](https://doi.org/10.1163/9789004391567_004), [Orcutt2020](https://doi.org/10.1002/lno.11403), [German2014](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
 - Lake Van as a closed soda lake analogue — [Litt2009](https://doi.org/10.1016/j.quascirev.2009.03.002), [Reimer2009](https://doi.org/10.1007/s10498-008-9049-9)
 - Upwelling, air–sea exchange and solubility — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Zeebe2001](https://doi.org/10.1016/S0422-9894(01)X8001-X), [Sander2015](https://doi.org/10.5194/acp-15-4399-2015)
-- Ferrous iron oxidation and hydrothermal supply — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Millero1987](https://doi.org/10.1016/0016-7037(87)90093-7), [Kump2005](https://doi.org/10.1016/j.epsl.2005.04.040)
+- Ferrous iron oxidation and hydrothermal supply — [Francois1986](https://doi.org/10.1029/pa001i004p00355), [Millero1987](https://doi.org/10.1016/0016-7037(87)90093-7), [Kump2005](https://doi.org/10.1016/j.epsl.2005.04.040), [Thompson2019](https://doi.org/10.1126/sciadv.aav2869)
 - Phosphorus regeneration and oxygen feedback — [Ingall1994](https://doi.org/10.1016/0016-7037(94)90033-7), [VanCappellen1996](https://doi.org/10.1126/science.271.5248.493)
 - Ozone shielding — [Kasting1980](https://doi.org/10.1029/jc085ic06p03255), [Segura2003](https://doi.org/10.1089/153110703322736024)
 - Lightning and nitrogen fixation — [Schumann2007](https://doi.org/10.5194/acp-7-3823-2007), [Wong2017](https://doi.org/10.1089/ast.2016.1473), [Ranjan2019](https://doi.org/10.1029/2018gc008082), [NavarroGonzalez2001](https://doi.org/10.1038/35083537)
@@ -52,7 +54,7 @@
 
 - Early life in [biomes.js](js/biomes.js) and [climate.js](js/climate.js) — [Weiss2016](https://doi.org/10.1038/nmicrobiol.2016.116), [Moody2024](https://doi.org/10.1038/s41559-024-02461-1)
 - Size, growth, motility and maintenance in [cell.js](js/cell.js) — [Gray2019](https://doi.org/10.1016/j.cell.2019.05.017), [Lynch2015](https://doi.org/10.1073/pnas.1514974112), [Schavemaker2022](https://doi.org/10.7554/elife.77266), [Pirt1965](https://doi.org/10.1098/rspb.1965.0069)
-- Population and resource limits in [planet.js](js/planet.js) — [Thingstad2000](https://doi.org/10.4319/lo.2000.45.6.1320), [Kooijman2010](https://doi.org/10.1017/cbo9780511805400)
+- Population regulation in [planet.js](js/planet.js) and resource limits in [cell.js](js/cell.js) — [Thingstad2000](https://doi.org/10.4319/lo.2000.45.6.1320), [Kooijman2010](https://doi.org/10.1017/cbo9780511805400)
 - Spectral rendering in [pigment.js](js/pigment.js) — [Wyman2013](https://www.jcgt.org/published/0002/02/01/)
 
 ## Named metabolic complexes in [chem.js](js/chem.js)

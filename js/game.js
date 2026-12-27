@@ -15,7 +15,11 @@ const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild
 
 export class Game {
   constructor(o) {
-    const s = STARTS.find(x => x.id === o.start) || STARTS[0];
+    const start = STARTS.find(x => x.id === o.start) || STARTS[0];
+    // Starter parts occupy the first tiles in the web. Keep the original
+    // tile layout when a saved lineage predates an extra starter enzyme.
+    const s = o.startTiles < start.parts.length ? { ...start, parts: start.parts.slice(0, o.startTiles),
+      put: start.put.filter(([i]) => i < o.startTiles) } : start;
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
     this.web = makeWeb(o.seed + s.id, s, o.webSeed); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
@@ -139,7 +143,7 @@ export class Game {
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
       parts: Object.keys(this.web.unlocked).map(id => this.web.tile(id).part),
-      seed: this.seed, webSeed: this.web.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      seed: this.seed, webSeed: this.web.seed, start: this.start.id, startTiles: this.startTiles, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
@@ -156,7 +160,8 @@ export class Game {
       return { wall: g.w, extra: g.e, items: g.i };
     };
     const at = d.p ? [d.p.x, d.p.y] : null;
-    const m = new Game({ start: d.start, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
+    const startTiles = d.startTiles ?? (d.start === 'phototroph' ? 4 : undefined);
+    const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
     w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;
@@ -168,16 +173,26 @@ export class Game {
       m.web.memo.set(p.id, { q, r, ring, part: p });
     }
     const own = g => { for (const it of g.items) if (it.p.id) it.p = m.web.tile(it.p.id).part; return g; };
-    const inventory = s => ({ mass: loaded(s.mass), replacing: s.replacing && { ...s.replacing, from: G(s.replacing.from) } });
+    const inventory = s => {
+      const replacing = s.replacing && { ...s.replacing, from: G(s.replacing.from) };
+      // Recompute obsolete construction costs without changing mass already acquired.
+      const body = replacing?.recipe?.body || replacing?.body;
+      if (body?.[IX.fe2] || body?.[IX.fe3]) {
+        delete replacing.recipe;
+        delete replacing.body;
+        delete replacing.copyATP;
+      }
+      return { mass: loaded(s.mass), replacing };
+    };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, inventory(d.kin));
     for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
     setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
-    w.restore(d.chem, d.planet.turnover ?? 1);
+    w.restore(d.chem, d.planet.turnover ?? 1, Object.values(d.remains ?? {})[0]?.flake.length === 2);
     w.populate(ringAt(m.gen - 1), structuredClone(d.remains)); w.eaten = d.eaten;
     const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {
       [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load;
-      for (const b of BUILD) c[b.g] = d.p[b.g];
+      for (const b of BUILD) c[b.g] = Math.min(d.p[b.g], c.sp.ph.cost[b.k]); // Older saves included glucose in complexes.
       c.grow = laid(c) / c.sp.ph.cost.all;
     }
     m.g = own(G(d.g)); if (d.phase === 'editor') { m.openEditor(); m.g = own(G(d.g)); } else m.g = m.sp.g;

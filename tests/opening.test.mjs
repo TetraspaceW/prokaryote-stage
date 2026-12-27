@@ -15,6 +15,16 @@ test('the title animates the local water without running planetary chemistry or 
   assert.equal(world.planet.t, 0);
 });
 
+test('cyanobacterium startup resolves the first activity transient without solving every oversized trial', () => {
+  const p = new Game({ ...options, start: 'phototroph', seed: 'play8' }).world.planet;
+  const factor = p.bulk.factor.bind(p.bulk);
+  let count = 0;
+  p.bulk.factor = () => { count++; factor(); };
+  p.solveOpening();
+  assert.ok(!p.bulk.skipped && p.bulk.substeps > 1);
+  assert.ok(count < 350, `opening took ${count} factorizations`);
+});
+
 test('opening chemistry matches an ordinary step and the planet catches up without dropping time', async () => {
   const original = new Game(options), p = original.world.planet;
   const prepared = { ...options, webSeed: original.web.seed };
@@ -62,10 +72,17 @@ test('opening chemistry matches an ordinary step and the planet catches up witho
   assert.ok(Math.abs(live.t + live.due - 1.35) < 1e-12);
 
   const changed = new Game(prepared).world.planet;
-  changed.prepareStep(0.5);
+  await changed.waitForOpening(Promise.resolve(result));
   changed.everyone()[0].pop++;
   const before = changed.sea.c.slice();
-  assert.equal(changed.useOpening(result), false);
+  let request;
+  changed.solver = { solve(input) { request = input; return new Promise(() => {}); } };
+  changed.bulk.step = () => assert.fail('retried a stale opening on the swimming thread');
+  changed.step(0.5);
+  assert.equal(request.t, 0);
+  assert.equal(changed.t, 0);
+  assert.equal(changed.due, 0.5);
+  assert.equal(changed.opening, null);
   assert.deepEqual(changed.sea.c, before);
 });
 
@@ -120,4 +137,85 @@ test('changing seeds cancels old work and a worker failure releases both waiters
   workers[2].onerror();
   assert.equal(await c.webSeed, null);
   assert.equal(await c.chemistry, null);
+});
+
+test('background chemistry commits the same budgets, deaths and births as synchronous play', async () => {
+  for (const start of ['phototroph', 'heterotroph']) {
+    const a = new Game({ ...options, start }).world.planet;
+    const b = new Game({ ...options, start }).world.planet;
+    const worker = new World('other', 'shallows').planet;
+    b.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
+    b.bulk.step = () => assert.fail('blocked the swimming thread');
+    for (let i = 0; i < 4; i++) {
+      a.work(Infinity);
+      b.work(Infinity);
+      const before = b.save(), viruses = () => [...b.world.life.values()].map(l => l.strains.map(v => v.pop));
+      const populations = viruses();
+      b.step(0.5);
+      b.step(0.1);
+      assert.deepEqual(viruses(), populations);
+      assert.deepEqual(b.save(), { ...before, due: before.due + 0.5 + 0.1 });
+      await Promise.resolve();
+      b.step(0);
+      a.step(0.5);
+      const state = p => [p.t, p.inventory.mol, p.bulk.order.map(pool => pool.c), p.dead,
+        p.everyone().map(s => [s.pop, s.mass]), [...p.world.life.values()].map(l => l.strains.map(v => v.pop))];
+      assert.deepEqual(state(b), state(a));
+      assert.ok(Math.abs(b.t + b.due - 0.6 * (i + 1)) < 1e-12);
+    }
+  }
+});
+
+test('a stale solve cannot overwrite a changed population and a failed worker loses no time', async () => {
+  const p = new Game(options).world.planet;
+  const solver = new World('worker', 'shallows').planet;
+  p.solver = { async solve(input) { return solver.solveStep(structuredClone(input)); } };
+  p.step(0.5);
+  p.everyone()[0].pop++;
+  await Promise.resolve();
+  p.step(0);
+  assert.equal(p.t, 0);
+  assert.equal(p.due, 0.5);
+  p.solver = { async solve() { return null; } };
+  p.step(0);
+  await Promise.resolve();
+  assert.equal(p.solver, null);
+  p.step(1);
+  assert.equal(p.t, 0.5);
+  assert.equal(p.due, 1);
+});
+
+test('a cyanobacterium keeps swimming while a slow step stays in flight', () => {
+  const w = new Game({ ...options, start: 'phototroph', seed: 'play8' }).world;
+  const p = w.planet, start = w.t;
+  let requests = 0;
+  p.solver = { solve() { requests++; return new Promise(() => {}); } };
+  p.bulk.step = () => assert.fail('chemistry ran on the swimming thread');
+  for (let frame = 0; frame < 150; frame++) w.step(1 / 60);
+  assert.equal(requests, 1);
+  assert.equal(p.t, 0);
+  assert.ok(Math.abs(w.t - start - 2.5) < 1e-10);
+  assert.ok(Math.abs(p.save().due - 2.5) < 1e-10);
+});
+
+test('background settlement yields between founders without exposing half a habitat', () => {
+  const w = new World('settlement', 'shallows'), p = w.planet;
+  p.t = p.next;
+  const make = w.newKind.bind(w);
+  let count = 0, site;
+  w.newKind = (...args) => { count++; site = args[1]; return make(...args); };
+  p.work(0);
+  assert.equal(count, 1);
+  assert.equal(w.life.size, 0);
+  p.work(Infinity);
+  assert.equal(w.life.get(site).list.length, count);
+  assert.ok(count > 1);
+  assert.equal(p.settling, null);
+
+  p.t = p.next;
+  p.work(0);
+  const visible = w.settlers(site, p.near[site]);
+  w.life.set(site, visible);
+  p.work(Infinity);
+  assert.equal(w.life.get(site), visible);
 });

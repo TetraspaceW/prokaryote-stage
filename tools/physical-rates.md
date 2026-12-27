@@ -6,7 +6,7 @@ background reading on possible changes to oxidative weathering separately.
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
 inventory and area. The biological multiplier comes from the
-[earlier GOE fit](goe.md#previous-calibration-with-map-based-areas).
+[GOE fit with explicit membrane synthesis](goe.md#explicit-membrane-synthesis).
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 
@@ -14,6 +14,61 @@ These are fixed physical reference conditions. Modern budgets, laboratory
 measurements and early-Earth estimates have different domains. Where the
 model lacks a reservoir or reaction intermediate, the approximation is
 described below. No rate was fitted to an oxygenation date.
+
+## Rapid food depletion during settlement
+
+New founders can exhaust a lake's food before the end of the first
+half-million-year interval. Near starvation the implicit solver could
+alternate between a growing population and a dying one. Each retry
+refactored the matrices for all the oceans, the atmosphere and the
+other habitats.
+
+When one disconnected water body dominates a stalled solve,
+[the solver](../js/bulk.js) tries
+[short biological steps](../js/planet.js) in that habitat. It integrates
+the population and material exchanges together, using the trial
+atmosphere to estimate local gas exchange and rain. The global solve
+still books these transfers once. It must converge with the integrated
+biological flux and reproduce the predicted substrate concentrations
+within the local tolerance.
+
+Oxygen can turn the sulfide that cells release back into sulfate, feeding
+the same population again. If the local estimate misses such a source,
+the solver subtracts the previous biological contribution from the
+coupled rates and replays the population from its original stocks. It
+checks convergence again after each correction. After four unsuccessful
+corrections it discards the trial and retries with coupled steps.
+
+In three captured acid spring intervals from `hadean-08`, ending at
+1,531.5, 1,534.5 and 1,537.5 Myr, this reduced whole-planet matrix
+factorizations from 1,293, 1,072 and 1,062 to 7, 6 and 6 respectively.
+The largest change in an atmospheric oxygen endpoint was about 1.7%.
+The [recycling test](../tests/metabolism.test.mjs) checks the material
+budget. Changing the integration order can still affect survival near
+starvation and alter later evolution.
+
+After subdivision starts, the first Newton prediction can show that
+the interval is still too long to resolve the change in activity. The
+solver can then halve it immediately. Later in the transient it can
+also split a stalled site before trying more expensive methods. It
+retains the full fallback for a coupled failure, deep recursion or
+repeated stalls. After a rejection, ordinary Newton iterations need
+convergence or a residual consistent with floating-point precision.
+This prevents a small concentration error from hiding alternation
+between survival and starvation.
+
+For the `play8` cyanobacterium this cut the first step from 419 to 247
+matrix factorizations with the same 63 accepted substeps. In a captured
+interval ending at 1,149 Myr in `hadean-20` it cut the count from 969 to
+188. The two calculations differed in atmospheric oxygen by about
+3 × 10⁻⁹ relative. Starting all habitats simultaneously in the ensemble
+can still require over a thousand factorizations in the first step.
+
+During swimming, a [worker](../js/chemistry-worker.js) solves a copy
+of the inputs. Elapsed time stays pending until the result is accepted.
+The game discards stale results after changes in the population or
+genome. The [opening and worker tests](../tests/opening.test.mjs)
+compare the inventories and populations with synchronous play.
 
 ## Background population clock
 
@@ -82,9 +137,18 @@ They do not determine the game's burst sizes or encounter rates.
 
 ### Wild evolution
 
+The first wild producer in a community is evaluated without organic
+food. It makes acetate from hydrogen and carbon dioxide or from sugar
+made by an anoxygenic photosystem. A separate enzyme converts acetate
+to fatty acids, carbon dioxide and water. The cell pays the usual costs
+of encoding and building that enzyme. Other cells can import fatty acids
+or acquire synthesis through mutation. The assay changes no reservoir.
+
 An offscreen population able to reproduce without preformed organic
 building blocks or acetate competes in that same water for a whole-lineage
 replacement. The cell assay ranks candidates by complete, funded copies.
+For lineages without a fatty acid synthesis pathway, the assay retains
+the local fatty acid concentration for both the parent and its competitors.
 This prevents a mutant that depends on the parent's organic output from
 replacing the entire parent population on the strength of that subsidy.
 This simplification can miss transitions to cross-feeding. Other lineages
@@ -93,17 +157,31 @@ An unfinished replacement cannot branch offscreen and a failed mutation
 does not create another identical planetary population.
 
 Wild oxygen-evolving enzyme proposals require an existing light reaction
-centre. A mutation changing the donor for light-driven carbon fixation
-must hit the existing centre and inherits its other properties.
+centre. When the enzyme draw proposes a different electron donor for
+light-driven carbon fixation, an existing compatible centre can change
+donors while keeping its other properties. Previously the proposal
+also had to hit that exact gene in a second random draw from all parts.
+Removing this draw increases the frequency of donor substitutions in
+larger genomes. A candidate must still outcompete its parent.
 [Cardona (2019)](https://doi.org/10.1098/rsob.180246) discusses the shared
 evolutionary history of reaction centres. The prerequisites, mutation
 probabilities and representation of a photosystem by a game part are
 hypotheses. They give no age or oxygen trigger for the innovation.
 
 At settlement checks (every 12 Myr) and between generations, an empty
-biome can receive an immigrant through the game's existing species generator.
-Founders take their body materials from the biome. A snapshot taken just
+biome can receive an immigrant. If there is no viable donor, a new
+founder draws its body materials from the biome. A snapshot taken just
 after settlement may count a lineage that dies in the next chemistry step.
+
+At the same settlement checks, an occupied marine biome outside the
+swimming window can receive immigrants while residents survive. Both
+habitats must exchange water with the ocean. When there is room for
+a founding community (8 × 16 feeding squares), the probability of an
+attempt is the unoccupied fraction of the feeding area. We sample by
+total abundance among viable donors whose species name is absent at
+the destination. Transfer conserves area-weighted cell counts, biomass
+and associated phages. These are game approximations to dispersal.
+The checks use no oxygen or age criterion.
 
 ## Air
 

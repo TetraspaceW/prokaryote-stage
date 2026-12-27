@@ -297,8 +297,7 @@ test('the opening worker waits for the mod and receives the selected geology', (
     worker.onmessage({ data: { ready:true } });
     assert.equal(worker.request.seed, 'hadean-01');
     discardOpening();
-    p.prepareStep(0.5);
-    assert.equal(p.useOpening({ seed:p.world.seed, modName:'' }), false);
+    assert.equal(p.matchesOpening({ seed:p.world.seed, modName:'' }), false);
   `);
 });
 
@@ -413,8 +412,7 @@ test('custom pools, external sources, subduction and stock balances survive save
     assert.deepEqual(another.inventory.mol,live.inventory.mol);
     const changed = new World('hadean-01','shallows').planet;
     changed.inventory.mol.slab.fuel = 0;
-    changed.prepareStep(0.5);
-    assert.equal(changed.useOpening(result),false);
+    assert.equal(changed.matchesOpening(result),false);
   `);
 });
 

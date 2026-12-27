@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt, movesElectrons } from './chem.js';
+import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt } from './chem.js';
 import { BIOMES, lit, CORE, caught, SUN } from './biomes.js';
 import { START_TEXT } from './copy.js';
 import { pigmentOf, PIGMENTS } from './pigment.js';
@@ -36,8 +36,16 @@ export const AGENTS = {
   lysozyme: { name: 'Lysozyme', noun: 'wall enzyme', col: '#ff9d5c', does: 'Cuts peptidoglycan walls. Weak on anything else.', cost: { aa: 1, atp: 2 } },
   protease: { name: 'Protease', noun: 'digestive enzyme', col: '#d08bff', does: 'Cuts glycoprotein walls and digests protein flakes into amino acids.', cost: { aa: 0.8, atp: 1.6 } },
   glycosidase: { name: 'Glycosidase', noun: 'digestive enzyme', col: '#d6e06a', does: 'Cuts polysaccharide walls and digests sugar flakes into glucose.', cost: { aa: 0.8, atp: 1.6 } },
+  // V. cholerae scavenges external lipids via surface-bound VolA [@Pride2013].
+  // We model this as a secreted enzyme that releases lipids into shared water.
+  lipase: { name: 'Lipase', noun: 'digestive enzyme', col: '#ffc964', does: 'Digests membrane flakes into lipids.', cost: { aa: 0.8, atp: 1.6 }, debrisOnly: true },
+  // Extracellular DNA digestion [@Pressler2019] can supply phosphate [@McDonough2016].
+  // The game represents the recovered material as nucleotide units.
+  nuclease: { name: 'Nuclease', noun: 'digestive enzyme', col: '#64e1e3', does: 'Digests DNA flakes into nucleotides.', cost: { aa: 0.8, atp: 1.6 }, debrisOnly: true },
   slime: { name: 'Exopolysaccharide', noun: 'slime', col: '#a5e8dc', does: 'A slime capsule: soaks up toxins for a while and bogs down cells that swim into it.', cost: { glc: 2, atp: 1.5 } },
 };
+
+export const offensive = agent => agent !== 'slime' && !AGENTS[agent].debrisOnly;
 
 const pct = v => Math.round(v * 100) / 100;
 const KNOWN_W = r => (r.known ? 7 : 0.35);
@@ -140,11 +148,6 @@ export const socketName = k => RX[k] ? RX[k].name : AGENTS[k] ? AGENTS[k].name +
 export const placeCost = p => Math.round(5 + p.size * 4);
 
 // One-line facts for cards and tooltips
-// Iron: the iron–sulfur clusters and haems of nearly every complex that moves electrons from one compound to another. Units of iron a
-// copy of one needs, by its size. One that moves no electrons, as one that only ferments sugar to acetate, needs none, as lactic acid
-// bacteria need none.
-export const FE_PER = 0.6;
-export const ironOf = p => (p.type === 'enzyme' && movesElectrons(rxOf(p)) ? FE_PER * p.size : 0);
 // A complex paid with light is a bare reaction centre: its own core of pigment catches a little light, and pigment antennae catch the
 // rest (share, cell.js)
 export const centre = p => p.type === 'enzyme' && p.source === 'light';
@@ -164,7 +167,6 @@ export function facts(p, html = false) {
     const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     const pg = pigmentOf(p);
     if (centre(p)) f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
-    if (ironOf(p)) f.push(['Iron', ironOf(p).toFixed(2) + ' each copy, in its iron–sulfur clusters and haems']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);
@@ -195,8 +197,9 @@ export const STARTS = [
   {
     id: 'phototroph', ...START_TEXT.phototroph, tag: 'Like the first cyanobacteria', biome: 'shallows',
     hue: 140, mp: 0, wall: { type: 'peptidoglycan', nm: 24 },
-    parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5), part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q')],
-    put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88], [3, 0], [3, 0]],
+    parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5), part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q'),
+      E('glc>co2+fa+h2o', 1.3, 27, 7.4, 1.5)],
+    put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88], [3, 0], [3, 0], [4, 0.56]],
   },
   {
     id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open', era: 'oxic', // it breathes oxygen, so it begins after the Great Oxygenation

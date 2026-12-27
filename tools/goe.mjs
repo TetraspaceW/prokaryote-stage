@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { LOW_IRON } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 
+// Absolute GOE oxygen levels are uncertain [@Crockford2026]. The two 90 Myr
+// windows are a simulation diagnostic chosen to avoid an abundance threshold.
 // Input in chronological order. Require a complete second window, including
 // its last sample. A tie goes to the earliest equally large positive rise.
 export function event(o2, stepMyr) {
@@ -49,6 +51,9 @@ export function analyse({ seed, rows, oxygen, skipped }) {
   const fine = event(oxygen, 0.5), toEnd = eventToEnd(oxygen, 0.5);
   // Keep the 90 Myr selection rule independent of subsequent reversals.
   const end = fine && fine.start + 180;
+  // Include the endpoint itself, even if the 90 Myr hold runs to the
+  // last sample. Late transitions can miss the fixed 2.22 Gya check.
+  const minimum = fine && Math.min(...oxygen.slice(end));
   const drop = fine && oxygen.findIndex((v, i) => i > end && v < oxygen[end]);
   // Match the original, rounded snapshots. The final 10 Myr is not a full sample.
   const coarse = event(rows.filter(r => r.t % 30 === 0).map(r => r.air.o2), 30);
@@ -63,15 +68,17 @@ export function analyse({ seed, rows, oxygen, skipped }) {
     firstLowIronMa: rows.find(r => r.fe2 < LOW_IRON)?.climate.ago,
     minPAL3500to2700: Math.min(...archean),
     medianPAL3500to2700: earlyMedian,
+    // Compare with the near-surface Archean limit inferred from sulfur isotopes [@Catling2020].
     fractionAbove1e_6: archean.filter(v => v > 1e-6).length / archean.length,
     medianPAL90BeforeStart: fine?.start >= 180 ? median(pal.slice(fine.start - 180, fine.start)) : null,
     skippedSubsteps: skipped,
     flatSteps: oxygen.filter((v, i) => i > 0 && v === oxygen[i - 1]).length,
     peakPAL: Math.max(...pal), finalPAL: pal.at(-1), finalFe2: last.fe2,
     endpointPAL: fine && pal[end],
+    minPALFromEndpoint: fine && minimum / 0.15,
     // How much of the original rise survives even at the lowest point
     // from its endpoint to 1.7 Ga? Negative means below the starting level.
-    retainedGainPAL: fine && (Math.min(...oxygen.slice(end)) - oxygen[fine.start]) / 0.15,
+    retainedGainPAL: fine && (minimum - oxygen[fine.start]) / 0.15,
     firstDropMa: drop > 0 ? GEO.hadean - drop * 0.5 : null,
     minPALAfterRetention: later.length ? Math.min(...later) : null,
     toEndMidpointMa: toEnd?.midpointMa ?? null,

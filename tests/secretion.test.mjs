@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../js/world.js';
 import { AA, GLC, express, live, newCell } from '../js/cell.js';
-import { HOLDS } from '../js/chem.js';
+import { HOLDS, IX } from '../js/chem.js';
 import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
@@ -123,6 +123,24 @@ for (const grip of [true, false]) test('wild forager approaches, feeds and linge
   assert.ok(c.came[GLC] > 0);
   assert.ok(c.st[GLC] > start);
 });
+
+for (const [agent, kind, nutrient] of [['lipase', 'membrane', IX.fa], ['nuclease', 'dna', IX.nuc]]) {
+  test('a wild cell with only ' + agent + ' can harvest ' + kind + ' flakes', () => {
+    const w = pond(), c = cell('pilus', agent);
+    c.st[nutrient] = 0;
+    w.spawnFlake(0, 0, 'protein', 22);
+    w.spawnFlake(1, 0, kind, 22);
+    w.cells = [c];
+    w.buildHash();
+    w.think(c);
+    const target = w.flakes[1];
+    assert.equal(c.harvest?.flake, target);
+    assert.equal(w.flakes[0].m, 22);
+    assert.ok(c.st[nutrient] > 0 && c.st[nutrient] <= c.sp.ph.caps[nutrient]);
+    const released = w.F[nutrient].reduce((a, b) => a + b, 0) * HOLDS[nutrient];
+    assert.ok(Math.abs(target.m + c.st[nutrient] + released - 22) < 1e-5);
+  });
+}
 
 test('hunters choose the enzyme matching the wall and use their pilus', () => {
   const w = pond(), c = cell('pilus', 'glycosidase', 'protease'), prey = cell('slime');

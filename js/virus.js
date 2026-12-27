@@ -32,7 +32,8 @@ export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduc
 // How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
 // (replicate), for as long as the virus holds off (hold)
 export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / 45 * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
-// An infection diverts the cell's building blocks before it copies itself.
+// Host phosphate status affects cyanophage infection [@Wilson1996].
+// We estimate burst size from the energy and materials diverted from copying.
 // Like replicate(), allow dismantling the genome, but not the host's
 // structural protein. Bulk cells have no separate inventory of spare
 // amino acids, half-built daughters or stored ATP. Use recurring supply

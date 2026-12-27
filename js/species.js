@@ -1,9 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
+import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
+import { offensive, makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
+import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -32,9 +32,7 @@ export function appraise(g, at) {
       for (const [i, n] of rx.prL) supply[i] += k * n;
       atp += k * (buy ? -e.price : e.atp) + cyclicATP(e, capacity, k);
     }
-    // Each block lays down its own part of the body. Lipids also come from acetate, as fast as the cell's own enzymes allow (live)
-    supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
-    let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
+    let t = timeFor(ph.costATP, atp);
     for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
     return { atp, t, ph, fit: suitability };
   };
@@ -82,8 +80,8 @@ function randomPart(rng, at, ring, type, items, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
     const supply = rx ? at.c : substrates(items, at);
-    // In wild proposals, an oxygen-evolving reaction is a modification
-    // of existing photochemistry. This is a coarse evolutionary hypothesis.
+    // Reaction centres share an evolutionary history [@Cardona2019]. We model
+    // oxygen evolution as a mutation that requires existing photochemistry.
     // The editor and the chemistry of every existing part stay unchanged.
     const pool = items.some(({ p }) => centre(p)) ? REACTIONS : BEFORE_OXYGEN;
     const r = rx || rng.weighted(pool, q => {
@@ -95,9 +93,9 @@ function randomPart(rng, at, ring, type, items, rx) {
   return makePart(type, o, rng);
 }
 
-// Primary producers can build all four organic components from inorganic
-// substrates. The membrane's own lipogenesis uses acetate in either case.
-// The first carbon fixation step varies with the local electron donors.
+// The founding assay supplies no organic food. These producers make
+// acetate, so they can build membranes with an ordinary enzyme. A
+// producer sampled with external fatty acids can still depend on them.
 const BEFORE_OXYGEN = REACTIONS.filter(q => !q.prL.some(([i]) => i === IX.o2));
 const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
 const PHOTOSYSTEMS = [...FIXATION.slice(1), RX['co2+h2o>glc+o2']];
@@ -119,6 +117,7 @@ function producerGenome(rng, at, ring) {
     items.push(spot(rng, randomPart(rng, at, ring, 'antenna', items)));
     add(RX['glc>ace']);
   }
+  if (!at.c[IX.fa]) add(RX['ace>co2+fa+h2o']);
   add(RX['glc+nh3>aa+h2o']);
   add(RX['co2+glc+nh3+pho>h2o+nuc']);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
@@ -140,9 +139,9 @@ export function dress(sp, rng) {
   const k = sp.g.items.filter(i => i.p.type === 'enzyme').map(i => i.p.rx).join(' ');
   if (!sp.name) sp.name = speciesName(rng, {
     methane: k.includes('ch4'), light: sp.g.items.some(i => i.p.source === 'light'), sulfur: /h2s|so4/.test(k), nitrogen: /no[23]|n2/.test(k),
-    hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => s.p.agent !== 'slime'), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
+    hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => offensive(s.p.agent)), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
   });
-  sp.hunter = sp.ph.sec.some(s => s.p.agent !== 'slime') && sp.nerve > 0.45;
+  sp.hunter = sp.ph.sec.some(s => offensive(s.p.agent)) && sp.nerve > 0.45;
   return sp;
 }
 
@@ -180,9 +179,9 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
       // and habitat preferences. Never edit the parent's shared part.
       const old = t === 'enzyme' && PHOTOSYSTEMS.includes(RX[p.rx]) &&
         g.items.find(x => centre(x.p) && PHOTOSYSTEMS.includes(RX[x.p.rx]) && p.rx !== x.p.rx);
-      // A substitution, unlike adding a new gene, has to hit that
-      // particular complex in the genome. Sample one locus per attempt.
-      if (old && rng.pick(g.items) !== old) continue;
+      // This proposal already selects a compatible centre. Drawing a
+      // second random locus would penalise every unrelated gene in the
+      // genome, including the enzymes needed to build a membrane.
       if (old) old.p = { ...old.p, rx: p.rx, name: p.name };
       else g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene

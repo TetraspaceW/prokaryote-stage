@@ -1,5 +1,6 @@
 {
   "$schema": "./molecules.schema.json",
+  "$comment": "Gas solubilities (sol) use Ostwald coefficients at 25 °C and temperature slopes in K [@Sander2015].",
   "molecules": {
     "co2": {
       "name": "Carbon dioxide",

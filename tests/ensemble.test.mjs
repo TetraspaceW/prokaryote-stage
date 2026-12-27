@@ -15,6 +15,7 @@ test('the ensemble can stay elevated while individual histories dip at different
 test('default calibration uses the historical 21 seeds and caps concurrent jobs', () => {
   const args = ['--out', '/tmp/test'];
   const config = options(args);
+  assert.equal(config.scale, LIFE.scale);
   assert.equal(config.seeds.length, 21);
   assert.equal(config.seeds[0], 'hadean-01');
   assert.equal(config.seeds[20], 'hadean-21');
@@ -54,6 +55,33 @@ test('ensemble uses a 0.5 Myr trace for both chemistry steps and preserves pre-r
     assert.equal(row.medianPAL3500to2700, 1e-8);
     assert.ok(Math.abs(row.risePAL - (0.1 - 1e-8)) < 1e-15);
   }
+});
+
+test('persistence from the event includes the endpoint and is distinct from the fixed interval', () => {
+  const data = fixture(), run = data.runs[0];
+  const measureRun = () => measure(data, run.seed, data);
+  assert.equal(measureRun().minPALFromEndpoint, null);
+  run.oxygen.fill(0.015, 4820); // last possible endpoint
+  run.oxygen.fill(0.03, 4821);
+  const row = measureRun(), stats = summarise([row]);
+  assert.equal(row.midpointMa, 1835);
+  assert.equal(row.minPALFromEndpoint, row.endpointPAL);
+  assert.equal(row.minPALAfterRetention, null);
+  assert.equal(stats.sustainedAbove1e_6PALFromEndpoint, 1);
+  assert.equal(stats.sustainedAbove1e_6PAL2220to1700, 0);
+  run.oxygen.fill(0.015, 4500);
+  run.oxygen[5000] = 0;
+  assert.equal(measureRun().minPALFromEndpoint, 0);
+});
+
+test('one low late sample breaks continuity without erasing the time spent oxygenated', () => {
+  const data = fixture(), run = data.runs[0];
+  run.oxygen.fill(0.015, 3960);
+  run.oxygen[3960] = 0;
+  const stats = summarise([measure(data, run.seed, data)]);
+  assert.equal(stats.fractionAbove1e_6PAL2220to1700.median, 1040 / 1041);
+  assert.equal(stats.sustainedAbove1e_6PAL2220to1700, 0);
+  assert.equal(stats.finalAbove1e_6PAL, 1);
 });
 
 test('a world can lose most of its oxygen and still stay above its early baseline', () => {
@@ -113,9 +141,8 @@ test('a larger temporary pulse is reported independently of the qualifying event
   assert.ok(row.midpointMa < 4000);
 });
 
-test('the archived map-based calibration uses the default biological scale and chemistry step', () => {
-  const config = options(['--out', '/tmp/test']);
-  assert.equal(config.scale, LIFE.scale);
+test('the archived map-based calibration retains its original scale and timing statistics', () => {
+  const config = options(['--out', '/tmp/test', '--scale', '650']);
   // Only the fields asserted below, from tools/goe-continental.csv at 275b76f.
   const csv = readFileSync(new URL('fixtures/calibration.csv', import.meta.url), 'utf8');
   const [header, ...lines] = csv.trim().split(/\r?\n/).map(s => s.split(','));
@@ -136,6 +163,21 @@ test('the archived map-based calibration uses the default biological scale and c
   assert.ok(summary.lateMinusEarlyPAL.median > 0);
   assert.ok(summary.minPALFinal300.median > summary.medianPAL3500to2700.median);
   assert.ok(rows.every(r => r.retainedGainPAL <= r.risePAL));
+});
+
+test('count continuous oxygenation for each world including both endpoints of the late interval', () => {
+  const rows = [0, 1, 2].map(i => {
+    const data = fixture(), run = data.runs[0];
+    run.seed = 'staggered-' + i;
+    run.oxygen.fill(0.015, 3740);
+    if (i < 2) run.oxygen[3960 + 1040 * i] = 0;
+    return measure(data, run.seed, data);
+  });
+  const stats = summarise(rows);
+  assert.equal(stats.gainsAbove1e_6PAL, 3);
+  assert.equal(stats.sustainedAbove1e_6PAL2220to1700, 1);
+  assert.equal(stats.minPAL2220to1700.median, 0);
+  assert.ok(stats.medianInWindow);
 });
 
 test('report a trace gain separately from absent gains, larger rises and later reversals', () => {

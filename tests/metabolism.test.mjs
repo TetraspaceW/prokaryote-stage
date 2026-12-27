@@ -144,6 +144,101 @@ test('accepted substeps move the same material into water and biomass', () => {
   close(s.mass[IX.fe2], 3 * s.pop);
 });
 
+// At capacity this population consumes acetate at a first-order rate
+// of 8/s. At half the starting concentration it can no longer maintain
+// itself. The geological clock makes the loss of activity almost a step.
+function isolatedPulse({ fast = true, cancel = false, recycle = false, tolerance = 0.05 } = {}) {
+  const p = planet(), life = p.lives.spring, pool = life.pool;
+  p.activityTolerance = tolerance;
+  p.flows = []; // closed for this experiment
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace] * 8;
+  const body = new Float64Array(NF), sum = new ReactionSum();
+  body[IX.aa] = 3;
+  sum.run(RX['ace>ch4+co2'], 1, 4);
+  sum.run(RX['h2o>h2+o2'], 1);
+  pool.c.fill(0);
+  pool.c[IX.ace] = pool.c[IX.aa] = 1;
+  const before = pool.c.slice();
+  const s = { pop: 1, mass: body.slice(), capacity: 1, dying: 0,
+    ex: { q: sum.exchange(1, 0.2, body, 2, 0, 10), c: before } };
+  p.living = k => k === 'spring' ? [s] : [];
+  // Return some of the methane and CO₂ to acetate. As with sulfide
+  // oxidation in an acid spring, this regenerates a limiting substrate
+  // while the population is feeding. Use the coupled endpoint rate.
+  const reverse = {
+    pool, reads: [pool],
+    flow(add) {
+      const r = 0.2 * pool.c[IX.ch4] * pool.holds(IX.ch4) * HOLDS[IX.ch4];
+      add(pool, IX.ch4, -r / HOLDS[IX.ch4]);
+      add(pool, IX.co2, -r / HOLDS[IX.co2]);
+      add(pool, IX.ace, r / HOLDS[IX.ace]);
+    },
+    record() {},
+  };
+  const b = new System([pool], [], recycle ? [life, reverse] : [life]);
+  let factors = 0, proposed = 0, revisions = 0;
+  if (fast) b.revisePulse = (...args) => {
+    const revised = p.bulk.revisePulse(...args);
+    if (revised) revisions++;
+    return revised;
+  };
+  const factor = b.factor.bind(b);
+  b.factor = () => { factors++; factor(); };
+  if (fast) b.subcycle = (...args) => {
+    const abort = p.bulk.subcycle(...args);
+    assert.equal(typeof abort, 'function');
+    proposed++;
+    assert.equal(life.water, 0);
+    assert.equal(life.opening().rows[0].accepted, undefined);
+    return abort;
+  };
+  b.refine = h => {
+    if (cancel && proposed) {
+      cancel = false;
+      // An external flow changed an input after local integration.
+      pool.c[IX.aa] *= 0.5;
+      assert.ok(p.bulk.refine(h));
+      return true;
+    }
+    return p.bulk.refine(h);
+  };
+  b.step(0.5);
+  assert.ok(!b.skipped);
+  assert.equal(proposed, fast ? 1 : 0);
+  const { born } = life.opening().rows[0].accepted;
+  life.commit();
+  assert.equal(s.pop, 0);
+  assert.equal(s.mass[IX.aa], 0);
+  const delta = i => (pool.c[i] - before[i]) * pool.holds(i) * HOLDS[i];
+  close(delta(IX.aa), body[IX.aa] / p.squaresPerPopulation);
+  close(delta(IX.ch4), -delta(IX.ace));
+  close(delta(IX.co2), -delta(IX.ace));
+  // The reference may use hundreds of ordinary 1e-8 residual tests.
+  close(delta(IX.h2), -life.water, 1e-8);
+  close(delta(IX.o2), -life.water / 2, 1e-8);
+  life.flow(() => assert.fail('previous pulse leaked into the next interval'));
+  return { factors, revisions, acetate: pool.c[IX.ace], born, water: life.water };
+}
+
+test('a local food pulse tracks fine coupled steps without repeatedly factoring every pool', () => {
+  const fast = isolatedPulse(), reference = isolatedPulse({ fast: false, tolerance: 0.01 });
+  assert.ok(fast.factors < 10 && fast.factors < reference.factors / 10);
+  close(fast.acetate, 0.5, 0.01);
+  for (const key of ['acetate', 'born', 'water']) close(fast[key], reference[key], 0.05);
+});
+
+test('a coupled reaction can resupply a local pulse without double booking its fluxes', () => {
+  const result = isolatedPulse({ recycle: true });
+  assert.ok(result.revisions > 0 && result.revisions <= 4);
+  assert.ok(result.factors < 16);
+  assert.ok(result.water < isolatedPulse().water);
+});
+
+test('a rejected local pulse returns to the original coupled material budget', () => {
+  const rejected = isolatedPulse({ cancel: true }), reference = isolatedPulse({ fast: false });
+  for (const key of ['acetate', 'born', 'water']) close(rejected[key], reference[key]);
+});
+
 test('water splitting debits solvent and recombination returns it', () => {
   const p = planet(), life = p.lives.open;
   const sum = new ReactionSum();

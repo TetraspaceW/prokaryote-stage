@@ -1,12 +1,12 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, LIPOGENESIS, neutralAt } from './chem.js';
-import { wallOf, TYPES, rxOf, energyOf, ironOf, centre } from './parts.js';
+import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
+import { wallOf, TYPES, rxOf, energyOf, centre } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
-// What a cell builds from: amino acids and glucose for its complexes and wall, lipids for its membrane and nucleotides for its genome
+// What a cell builds from: amino acids for its complexes, amino acids and glucose for its wall, lipids for its membrane and nucleotides for its genome
 export const BLOCKS = new Set([AA, GLC, FA, NUC]);
 // Each block, with what it is called in ph.cost, the share of the body copied so far (on the cell), how much body one unit of it lays down
 // (chem.js), and how much of a full store the cell keeps back for its complexes to work on
@@ -20,9 +20,7 @@ export const BUILD = [
 export const timeFor = (cost, supply) => cost <= 0 ? 0 : supply > 0 ? cost / supply : Infinity;
 export const laid = c => c.gAA + c.gGlc + c.gFa + c.gNuc; // how much of its next body a cell has copied
 export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = c.grow = 0; };
-// Iron, for the complexes that need it (ironOf, parts.js), which a cell takes in as ferrous iron, or more slowly from
-// rust. So iron is plentiful while the sea is full of it, and scarce in water that oxygen has rusted, as it is in the open ocean today.
-export const FE2 = IX.fe2, FE3 = IX.fe3;
+
 // Rust is solid: a cell takes in only what its surface can dissolve, this share of what it would of a dissolved compound, unless a
 // complex of its own works on rust, which reaches the grains with cytochromes on the cell's surface, as Geobacter's nanowires do
 export const SOLID = 0.1;
@@ -35,9 +33,9 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
 export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
-// A complete photosynthetic carbon-fixation system can cycle electrons
-// to make ATP instead. Both modes draw on the same pigment and reaction
-// centre capacity. A bare water-splitting complex cannot close this cycle.
+// Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
+// Here a complete photosystem shares pigment and reaction centre capacity
+// between carbon fixation and ATP production. Water splitting alone cannot cycle.
 export function cyclicATP(e, capacity, extent) {
   return e.cyclic ? Math.max(0, capacity - extent) * e.price : 0;
 }
@@ -96,7 +94,7 @@ export const genomeSize = g => { const cx = complexity(g); return Math.max(6, cx
 export const SUPPLY = 4; // um3 per copy. E. coli manages about 1, but DNA here costs more beside protein than it does there
 export const SPARE_MAX = 4; // spare copies, in quarters of what the cell needs
 // Every copy folds into a nucleoid of the same size, and each needs its room. Nucleoids are sized by the cytoplasm
-// around them rather than by their DNA, which a bigger genome packs tighter (Gray et al. 2019).
+// around them rather than by their DNA, which a bigger genome packs tighter [@Gray2019].
 export const NUC_A = 0.2; // um2, one nucleoid as drawn
 // Cytoplasm to make and serve each complex, by its size: cells keep their protein at a steady density, so more
 // machinery means a bigger cell, wherever the machinery sits
@@ -196,12 +194,12 @@ export function express(g) {
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0; ph.ants = [];
-  const use = new Set(BLOCKS).add(ACE), makes = new Set(); // acetate for the membrane's lipids (live)
-  let size = 0, aa = 0, fe = 0;
+  const use = new Set(BLOCKS), makes = new Set();
+  let size = 0, aa = 0;
   const boost = ph.boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
   g.items.forEach((it, i) => {
-    const p = it.p; size += p.size; aa += 2.2 * p.size; fe += ironOf(p);
+    const p = it.p; size += p.size; aa += 2.2 * p.size;
     if (p.type === 'enzyme') {
       const rx = rxOf(p), E = energyOf(p);
       const cyclic = E > 0 && byLight(p) && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
@@ -220,7 +218,7 @@ export function express(g) {
     else if (p.type === 'antenna') ph.ants.push({ p, ant: p.ant * boost }); // pigment for the cell's reaction centres (share)
   });
   ph.mpBonus = Math.round(ph.mpBonus);
-  if (fe) { use.add(FE2); use.add(FE3); }
+
   ph.keep = RESOURCES.map((_, i) => use.has(i) || ph.M[i] > 0);
   ph.take = Float64Array.from({ length: NF }, (_, i) => (CHEM[i].solid && !ph.enz.some(e => e.rx.reL.some(x => x[0] === i)) ? SOLID : 1)); // how readily it takes each in
   // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
@@ -228,17 +226,14 @@ export function express(g) {
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
-  // In units of body (BUILD): the membrane uses lipids and the genome nucleotides, each laying down as much body as chem.js says;
-  // fe is iron, laid down along with the rest
-  ph.cost = { aa: aa + wallQ * w.aa + 2, glc: wallQ * w.glc + size * 0.35, fa: 0.5 * SA, nuc: 0.35 * ph.dna, fe };
+  // In units of body (BUILD): the membrane is lipids and the genome nucleotides, each laying down as much body as chem.js says.
+  ph.cost = { aa: aa + wallQ * w.aa + 2, glc: wallQ * w.glc, fa: 0.5 * SA, nuc: 0.35 * ph.dna };
   ph.cost.all = ph.cost.aa + ph.cost.glc + ph.cost.fa + ph.cost.nuc;
-  ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
-  // Free fatty acids can act as detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
+  ph.cost.parts = { complexes: aa, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
+  // Free fatty acids are detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
   // only when it can burn them. A complex that works on them, or a lipid body to keep them in, lets it hold more.
   if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === FA))) ph.caps[FA] = ph.M[FA] + ph.cost.fa / GLC_PER_FA;
-  // Free iron makes radicals, so a cell keeps only what its next copy needs, unless a complex works on it or a store holds it
-  if (fe) for (const i of [FE2, FE3]) if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === i))) ph.caps[i] = ph.M[i] + fe;
-  ph.lipo = ph.cost.fa / GLC_PER_FA / LIPO_T; // lipids a second it can make from acetate (live)
+
   ph.costATP = COPY_ATP * ph.cost.all;
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
@@ -268,6 +263,9 @@ export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f /
 // Every cell has a little thrust of its own with no motor at all, as gliding bacteria do, pN. It barely moves a big
 // cell: anything long needs motors
 export const GLIDE = 0.02;
+// Effective radius in micrometres for both drawing and Brownian motion.
+// Even single-cell fragments start visible, then shrink as cells collect material.
+export const flakeRadius = f => Math.max(0.08, (0.14 + 0.065 * Math.sqrt(f.m0)) * Math.sqrt(f.m / f.m0));
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 // Seconds a Brownian push lasts. Everything that jiggles is pushed smoothly over this long, so it drifts instead of flickering,
@@ -289,8 +287,8 @@ export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 
 // How fast a cell swims flat out in that water, um/s
 export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
 // What a generation costs, kept in the proportions of E. coli dividing about twice a day: building a copy most,
-// swimming flat out at 25 um/s about three fifths of that, upkeep about a sixth (Lynch & Marinov 2015; Schavemaker &
-// Lynch 2022). ATP to lay down one unit of amino acid or glucose as body:
+// swimming flat out at 25 um/s about three fifths of that, upkeep about a sixth [@Lynch2015, @Schavemaker2022].
+// ATP to lay down one unit of amino acid or glucose as body:
 export const COPY_ATP = 1.95;
 // Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
 export const SWIM_ATP = 0.0166;
@@ -311,7 +309,7 @@ export const suited = (ph, at) => mean(ph, p => works(p, at, ph));
 
 export function newCell(sp, x, y, rng = Math.random) {
   const ph = sp.ph, st = new Float64Array(NF);
-  st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35; st[FE2] = ph.cost.fe * 0.5; // half of what its mother held for the next copy
+  st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
   return {
     sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, gFa: 0, gNuc: 0, grow: 0,
     want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), came: new Float64Array(NF), went: new Float64Array(NF),
@@ -322,12 +320,7 @@ const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v
 // The share of the ATP store a cell needs before it grows
 const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
-// Every cell makes the lipids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
-// with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each lipid, since most of acetate's carbon is burned for
-// the electrons that reduce the rest.
 export const MIN_COPY_SECONDS = 45;
-export const LIPO_T = MIN_COPY_SECONDS;
-const FA_MADE = LIPOGENESIS.prL.find(x => x[0] === FA)[1]; // lipids for each time the reaction runs
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
 // building blocks it has no energy to build with.
@@ -411,15 +404,6 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
     c.atp += ext * (buy ? -e.price : e.atp);
   }
-  // lipids for the membrane, from acetate, giving off the CO2 left over. What energy the reaction would release goes as heat: the
-  // real pathway spends ATP to start it
-  const short = Math.min((ph.cost.fa - c.gFa) / GLC_PER_FA, ph.caps[FA]) - st[FA];
-  if (short > 0 && st[ACE] > 0) {
-    const f = Math.min(short, ph.lipo * dt, st[ACE] / ACE_PER_FA); st[ACE] -= f * ACE_PER_FA;
-    o.reactions?.run(LIPOGENESIS, f / FA_MADE);
-    for (const [i, n] of LIPOGENESIS.prL) if (i < NF) { st[i] += f * n / FA_MADE; if (o.trace) CAME[i] += f * n / FA_MADE; }
-    if (o.trace) WENT[ACE] += f * ACE_PER_FA;
-  }
   // what does not fit leaves again
   for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
@@ -433,15 +417,14 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.grow < 1 && c.atp > ph.atpCap * GROWS && c.intact > COPY_INTACT) {
     const rate = dt / MIN_COPY_SECONDS * (o.growth ?? 1);
-    const ks = BUILD.map(b => Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per)));
-    let n = ks.reduce((s, k) => s + k, 0), f = 1;
-    if (ph.cost.fe && n > 0) { // iron goes in with the rest, ferrous iron first; without it, the rest waits
-      const need = ph.cost.fe * n / ph.cost.all, have = st[FE2] + st[FE3]; f = need > have ? have / need : 1;
-      const two = Math.min(st[FE2], need * f), three = need * f - two; st[FE2] -= two; st[FE3] -= three;
-      if (o.trace) { WENT[FE2] += two; WENT[FE3] += three; }
-      n *= f;
+    let n = 0;
+    for (const b of BUILD) {
+      const k = Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per));
+      st[b.i] -= k / b.per;
+      c[b.g] += k;
+      n += k;
+      if (o.trace) WENT[b.i] += k / b.per;
     }
-    BUILD.forEach((b, i) => { const k = ks[i] * f; st[b.i] -= k / b.per; c[b.g] += k; if (o.trace) WENT[b.i] += k / b.per; });
     c.atp -= copy = COPY_ATP * n;
     c.grow = laid(c) / ph.cost.all;
     if (c.grow > 0.9995) c.grow = 1;
@@ -491,17 +474,11 @@ export function forecast(g, at) {
 }
 
 // What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
-// membrane as lipids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
+// membrane as lipids and the genome as nucleotides (World.lyse, which spreads the same about)
 export function contents(c) {
-  const o = Float64Array.from(c.st), cost = c.sp.ph.cost, [fe2, fe3] = ironIn(c);
+  const o = Float64Array.from(c.st), cost = c.sp.ph.cost;
   for (const b of BUILD) o[b.i] += (c[b.g] + cost[b.k]) / b.per;
-  o[FE2] += fe2; o[FE3] += fe3;
   return o;
-}
-// A dead cell's iron, ferrous and rust: rust it laid down comes back as rust
-export function ironIn(c) {
-  const fe = (c.sp.ph.cost.fe || 0) * (1 + c.grow), s = c.st[FE2] + c.st[FE3], r = s > 0 ? c.st[FE3] / s : 0;
-  return [fe * (1 - r), fe * r];
 }
 // Only chemical reactions participate in pathway matching. Biomass
 // draws on the resulting products and remaining uptake capacity once.
@@ -606,22 +583,14 @@ export class ReactionSum {
 
 // One complete daughter, expressed in the same compounds released by
 // lysis. Empty storage capacity and partially built copies cost no extra
-// material. Retain iron in its source oxidation state.
-export function biomass(ph, at, target = ph) {
+// material.
+export function biomass(ph, target = ph) {
   const body = Array(NF).fill(0);
   let units = 0;
   for (const { i, k, per } of BUILD) {
     const n = Math.max(ph.cost[k], target.cost[k]);
     body[i] = n / per;
     units += n;
-  }
-  const iron = Math.max(ph.cost.fe, target.cost.fe);
-  if (iron) {
-    const v = cruise(ph, at);
-    const two = at.c[FE2] * drawRate(ph, FE2, v, at.food);
-    const three = at.c[FE3] * drawRate(ph, FE3, v, at.food);
-    body[FE2] = iron * (three ? two / (two + three) : 1);
-    body[FE3] = iron - body[FE2];
   }
   return Object.freeze({ body: Object.freeze(body), copyATP: COPY_ATP * units });
 }
@@ -678,6 +647,8 @@ export class CellBudget {
       const { fluxStart, end } = path;
       if (!available) x = 1;
       else if (!trialBit || (path.limited & trialBit)) {
+        // Add collection times weighted by each input's stoichiometry, following
+        // the synthesizing unit approximation [@Kooijman2010]. Transport also caps activity.
         let time = 0, limited = 0, capacity = 1;
         for (let k = start; k < fluxStart; k += 2) {
           const i = terms[k], n = terms[k + 1];
@@ -708,9 +679,9 @@ export class CellBudget {
       water += x * path.water;
       atp += x * path.atp;
     }
-    // Maintenance has priority over copying. Unpaired ATP-consuming
-    // pathways were excluded after matching, so starting ATP cannot be
-    // spent again each step. A deficit causes starvation, never births.
+    // Deduct maintenance before growth [@Pirt1965]. We convert any remaining
+    // deficit into starvation using the ATP cost of a copy. Unpaired ATP-consuming
+    // paths were excluded after matching so the initial ATP cannot be spent again.
     this.chemistry.set(net);
     // Supply determines starvation. The activity chosen below may make
     // less ATP when the daughter competes for the same substrates.
@@ -799,7 +770,7 @@ export function exchangePhenotype(ph, at, recipe) {
   // but consuming them during an assay can hide a net fixation pathway.
   // Measure only what enters from water or is synthesised here.
   c.st.fill(0);
-  const { body, copyATP } = recipe || biomass(ph, at);
+  const { body, copyATP } = recipe || biomass(ph);
   const draw = Array.from({ length: NF }, (_, i) => drawRate(ph, i, v, at.food));
   let t0 = 0, end = 120, whole = false, reactions;
   const count = t => { reactions = new ReactionSum(); t0 = t; };

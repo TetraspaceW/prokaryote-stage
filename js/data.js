@@ -1,13 +1,18 @@
 // Load and patch both tables once, before the chemistry and geology modules initialise.
+// Keep source notes out of model validation, mod merges and experiment IDs.
+function parse(text) {
+  return JSON.parse(text, (key, value) => key === '$comment' && typeof value === 'string' ? undefined : value);
+}
+
 async function read(path) {
   const url = new URL(path, import.meta.url);
   if (typeof process !== 'undefined' && process.versions?.node) {
     const { readFile } = await import('node:fs/promises');
-    return JSON.parse(await readFile(url, 'utf8'));
+    return parse(await readFile(url, 'utf8'));
   }
   const response = await fetch(url);
   if (!response.ok) throw Error('Cannot load ' + url.pathname + ' (' + response.status + ')');
-  return response.json();
+  return parse(await response.text());
 }
 
 export const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);

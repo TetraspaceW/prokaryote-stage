@@ -20,11 +20,11 @@ const inverseYears = years => 1 / YEARS(years);
 const days = d => d / 365.25;
 // One unit of depth is the area-weighted biome layer. Convert the atmosphere
 // to the same units using O2's 25 C Ostwald coefficient and the ideal gas law.
-// NOAA ocean volume and surface area, assuming a representative 50 m mixed layer.
+// Modern ocean volume and area [@NOAAVolume, @NOAAArea] with an assumed 50 m mixed layer.
 export { OCEAN };
-// François and Gérard (1986), 4 m/year of upwelling. Zeebe & Wolf-Gladrow
-// (2001), 4.2 m/day gas transfer velocity in open water.
+// The default upwelling speed is 4 m/year [@Francois1986].
 export const RENEWAL = YEARS(HYDROLOGY.renewalYears);
+// Open-water gas transfer velocity of 4.2 m/day [@Zeebe2001].
 export const KX = 1 / YEARS(OCEAN.mixedMetres / (ocean.gasMetresDay * 365.25));
 const mixed = OCEAN.area * OCEAN.mixedMetres;
 export const OCEAN_MOLES = OCEAN.m3 * 1000 / 0.01801528; // water at 1000 kg/m³
@@ -34,16 +34,16 @@ const molPerM3 = 1e5 / (8.314462618 * 298.15) * CHEM[IX.o2].sol[0] * 0.21 / BIOM
 export const AIR = NA * MIX(IX.o2) / (molPerM3 * mixed);
 export const DEEP_DEPTH = (OCEAN.m3 - mixed) / mixed;
 // Ferrous concentration in deep water at the start, independent of the size
-// of the ocean. Hydrothermal supply starts at 7e11 mol/year (Kump & Seyfried
-// 2005), declining with submarine volcanism (LAND).
+// of the ocean. Supply starts at 7e11 mol/year [@Kump2005] and declines
+// with submarine volcanism (LAND).
 const overridden = key => definitions.find(d => d.rate.override === key)?.rate;
 export const IRON = { start: ocean.ferrousStart, volc: perSecond(FE2, overridden('volc')?.molYear ?? 0) / 4 };
 const MINUTES = GEO.myr * 1e6 * 365.25 * 1440;
 const SEA = ocean.sulfateStart;
 const settlingTime = YEARS(days(ocean.mixedMetres / constants.settlingMetresDay));
-// Reference inventories in mol C, FeS2, and Fe. Ozaki et al. (2022)
-// give pyrite as mol S. Subtract its iron from the reduced iron in
-// Lécuyer & Ricard (1999), table 3, Ronov & Yaroshevsky column.
+// Reference inventories in mol C, FeS2 and Fe. Convert pyrite sulfur
+// [@Ozaki2022, §2.5] to FeS2 and subtract its iron from the reduced
+// iron in the Ronov & Yaroshevsky column [@Lecuyer1999, table 3].
 export const MODERN_CRUST = Object.freeze(mapValues(geology.reservoirs.crust?.stocks ?? {}, s => s.modernMol));
 export const globalMol = MOLES_PER_UNIT / AIR;
 // Annual mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
@@ -53,13 +53,15 @@ const referenceDemand = weathering.reduce((sum,d) => sum + (d.rate.driver === 'o
 const weatheringLifetime = referenceDemand ? TODAY / perSecond(O2, referenceDemand) : 1;
 export const AIR_BUF = { o2: weatheringLifetime, ch4: YEARS(overridden('ch4')?.lifetimeYears ?? 27000) };
 export const scaleWeathering = (v, driver) => driver === 'o2' ? v * weatheringLifetime / AIR_BUF.o2 : v;
-// Ozone shades the ultraviolet. Its column, of today's, for oxygen at x of today's, as photochemical models roughly have it (Kasting &
-// Donahue 1980; Segura et al. 2003): a fifth of today's at a thousandth of today's oxygen, half at a hundredth; and the share of the
-// ultraviolet that reaches below it, a thousandth through today's
+// Approximate the ozone column from photochemical models [@Kasting1980, @Segura2003].
+// At 0.001 and 0.01 present-day O₂, take about 20% and 50% of today's ozone.
+// Assume the modern column transmits one thousandth of the incident UV.
 const column = x => 1.15 * Math.sqrt(x) / (Math.sqrt(x) + 0.15);
 export const shade = o2 => Math.exp(-Math.log(1000) * column(Math.max(0, o2) / TODAY));
-// Retain the oxygen dependence of the Goldblatt et al. fit, using its
-// ratio to today's value. Below its domain extrapolate linearly to zero.
+// Normalise the O₂ polynomial for methane loss [@Goldblatt2006, eqs. 9–10]
+// to modern air and extrapolate linearly to zero below its domain. We reuse it
+// for H₂ and H₂S. See [@Laakso2015, §6.3.7] and [@Wogan2022] for coupled
+// photochemistry omitted by these first-order sinks.
 const GLW = [0.0030, -0.1655, 3.2305, -25.8343, 71.5398];
 const omega = w => GLW.reduce((a, k) => a * w + k, 0);
 const modern = omega(Math.log10(3.7e19));
@@ -68,21 +70,25 @@ export function burnsMethane(o2) {
   return Math.min(1, mol / 1e8) * 10 ** (omega(Math.log10(clamp(mol, 1e8, 1e20))) - modern);
 }
 // Reference chemical lifetimes in modern air. --kox multiplies these rates.
+// The default cold-water reactions omit direct uncatalysed CH₄ and H₂ oxidation
+// because of kinetic barriers [@Sato2023, @Carbol2005]. Microbial routes remain.
 export const BURN = { air: 1 };
 const localBudgets = {};
 for (const d of definitions) if (d.type === 'flux' && d.to === 'site')
   localBudgets[d.compound] = (localBudgets[d.compound] || 0) + d.rate.molYear;
 export const ROCK_MOL_YR = Object.freeze(localBudgets);
 export const ABIOTIC = Object.freeze(Object.fromEntries(definitions.filter(d => d.type === 'yield').map(d => [d.reaction,d.rate.molKg])));
-// How much of gas i water at T °C holds against the air: real water's (sol in chem.js), in the game's units, which put as much oxygen in
-// today's open sea as today's air gives it (biomes.js)
+// Adjust the gas solubility at 25 °C [@Sander2015] to water temperature T.
+// Scale so today's air equilibrates with the open-water O₂ in biomes.js.
 const SOL = BIOME.open.c[O2] / TODAY / CHEM[O2].sol[0];
 export const solubility = (i, T) => { const [s, k] = CHEM[i].sol; return SOL * s * Math.exp(k * (1 / (T + 273.15) - 1 / 298.15)); };
-// How many times as much of gas i water at pH holds as the gas itself, with its ion (pKa in chem.js). Only the gas itself crosses to the
+// How many times as much of gas i water at pH holds as the gas itself, with its ion (pKa in data/molecules.json). Only the gas itself crosses to the
 // air, so water holds that many times more against the air, and trades with it that many times more slowly.
 export const ions = (i, pH) => { const p = CHEM[i].pKa; return p ? 1 + 10 ** (p[1] * (p[0] - pH)) : 1; };
 const bisulfide = pH => 1 - 1 / ions(H2S, pH);
 const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH)), phosphate = pH => 1 / (1 + 10 ** (12.35 - pH) + 10 ** (19.55 - 2 * pH) + 10 ** (21.7 - 3 * pH));
+// Use the starting sea at pH 7.5 as the saturation reference. Lake Matano
+// [@Crowe2008] is a modern analogue for ferruginous water.
 const S0 = BIOME.open.start, FES = SEA * S0[H2S] * bisulfide(7.5), FECO3 = SEA * S0[CO2] * carbonate(7.5), VIV = SEA ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
 
 const UNIT = HOLDS[FE2];

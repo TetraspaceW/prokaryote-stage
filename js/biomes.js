@@ -24,7 +24,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // Lipids gather where cells pile up and burst, in mud and mats. Phosphate is scarce in open water, where life strips it, richer in
 // mud and acid water, where rotting and acid free it, and richest in soda lakes, whose water keeps the calcium that would take it out of
 // solution. Nucleotides, from cells that burst, are a trace everywhere but mud, and the vents
-// that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).
+// that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have [@Weiss2016].
 // silt browns the water, and its grains soak up loose viruses. food scales how much of everything its water carries, and how often patches of sugar and amino acids turn up.
 // Where the light is strong, sunlight breaks up viruses before they can keep numbers down, so how much there is to eat does it: those carry little rocks: [how many per square, smallest, largest, kinds].
 // Physical areas, circulation and gas transfer are in data/geology.json.

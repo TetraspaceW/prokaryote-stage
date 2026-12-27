@@ -16,7 +16,7 @@
 //   rock weathers CO2 away (climate.js).
 //   Exchange: marine waters mix through the deep ocean. Exposed water trades gases with the air as fast as its surface lets
 //   it, quickly in open sunlit water and hardly at all in deep or buried water (biome air), towards as much as the gas's solubility
-//   says water holds against the air (sol in chem.js); the deep sea exchanges gases through biome waters. CO2 dissolves as carbonate,
+//   says water holds against the air (sol in data/molecules.json). The deep sea exchanges gases through biome waters. CO2 dissolves as carbonate,
 //   which is part of the air's own buffered store (climate.js). What the air holds that is no gas falls with rain.
 //   Sinks: hydrogen escapes to space, methane, ammonia and nitrous oxide break up in sunlight, and oxygen weathers rock;
 //   rust sinks to the bottom, as banded iron in the sea, carrying phosphate down with it; the dead's food that no one eats is
@@ -38,7 +38,7 @@
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and lipids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
 // and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
-// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
+// Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
 // and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
@@ -47,10 +47,10 @@ import { PLANET_NEWS } from './copy.js';
 import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, MIN_COPY_SECONDS } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climate.js';
-import { Pool, System } from './bulk.js';
+import { Pool, System, Transfer } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
 
-import { COVER } from './hydrology.js';
+import { COVER, WATERS } from './hydrology.js';
 import { Inventories } from './reservoirs.js';
 import { geology, chem, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH,
@@ -71,32 +71,31 @@ const GAS = MEMORY.filter(i => CHEM[i].gas);
 // What each compound could burn of oxygen, for each molecule, from its formula: what it would give up to have its carbon, hydrogen,
 // sulfur, iron and phosphorus as oxidized as they go (CO2, water, sulfate, rust, phosphate), and its nitrogen as N2. Oxygen's is -1.
 const RED = Float64Array.from(chem, c => { const a = c.a, n = k => a[k] || 0; return (4 * n('C') + n('H') - 2 * n('O') + 6 * n('S') + 3 * n('Fe') + 5 * n('P')) / 4; });
-// The crust's reducing power, the hydrogen hourglass (Catling, Zahnle & McKay 2001; Zahnle, Catling & Claire 2013), in mol of oxygen it
-// could burn. Hydrogen that escapes to space never comes back, and what it could have burnt is gone from the planet, which on Earth
-// is the crust's to lose, the sea and air holding next to nothing beside it: so the store runs down by what escapes, and rock gives
-// that much less of what is reduced (gives), the more methane and hydrogen life makes, the sooner. The Archean's escape, 7e12 mol a
-// year with 1000 ppm of methane, oxidized the crust by about as much as it holds of oxygen beyond what its organic carbon accounts for,
-// 2.5e21 mol (Catling 2014), which is how much the store holds as an era begins.
+// Hydrogen escape removes reducing power from the planet [@Catling2001, @Zahnle2013].
+// We charge that loss to the crust in mol O₂ equivalents and scale reduced gas
+// inputs by the remaining fraction. At 1000 ppm methane, an Archean escape rate
+// of 7e12 mol/yr could account for the excess crustal oxygen beyond organic
+// carbon burial. Use that excess, 2.5e21 mol [@Catling2014], as the initial capacity.
 export const CRUST = { mol: geology.history.crustOxygenMol };
 const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of the air's oxygen
-// Kump & Barley (2007) suggest a change from <20% to >70% subaerial
-// eruptions. Use the onset of geographically widespread continental
-// eruptions in Liebmann et al. (2022) for the timing. Their record does
-// not measure global fluxes. Retain the original end members and 20 Myr
-// smoothing time. The sensitivity to this choice is reported in tools/goe.md.
+// The proposed shift from <20% to >70% subaerial volcanism [@Kump2007]
+// sets the approximate end members. The onset of widespread continental
+// eruptions [@Liebmann2022] gives a timing proxy. The model uses 20 Myr
+// smoothing. See tools/goe.md for the sensitivity to this choice.
 // Submarine volcanism supplies reduced vent gases and hydrothermal iron
-// (Gaillard et al. 2011, Kump & Seyfried 2005). Land sources are separate.
+// [@Gaillard2011, @Kump2005]. Land sources are separate.
 // The 2.4 Ga midpoint is set by history.land in data/geology.json.
 // Use the cell energy budget's two divisions/day as the reference pace
 // for a fastest copy. Slower cells keep their measured relative rates.
 // One geological second spans many seconds of representative activity.
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
-// Scale fitted before separating planetary areas from map frequencies. See tools/goe.md.
-export const LIFE = { scale: 650 };
+// Fitted with explicit membrane synthesis in wild producers. See tools/goe.md.
+// Modern marine biomass (~6 Gt C [@BarOn2018]) is only a comparison for standing stocks.
+export const LIFE = { scale: 150 };
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
-// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
+// Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps.map(k => IX[k]);
 // The player's lineage can recruit up to one representative per window
@@ -120,6 +119,8 @@ export class Planet {
     this.cover = COVER; this.near = survey(this.land);
     // Gross returns from dead cells over the last planet step, before
     // uptake by other cells. The window samples these without changing the pools.
+    // Organic products released by living cells form patches without solid debris.
+    this.excreted = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
     this.climate.carbon = k => this.land.chem[k][CO2] / this.land.from[k][CO2]; // each biome's pH follows its own carbon
@@ -163,6 +164,11 @@ export class Planet {
     this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
     const populations = Object.values(lives);
     this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
+    this.bulk.subcycle = (pool, h) => lives[pool.id]?.subcycle(h);
+    this.bulk.revisePulse = (pool, h, rates) => {
+      const life = lives[pool.id];
+      return life.refine(h, this.activityTolerance) && life.subcycle(h, rates);
+    };
   }
   // A biome's water that is even with v of CO2 in the air: its carbonate, which holds dissolved carbon as the square root of the air's CO2
   carbonate(k, v) { return this.land.from[k][CO2] * Math.sqrt(Math.max(0, v) / this.x0[CO2]); }
@@ -233,7 +239,7 @@ export class Planet {
     if (r && !r.recipe) {
       // Older saves stored the incoming composition directly. Finish that
       // cohort at its booked composition rather than rewriting paid mass.
-      r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, at, express(s.g));
+      r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, express(s.g));
     }
     const q = exchangePhenotype(ph, at, r?.recipe);
     s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light, food: at.food }, ph, q, meets: new Map() };
@@ -293,22 +299,45 @@ export class Planet {
     }
     s.mass = null; s.pop = 0;
   }
-  // A little of the slow work at a time: now and then one more biome settled, and exchanges out of date. ms: how long it may take
-  work(ms) {
-    const w = this.world, end = performance.now() + ms;
-    if (this.t >= this.next) { // as the window would find it, were it to go there now
-      this.next = this.t + SETTLE; const k = BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
-      if (k) w.life.set(k, w.catchUp(w.settlers(k, this.near[k])));
-      for (const [id, biome] of w.life) {
-        if (biome.list.some(s => s.pop >= 0.5)) continue;
-        // A lineage may still have individual survivors in the local patch.
-        const visible = this.inView(id);
-        if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;
-        if (biome.did.size) w.learn(biome);
-        for (const s of biome.list) this.lose(s);
-        biome.list.length = 0;
-        w.immigrate(id, biome, visible);
+  // A new biome tests hundreds of genomes. Yield between species, and
+  // publish the community only if the player has not arrived there first.
+  *settle() {
+    const w = this.world, k = BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
+    if (k) {
+      const l = yield* w.founders(k, this.near[k]);
+      if (!w.life.has(k)) {
+        yield* w.adapt(l);
+        if (!w.life.has(k)) w.life.set(k, l);
       }
+    }
+    for (const [id, biome] of w.life) {
+      if (biome.list.some(s => s.pop >= 0.5)) {
+        if (!this.inView(id) && this.near[id] && WATERS[id].exchangesPerYear) {
+          const used = biome.list.reduce((n, s) => n + s.pop * feedingSquares(s.ex?.ph), 0);
+          if (w.disperse(id, biome, w.F[0].length - used)) yield;
+        }
+        continue;
+      }
+      // A lineage may still have individual survivors in the local patch.
+      const visible = this.inView(id);
+      if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;
+      if (biome.did.size) w.learn(biome);
+      for (const s of biome.list) this.lose(s);
+      biome.list.length = 0;
+      w.immigrate(id, biome, visible);
+      yield;
+    }
+  }
+  work(ms) {
+    if (this.pendingStep) return; // keep assays fixed until the solve commits
+    const end = performance.now() + ms;
+    if (!this.settling && this.t >= this.next) {
+      this.next = this.t + SETTLE;
+      this.settling = this.settle();
+    }
+    while (this.settling) {
+      if (this.settling.next().done) this.settling = null;
+      if (performance.now() >= end) return;
     }
     const l = this.everyone();
     for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
@@ -337,11 +366,14 @@ export class Planet {
     }
     this.inventory.prepare(h);
   }
-  prepareStep(h) {
+  advanceSources(h) {
     this.t += h;
     const c = this.climate;
     this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
     this.updateSources(h);
+  }
+  prepareStep(h) {
+    this.advanceSources(h);
     this.deaths(h);
   }
   // Run on the worker's disposable copy of a new world. Only the stiff
@@ -352,26 +384,73 @@ export class Planet {
     const initial = this.bulk.order.map(p => p.c.slice());
     this.bulk.step(STEP);
     if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
+    return { ...this.solution(), seed: this.world.seed, modName, initial, inventory: structuredClone(this.inventory.mol) };
+  }
+  solution() {
     return {
-      seed: this.world.seed, modName, initial, inventory:structuredClone(this.inventory.mol), pools: this.bulk.order.map(p => p.c),
+      pools: this.bulk.order.map(p => p.c),
       moved: this.flows.map(f => f.moved), ran: this.burns.map(r => r.ran),
       life: Object.values(this.lives).map(l => l.opening()),
     };
   }
-  useOpening(result) {
+  matchesOpening(result) {
     const lives = Object.values(this.lives);
     // Changed water or populations must be solved afresh. Check everything
     // before writing to any pool or accepting any population change.
-    if (this.t !== STEP || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (this.t !== 0 || this.world.seed !== result.seed || result.modName !== modName) return false;
     if (!result.inventory || Object.values(this.inventory.accounts).some(a =>
       result.inventory[a.id]?.[a.key] !== a.mol)) return false;
     if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
-    if (!lives.every((l, i) => l.matches(result.life[i]))) return false;
+    return lives.every((l, i) => l.matches(result.life[i]));
+  }
+  acceptSolution(result) {
     this.bulk.order.forEach((p, i) => p.c.set(result.pools[i]));
     this.flows.forEach((f, i) => f.moved?.set(result.moved[i]));
     this.burns.forEach((r, i) => { r.ran = result.ran[i]; });
-    lives.forEach((l, i) => l.acceptOpening(result.life[i]));
-    return true;
+    Object.values(this.lives).forEach((l, i) => l.acceptOpening(result.life[i]));
+  }
+  // A browser can spend several frames in a single implicit solve. Send
+  // only the fixed inputs to that solve, never the local cells or genomes.
+  // Keep the elapsed time, phage densities and inventories uncommitted so
+  // saving or leaving the game mid-step cannot spend them twice.
+  requestStep(phages) {
+    const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
+    const pending = this.pendingStep = { species, phages };
+    const { era, t0, T, p, at } = this.climate;
+    this.solver.solve({
+      h: STEP, t: this.t, store: this.store, lifeScale: this.lifeScale,
+      climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
+      pools: this.bulk.order.map(pool => pool.c),
+      life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
+        pop: s.pop, mass: s.mass, capacity: s.capacity, dying: s.dying,
+        replacing: s.replacing && { old: s.replacing.old, left: s.replacing.left },
+        ex: s.ex && { q: s.ex.q, c: s.ex.c },
+      }))]),
+    }).then(result => {
+      if (result) pending.result = result;
+      else {
+        this.solver = this.pendingStep = null;
+        this.catchup = 0; // worker unavailable, repay the backlog in ordinary steps
+      }
+    });
+  }
+  // Worker only. Keep the solver and its matrix storage across requests.
+  solveStep(input) {
+    const { h, climate: c } = input;
+    if (this.climate.era !== c.era) this.begin(c.era);
+    this.t = input.t; this.store = input.store; this.lifeScale = input.lifeScale;
+    this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
+    for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
+    for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
+    this.bulk.order.forEach((pool, i) => pool.c.set(input.pools[i]));
+    for (const [k, list] of input.life) {
+      this.world.life.set(k, { list });
+      this.lives[k].record(null, 0, false);
+    }
+    this.advanceSources(h);
+    this.bulk.step(h);
+    if (this.bulk.skipped) throw Error('Incomplete background chemistry');
+    return this.solution();
   }
   async waitForOpening(chemistry) {
     this.waiting = true;
@@ -382,17 +461,37 @@ export class Planet {
   step(dt, chemistrySteps = 1) {
     this.due += dt;
     if (this.waiting || this.due < STEP) return;
+    let pending = this.pendingStep;
+    if (pending) {
+      if (!pending.result) return;
+      this.pendingStep = null;
+      // Swimming into a new habitat or dividing can change the roster
+      // during a solve. Discard that result and retry the same interval.
+      const now = this.everyone();
+      if (pending.invalid || now.length !== pending.species.length || pending.species.some(
+        ({ s, ex, g, pop, mass }, i) => now[i] !== s || ex !== s.ex || g !== s.g || pop !== s.pop || mass !== s.mass)) return;
+    } else if (this.solver || this.opening) {
+      // Validate the speculative first step before advancing time. If the
+      // player changed its inputs, re-solve on the regular worker too.
+      const phages = [], result = this.opening;
+      this.opening = null;
+      this.deaths(STEP, phages);
+      if (result && this.matchesOpening(result)) pending = { result, phages };
+      else if (this.solver) return this.requestStep(phages);
+    }
     // If the player started before the worker finished, repay the
     // elapsed time in ordinary half-Myr steps spaced across frames.
-    if (this.catchup > 0 && (this.catchup -= dt) > 0) return;
-    const opening = this.opening;
-    const h = this.catchup != null ? STEP : this.due;
+    if (!pending && this.catchup > 0 && (this.catchup -= dt) > 0) return;
+    const h = pending || this.catchup != null ? STEP : this.due;
     this.due -= h;
     this.catchup = this.due >= STEP ? 0.1 : null;
-    this.prepareStep(h);
+    if (pending) {
+      this.advanceSources(h);
+      for (const [v, pop] of pending.phages) v.pop = pop;
+      this.acceptSolution(pending.result);
+    } else this.prepareStep(h);
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
-    if (opening) this.opening = null;
-    if (!opening || !this.useOpening(opening)) {
+    if (!pending) {
       // A convergence check can subdivide the chemistry without changing the
       // climate or population clock. Accumulate all accepted fluxes until births.
       this.bulk.step(h / chemistrySteps);
@@ -427,7 +526,7 @@ export class Planet {
   // patchy as they are (PATCHY), and the cell bursts into as many as it would make (burst). So a virus holds the species it fits where
   // it only just keeps up with it, at m / (beta (b - 1)) cells to a window full, whatever the species eats: of several that fit it, the
   // one that holds it lowest, the rest dying out; and a species that none hold, or that has not yet grown so many, grows until its food
-  // runs short: the kill-the-winner balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of
+  // runs short: the kill-the-winner balance of the sea [@Thingstad2000]. A biome is countless patches, each booming and crashing out of
   // step with the rest, which average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it
   // and its virus come to it as fast as they can, the virus as numerous as kills it as fast as it is born.
   // Virus exposure uses the conditions at the start of this step.
@@ -438,7 +537,7 @@ export class Planet {
   // outbreaks for the same host and changes in food during infection.
   // Starvation follows the ATP balance of each chemistry substep. Store only the
   // virus contribution in s.dying to avoid counting starvation twice.
-  deaths(h) {
+  deaths(h, deferred) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     for (const [k, l] of w.life) {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex);
@@ -487,10 +586,12 @@ export class Planet {
         // step. All progeny then decay for the same interval.
         if (!held.has(j) && susceptible[j].length) {
           const particles = outbreak(v.pop, susceptible[j], -Math.expm1(-x) / fade[j]);
-          v.pop = particles * Math.exp(-x);
+          const pop = particles * Math.exp(-x);
+          if (deferred) deferred.push([v, pop]); else v.pop = pop;
           return particles * (x ? -Math.expm1(-x) / x : 1);
         }
-        v.pop = target + excess * Math.exp(-x);
+        const pop = target + excess * Math.exp(-x);
+        if (deferred) deferred.push([v, pop]); else v.pop = pop;
         return target + excess * (x ? -Math.expm1(-x) / x : 1);
       });
       for (const [s, fits] of exposed) for (const [j, m] of fits) s.dying += mean[j] * m.beta;
@@ -521,6 +622,7 @@ export class Planet {
   // Returns news of the planet, if any, for the list of what happened while the player divided.
   evolve(split) {
     const w = this.world, news = [];
+    if (this.pendingStep) this.pendingStep.invalid = true;
     const tell = k => { if (!this.told[k]) { this.told[k] = 1; news.push({ text: PLANET_NEWS[k] }); } };
     if (this.sea.c[FE2] < LOW_IRON) tell('rusted');
     if (this.air.c[O2] > OXIC) tell('oxic');
@@ -591,6 +693,7 @@ export class Planet {
 // their stores (a species' mass), as cells in sight do (World.lyse).
 class Life {
   #accepted = new Map();
+  #pulse;
   #flux = new Float64Array(NF);
   #available = new Float64Array(NF);
   // One bit per compound (NF = 18). For larger sets a bit collision
@@ -611,6 +714,7 @@ class Life {
       s.pop === rows[i].pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying);
   }
   acceptOpening({ water, rows }) {
+    this.record(null, 0, false);
     this.water = water;
     this.P.living(this.k).forEach((s, i) => {
       if (rows[i].accepted) this.#accepted.set(s, rows[i].accepted);
@@ -667,14 +771,91 @@ class Life {
     const left = Math.min(pop, Math.max(0, old - dead));
     return { pop, seconds, born, dead, retired: old - left, left };
   }
+  // A newly settled lake can exhaust its standing food in a tiny part
+  // of a step. Resolve that pulse locally, using the same census and
+  // elemental fluxes on every substep. Only biology is integrated here.
+  // Rain and gas exchange at the trial atmosphere predict what the cells
+  // have access to. The coupled solve alone books these transfers.
+  subcycle(h, rates) {
+    const pool = this.pool, tol = this.P.activityTolerance;
+    if (WATERS[this.k].exchangesPerYear || this.#accepted.size || !(tol > 0)) return;
+    const local = new Life(this.P, this.k);
+    const c = pool.c0.slice(), w = local.pool = new Pool(pool.id, c, pool);
+    const flux = new Float64Array(NF), amount = new Float64Array(NF), end = new Float64Array(NF);
+    const collect = (_, i, v) => { flux[i] = v; };
+    local.flow(collect, false, undefined, h);
+    if (!flux.some((v, i) => !CHEM[i].gas && c[i] > 0 && -v * h > tol * c[i] * w.holds(i))) return;
+    const inputs = new Set();
+    for (const s of local.#active) {
+      const q = s.ex.q;
+      for (const path of q.paths) for (const [i] of path.inputs) inputs.add(i);
+      for (let i = 0; i < NF; i++) if (q.body[i]) inputs.add(i);
+    }
+    const source = new Float64Array(NF), k = new Float64Array(NF);
+    for (const f of this.P.flows) if (f.a === pool && f.b === this.P.air) {
+      if (!(f instanceof Transfer) || !f.independent || f.gone) return;
+      for (const i of f.compounds) {
+        const pace = f.pace(i, pool.c0);
+        if (f.flux && pace < 0) return; // a prescribed export depends on the initial stock
+        source[i] += pace;
+        k[i] += f.relaxation(i);
+      }
+    }
+    // A coupled reaction may recycle an input, e.g. oxidation of H₂S
+    // returns sulfate to sulfate reducers. Hold the other processes at
+    // their solved rates while replaying from the original stocks.
+    // Subtract the previous provisional biology and undo the gas
+    // relaxation already included in rates at the trial endpoint.
+    if (rates) for (const i of inputs) {
+      source[i] = (rates[i] - this.#pulse.amount[i] / h) / w.holds(i) + k[i] * (pool.c[i] - pool.c0[i]);
+    }
+    // Evaluate biology at the start of each interval and linear gas
+    // exchange implicitly. Halve on overdraw or rapid metabolic change.
+    // Reserve half the tolerance for differences with the coupled solve.
+    let dt = h, left = h;
+    for (let tries = 0; left > 0; tries++) {
+      if (tries === 1024 || !(dt > 0)) return;
+      dt = Math.min(left, dt);
+      flux.fill(0);
+      local.flow(collect, false, undefined, dt);
+      let valid = true;
+      for (let i = 0; i < NF; i++) {
+        const change = source[i] + k[i] * (pool.c0[i] - c[i]) + flux[i] / w.holds(i);
+        end[i] = c[i] + change * dt / (1 + k[i] * dt);
+        if (!(end[i] >= 0 && Number.isFinite(end[i]))) valid = false;
+      }
+      if (!valid || local.refine(dt, tol / 2, end)) { dt /= 2; continue; }
+      local.record(null, dt, true);
+      for (let i = 0; i < NF; i++) amount[i] += flux[i] * dt;
+      c.set(end);
+      left -= dt;
+      dt *= 1.25;
+    }
+    // Compare like with like at the outer step. The last local
+    // concentration can differ from backward Euler's response to the
+    // mean uptake even when the atmosphere was constant throughout.
+    const expected = pool.c0.slice();
+    for (const i of inputs) expected[i] += (source[i] * h + amount[i] / w.holds(i)) / (1 + k[i] * h);
+    this.#pulse = { expected, inputs, local, amount };
+    return () => { this.#pulse = null; };
+  }
   // Backward Euler would otherwise evaluate hundreds of thousands of
   // years of starvation in water that was initially full of food.
   // Compare available ATP and actual births. ATP use alone may jump
   // when different inputs limit copying, even at steady energy supply.
-  refine(h, tol) {
+  refine(h, tol, compare = this.pool.c0) {
+    if (this.#pulse) {
+      // If other processes materially change any substrate, discard the
+      // entire provisional history and take ordinary coupled steps.
+      for (const i of this.#pulse.inputs) {
+        const a = this.#pulse.expected[i], b = this.pool.c[i];
+        if (Math.abs(a - b) > 1e-14 + tol / 2 * Math.max(a, b)) return true;
+      }
+      return false;
+    }
     if (!this.#active.length) return false;
     const before = this.#available, w = this.pool, one = 1 / (h * TURNOVER);
-    for (let i = 0; i < NF; i++) before[i] = w.c0[i] * w.holds(i) / w.depth;
+    for (let i = 0; i < NF; i++) before[i] = compare[i] * w.holds(i) / w.depth;
     for (const s of this.#active) {
       const ex = s.ex.scratch, { supplyATP, rate } = ex;
       ex.evaluate(s.ex.c, before);
@@ -689,8 +870,13 @@ class Life {
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
-  unchanged(i) { return !(this.#limited & (1 << i)); }
+  unchanged(i) { return !!this.#pulse || !(this.#limited & (1 << i)); }
   flow(add, trial, compound, h = 1) {
+    if (this.#pulse) {
+      const { amount } = this.#pulse;
+      for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
+      return;
+    }
     const w = this.pool, n = this.P.squaresPerFlux;
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
@@ -738,13 +924,25 @@ class Life {
   // Only accepted substeps reach record(). Newton trials must never
   // change the population or the inventory of solvent.
   record(into, h = 0, more = false) {
-    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); }
+    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); this.P.excreted[this.k].fill(0); }
     if (!h) return;
-    for (const [s, rate, , water, starve] of this.going()) {
+    if (this.#pulse) {
+      const { local } = this.#pulse;
+      this.#accepted = local.#accepted;
+      this.water = local.water;
+      this.#pulse = null;
+      return;
+    }
+    for (const [s, rate, net, water, starve] of this.going()) {
       const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
       if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
       a.pop = step.pop; a.left = step.left;
+      // Keep only net exports after the cell has supplied its own copy.
+      for (const i of MADE) if (net[i] > 0) {
+        a.exports ??= new Float64Array(NF);
+        a.exports[i] += step.seconds * net[i];
+      }
       a.minutes += step.seconds / 60;
       a.retired += step.retired;
       a.born += step.born;
@@ -757,7 +955,9 @@ class Life {
     }
   }
   commit(observed) {
-    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic }] of this.#accepted) {
+    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic, exports }] of this.#accepted) {
+      if (exports) for (const i of MADE)
+        this.P.excreted[this.k][i] += exports[i] / (this.P.squaresPerPopulation * HOLDS[i]);
       const body = s.ex.q.body;
       if (observed) {
         // Population is per representative window.

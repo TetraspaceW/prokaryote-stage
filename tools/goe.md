@@ -1,5 +1,231 @@
 # Planetary transport and biological calibration
 
+## Explicit membrane synthesis
+
+New worlds use **150× biological throughput**. Loading a world with a
+saved multiplier preserves that value. The clock, inventories, transport,
+geological fluxes, oxidation laws and the [event rule](goe.mjs) are
+unchanged. The simulation still has a prescribed 2.4 Gya shift in the
+geography of volcanism. That shift influences the date by lowering the
+supply of reduced material.
+
+These results use the shared development checkout at `9b75634` including
+the concurrent cell changes. In particular, the cells in these runs have
+no automatic membrane synthesis, can collect fatty acids from debris and
+pay the revised costs of copying proteins. These runs require those
+additional edits to reproduce the simulation at that commit.
+
+### Why change the producers?
+
+In six baseline histories (01, 05, 06, 08, 13 and 15) the dominant
+open-ocean population lacked an acetate-to-fatty-acid enzyme at all 498
+checks, spaced 30 Myr apart. Fatty acids gave the smallest material
+budget for a copy in 390 checks. This compares the supply of each
+building block per required unit. Energy, competition and infection can
+limit reproduction independently.
+
+In seeds 05 and 08, net biological fatty acid output across habitats
+averaged about 1.7 and 3.3 billion mol/yr respectively. Vent production
+averaged about 100,000 and 88,000 mol/yr. Almost all net output went
+into seafloor burial. These global averages hide long intervals when
+cells depending on local uptake could barely reproduce. Most membrane
+material going into new cells at capacity also returned through deaths.
+
+The [founding assay](physical-rates.md#wild-evolution) now selects a
+producer that can make its own membrane material with a normal enzyme.
+In a 650× pilot on four matching seeds (01, 05, 06 and 08), fatty
+acids gave the tightest material budget in 7 of 332 checks, down from
+265. Earlier oxygenation became common. We also removed a second
+random draw that made donor substitutions less probable with each
+additional gene. Both changes affect evolution. Only the bulk biology
+multiplier was fitted numerically. The final comparison combines these
+changes and cannot isolate any one of them.
+
+We also tested immigration. Previously one surviving population could
+keep a mostly empty habitat closed to new arrivals. Connected marine
+habitats now have a chance to receive an existing species when feeding
+space opens up. Colonists, their biomass and associated phages leave
+the donor habitat. The new rule never introduces a fresh genome into
+occupied water. See [wild evolution](physical-rates.md#wild-evolution).
+
+In the final 21 development worlds the most abundant open-ocean species
+had a fatty acid synthesis enzyme at all 1,743 checks. Fatty acids were
+the tightest material constraint in 23. The playable photosynthesizer
+has a separate, removable enzyme that converts glucose to fatty acids,
+CO₂ and water. Its starting genome does not participate in the planetary
+ensemble.
+
+For a separate gameplay check we ran the photosynthesizer for 60 seconds
+without steering, stepping the world 30 times per second. With seeds
+`play8`, `play617`, `play25` and `play77`, it copied 10.4%, 60.3%,
+13.6% and 19.5% of its membrane before the change. With the extra
+enzyme it completed the membrane in all four starts. No cell finished
+every component in the first minute. The extra enzyme has the same
+nominal rate, preferred conditions and size as the starter's amino
+acid synthesis enzyme. These four trials only test one starting genome.
+
+### Timing and persistence
+
+The date is the midpoint of the largest 90 Myr increase whose endpoint
+held for 90 Myr. An arbitrarily small rise can qualify. Separately, the
+two persistence counts require every half-Myr sample through 1.7 Gya
+to exceed 10⁻⁶ of the present atmospheric oxygen level (PAL). One
+starts at 2.22 Gya and the other starts at the end of each world's
+selected rise, accommodating late transitions. The second diagnostic
+was added after examining the development runs. Neither changes dates
+or excludes worlds. The median at each time can come from a different
+world.
+
+| Measure | Baseline | Producers | With dispersal | Check without dispersal | Check with dispersal |
+|---|---:|---:|---:|---:|---:|
+| Seeds | 01–21 | 01–21 | 01–21 | 106–126 | 106–126 |
+| Bulk biology | 650× | 150× | 150× | 150× | 150× |
+| Median event, Gya | 2.3475 | 2.3535 | **2.3545** | 2.354 | **2.354** |
+| Middle half, Gya | 2.175–3.063 | 2.264–2.385 | 2.3455–2.388 | 2.170–2.412 | 2.1745–2.3945 |
+| Early / in window / late | 8 / 6 / 7 | 4 / 13 / 4 | 1 / 17 / 3 | 5 / 10 / 6 | 1 / 14 / 6 |
+| Rise above 10⁻⁶ PAL | 10 | 16 | 20 | 16 | 18 |
+| Sustained since own endpoint | 5 | 11 | 12 | 8 | 10 |
+| Sustained since 2.22 Gya | 4 | 9 | 10 | 7 | 9 |
+| Median share of late samples above 10⁻⁶ PAL | 17.39% | 97.98% | 99.90% | 97.98% | 98.08% |
+| Above 10⁻⁶ PAL at 1.7 Gya | 9 | 13 | 19 | 15 | 17 |
+| Lowest late median, PAL | 1.66e−11 | 5.08e−5 | 1.50e−3 | 2.41e−4 | 7.12e−4 |
+| Final median, PAL | 3.06e−11 | 5.08e−5 | 1.62e−3 | 7.21e−4 | 1.90e−3 |
+| Median of world medians at 3.5–2.7 Gya, PAL | 2.77e−18 | 4.96e−12 | 9.16e−12 | 2.12e−12 | 6.04e−12 |
+
+Both final ensembles met the date target and the median atmosphere
+stayed oxygenated throughout 2.22–1.7 Gya. The typical individual
+trajectory still had interruptions. Of 1,041 late samples the median
+number at or below 10⁻⁶ PAL was one in the development set and 20 in
+the check set. A minority in each set cleared the entire fixed interval.
+The share of late samples was added as a descriptive statistic after
+seeing the interruptions. It gives brief dips less weight than long
+collapses. Neither this reference level nor the very low early simulated
+oxygen concentrations are estimates of Earth's oxygen abundance.
+
+The world at the median development date, seed 08, dipped below the
+reference for 42 samples from 1.855 to 1.8345 Gya and recovered to
+3.17e−4 PAL. Two check worlds tied at 2.354 Gya. Seed 118 stayed above
+3.81e−4 PAL from its endpoint and seed 111 stayed below 10⁻⁶ PAL
+throughout the late interval. A threshold-free date can still represent
+a trace increase. The complete date ranges were 1.8805–3.7015 Gya and
+1.9015–2.445 Gya. With the final code, replaying seeds 08 and 118
+reproduced all 5,001 oxygen samples exactly.
+
+The baseline used the same concurrent cell rules with the prior producer
+assay and donor proposals. The producers column includes both revisions
+and the multiplier fit. The last two columns use a second set of seeds
+with the multiplier fixed. We inspected that set before the dispersal
+experiment, so the comparison measures repeatability across two seed
+sets. Migration can alter which mutations are drawn and selected.
+
+### Repeating the calculation
+
+Run these commands in Bash with the cell rules above. Use fresh output
+directories and follow progress with `tail -F /tmp/goe-development.log`
+or `tail -F /tmp/goe-check.log` in another terminal.
+
+```bash
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe-development --jobs 10 > /tmp/goe-development.log 2>&1
+seeds=$(printf 'hadean-%02d\n' {106..126} | paste -sd,)
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe-check --jobs 10 --seeds "$seeds" > /tmp/goe-check.log 2>&1
+```
+
+Each run spans 4.2–1.7 Gya at one Myr per simulated second with
+27 generations of 90 seconds and a final 70 seconds. All histories
+completed with no skipped chemistry. An independent exhaustive scan
+of the half-Myr samples reproduced every final event date.
+
+## Numerical integration check
+
+The [local chemistry update](physical-rates.md#rapid-food-depletion-during-settlement)
+changes how a transient in one inland habitat affects the duration of
+the other habitats' chemistry steps. For a paired comparison at
+`a481d5a`, we kept the post-migration geology, 650× biological throughput
+and seeds `hadean-01` through `hadean-21`. These runs precede changes
+to the cost of copying protein complexes.
+
+The median date shifted from 2.6245 to **2.394 Gya**. Eight events were
+early, six in the target window and seven late. The middle half ranged
+from 2.084 to 3.0745 Gya. All 21 histories reached 1.7 Gya without
+skipping chemistry. An independent scan of the half-Myr samples
+confirmed all dates.
+
+Only eight histories stayed above 10⁻⁶ PAL throughout 2.22–1.7 Gya.
+The lowest median across worlds over that period was 1.33 × 10⁻⁹ PAL.
+The median at 1.7 Gya recovered to 4.62 × 10⁻⁴ PAL. The world at the
+middle date, seed 04, gained just 1.13 × 10⁻¹¹ PAL. This is a timing
+match with an anoxic middle world.
+
+## Higher hydrothermal iron supply experiment
+
+[Thompson et al. (2019), p. 4](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/thompsonetal2019.pdf#page=4)
+estimate an on-axis hydrothermal Fe²⁺ flux of 8 ± 3 Tmol/yr at 2.5 Ga.
+This estimate excludes off-axis delivery. We tried the central value
+as the early supply in the existing submarine volcanism history.
+The experiment also allowed viable marine migrants to compete in
+occupied habitats once per generation. It used 2,000× biology and
+an intermediate version of the local chemistry solver.
+
+Across development seeds 01–21 the median date was 2.5645 Gya. Twelve
+events were early, four in the window and five late. The median final
+abundance reached 0.00820 PAL but only six worlds stayed above 10⁻⁶ PAL
+throughout 2.22–1.7 Gya. The middle event by date (seed 20) was just
+6.36 × 10⁻¹⁸ PAL. We rejected this combination. Several inputs differed
+from the baseline, so this experiment cannot isolate the effect of iron.
+
+## Default geology after the data migration
+
+The [new default at 3dce17a](https://github.com/TetraspaceW/prokaryote-stage/commit/3dce17a)
+gave a **median event date of 2.6245 Gya**, 194.5 Myr earlier than the
+early edge of the 2.33 ± 0.10 Gya target. We reran the same 21 development
+seeds as [the previous hydrology study](#independent-habitat-areas) with
+650× biological throughput, no mod and no fitting.
+
+| Measure | Previous (524b489) | New (3dce17a) |
+|---|---:|---:|
+| Median event, Gya | 2.4005 | 2.6245 |
+| Middle half, Gya | 2.1745–3.232 | 2.1745–3.3005 |
+| Full range, Gya | 1.842–3.8845 | 1.9025–3.7945 |
+| Early / in target / late | 9 / 6 / 6 | 12 / 1 / 8 |
+| Median first low-iron snapshot, Gya | 3.48 | 3.63 |
+| Median deep Fe²⁺ at 4.17 Gya, µM | 105.8 | 105.9 |
+| Median of individual O₂ medians from 3.5 to 2.7 Gya, PAL | 3.43 × 10⁻¹³ | 4.51 × 10⁻¹³ |
+| Median O₂ at 2.22 Gya, PAL | 1.74 × 10⁻⁴ | 5.24 × 10⁻¹¹ |
+| Median O₂ at 1.7 Gya, PAL | 2.47 × 10⁻³ | 1.68 × 10⁻³ |
+| Worlds continuously above 10⁻⁶ PAL from 2.22 to 1.7 Gya | 8 | 7 |
+
+Nine seeds shifted earlier, nine later and three kept their dates. The
+median absolute change was 360 Myr, with a maximum of 1,557 Myr for
+seed 18. The difference between ensemble medians was 224 Myr even though
+the median signed change in paired histories was zero.
+
+The [event rule](goe.mjs) uses only the 90 Myr rise and 90 Myr retention
+windows. PAL denotes the present atmospheric level of oxygen. The 10⁻⁶ PAL
+comparison is a separate abundance diagnostic. In each ensemble eight
+selected gains were below 10⁻⁶ PAL. In the new run the world at the median
+date (09) gained only 1.18 × 10⁻¹⁰ PAL. The only world in the target
+window (19) gained 8.91 × 10⁻¹² PAL at 2.3735 Gya. The lowest ensemble
+median after 2.22 Gya was 8.64 × 10⁻¹² PAL at 1.92 Gya.
+
+The pull changed [geological reactions and reservoir accounting](physical-rates.md#mineral-and-solvent-accounting)
+and removed direct burial of 10% of organic matter at death. As a check,
+we used `--buried 0` with `tools/planet.mjs` at `524b489` for three seeds.
+Seed 01 moved from 2.160 to 2.337 Gya with that change alone and to
+2.679 Gya on the new default. Seed 09 gave 2.9845, 2.353 and 2.6245 Gya
+respectively. Seed 02 gave 3.770 Gya in all three runs. The burial change
+alone cannot reproduce every new trajectory. These three checks do not
+isolate a particular reaction or establish the effect on the full ensemble.
+
+All 21 histories ran from 4.2 to 1.7 Gya at 1 Myr/s, with 27 generations
+of 90 seconds and a final 70 seconds. No chemistry steps were skipped.
+A separate scan of all 5,001 half-Myr samples per world reproduced every
+event date. Run at `3dce17a` with a fresh output directory and follow
+progress with `tail -F /tmp/goe-geology.log`.
+
+```sh
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe-geology --jobs 11 --scale 650 --chemistry-step 0.5 > /tmp/goe-geology.log 2>&1
+```
+
 ## Independent habitat areas
 
 The following 21-seed study used the [hydrology branch at 524b489](https://github.com/TetraspaceW/prokaryote-stage/commit/524b4898958a4b68f533da0b3d5f41dcf887515c).
@@ -7,7 +233,7 @@ It still included 10% burial at death. The current model combines that
 hydrology with [seafloor burial alone](#organic-sedimentation). The
 statistics below describe the earlier run.
 
-New worlds use **650× biological throughput**. Recorded multipliers in
+That version used **650× biological throughput**. Recorded multipliers in
 saves are preserved. The model uses a 2.4 Gya geological transition for
 submarine inputs. The [hydrology table](physical-rates.md#habitat-areas-and-water-exchange)
 sets water volumes and exchange independently of swimming distances and

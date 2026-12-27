@@ -40,6 +40,50 @@ test('continuation finds one implicit step without advancing the initial invento
   assert.ok(x > 0 && Math.abs(x - 1 + 5e7 * x * x) < 1e-8);
 });
 
+test('a local stall after the first subdivision resolves with shorter conservative steps', () => {
+  const pool = new Pool('lake'), steps = [];
+  pool.c[0] = 1;
+  let consumed = 0;
+  const system = new System([pool], [], [{
+    pool, reads: [pool],
+    // A saturating sink turns on halfway through the interval. Plain
+    // Newton overshoots zero on the second half and alternates.
+    flow(add) {
+      const x = pool.c[0];
+      add(pool, 0, steps.length ? -2.5 * x * x / (0.01 + x * x) : 0);
+    },
+    record(into, h) { consumed -= into[0] * h; steps.push(h); },
+  }]);
+  system.refine = h => h > 0.5;
+  system.retry = () => assert.fail('retried the whole stalled interval');
+  system.step(1);
+  assert.ok(!system.skipped);
+  assert.equal(steps[0], 0.5);
+  assert.ok(steps.length > 2);
+  assert.equal(steps.reduce((sum, h) => sum + h, 0), 1);
+  assert.ok(consumed > 0 && Math.abs(1 - pool.c[0] - consumed) < 1e-8);
+});
+
+test('a stiff core still gets continuation at depth eight after a successful substep', () => {
+  const pool = new Pool('sea'), steps = [];
+  pool.c[0] = 1;
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, steps.length ? -1e11 * pool.c[0] ** 2 : 0); },
+    record(into, h) { steps.push(h); },
+  }]);
+  system.refine = h => !steps.length && h > 1 / 256;
+  const retry = system.retry.bind(system), continuation = system.continueStep.bind(system);
+  system.retry = h => steps.length > 1 && retry(h);
+  const continued = [];
+  system.continueStep = h => { continued.push(h); return continuation(h); };
+  system.step(1);
+  assert.ok(!system.skipped);
+  assert.deepEqual(continued, [1 / 256]);
+  assert.equal(steps[1], 1 / 256);
+  assert.equal(steps.reduce((sum, h) => sum + h, 0), 1);
+});
+
 test('an impossible sink stops after the first failed branch', () => {
   const pool = new Pool('water');
   const sink = {
@@ -160,6 +204,22 @@ test('independent transfers give the full Jacobian even as fluxes start and stop
     system.jacobian(0.5);
     assert.deepEqual(fast, system.J);
   }
+});
+
+test('local exchange uses the same relaxation as the transfer for every rate format', () => {
+  const a = new Pool('water'), b = new Pool('air');
+  b.c[IX.nh3] = 3;
+  const rates = [];
+  rates[IX.nh3] = 2;
+  for (const k of [2, rates, i => rates[i]]) {
+    const f = new Transfer('exchange', a, b, k, { independent: true });
+    a.c[IX.nh3] = 1;
+    const start = f.pace(IX.nh3);
+    a.c[IX.nh3] += 0.5;
+    assert.equal(f.pace(IX.nh3), start - 0.5 * f.relaxation(IX.nh3));
+  }
+  const rain = new Transfer('rain', a, b, null, { flux: () => 2 });
+  assert.equal(rain.relaxation(IX.nh3), 0);
 });
 
 test('sparse reaction outputs match dense evaluation across three pools', () => {
