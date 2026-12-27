@@ -90,7 +90,7 @@ const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH)), p
 const S0 = BIOME.open.start, refFe = constants.mineralReferenceFe2;
 const FECO3 = refFe * S0[CO2] * carbonate(7.5);
 // FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S, log K = 3.5 [@Rickard2006]. Express the
-// Fe²⁺ × HS⁻ threshold at pH 7.5 in model units, using ideal activities.
+// Fe²⁺ × HS⁻ threshold at pH 7.5 in model units, before the seawater correction.
 // Mods without HS⁻ speciation retain their zero bisulfide threshold.
 const FES = CHEM[H2S].pKa ? 10 ** (3.5 - CHEM[H2S].pKa[0] - 7.5) / (molPerM3 / 1000) ** 2 : 0;
 const VIV = refFe ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
@@ -101,7 +101,7 @@ const helpers = {
   ironRate: n => perSecond(FE2, n), nitrogenRate: n => perSecond(IX.n2, n),
 };
 const fixed = mapValues({
-  ...constants, FeS: FES, FeCO3: FECO3, vivianiteK: VIV, openOxygen: BIOME.open.c[O2],
+  ...constants, FeCO3: FECO3, vivianiteK: VIV, openOxygen: BIOME.open.c[O2],
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
@@ -118,8 +118,11 @@ export function oxygenLoss(fe2, pH) {
 function readers(p, pool) {
   const b = BIOME[pool.id], c = p.climate;
   const pH = b ? () => b.pH + c.at[b.id].dpH : pool === p.sea || pool === p.air ? () => p.acidity() : () => pool.pH;
+  // A seawater Fe²⁺ activity coefficient [@VandeVelde2021, table 3].
+  // Approximate inland solutions and molecular H₂S as ideal.
+  const feS = pool === p.sea || WATERS[pool.id]?.marine ? FES / 0.23 : FES;
   return {
-    ...fixed, ...concentrations, pH, depth: () => pool.depth, oxidationScale: () => BURN.air,
+    ...fixed, ...concentrations, FeS: () => feS, pH, depth: () => pool.depth, oxidationScale: () => BURN.air,
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
     dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : q => q[CO2],

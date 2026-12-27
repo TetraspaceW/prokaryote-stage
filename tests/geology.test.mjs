@@ -195,18 +195,21 @@ test('changing initial sulfate does not change iron mineral saturation', t => {
     import { OCEAN, globalMol, ions } from './js/processes.js';
     import { HOLDS } from './js/chem.js';
     p.begin('oxic');
-    const c = p.sea.c;
-    assert.equal(c[IX.so4],0);
-    // Free Fe(II) at equilibrium with 1 µM molecular H2S, including
-    // ionisation in the total dissolved sulfide concentration.
+    import { BIOME } from './js/biomes.js';
+    assert.equal(p.sea.c[IX.so4],0);
+    // At saturation a(Fe²⁺) × [H₂S] = K × a(H⁺)². Use 1 µM molecular
+    // H₂S and account for speciation in the total sulfide concentration.
     const M = i => globalMol * HOLDS[i] / (OCEAN.mixedMetres * OCEAN.area * 1000);
-    const pH = p.acidity(), saturation = 10 ** (3.5 - 2 * pH) / 1e-6;
-    c[IX.h2s] = 1e-6 * ions(IX.h2s, pH) / M(IX.h2s);
-    const pyrite = p.burns.find(r => r.id === 'pyrite');
-    c[IX.fe2] = 0.99 * saturation / M(IX.fe2);
-    assert.equal(Math.abs(pyrite.pace(IX.fe2)),0);
-    c[IX.fe2] = 1.01 * saturation / M(IX.fe2);
-    assert.ok(pyrite.pace(IX.fe2) < 0);
+    for (const [w, gamma] of [[p.sea,0.23], [p.water.open,0.23], [p.water.spring,1]]) {
+      const pH = w === p.sea ? p.acidity() : BIOME[w.id].pH + p.climate.at[w.id].dpH;
+      const saturation = 10 ** (3.5 - 2 * pH) / (gamma * 1e-6);
+      w.c[IX.h2s] = 1e-6 * ions(IX.h2s, pH) / M(IX.h2s);
+      const pyrite = p.burns.find(r => r.pool === w && r.key === 'fe2+h2s>h2+h2o+pyrite');
+      w.c[IX.fe2] = 0.99 * saturation / M(IX.fe2);
+      assert.equal(Math.abs(pyrite.pace(IX.fe2)),0);
+      w.c[IX.fe2] = 1.01 * saturation / M(IX.fe2);
+      assert.ok(pyrite.pace(IX.fe2) < 0);
+    }
   `);
 });
 
