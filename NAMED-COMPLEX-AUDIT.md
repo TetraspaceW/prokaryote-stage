@@ -10,7 +10,7 @@ This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-
 
 ## Proposed catalog
 
-The table shows 44 proposed changes, covering 35 curated entries and 9 reactions with generated names. **Bold** marks the proposed values that differ. A dash leaves the attribution empty for an unsupported balance or a partnership spanning multiple groups.
+The table shows 47 proposed changes, covering 35 curated entries and 12 reactions with generated names. **Bold** marks the proposed values that differ. A dash leaves the attribution empty for an unsupported balance or a partnership spanning multiple groups. [See the constituent reactions](#constituent-reactions-behind-removed-attributions).
 
 | Key | Current name | Proposed name | Current “Found in” group | Proposed “Found in” group | Wikipedia page | Why |
 |---|---|---|---|---|---|---|
@@ -58,6 +58,48 @@ The table shows 44 proposed changes, covering 35 curated entries and 9 reactions
 | `fe3+nh3>fe2+h2o+n2` | Feammox complex | **Dinitrogen-forming Feammox complex** | Acidimicrobium A6 | **—** | [Iron cycle](https://en.wikipedia.org/wiki/Iron_cycle) | The balance ends in N₂. Strain A6 produces nitrite, so its attribution does not fit here. |
 | `fe3+nh3>fe2+h2o+no2` | Ammonia rust oxidoreductase | **Nitrite-forming Feammox complex** | — | **Acidimicrobiaceae sp. strain A6** | [Iron cycle](https://en.wikipedia.org/wiki/Iron_cycle) | A6 produces nitrite during iron-dependent ammonium oxidation. The evidence is specific to this strain. |
 | `ch4+fe3>co2+fe2+h2o` | Iron-dependent methane oxidase | Iron-dependent methane oxidase | Methanoperedens | **Candidatus Methanoperedens** | [Anaerobic oxidation of methane](https://en.wikipedia.org/wiki/Anaerobic_oxidation_of_methane) | Iron-reducing members of this genus oxidize methane without oxygen. |
+| `ch4+h2o>co2+h2` | Methane dehydrogenase | **Reverse methanogenesis complex** | — | — | [Anaerobic oxidation of methane](https://en.wikipedia.org/wiki/Anaerobic_oxidation_of_methane) | Model proxy only. H₂ carries the electrons in this balance. Leave the organism blank. |
+| `fe2+h2o+no3>fe3+no2` | Iron nitrate oxidoreductase | **Iron-dependent nitrate reductase** | — | **Pseudogulbenkiania sp. strain 2002** | [Iron-oxidizing bacteria](https://en.wikipedia.org/wiki/Iron-oxidizing_bacteria) | Washed cells reduced nitrate to nitrite with Fe²⁺. This assay supports the reaction, not growth on it alone. |
+| `fe2+h2o+no2>fe3+n2` | Iron nitrite oxidoreductase | **Iron–nitrite respiratory chain** | — | — | [Iron cycle](https://en.wikipedia.org/wiki/Iron_cycle) | Model proxy only. The N₂ endpoint balances, but strain 2002 did not oxidize Fe²⁺ with nitrite alone. |
+
+## Constituent reactions behind removed attributions
+
+All 14 removals are covered below. **Existing** refers to a key already named in the game. **Add** marks a proposed addition. A **proxy** has no supported organism for its full balance. Keep proxies out of the biologically attributed pool. Counts multiply the game’s smallest integer balances, including water.
+
+### Routes with independently attributed steps
+
+These pairs reproduce the net balance. A cell or community still needs access to the intermediate and enough energy.
+
+| Parent losing its example | First complex | Second complex | What cancels and why it matters |
+|---|---|---|---|
+| `glc>ch4+co2` | 1 × Homoacetogenic complex · `glc>ace` · existing · Moorella thermoacetica | 3 × Acetoclastic complex · `ace>ch4+co2` · existing · Methanosarcina | Three acetates pass from the fermenter to the methanogen. |
+| `glc+so4>co2+h2o+h2s` | 1 × Homoacetogenic complex · `glc>ace` · existing · Moorella thermoacetica | 3 × Acetate–sulfate respiratory chain · `ace+so4>co2+h2o+h2s` · existing · Desulfobacter | Three acetates pass to the sulfate reducer. This is one possible community route. |
+| `co2+h2+nh3>aa+h2o` | 1 × Reverse Krebs complex · `co2+h2>glc+h2o` · existing · Chlorobiaceae | 1 × Transaminase · `glc+nh3>aa+h2o` · existing · prokaryotes | One glucose cancels, giving two parent balances. Carbon fixation and assimilation can occur in one cell. |
+| `glc+h2o>co2+h2` | 1 × Homoacetogenic complex · `glc>ace` · existing · Moorella thermoacetica | 3 × Reverse Wood–Ljungdahl complex · `ace+h2o>co2+h2` · **add** · Thermacetogenium phaeum | Three acetate oxidations yield twelve H₂. This alternative needs a hydrogen sink in nature. It does not establish that yield for Thermotoga. |
+| `ch4+no3>co2+h2o+n2` | 2 × Methane–nitrate respiratory chain · `ch4+no3>co2+h2o+no2` · **add** · Candidatus Methanoperedens | 1 × Nitrite-dependent methane oxidation chain · `ch4+no2>co2+h2o+n2` · **add** · Candidatus Methylomirabilis | Eight nitrites cancel. [Both partners consume methane](https://journals.asm.org/doi/10.1128/AEM.00124-19). |
+| `fe3+nh3>fe2+h2o+n2` | 1 × Nitrite-forming Feammox complex · `fe3+nh3>fe2+h2o+no2` · **add** · Acidimicrobiaceae sp. strain A6 | 1 × Anammox complex · `nh3+no2>h2o+n2` · existing · Candidatus Brocadiia | One nitrite cancels. Each step consumes one ammonia. [Coupling is documented](https://www.sciencedirect.com/science/article/abs/pii/S0960852424000361). |
+
+### Exact sums with unresolved biology
+
+| Parent losing its example | First complex | Second complex | What cancels and why it matters |
+|---|---|---|---|
+| `ch4+so4>co2+h2o+h2s` | 1 × Reverse methanogenesis complex · `ch4+h2o>co2+h2` · **add** proxy | 1 × Hydrogen–sulfate respiratory chain · `h2+so4>h2o+h2s` · existing · Desulfovibrio | Four H₂ cancel. The [observed partnership](https://www.nature.com/articles/nature15512) can transfer electrons directly. Do not attribute H₂ release to the archaea. |
+| `fe2+h2o+no3>fe3+n2` | 2 × Iron-dependent nitrate reductase · `fe2+h2o+no3>fe3+no2` · **add** · Pseudogulbenkiania sp. strain 2002 | 1 × Iron–nitrite respiratory chain · `fe2+h2o+no2>fe3+n2` · **add** proxy | Two nitrites cancel. [Washed cells of strain 2002](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) supported only the first step. Evidence for the second remains insufficient. |
+| `aa+h2o>ch4+co2+nh3` | 1 × Amino acid fermentation complex · `aa+h2o>ace+nh3` · existing proxy | 3 × Acetoclastic complex · `ace>ch4+co2` · existing · Methanosarcina | Three acetates cancel. The first step itself loses its attribution. See the alanine route below. |
+| `h2o+nuc+o2>co2+nh3+pho` | 1 × Purine fermentation complex · `h2o+nuc>ace+co2+nh3+pho` · existing proxy | 15 × Acetate oxidase · `ace+o2>co2+h2o` · existing · Escherichia coli | Fifteen acetates cancel, giving two parent balances. The first step is unresolved. [Aerobic purine catabolism](https://link.springer.com/article/10.1007/s44351-025-00025-7) can instead proceed through urate. |
+
+### Proposed additions requiring chemistry changes
+
+These parts cannot yet run independently. The names identify proposed roles. Organisms here illustrate individual steps only.
+
+| Parent losing its example | Proposed steps | Missing chemistry or model change |
+|---|---|---|
+| `h2o>h2+o2` | **Photosystem II** → **Photosystem I** → **Hydrogenase** | Cyanobacteria illustrate photosynthetic electron transfer. The existing PSII label covers the combined key. [Direct photolysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC4425080/) needs electron carriers including ferredoxin to separate the steps. |
+| `aa+h2o>ace+nh3` | **Alanine dehydrogenase** → **Pyruvate oxidation complex** → **Acetate kinase**, with hydrogenase for electron disposal | Aminobacterium colombiense illustrates alanine fermentation. Pyruvate and activated acetate intermediates are absent. [Alanine fermentation](https://journals.asm.org/doi/10.1128/AEM.72.2.1079-1085.2006) can also produce CO₂ and H₂. For the methane route, the existing Methyl-CoM reductase in Methanobacteriales, `co2+h2>ch4+h2o`, can use these alongside the acetate-consuming partner. |
+| `h2o+nuc>ace+co2+nh3+pho` | **AMP nucleosidase** → separate **Purine fermentation complex** and **Ribose phosphate catabolic chain** | In [Escherichia coli](https://link.springer.com/article/10.1007/s44351-025-00025-7), AMP cleavage can yield adenine and ribose phosphate. Both are missing. The sugar branch must also account for phosphate. [Purine fermentation](https://journals.asm.org/doi/10.1128/microbiolspec.tbs-0010-2012) can yield formate. The aerobic parent also needs an **Aerobic purine degradation chain** for the base. |
+| `h2+n2>nh3` | **Uptake hydrogenase** and an electron carrier feeding the existing **Nitrogenase** | Azotobacter illustrates fixation. An energy correction is essential. Nitrogenase consumes ATP and evolves H₂. Some cells recycle hydrogen, but there is no obligatory second partner. The current net reaction cannot express those costs. |
+
+Two other routes need changes to represent the biology directly. Methane oxidation with sulfate needs **Reverse methanogenesis** and **Sulfate reduction** complexes linked by electron transfer. A faithful *Thermotoga* route needs a **Glucose fermentation complex** producing two acetate, two CO₂ and four H₂ per glucose. The unique-balance rule cannot select that ratio.
 
 <details>
 <summary>Evidence and implementation notes for the proposed changes</summary>
@@ -95,7 +137,7 @@ Use chain names for these community balances because several partners contribute
 | `ch4+so4>co2+h2o+h2s` | **Methane–sulfate respiratory chain** | ANME archaea activate methane in the [partnership with sulfate reducers](https://acris.aalto.fi/ws/portalfiles/portal/32961299/CHEM_Scheller_Ermler_Shima_Methane_2017_chapter_Anaerobic_Utilization.pdf). |
 | `ch4+no3>co2+h2o+n2` | **Methane denitrification chain** | A partner supplies nitrite. [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) produces oxygen internally and uses it to activate methane. |
 
-## Existing reactions worth naming
+## Proposed additions
 
 For nitrogen respiration, distinguish chains by their electron donor and nitrogen product. [Nitrous oxide reductase](https://pubmed.ncbi.nlm.nih.gov/37737639/) completes N₂ formation. Ammonifying nitrite reductase makes ammonium. Both routes include earlier steps. The [Methanoperedens model](https://pmc.ncbi.nlm.nih.gov/articles/PMC4683180/) proposes separate nitrate and nitrite reductases.
 
@@ -110,6 +152,9 @@ For nitrogen respiration, distinguish chains by their electron donor and nitroge
 | `ace+no3>co2+h2o+nh3` | **Acetate-dependent nitrate ammonifier**, [Geobacter lovleyi](https://pmc.ncbi.nlm.nih.gov/articles/PMC4579468/) | Currently shares the preceding reaction's generic name despite retaining fixed nitrogen. |
 | `ace+h2o>co2+h2` | **Reverse Wood–Ljungdahl complex**, [Thermacetogenium phaeum](https://journals.asm.org/doi/10.1128/jb.187.10.3471-3476.2005) | Reverse of the starter's Wood–Ljungdahl reaction. The bacterium performs this half while a partner removes hydrogen. The game charges energy at 25 °C. |
 | `ch4+no3>co2+h2o+nh3` | **Methane-dependent nitrate ammonifier**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | Qualify as the ammonium branch. Nitrite is also a major endpoint. |
+| `ch4+h2o>co2+h2` | **Reverse methanogenesis complex**, [electron transfer study](https://www.nature.com/articles/nature15512) | Model proxy only. H₂ carries the electrons in this balance. Leave the organism blank. |
+| `fe2+h2o+no3>fe3+no2` | **Iron-dependent nitrate reductase**, [strain 2002](https://www.sciencedirect.com/science/article/pii/S0016703713003207) and [nitrite endpoint](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) | Washed cells reduced nitrate to nitrite with Fe²⁺. This assay supports the reaction, not growth on it alone. |
+| `fe2+h2o+no2>fe3+n2` | **Iron–nitrite respiratory chain**, [nitrite control](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) | Model proxy only. The N₂ endpoint balances, but strain 2002 did not oxidize Fe²⁺ with nitrite alone. |
 
 ## Why prioritize acetate for palmitate?
 
