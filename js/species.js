@@ -1,9 +1,9 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
+import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt } from './chem.js';
 import { lit } from './biomes.js';
-import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
+import { offensive, makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
+import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -32,9 +32,7 @@ export function appraise(g, at) {
       for (const [i, n] of rx.prL) supply[i] += k * n;
       atp += k * (buy ? -e.price : e.atp) + cyclicATP(e, capacity, k);
     }
-    // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
-    supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
-    let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
+    let t = timeFor(ph.costATP, atp);
     for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
     return { atp, t, ph, fit: suitability };
   };
@@ -141,9 +139,9 @@ export function dress(sp, rng) {
   const k = sp.g.items.filter(i => i.p.type === 'enzyme').map(i => i.p.rx).join(' ');
   if (!sp.name) sp.name = speciesName(rng, {
     methane: k.includes('ch4'), light: sp.g.items.some(i => i.p.source === 'light'), sulfur: /h2s|so4/.test(k), nitrogen: /no3|n2/.test(k),
-    hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => s.p.agent !== 'slime'), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
+    hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => offensive(s.p.agent)), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
   });
-  sp.hunter = sp.ph.sec.some(s => s.p.agent !== 'slime') && sp.nerve > 0.45;
+  sp.hunter = sp.ph.sec.some(s => offensive(s.p.agent)) && sp.nerve > 0.45;
   return sp;
 }
 

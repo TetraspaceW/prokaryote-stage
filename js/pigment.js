@@ -3,8 +3,8 @@
 // through the eye's colour matching functions. Pigments mix subtractively, so a cell with two of them goes darker and duller, as a
 // purple bacterium full of carotenoids goes brown.
 import { clamp } from './util.js';
-import { RX, CHEM, neutralAt } from './chem.js';
-import { rxOf, energyOf, ironOf } from './parts.js';
+import { RX, CHEM, neutralAt, movesElectrons } from './chem.js';
+import { rxOf, energyOf } from './parts.js';
 import { CORE } from './biomes.js';
 
 // Absorbance bands in a living cell, where proteins shift them: [peak nm, width nm (sigma), height]. Only 380 to 720 nm is seen, so the
@@ -102,9 +102,9 @@ export function antennaColor(g) { const w = served(g.items.map(it => it.p)); ret
 // The colour light through a cell's body comes out, as a filter to multiply over it, or null if nothing in it absorbs. Absorbances add.
 // Light-harvesting pigment counts as how much of it the cell holds, and the share of white light it takes out goes as all of it over
 // the body's area, so a cell crowded with antennae is deeply coloured and one with a single small reaction centre only faintly tinged.
-// Cytochromes add their haem, in the iron of the complexes that move electrons (ironOf), which gives cells that breathe hard the pink to
+// Cytochromes add their haem, estimated from the size of electron-transfer complexes, which gives cells that breathe hard the pink to
 // red-brown of a dense culture of Paracoccus, and complexes that make rust their ferrihydrite. DEPTH, HAEM and RUST set the scales.
-const DEPTH = 0.2, HAEM = 0.08, RUST = 0.3, MOST = 0.85;
+const DEPTH = 0.2, HAEM = 0.048, RUST = 0.3, MOST = 0.85;
 const HAEM_A = spectrum([['haem', 1]]);
 // Rust, as ferrihydrite: it absorbs most in the violet and less and less towards the red, with a band at 485 nm, which leaves it orange-brown
 const RUST_A = NM.map(l => Math.exp(-(l - 380) / 85) + 0.45 * lobe(l, 485, 32, 32));
@@ -112,9 +112,10 @@ const RUST_A = NM.map(l => Math.exp(-(l - 380) / 85) + 0.45 * lobe(l, 485, 32, 3
 // itself with rust and Beggiatoa fills with sulfur on the way to sulfate. How much: the rate they make it at, as antennae count their catch
 const makes = (p, id) => p.type === 'enzyme' && has(rxOf(p).prL, id);
 const making = (g, id) => g.items.reduce((s, it) => s + (makes(it.p, id) ? it.p.rate : 0), 0);
+const haemSize = p => p.type === 'enzyme' && movesElectrons(rxOf(p)) ? p.size : 0;
 const memo = new WeakMap();
 export function tintOf(g, area) {
-  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || ironOf(p) || makes(p, 'fe3')).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
+  const ps = g.items.map(it => it.p), k = ps.filter(p => pigmentOf(p) || p.type === 'antenna' || haemSize(p) || makes(p, 'fe3')).map(p => p.seed + ':' + (p.rate || p.ant)).join() + '/' + area.toFixed(3);
   const m = memo.get(g); if (m && m.k === k) return m.v;
   const L = NM.map(() => 0); let all = 0;
   const hold = (S, n) => { all += n; for (let i = 0; i < L.length; i++) L[i] += n * S[i]; };
@@ -124,9 +125,9 @@ export function tintOf(g, area) {
   }
   const ants = ps.filter(p => p.type === 'antenna');
   if (ants.length) { const w = served(ps), n = ants.reduce((s, p) => s + p.ant, 0); for (const q in w) hold(SPECTRA[q].antenna, n * w[q]); }
-  const fe = ps.reduce((s, p) => s + ironOf(p), 0), part = (A, n, d) => fill(A, n > 0 ? MOST * (1 - Math.exp(-d * n / area)) : 0);
-  const rust = making(g, 'fe3'), A = part(L, all, DEPTH), H = part(HAEM_A, fe, HAEM), R = part(RUST_A, rust, RUST);
-  const v = all > 0 || fe > 0 || rust > 0 ? hexOf(through(A.map((a, i) => a + H[i] + R[i]))) : null;
+  const haem = ps.reduce((s, p) => s + haemSize(p), 0), part = (A, n, d) => fill(A, n > 0 ? MOST * (1 - Math.exp(-d * n / area)) : 0);
+  const rust = making(g, 'fe3'), A = part(L, all, DEPTH), H = part(HAEM_A, haem, HAEM), R = part(RUST_A, rust, RUST);
+  const v = all > 0 || haem > 0 || rust > 0 ? hexOf(through(A.map((a, i) => a + H[i] + R[i]))) : null;
   memo.set(g, { k, v }); return v;
 }
 

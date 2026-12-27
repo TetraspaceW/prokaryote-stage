@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, biota, W, H, GX, GY } from '../js/world.js';
-import { IX, HOLDS } from '../js/chem.js';
+import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { CLUMPED, CLUMPS } from '../js/planet.js';
-import { newCell, live } from '../js/cell.js';
+import { STARTS, makePart } from '../js/parts.js';
+import { newCell, live, express, BUILD, contents, ReactionSum } from '../js/cell.js';
 
 test('sampling a dense biome preserves species ratios, area shares and sparse neighbours', () => {
   const w = new World('sampling', 'open');
@@ -142,4 +143,136 @@ test('saves retain the recent debris stock independently of later play', () => {
   assert.deepEqual(loaded.world.remains, saved.remains);
   delete saved.remains;
   assert.ok(Game.load(saved).world.remains.mud.flake[0] > 0);
+});
+
+const dissolved = (w, i) => w.F[i].reduce((n, v, j) => n + v * HOLDS[i] * w.Hg[j], 0);
+
+test('lysis splits structure but leaves stores dissolved, including partial copies', () => {
+  const w = new World('fragments', 'open'), start = STARTS.find(s => s.id === 'heterotroph');
+  const g = { wall: start.wall, extra: 0, items: start.put.map(([i, s]) => ({ p: start.parts[i], s })) };
+  const cell = w.player = newCell({ g, ph: express(g) }, w.ox + W / 2, w.oy + H / 2, w.rng);
+  for (const b of BUILD) {
+    w.F[b.i].fill(0);
+    cell.st[b.i] = 0.75;
+    cell[b.g] = cell.sp.ph.cost[b.k] / 3;
+  }
+  const total = contents(cell);
+  w.lyse(cell);
+  assert.equal(w.flakes.length, 4);
+  const kinds = { aa: 'protein', glc: 'sugar', fa: 'membrane', nuc: 'dna' };
+  for (const b of BUILD) {
+    const f = w.flakes.find(f => f.k === kinds[b.k]);
+    assert.ok(Math.abs(f.m - (total[b.i] - 0.75) / 2) < 1e-10);
+    assert.ok(Math.abs(dissolved(w, b.i) + f.m - total[b.i]) < 1e-5);
+  }
+});
+
+test('each digestive puff dissolves all matching flakes it encounters into shared water', () => {
+  const w = new World('enzymes', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  w.flow = () => [0, 0];
+  w.buildHash();
+  for (const [agent, k, i] of [['lipase', 'membrane', IX.fa], ['nuclease', 'dna', IX.nuc],
+    ['protease', 'protein', IX.aa], ['glycosidase', 'sugar', IX.glc]]) {
+    const p = makePart('secretion', { agent, T: 25, pH: 7 }, w.rng);
+    const g = { items: [{ p, s: 0 }], wall: STARTS[0].wall, extra: 0 };
+    const owner = newCell({ g, ph: express(g) }, x, y, w.rng);
+    w.F[i].fill(0);
+    w.flakes.length = 0;
+    w.puffs.length = 0;
+    w.spawnFlake(x, y, k === 'protein' ? 'dna' : 'protein', 2);
+    w.spawnFlake(x, y, k, 2);
+    w.spawnFlake(x, y, k, 3);
+    assert.ok(w.secrete(owner, 0));
+    const before = owner.st[i];
+    w.stepPuffs(0.01);
+    assert.equal(owner.st[i], before);
+    assert.equal(w.flakes[0].m, 2);
+    assert.equal(w.flakes[1].m, 0);
+    assert.equal(w.flakes[2].m, 0);
+    w.spawnFlake(x, y, k, 1);
+    w.spawnFlake(x + 20, y, k, 4);
+    w.stepPuffs(0.01);
+    assert.equal(w.flakes[3].m, 0);
+    assert.equal(w.flakes[4].m, 4);
+    assert.ok(Math.abs(dissolved(w, i) - 6) < 1e-6);
+    const other = newCell(owner.sp, x, y, w.rng);
+    other.st[i] = 0;
+    live(other, w.envAt(x, y, other), 0.1, { growth: 0 });
+    assert.ok(other.st[i] > 0);
+    assert.ok(Math.abs(dissolved(w, i) + other.st[i] - 6) < 1e-6);
+    if (agent === 'lipase' || agent === 'nuclease') assert.equal(w.bite(agent, {}), 0);
+  }
+});
+
+test('overflow and drifting flakes retain their nutrients without an enzyme', () => {
+  const w = new World('overflow', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  w.preview = true;
+  w.F[IX.fa].fill(0); w.B[IX.fa].fill(0);
+  for (let n = 0; n < 300; n++) w.spawnFlake(x, y, 'membrane', 0.2);
+  w.spawnFlake(x, y, 'dna', 1);
+  assert.equal(w.flakes.length, 160);
+  w.step(0.05);
+  assert.equal(dissolved(w, IX.fa), 0);
+  assert.ok(Math.abs(w.flakes.reduce((s, f) => s + f.m, 0) - 61) < 1e-8);
+});
+
+test('biological acetate exports make patch material only after commit, even without births', () => {
+  const w = new World('exports', 'open'), p = w.planet, life = p.lives.open;
+  const body = new Float64Array(NF), sum = new ReactionSum();
+  sum.run(RX['glc>ace'], 1);
+  life.pool.c.fill(1);
+  const s = { pop: 1, mass: body, ex: { q: sum.exchange(1, 0, body, 0), c: life.pool.c.slice() } };
+  p.living = () => [s];
+  const [, , net] = [...life.going()][0];
+  const expected = net[IX.ace] / (p.squaresPerFlux * HOLDS[IX.ace]);
+  life.record(null, 0.5);
+  life.record(null, 0.5, true);
+  assert.equal(p.excreted.open[IX.ace], 0);
+  life.commit();
+  assert.ok(expected > 0);
+  assert.ok(Math.abs(p.excreted.open[IX.ace] / expected - 1) < 1e-10);
+  const fresh = w.arrivals('open');
+  assert.ok(fresh.well.some(v => v > 0));
+  assert.ok(fresh.flake.every(v => v === 0));
+  life.record();
+  assert.equal(p.excreted.open[IX.ace], 0);
+});
+
+test('old saves divide nucleotide patches and retain the total fatty acid inventory', () => {
+  const saved = new Game({ seed: 'earlier', start: 'fermenter', name: 'test' }).save();
+  for (const k of Object.keys(saved.remains)) {
+    saved.remains[k] = { well: [1, 2, 6], flake: [3, 4] };
+    saved.chem[k][IX.fa] = 0.01;
+  }
+  const w = Game.load(saved).world, stock = w.remains.mud;
+  assert.deepEqual(stock.flake.slice(0, 2), [3, 4]);
+  assert.equal(stock.well[2], 3);
+  assert.equal(stock.flake[3], 3);
+  assert.ok(stock.flake[2] > 0);
+  assert.equal(stock.well[3], stock.flake[2]);
+  assert.equal(stock.well[4], 0);
+  assert.ok(Math.abs(w.land.chem.mud[IX.fa] * CLUMPS - 0.01) < 1e-8);
+});
+
+test('flakes drift and rotate in still water, with stronger kicks for smaller pieces', t => {
+  const w = new World('brownian', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  w.preview = true;
+  w.flow = () => [0, 0];
+  w.solidsNear = () => [];
+  w.T = () => 25;
+  for (const k of ['protein', 'sugar', 'membrane', 'dna']) w.spawnFlake(x, y, k, 4);
+  w.spawnFlake(x, y, 'dna', 0.25);
+  const angles = w.flakes.map(f => f.a);
+  t.mock.method(Math, 'random', () => 0.75);
+  w.step(0.02);
+  for (const [i, f] of w.flakes.entries()) {
+    assert.ok(f.x > x && f.y > y + 0.32 * 0.02);
+    assert.ok(f.a > angles[i]);
+  }
+  const [large, small] = w.flakes.slice(-2);
+  assert.ok(small.bx > large.bx && small.br > large.br);
+  const speed = small.bx;
+  Math.random.mock.mockImplementation(() => 0.5);
+  w.step(0.02);
+  assert.ok(small.bx > 0 && small.bx < speed);
 });

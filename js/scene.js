@@ -1,7 +1,8 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX, NF } from './chem.js';
-import { AGENTS, TYPES } from './parts.js';
+import { AGENTS, TYPES, WALLS } from './parts.js';
+import { flakeRadius } from './cell.js';
 import { REGION } from './biomes.js';
 
 import { spriteContext, bodySprite, draftSprite, drawTails, shade, virionR, drawVirion } from './draw.js';
@@ -69,7 +70,8 @@ export class Scene {
   // Debris rotates every frame but its mass changes slowly. Keep the
   // seeded shape and scale it until the outline needs a fresh stroke.
   flake(f, ppu) {
-    const r = 0.26 * Math.sqrt(f.m), c = this.c;
+    // A single cell sheds much smaller pieces than a drifting aggregate.
+    const r = flakeRadius(f), c = this.c;
     let s = this.flakes.get(f);
     if (!s || Math.abs(r - s.r) > 0.08 * r || ppu > s.ppu * 1.2) {
       const cv = document.createElement('canvas');
@@ -85,11 +87,69 @@ export class Scene {
   }
 
   paintFlake(c, f, r) {
-    const sug = f.k === 'sugar', col = sug ? '#f3e6b4' : '#c9a5ee', g = Rng(Math.floor(f.seed * 1000));
+    const g = Rng(Math.floor(f.seed * 1000));
     c.lineJoin = c.lineCap = 'round';
-    if (sug) { // branching sugar chains
-      for (const [cl, w] of [[shade(col, -0.68), 0.24], [col, 0.14]]) { c.strokeStyle = cl; c.lineWidth = w; c.beginPath(); const q = Rng(Math.floor(f.seed * 1000)); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + q() * 0.6; c.moveTo(0, 0); const x = Math.cos(a) * r * 0.55, y = Math.sin(a) * r * 0.55; c.lineTo(x, y); for (const d of [-0.6, 0.55]) { c.moveTo(x, y); c.lineTo(x + Math.cos(a + d) * r * q.range(0.35, 0.6), y + Math.sin(a + d) * r * q.range(0.35, 0.6)); } } c.stroke(); }
-    } else { const L = Array.from({ length: 9 }, () => { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r * g.range(0.22, 0.38)]; }); for (const [cl, e] of [[shade(col, -0.68), 0.08], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x + q + e, y); c.arc(x, y, q + e, 0, TAU); } c.fill(); } c.fillStyle = shade(col, 0.4); c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x, y - q * 0.3); c.arc(x, y - q * 0.3, q * 0.36, 0, TAU); } c.fill(); }
+    if (f.k === 'membrane') {
+      // Follow both sides of the curled strip, spacing heads by arc length.
+      const lip = '#f3e3b0', bend = g.range(0.46, 0.7), skew = g.range(-0.24, 0.24);
+      const offset = (t, side) => {
+        const x = 0.82 * t, y = bend * (t * t - 0.55) + skew * Math.sin(3 * t);
+        const slope = (2 * bend * t + 3 * skew * Math.cos(3 * t)) / 0.82;
+        const d = side * 0.135 / Math.hypot(1, slope);
+        return [(x - d * slope) * r, (y + d) * r];
+      };
+      c.beginPath();
+      for (let j = -32; j <= 32; j++) c.lineTo(...offset(j / 32, 0));
+      c.strokeStyle = '#23454d'; c.lineWidth = 0.51 * r; c.stroke();
+      c.strokeStyle = shade(lip, -0.36); c.lineWidth = 0.39 * r; c.stroke();
+      c.fillStyle = lip; c.beginPath();
+      for (const side of [-1, 1]) {
+        let last = null;
+        for (let j = -64 + (side === 1 ? 4 : 0); j <= 64; j++) {
+          const [x, y] = offset(j / 64, side);
+          if (last && Math.hypot(x - last[0], y - last[1]) < 0.157 * r) continue;
+          c.moveTo(x + 0.073 * r, y); c.arc(x, y, 0.073 * r, 0, TAU);
+          last = [x, y];
+        }
+      }
+      c.fill();
+    } else if (f.k === 'dna') {
+      // At cell scale the duplex reads as one long, tangled thread.
+      const phase = g() * TAU, loops = g.range(3.4, 4.7);
+      c.beginPath();
+      for (let j = 0; j <= 140; j++) {
+        const t = j / 140, a = phase + t * loops * TAU;
+        const x = 1.38 * (t - 0.5) + 0.32 * Math.sin(a);
+        const y = 0.25 * Math.sin(t * TAU + phase) + (0.43 + 0.19 * Math.cos(1.7 * a)) * Math.cos(a);
+        c.lineTo(x * r, y * r);
+      }
+      c.lineWidth = 0.21 * r; c.strokeStyle = '#49381e'; c.stroke();
+      c.lineWidth = 0.115 * r; c.strokeStyle = '#ffd84a'; c.stroke();
+    } else if (f.k === 'sugar') {
+      // Short side chains grow from different residues along the backbone.
+      const col = WALLS.polysaccharide.col, phase = g() * TAU, beads = [];
+      for (let j = 0; j < 7; j++) {
+        const x = (j - 3) * 0.3, y = 0.17 * Math.sin(1.3 * j + phase);
+        beads.push([x, y]);
+        if (j === 1 || j === 3 || j === 5) {
+          const sign = j === 3 ? 1 : -1, dx = g.range(-0.14, 0.14);
+          beads.push([x + dx, y + sign * 0.3]);
+          if (j !== 5) beads.push([x + dx + g.range(-0.2, 0.2), y + sign * 0.58]);
+        }
+      }
+      for (const [fill, radius, shift] of [[shade(col, -0.7), 0.205, 0], [col, 0.155, 0], [shade(col, 0.55), 0.062, -0.05]]) {
+        c.fillStyle = fill; c.beginPath();
+        for (const [x, y] of beads) {
+          c.moveTo((x + radius) * r, (y + shift) * r);
+          c.arc(x * r, (y + shift) * r, radius * r, 0, TAU);
+        }
+        c.fill();
+      }
+    } else {
+      const col = '#c9a5ee';
+      c.scale(r, r); r = 1;
+      const L = Array.from({ length: 9 }, () => { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r * g.range(0.22, 0.38)]; }); for (const [cl, e] of [[shade(col, -0.68), 0.08], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x + q + e, y); c.arc(x, y, q + e, 0, TAU); } c.fill(); } c.fillStyle = shade(col, 0.4); c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x, y - q * 0.3); c.arc(x, y - q * 0.3, q * 0.36, 0, TAU); } c.fill();
+    }
   }
 
   // The viruses an infected cell has built so far, each where it was put together, and the one under way faint

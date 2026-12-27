@@ -38,7 +38,7 @@
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
 // and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
-// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
+// Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
 // and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
 import { clamp } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
@@ -96,7 +96,7 @@ export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 export const LIFE = { scale: 150 };
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
-// Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
+// Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps.map(k => IX[k]);
 // The player's lineage can recruit up to one representative per window
@@ -120,6 +120,8 @@ export class Planet {
     this.cover = COVER; this.near = survey(this.land);
     // Gross returns from dead cells over the last planet step, before
     // uptake by other cells. The window samples these without changing the pools.
+    // Organic products released by living cells form patches without solid debris.
+    this.excreted = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
     this.climate.carbon = k => this.land.chem[k][CO2] / this.land.from[k][CO2]; // each biome's pH follows its own carbon
@@ -238,7 +240,7 @@ export class Planet {
     if (r && !r.recipe) {
       // Older saves stored the incoming composition directly. Finish that
       // cohort at its booked composition rather than rewriting paid mass.
-      r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, at, express(s.g));
+      r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, express(s.g));
     }
     const q = exchangePhenotype(ph, at, r?.recipe);
     s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light, food: at.food }, ph, q, meets: new Map() };
@@ -922,7 +924,7 @@ class Life {
   // Only accepted substeps reach record(). Newton trials must never
   // change the population or the inventory of solvent.
   record(into, h = 0, more = false) {
-    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); }
+    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); this.P.excreted[this.k].fill(0); }
     if (!h) return;
     if (this.#pulse) {
       const { local } = this.#pulse;
@@ -931,11 +933,16 @@ class Life {
       this.#pulse = null;
       return;
     }
-    for (const [s, rate, , water, starve] of this.going()) {
+    for (const [s, rate, net, water, starve] of this.going()) {
       const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
       if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
       a.pop = step.pop; a.left = step.left;
+      // Keep only net exports after the cell has supplied its own copy.
+      for (const i of MADE) if (net[i] > 0) {
+        a.exports ??= new Float64Array(NF);
+        a.exports[i] += step.seconds * net[i];
+      }
       a.minutes += step.seconds / 60;
       a.retired += step.retired;
       a.born += step.born;
@@ -948,7 +955,9 @@ class Life {
     }
   }
   commit(observed) {
-    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic }] of this.#accepted) {
+    for (const [s, { born, dead: deaths, minutes, retired, pop, left, intrinsic, exports }] of this.#accepted) {
+      if (exports) for (const i of MADE)
+        this.P.excreted[this.k][i] += exports[i] / (this.P.squaresPerPopulation * HOLDS[i]);
       const body = s.ex.q.body;
       if (observed) {
         // Population is per representative window.

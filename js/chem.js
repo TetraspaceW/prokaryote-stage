@@ -302,11 +302,6 @@ export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 const weight = i => Object.keys(CHEM[i].a).reduce((m, e) => m + MASS[e] * CHEM[i].a[e], 0);
 export const NUC_UNITS = weight(IX.nuc) / ((0.13 * weight(IX.aa) + 0.22 * weight(IX.glc)) / 0.35);
-// The fatty acids every cell makes for its membrane, from acetate, as Escherichia coli does when that is all it has to grow on: 23 acetate
-// make 2 fatty acids, burning 14 to carbon dioxide for the electrons to reduce the rest
-export const LIPOGENESIS = RX['ace>co2+fa+h2o'];
-export const ACE_PER_FA = (r => r.reL[0][1] / r.prL.find(x => x[0] === IX.fa)[1])(LIPOGENESIS);
-
 // Rocks can take part in bulk reactions without becoming cell substrates.
 // Use the same exact solver, but no enzyme, ATP or membrane constraints.
 // A key fixes the sides. Only a unique balance using every species is valid.
