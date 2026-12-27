@@ -4,6 +4,7 @@
   "type": "object", "additionalProperties": false, "required": ["molecules"],
   "properties": {
     "$schema": {"type":"string"},
+    "$comment": {"type":"string"},
     "molecules": {
       "type":"object", "propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_-]*$"},
       "required":["h2o"], "additionalProperties":{"$ref":"#/$defs/molecule"}

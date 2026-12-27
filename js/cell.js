@@ -33,9 +33,9 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
 export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
-// A complete photosynthetic carbon-fixation system can cycle electrons
-// to make ATP instead. Both modes draw on the same pigment and reaction
-// centre capacity. A bare water-splitting complex cannot close this cycle.
+// Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
+// Here a complete photosystem shares pigment and reaction centre capacity
+// between carbon fixation and ATP production. Water splitting alone cannot cycle.
 export function cyclicATP(e, capacity, extent) {
   return e.cyclic ? Math.max(0, capacity - extent) * e.price : 0;
 }
@@ -94,7 +94,7 @@ export const genomeSize = g => { const cx = complexity(g); return Math.max(6, cx
 export const SUPPLY = 4; // um3 per copy. E. coli manages about 1, but DNA here costs more beside protein than it does there
 export const SPARE_MAX = 4; // spare copies, in quarters of what the cell needs
 // Every copy folds into a nucleoid of the same size, and each needs its room. Nucleoids are sized by the cytoplasm
-// around them rather than by their DNA, which a bigger genome packs tighter (Gray et al. 2019).
+// around them rather than by their DNA, which a bigger genome packs tighter [@Gray2019].
 export const NUC_A = 0.2; // um2, one nucleoid as drawn
 // Cytoplasm to make and serve each complex, by its size: cells keep their protein at a steady density, so more
 // machinery means a bigger cell, wherever the machinery sits
@@ -287,8 +287,8 @@ export const motorForce = (ph, at) => ph.mov.reduce((s, m) => s + m.F * (0.25 + 
 // How fast a cell swims flat out in that water, um/s
 export const swimSpeed = (ph, at) => speedAt(ph, at.T, ph.F ? motorForce(ph, at) / ph.F : 1);
 // What a generation costs, kept in the proportions of E. coli dividing about twice a day: building a copy most,
-// swimming flat out at 25 um/s about three fifths of that, upkeep about a sixth (Lynch & Marinov 2015; Schavemaker &
-// Lynch 2022). ATP to lay down one unit of amino acid or glucose as body:
+// swimming flat out at 25 um/s about three fifths of that, upkeep about a sixth [@Lynch2015, @Schavemaker2022].
+// ATP to lay down one unit of amino acid or glucose as body:
 export const COPY_ATP = 1.95;
 // Swimming costs the work the motors do, thrust times speed, and motors waste most of what they burn. ATP per pN um
 export const SWIM_ATP = 0.0166;
@@ -647,6 +647,8 @@ export class CellBudget {
       const { fluxStart, end } = path;
       if (!available) x = 1;
       else if (!trialBit || (path.limited & trialBit)) {
+        // Add collection times weighted by each input's stoichiometry, following
+        // the synthesizing unit approximation [@Kooijman2010]. Transport also caps activity.
         let time = 0, limited = 0, capacity = 1;
         for (let k = start; k < fluxStart; k += 2) {
           const i = terms[k], n = terms[k + 1];
@@ -677,9 +679,9 @@ export class CellBudget {
       water += x * path.water;
       atp += x * path.atp;
     }
-    // Maintenance has priority over copying. Unpaired ATP-consuming
-    // pathways were excluded after matching, so starting ATP cannot be
-    // spent again each step. A deficit causes starvation, never births.
+    // Deduct maintenance before growth [@Pirt1965]. We convert any remaining
+    // deficit into starvation using the ATP cost of a copy. Unpaired ATP-consuming
+    // paths were excluded after matching so the initial ATP cannot be spent again.
     this.chemistry.set(net);
     // Supply determines starvation. The activity chosen below may make
     // less ATP when the daughter competes for the same substrates.

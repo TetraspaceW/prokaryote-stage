@@ -80,8 +80,8 @@ function randomPart(rng, at, ring, type, items, rx) {
   const o = { ring, T: at.T + rng.norm() * 5, pH: at.pH + rng.norm() * 0.4 };
   if (type === 'enzyme') {
     const supply = rx ? at.c : substrates(items, at);
-    // In wild proposals, an oxygen-evolving reaction is a modification
-    // of existing photochemistry. This is a coarse evolutionary hypothesis.
+    // Reaction centres share an evolutionary history [@Cardona2019]. We model
+    // oxygen evolution as a mutation that requires existing photochemistry.
     // The editor and the chemistry of every existing part stay unchanged.
     const pool = items.some(({ p }) => centre(p)) ? REACTIONS : BEFORE_OXYGEN;
     const r = rx || rng.weighted(pool, q => {

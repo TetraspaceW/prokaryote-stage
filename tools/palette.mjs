@@ -15,8 +15,8 @@
 // colour, and a compound that no cell has at all keeps its look, so adding one moves no other colour. How often two share a cell is
 // measured on plausible cells: wild species made in every biome, and each start with a few complexes from near it on its web.
 // Telling apart is judged at the size compounds are drawn, small: store dots, bars and text. On small marks blue–yellow differences fade
-// first and lightness differences last (Stone, Szafir and Setlur, An engineering model for color difference as a function of size, 2014),
-// so pale yellow beside white is no difference at all. Straying from a look is judged by plain distance in CIELAB, which stays meaningful
+// first and lightness differences last [@Stone2014], so pale yellow beside white is hard to see.
+// Straying from a look is judged by plain distance in CIELAB, which stays meaningful
 // for large moves: 32 from white is a pastel. (CIEDE2000, made for small differences, squashes big ones: 32 from white reaches neon green.)
 import { readFileSync, writeFileSync } from 'fs';
 import { CHEM, RX } from '../js/chem.js';
@@ -75,7 +75,8 @@ const toLab = hex => {
 };
 const lab = new Map(), L = hex => lab.get(hex) || (lab.set(hex, toLab(hex)), lab.get(hex));
 const stray = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
-// How many 50%-noticeable steps apart two colours are on a mark SIZE degrees across: about 0.4° for a store dot seen from 60 cm
+// Size-dependent 50% detection thresholds in CIELAB [@Stone2014].
+// A store dot viewed from 60 cm subtends about 0.4°.
 const SIZE = 0.4, ND = [5.079 + 0.751 / SIZE, 5.339 + 1.541 / SIZE, 5.349 + 2.871 / SIZE];
 const apart = (h1, h2) => { const p = L(h1), q = L(h2); return Math.hypot((p[0] - q[0]) / ND[0], (p[1] - q[1]) / ND[1], (p[2] - q[2]) / ND[2]); };
 // OKLab, to and from a screen colour (null if no screen can show it)

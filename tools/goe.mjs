@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { LOW_IRON } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 
+// Absolute GOE oxygen levels are uncertain [@Crockford2026]. The two 90 Myr
+// windows are a simulation diagnostic chosen to avoid an abundance threshold.
 // Input in chronological order. Require a complete second window, including
 // its last sample. A tie goes to the earliest equally large positive rise.
 export function event(o2, stepMyr) {
@@ -66,6 +68,7 @@ export function analyse({ seed, rows, oxygen, skipped }) {
     firstLowIronMa: rows.find(r => r.fe2 < LOW_IRON)?.climate.ago,
     minPAL3500to2700: Math.min(...archean),
     medianPAL3500to2700: earlyMedian,
+    // Compare with the near-surface Archean limit inferred from sulfur isotopes [@Catling2020].
     fractionAbove1e_6: archean.filter(v => v > 1e-6).length / archean.length,
     medianPAL90BeforeStart: fine?.start >= 180 ? median(pal.slice(fine.start - 180, fine.start)) : null,
     skippedSubsteps: skipped,

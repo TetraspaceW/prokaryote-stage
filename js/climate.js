@@ -2,18 +2,17 @@
 //   Temperature: a latitudinal energy balance model (Budyko, Sellers, North): bands from the equator to the pole, each warmed by
 //   the Sun, cooled by infrared, and sharing heat with its neighbours by diffusion; ice reflects sunlight, so a planet that cools
 //   far enough can freeze over and stay frozen until it warms well past where it froze. The Sun shone fainter in the past
-//   (Gough 1981). Infrared goes by Williams & Kasting's (1997) fit to a radiative-convective model, which carries water vapour's
-//   greenhouse; CO2 and methane add their forcings from line-by-line calculations (Byrne & Goldblatt 2014), methane's net of the
-//   sunlight it absorbs at Archean amounts, and nitrous oxide its forcing as Myhre et al. (1998) fit it.
+//   [@Gough1981]. Infrared cooling includes water vapour [@Williams1997]. CO2 and methane forcings use line-by-line
+//   calculations [@Byrne2014, @Byrne2015], including sunlight absorbed by methane. Nitrous oxide follows [@Myhre1998].
 //   Carbon: volcanoes breathe out CO2; rain weathers silicate rock, faster the warmer and wetter it is and the more CO2 there is,
 //   and the rivers carry it to the sea, where it settles as limestone; seawater reacting with the hot rock of the sea floor takes
-//   up a little more. So the planet keeps its own temperature (Walker, Hays & Kasting 1981): too cold and CO2 builds up, too warm
+//   up a little more. So the planet keeps its own temperature [@Walker1981]. Too cold and CO2 builds up, too warm
 //   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws. The CO2 is the air's
 //   (planet.js), where volcanoes and weathering move it as transfers (bulk.js), at the rates worked out here, and life's breathing
 //   moves it too; the sea's carbonate takes up most of any change (store).
 // Geology keeps its own clock (GEO): a second of play is a million years. The first cells to keep their genes in DNA begin near the
-// last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago (Moody et al. 2024), half an hour
-// of play before the Great Oxygenation, 2.43 billion years ago; lineages from later begin later.
+// last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago [@Moody2024], half an hour
+// of play before the onset of the Great Oxygenation around 2.43 billion years ago [@Gumsley2017].
 // The game starts each era at 10 °C, with ice on the polar seas, which its sea-ice biome (biomes.js) stands for, as the glacial
 // deposits of 2.9 billion years ago (the Pongola glaciation) show the Archean could have; and with the CO2 the faint Sun needs for that;
 // what changes after that is what each biome feels (at).
@@ -23,10 +22,10 @@ import { BIOMES } from './biomes.js';
 import { HOLDS } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
-export { luminosity }; // the Sun's brightness, of today's (Gough 1981)
+export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
 const S0 = 1361, START = 283.15; // sunlight today, W m-2; how warm each era starts out, K
 
-// Infrared to space for a surface temperature T (K) under pCO2 p (bar), with water vapour, from Williams & Kasting (1997, eq. A18).
+// Infrared to space for a surface temperature T (K) under pCO2 p (bar), with water vapour, from [@Williams1997, eq. A18].
 const WK = [9.468980, -7.714727e-5, -2.794778, -3.244753e-3, -3.547406e-4, 2.212108e-2, 2.229142e-3, 3.088497e-5, -2.789815e-5, -3.442973e-3,
   -3.361939e-5, 9.173169e-3, -7.775195e-5, -1.679112e-7, 6.590999e-8, 1.528125e-7, -3.367567e-2, -1.631909e-4, 3.663871e-6, -9.255646e-9];
 const wk = (T, p) => {
@@ -34,30 +33,30 @@ const wk = (T, p) => {
   return C[0] + C[1] * f + C[2] * t + C[3] * f * t + C[4] * f2 + C[5] * t2 + C[6] * f2 * t + C[7] * f * t2 + C[8] * f2 * t2 + C[9] * f3 + C[10] * t3 + C[11] * f3 * t
     + C[12] * f3 * t2 + C[13] * f * t3 + C[14] * f2 * t3 + C[15] * f3 * t3 + C[16] * f4 + C[17] * f4 * t + C[18] * f4 * t2 + C[19] * f4 * t3;
 };
-// That fit's own CO2 greenhouse is weaker than today's line data give, so it is held at pre-industrial CO2 and CO2's forcing added on:
-// Myhre et al.'s (1998) 5.35 W m-2 per e-fold near today, growing faster at high CO2 to match Byrne & Goldblatt's (2014) 26 W m-2 at 1%.
+// Keep the cooling fit at pre-industrial CO₂ and add the stronger forcing from newer line data.
+// Use 5.35 W/m² per e-fold [@Myhre1998] near today and match 26 W/m² at 1% CO₂ [@Byrne2014].
 export const P0 = 2.8e-4;
 const co2Forcing = p => { const u = Math.log(p / P0); return 5.35 * u + (u > 0 ? 0.54 * u * u : 0); };
-// Methane's net forcing, W m-2, against none, by mixing ratio. Byrne & Goldblatt (2014) give 7.2 at 1e-4 (8.6 infrared less 1.4 of
-// sunlight absorbed); above 1e-3 the sunlight it absorbs all but cancels what more it adds (Byrne & Goldblatt 2015). Below 1e-6, Myhre et al.
+// Net methane forcing is 7.2 W/m² at 1e-4 mixing ratio [@Byrne2014]. Above 1e-3, absorption
+// of sunlight offsets most extra infrared warming [@Byrne2015]. At or below 1e-7 use [@Myhre1998].
 const CH4F = [[-7, 0.36], [-6, 1.14], [-5, 3.0], [-4, 7.2], [-3, 10.0], [-2, 11.0]];
 const ch4Forcing = m => {
   if (m <= 1e-7) return 0.036 * Math.sqrt(Math.max(0, m) * 1e9);
   const l = Math.log10(m); for (let i = 1; i < CH4F.length; i++) if (l <= CH4F[i][0]) { const [a, fa] = CH4F[i - 1], [b, fb] = CH4F[i]; return fa + (fb - fa) * (l - a) / (b - a); }
   return CH4F[CH4F.length - 1][1];
 };
-// Nitrous oxide's, W m-2, against none, by mixing ratio: Myhre et al.'s (1998) square root, 0.12 for each root of a part per billion
+// Nitrous oxide forcing in W/m² follows the square root of concentration in ppb [@Myhre1998].
 const n2oForcing = n => 0.12 * Math.sqrt(Math.max(0, n) * 1e9);
 
 // The energy balance model: N bands of equal area, from the equator (x = sin latitude = 0) to the pole; the hemispheres alike.
 const N = 18, X = Float64Array.from({ length: N }, (_, i) => (i + 0.5) / N), P2 = x => (3 * x * x - 1) / 2;
-const SUNX = X.map(x => 1 - 0.482 * P2(x)); // each band's share of the year's sunlight, of the mean (North 1975)
+const SUNX = X.map(x => 1 - 0.482 * P2(x)); // each band's share of the year's sunlight, of the mean [@North1975]
 // Planetary albedo: open water and land under half cloud, brighter toward the poles where the Sun is low, and ice. Ice spreads below
 // -10 °C, as a year's mean. D: heat carried poleward, W m-2 K-1. OFFSET: infrared the fit misses, set so today's Earth is 15 °C with
 // its ice edge at 70° and the tropics at 30 °C (the fit assumes a saturated troposphere, which overstates water vapour's greenhouse).
 const A0 = 0.28, A2 = 0.08, AICE = 0.6, TICE = 263.15, D = 0.6, OFFSET = 9.75;
 export const iceOf = T => 1 / (1 + Math.exp((T - TICE) / 3));
-const COSZ = 2 / 3; // CO2 also scatters sunlight back to space (Pierrehumbert 2010)
+const COSZ = 2 / 3; // CO2 also scatters sunlight back to space [@Pierrehumbert2010]
 const albedo = (i, T, p) => {
   const f = A0 + A2 * P2(X[i]), g = f + (AICE - f) * iceOf(T), tau = 0.19513 * p, aa = ((0.5 - 0.75 * COSZ) * (1 - Math.exp(-tau / COSZ)) + 0.75 * tau) / (1 + 0.75 * tau), a0 = 0.75 * tau / (1 + 0.75 * tau);
   return 1 - (1 - g) * (1 - aa) / ((1 - g) * a0 + (1 - a0));
@@ -87,7 +86,7 @@ const band = (T, lat) => { const u = clamp(Math.sin(lat * Math.PI / 180) * N - 0
 
 // Carbon, mol and mol per year. The air holds 1.77e20 mol per bar; the sea holds today's 3.2e18 mol of dissolved carbon at
 // pre-industrial CO2, more as the square root of pCO2 at higher (its carbonate saturated). The young mantle was hotter, and breathed out
-// about twice today's 7.5e12 mol a year (Gerlach 2011).
+// about twice today's 7.5e12 mol a year [@Gerlach2011].
 export const NA = 1.77e20; const SEA = 3.2e18;
 const store = p => NA + 0.5 * SEA / Math.sqrt(p * P0); // carbon per bar of CO2, at p
 // What share of the air one unit of a compound's concentration is, the same for every compound by the molecule (HOLDS): today's
@@ -105,7 +104,7 @@ const FEEL = {
   seep: { deep: true, T: 1, pH: 0.8 }, ice: { lat: 70, T: 1, pH: 1 }, alkaline: { deep: true, T: 0.15, pH: 0.2 }, smoker: { deep: true, T: 0.1, pH: 0 },
   spring: { lat: 30, T: 0.4, pH: 0.3, sky: 1 }, acid: { lat: 30, T: 0.5, pH: 0, sky: 1 }, soda: { lat: 25, T: 1, pH: 0.5, sky: 1 },
 };
-// What methane there is at each era's start without life: about 10 ppm from impacts and rock before oxygen (Kasting 2005), 1 ppm after
+// What methane there is at each era's start without life: about 10 ppm from impacts and rock before oxygen [@Kasting2005], 1 ppm after
 export const BACKGROUND = { hadean: 1e-5, archean: 1e-5, oxic: 1e-6 };
 
 // Each era's starting climate: the CO2 that warms the Sun of then to 10 °C, worked out once

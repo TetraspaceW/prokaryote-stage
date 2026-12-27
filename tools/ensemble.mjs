@@ -11,6 +11,9 @@ import { parseArgs } from 'node:util';
 import { LIFE } from '../js/planet.js';
 import { analyse } from './goe.mjs';
 
+// Centre the model's ±100 Myr window on the rapid transition [@Luo2016].
+// The earlier onset [@Gumsley2017] and later persistence [@Poulton2021]
+// are distinct observations. Use the latter for the separate late-time check.
 const target = 2330, tolerance = 100; // Ma before present, so larger means earlier
 const lateStart = 2 * (4200 - 2220); // half-Myr samples from 2.22 Gya through the last sample
 const steps = [0.25, 0.5];
@@ -96,7 +99,7 @@ export function summarise(rows) {
     'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALFromEndpoint', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
     'fractionAbove1e_6PAL2220to1700', 'lateMinusEarlyPAL', 'lateOverEarly'];
   // Dates alone can describe vanishingly small changes. Show the existing
-  // 10^-6 PAL abundance reference separately, never as a timing criterion.
+  // 10^-6 PAL Archean reference [@Catling2020] separately from the timing criterion.
   return {
     ...timing(rows, 'midpointMa'),
     laterReversals: rows.filter(r => r.firstDropMa != null).length,

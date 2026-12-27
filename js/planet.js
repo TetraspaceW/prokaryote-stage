@@ -16,7 +16,7 @@
 //   rock weathers CO2 away (climate.js).
 //   Exchange: marine waters mix through the deep ocean. Exposed water trades gases with the air as fast as its surface lets
 //   it, quickly in open sunlit water and hardly at all in deep or buried water (biome air), towards as much as the gas's solubility
-//   says water holds against the air (sol in chem.js); the deep sea exchanges gases through biome waters. CO2 dissolves as carbonate,
+//   says water holds against the air (sol in data/molecules.json). The deep sea exchanges gases through biome waters. CO2 dissolves as carbonate,
 //   which is part of the air's own buffered store (climate.js). What the air holds that is no gas falls with rain.
 //   Sinks: hydrogen escapes to space, methane, ammonia and nitrous oxide break up in sunlight, and oxygen weathers rock;
 //   rust sinks to the bottom, as banded iron in the sea, carrying phosphate down with it; the dead's food that no one eats is
@@ -71,21 +71,19 @@ const GAS = MEMORY.filter(i => CHEM[i].gas);
 // What each compound could burn of oxygen, for each molecule, from its formula: what it would give up to have its carbon, hydrogen,
 // sulfur, iron and phosphorus as oxidized as they go (CO2, water, sulfate, rust, phosphate), and its nitrogen as N2. Oxygen's is -1.
 const RED = Float64Array.from(chem, c => { const a = c.a, n = k => a[k] || 0; return (4 * n('C') + n('H') - 2 * n('O') + 6 * n('S') + 3 * n('Fe') + 5 * n('P')) / 4; });
-// The crust's reducing power, the hydrogen hourglass (Catling, Zahnle & McKay 2001; Zahnle, Catling & Claire 2013), in mol of oxygen it
-// could burn. Hydrogen that escapes to space never comes back, and what it could have burnt is gone from the planet, which on Earth
-// is the crust's to lose, the sea and air holding next to nothing beside it: so the store runs down by what escapes, and rock gives
-// that much less of what is reduced (gives), the more methane and hydrogen life makes, the sooner. The Archean's escape, 7e12 mol a
-// year with 1000 ppm of methane, oxidized the crust by about as much as it holds of oxygen beyond what its organic carbon accounts for,
-// 2.5e21 mol (Catling 2014), which is how much the store holds as an era begins.
+// Hydrogen escape removes reducing power from the planet [@Catling2001, @Zahnle2013].
+// We charge that loss to the crust in mol O₂ equivalents and scale reduced gas
+// inputs by the remaining fraction. At 1000 ppm methane, an Archean escape rate
+// of 7e12 mol/yr could account for the excess crustal oxygen beyond organic
+// carbon burial. Use that excess, 2.5e21 mol [@Catling2014], as the initial capacity.
 export const CRUST = { mol: geology.history.crustOxygenMol };
 const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of the air's oxygen
-// Kump & Barley (2007) suggest a change from <20% to >70% subaerial
-// eruptions. Use the onset of geographically widespread continental
-// eruptions in Liebmann et al. (2022) for the timing. Their record does
-// not measure global fluxes. Retain the original end members and 20 Myr
-// smoothing time. The sensitivity to this choice is reported in tools/goe.md.
+// The proposed shift from <20% to >70% subaerial volcanism [@Kump2007]
+// sets the approximate end members. The onset of widespread continental
+// eruptions [@Liebmann2022] gives a timing proxy. The model uses 20 Myr
+// smoothing. See tools/goe.md for the sensitivity to this choice.
 // Submarine volcanism supplies reduced vent gases and hydrothermal iron
-// (Gaillard et al. 2011, Kump & Seyfried 2005). Land sources are separate.
+// [@Gaillard2011, @Kump2005]. Land sources are separate.
 // The 2.4 Ga midpoint is set by history.land in data/geology.json.
 // Use the cell energy budget's two divisions/day as the reference pace
 // for a fastest copy. Slower cells keep their measured relative rates.
@@ -93,6 +91,7 @@ const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 // Fitted with explicit membrane synthesis in wild producers. See tools/goe.md.
+// Modern marine biomass (~6 Gt C [@BarOn2018]) is only a comparison for standing stocks.
 export const LIFE = { scale: 150 };
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
@@ -527,7 +526,7 @@ export class Planet {
   // patchy as they are (PATCHY), and the cell bursts into as many as it would make (burst). So a virus holds the species it fits where
   // it only just keeps up with it, at m / (beta (b - 1)) cells to a window full, whatever the species eats: of several that fit it, the
   // one that holds it lowest, the rest dying out; and a species that none hold, or that has not yet grown so many, grows until its food
-  // runs short: the kill-the-winner balance of the sea (Thingstad 2000). A biome is countless patches, each booming and crashing out of
+  // runs short: the kill-the-winner balance of the sea [@Thingstad2000]. A biome is countless patches, each booming and crashing out of
   // step with the rest, which average out over it to that balance, as Lotka-Volterra cycles do: so once a species has grown so many, it
   // and its virus come to it as fast as they can, the virus as numerous as kills it as fast as it is born.
   // Virus exposure uses the conditions at the start of this step.

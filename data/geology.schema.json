@@ -7,13 +7,17 @@
     "$schema": {"type":"string"},
     "history": {
       "type":"object", "additionalProperties":false, "required":["land","luminosity","crustOxygenMol"],
-      "properties":{"land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"}}
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"}
+      }
     },
     "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
     "ocean": {
       "type":"object","additionalProperties":false,
       "required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","ventKgYear","gasMetresDay","ferrousStart","sulfateStart"],
       "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
         "m3":{"$ref":"#/$defs/positive"}, "area":{"$ref":"#/$defs/positive"}, "mixedMetres":{"$ref":"#/$defs/positive"},
         "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "ventKgYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
         "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/positive"}
@@ -22,6 +26,7 @@
     "hydrology": {
       "type":"object","additionalProperties":false,"required":["variables","renewalYears","habitats"],
       "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
         "variables":{
           "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
           "additionalProperties":{"$ref":"#/$defs/value"}
@@ -63,6 +68,7 @@
     "habitat":{
       "type":"object","additionalProperties":false,"required":["area","marine","exchangesPerYear","sky","exposure"],
       "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
         "area":{"$ref":"#/$defs/positiveValue"},"marine":{"type":"boolean"},
         "exchangesPerYear":{"$ref":"#/$defs/nonnegativeValue"},
         "sky":{"type":"boolean"},"exposure":{"$ref":"#/$defs/nonnegativeValue"}
@@ -77,6 +83,7 @@
         {"required":["earlyMol","modernMol"],"not":{"required":["initialMol"]}}
       ],
       "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
         "element":{"$ref":"#/$defs/element"},"molecule":{"$ref":"#/$defs/id"},
         "earlyMol":{"$ref":"#/$defs/number"},"modernMol":{"$ref":"#/$defs/number"},
         "initialMol":{"oneOf":[{"$ref":"#/$defs/number"},{"enum":["oceanMoles","waterMoles"]}]},
@@ -106,6 +113,7 @@
         {"required":["sites"],"properties":{"rate":{"properties":{"type":{"const":"biology"}}}}}
       ],
       "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
         "name":{"$ref":"#/$defs/text"}, "from":{"$ref":"#/$defs/pool"}, "to":{"$ref":"#/$defs/pool"},
         "sites":{"$ref":"#/$defs/list"}, "compound":{"$ref":"#/$defs/text"},
         "compounds":{"oneOf":[{"$ref":"#/$defs/list"},{"enum":["all","gases","nonGases"]}]},
