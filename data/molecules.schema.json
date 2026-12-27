@@ -29,7 +29,11 @@
           "root":{"$ref":"#/$defs/label"},
           "as":{"$ref":"#/$defs/label"},
           "look":{"$ref":"#/$defs/colour"},
-          "col":{"$ref":"#/$defs/colour"},
+          "col":{"oneOf":[
+            {"$ref":"#/$defs/colour"},
+            {"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},
+             "prefixItems":[{"type":"number","minimum":0,"maximum":100}]}
+          ]},
           "E":{"$ref":"#/$defs/positive"},
           "w":{"$ref":"#/$defs/positive"},
           "quick":{"$ref":"#/$defs/positive"},

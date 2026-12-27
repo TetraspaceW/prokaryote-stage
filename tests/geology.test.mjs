@@ -43,7 +43,7 @@ test('cell and geological chemistry share one formula catalogue with stable cell
   assert.equal(chem.length,Object.keys(molecules).length);
   for (const c of CHEM) assert.equal(chem[IX[c.id]],c);
   assert.deepEqual(CHEM.map(c => c.id), [
-    'co2','o2','nh3','glc','aa','ace','ch4','h2s','so4','n2','no3','h2','fa','pho','nuc','fe2','fe3','n2o','h2o',
+    'co2','o2','nh3','glc','aa','ace','ch4','h2s','so4','n2','no3','h2','fa','pho','nuc','fe2','fe3','n2o','no2','h2o',
   ]);
   assert.equal(IX.h2o,NF);
   const reversed = Object.fromEntries(Object.entries(molecules).reverse());
@@ -58,7 +58,7 @@ test('cell and geological chemistry share one formula catalogue with stable cell
 
 test('invalid molecule definitions fail before reactions run', () => {
   for (const molecules of [
-    {co2:{slot:1}}, {h2o:null}, {co2:{sol:[-1,2]}}, {n2:{col:'red'}},
+    {co2:{slot:1}}, {h2o:null}, {co2:{sol:[-1,2]}}, {n2:{col:'red'}}, {n2:{col:[50,0]}}, {n2:{col:[101,0,0]}},
     {ace:{E:0}}, {aa:{formula:'CaO'}}, {nuc:{a:{C:99}}}, {organic:{name:'<b>bad</b>'}},
   ]) assert.throws(() => compile(patch(geology,{molecules})),/Invalid geology: molecule/);
 });

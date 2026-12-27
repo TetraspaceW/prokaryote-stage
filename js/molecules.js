@@ -1,3 +1,4 @@
+import { labString, linearRGB, rgbToLab } from './colour.js';
 import { model, check, fields, record } from './data.js';
 
 // The element set used by cellular chemistry. Geology can use additional
@@ -57,13 +58,17 @@ function molecule(id, spec) {
   check(Number.isSafeInteger(spec.slot) && spec.slot >= 0,path+'.slot');
   check(Object.keys(parsed.a).every(e => EL.includes(e)),path+'.formula');
   check(positive(spec.E) && positive(spec.w) && Number.isFinite(spec.rank),path);
-  check(colour(spec.look) && colour(spec.col),path+'.colour');
+  // The solver writes D50 Lab triples. Mods can still specify hex colours.
+  const hex = colour(spec.col);
+  check(colour(spec.look) && (hex || (Array.isArray(spec.col) && spec.col.length === 3 &&
+    spec.col.every(Number.isFinite) && spec.col[0] >= 0 && spec.col[0] <= 100)),path+'.colour');
+  const lab = hex ? rgbToLab(linearRGB(spec.col)) : spec.col;
   for (const k of ['root','as']) if (k in spec) check(label(spec[k]),path+'.'+k);
   for (const k of ['gas','solid','rad']) if (k in spec) check([0,1].includes(spec[k]),path+'.'+k);
   for (const k of ['rich','quick']) if (k in spec) check(positive(spec[k]),path+'.'+k);
   if (spec.gas || 'sol' in spec) check(spec.gas && pair(spec.sol) && spec.sol.every(positive),path+'.sol');
   if ('pKa' in spec) check(spec.gas && pair(spec.pKa) && Number.isFinite(spec.pKa[0]) && [1,-1].includes(spec.pKa[1]),path+'.pKa');
-  return { id, ...spec, ...parsed, root:spec.root ?? spec.name.toLowerCase() };
+  return { id, ...spec, ...parsed, lab, col:hex ? spec.col : labString(lab), root:spec.root ?? spec.name.toLowerCase() };
 }
 
 // Slots fix the order of saved cell inventories and the seeded reaction web.

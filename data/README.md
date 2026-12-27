@@ -79,9 +79,12 @@ formula and element counts from the same `formula` string.
 | `pKa` | Ionization pKa and direction. A value of 1 means gaining a proton, −1 means losing one. |
 | `solid`, `rad` | Flags for a solid or a radical. |
 | `quick`, `rich` | Multipliers for mobility and the number of molecules per concentration unit. |
-| `look`, `col` | Reference colour and the colour used in the game. Run `node tools/palette.mjs --write` from the repository root to update the palette. |
+| `look`, `col` | The reference colour is a hex sRGB value. The game colour accepts a D50 CIELAB triple `[L*, a*, b*]` or a hex sRGB override. The solver writes triples. Run `node tools/palette.mjs --write` from the repository root to update the palette. |
 
 ### Chemistry assumptions
+
+The lipid pool (`fa`) uses palmitic acid (C₁₆H₃₂O₂) for mass and energy
+calculations. It represents both bacterial and archaeal membrane lipids.
 
 The widths use kinetic diameters for small molecules and approximate
 volumes for larger ones. A fatty acid can thread its chain through a channel.

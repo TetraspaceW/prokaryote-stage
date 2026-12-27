@@ -32,7 +32,7 @@ export function appraise(g, at) {
       for (const [i, n] of rx.prL) supply[i] += k * n;
       atp += k * (buy ? -e.price : e.atp) + cyclicATP(e, capacity, k);
     }
-    // Each block lays down its own part of the body. Fatty acids also come from acetate, as fast as the cell's own enzymes allow (live)
+    // Each block lays down its own part of the body. Lipids also come from acetate, as fast as the cell's own enzymes allow (live)
     supply[FA] = Math.max(0, supply[FA]) + Math.min(ph.lipo, Math.max(0, supply[ACE]) / ACE_PER_FA);
     let t = Math.max(timeFor(ph.costATP, atp), timeFor(ph.cost.fe, supply[FE2] + supply[FE3]));
     for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
@@ -52,7 +52,7 @@ const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-
 
 // Proposal weights only. The physiology and selection steps still decide what actually runs.
 const usable = (r, supply, ok) => {
-  for (const [i] of r.reL) ok = Math.min(ok, supply[i]);
+  for (let k = 0; k < r.reL.length; k++) ok = Math.min(ok, supply[r.reL[k][0]]);
   return ok;
 };
 
@@ -88,7 +88,7 @@ function randomPart(rng, at, ring, type, items, rx) {
     const pool = items.some(({ p }) => centre(p)) ? REACTIONS : BEFORE_OXYGEN;
     const r = rx || rng.weighted(pool, q => {
       const energy = energyAt(q, at.T);
-      return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.who ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
+      return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.known ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
     }), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
@@ -139,7 +139,7 @@ export function dress(sp, rng) {
   sp.ph = express(sp.g);
   const k = sp.g.items.filter(i => i.p.type === 'enzyme').map(i => i.p.rx).join(' ');
   if (!sp.name) sp.name = speciesName(rng, {
-    methane: k.includes('ch4'), light: sp.g.items.some(i => i.p.source === 'light'), sulfur: /h2s|so4/.test(k), nitrogen: /no3|n2/.test(k),
+    methane: k.includes('ch4'), light: sp.g.items.some(i => i.p.source === 'light'), sulfur: /h2s|so4/.test(k), nitrogen: /no[23]|n2/.test(k),
     hot: sp.home.T > 55, acid: sp.home.pH < 5.5, base: sp.home.pH > 8.6, toxic: sp.ph.sec.some(s => s.p.agent !== 'slime'), long: sp.ph.L / (2 * sp.ph.sh.r) > 1.4,
   });
   sp.hunter = sp.ph.sec.some(s => s.p.agent !== 'slime') && sp.nerve > 0.45;
@@ -152,7 +152,7 @@ export function newSpecies(rng, at, ring, home, worth, producer = false) {
   // All candidate cells are sampled in the same water.
   const power = [];
   if (!producer) for (const r of REACTIONS) {
-    if (!r.who) continue;
+    if (!r.known) continue;
     const E = energyAt(r, at.T);
     if (!(E < 0)) continue;
     const u = usable(r, at.c, 1);

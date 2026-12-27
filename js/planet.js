@@ -25,7 +25,7 @@
 //   buries phosphate and ammonium, the phosphate less well where its water has no oxygen, which gives it back.
 //   Reactions: oxygen rusts ferrous iron, fast in alkaline water and hardly at all in acid, so acid water keeps its iron beside oxygen,
 //   as it does today; and burns sulfide in water, plus methane and hydrogen in air. Sunlight rusts a little ferrous iron too,
-//   making hydrogen; vent rock makes a little acetate, amino acids, fatty acids, methane and ammonia (ABIOTIC); and lightning fixes
+//   making hydrogen; vent rock makes a little acetate, amino acids, lipids, methane and ammonia (ABIOTIC); and lightning fixes
 //   nitrogen as nitrate, with the air's oxygen, or without it, CO2's.
 //   Ozone, which oxygen in the air makes, shades the ultraviolet that breaks up ammonia and nitrous oxide and rusts iron (shade), and
 //   that lets oxygen burn methane in the air (burnsMethane). Each biome's pH follows the carbon dissolved in it (climate.js), so life that draws
@@ -34,9 +34,9 @@
 // and oxidation draw it down, while hydrothermal sources and iron reducers replenish it. Oxygen can accumulate
 // when production exceeds all sinks, including reduced gases and weathering. Hydrogen escape oxidizes the crust
 // (CRUST), and the shift in volcanic activity onto land (LAND) reduces the submarine supply of reductants.
-// Food (sugar, amino acids, fatty acids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
+// Food (sugar, amino acids, lipids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
-// acetate, amino acids and fatty acids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
+// acetate, amino acids and lipids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
 // and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
 // Most of a biome's sugar, amino acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
 // and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
@@ -580,6 +580,7 @@ export class Planet {
     if (d.crustMol) Object.assign(this.crustMol, d.crustMol);
     this.waterMol = d.waterMol ?? this.waterMol;
     const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
+    this.sea.c.fill(0); // saves omit zero concentrations, including compounds added later
     fill(this.air, d.air); fill(this.sea, d.sea);
     this.updateSources(0);
   }
