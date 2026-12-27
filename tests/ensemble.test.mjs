@@ -33,10 +33,51 @@ function fixture() {
   const run = {
     seed: 'hadean-01', home: 'shallows', skipped: 0,
     rows: [{ t: 2500, climate: { ago: 1700 }, air: { o2: 0 } }],
+    checkpoints: { 2800: { deepSulfateUM: 1 } },
     oxygen: Array(5001).fill(0),
   };
   return { era: 'hadean', seconds: 2500, genS: 90, scale: 350000, ptc: true, chemistryStepMyr: 0.25, runs: [run] };
 }
+
+test('Archean sulfate is a strict ensemble median limit independent of oxygen timing and persistence', () => {
+  const report = (values, dip = false) => {
+    const late = [];
+    const rows = values.map((deepSulfateUM, i) => {
+      const data = fixture(), run = data.runs[0];
+      run.seed = 'sulfate-' + i;
+      run.oxygen.fill(0.04 * TODAY, 2 * (4200 - 2285));
+      if (dip) run.oxygen[4000] = 0;
+      late.push(run.oxygen.slice(2 * (4200 - 2220)));
+      if (deepSulfateUM === undefined) delete run.checkpoints;
+      else run.checkpoints = { 2800: { deepSulfateUM }, 2200: { deepSulfateUM: 3000 } };
+      return measure(data, run.seed, data);
+    });
+    return assess(rows, late);
+  };
+  const pass = report([5000, 0, 24.999]);
+  assert.equal(pass.abundance.medianTargetsMet, true);
+  assert.deepEqual(pass.archeanSulfate, {
+    applicable: true, ageMa: 2800, limitUM: 25, measured: 3, medianUM: 24.999,
+    worldsBelowLimit: 2, medianBelowLimit: true,
+  });
+  for (const values of [[24, 26], [1, 25, 26], [5213]]) {
+    const fail = report(values);
+    assert.equal(fail.medianMa, 2330);
+    assert.equal(fail.abundance.oxygenTargetsMet, true);
+    assert.equal(fail.archeanSulfate.medianBelowLimit, false);
+    assert.equal(fail.abundance.medianTargetsMet, false);
+  }
+  const incomplete = report([1, undefined, 2]);
+  assert.equal(incomplete.archeanSulfate.measured, 2);
+  assert.equal(incomplete.archeanSulfate.medianUM, null);
+  assert.equal(incomplete.archeanSulfate.medianBelowLimit, null);
+  assert.equal(incomplete.abundance.medianTargetsMet, false);
+  for (const value of [-1, NaN, Infinity]) assert.throws(() => report([value]), /Invalid Archean sulfate/);
+  const dip = report([0], true);
+  assert.equal(dip.archeanSulfate.medianBelowLimit, true);
+  assert.equal(dip.abundance.oxygenTargetsMet, false);
+  assert.equal(dip.abundance.medianTargetsMet, false);
+});
 
 test('evaluate the post-GOE and final oxygen band without filtering or redating rises', () => {
   const rows = [1e-10, 0.01, 0.03, 0.10, 0.20].map((level, i) => {
@@ -253,6 +294,7 @@ function later(era, seconds, home) {
 
 test('a Neoarchean record uses absolute ages and only the available pre-event interval', () => {
   const data = later('archean', 1100, 'mud'), run = data.runs[0];
+  run.checkpoints[2800].deepSulfateUM = 100; // a supplied initial condition
   run.oxygen.fill(1e-9 * TODAY, 0, 200);
   run.oxygen.fill(0.04 * TODAY, 2 * (2800 - 2285));
   const row = measure(data, run.seed, data);
@@ -263,6 +305,8 @@ test('a Neoarchean record uses absolute ages and only the available pre-event in
   assert.equal(row.pal2200, 0.04);
   assert.equal(row.medianPAL3500to2700, undefined);
   assert.equal(row.medianPAL2800to2700, 1e-9);
+  assert.equal(row.archeanSulfateUM, null);
+  assert.equal(summarise([row]).archeanSulfate.applicable, false);
   assert.equal(summarise([row]).abundance.medianTargetsMet, true);
   assert.throws(() => measure(data, run.seed, { ...data, home: 'open' }), /Unexpected/);
   assert.throws(() => measure(data, run.seed, { ...data, era: 'hadean' }), /Mismatched/);
@@ -270,10 +314,12 @@ test('a Neoarchean record uses absolute ages and only the available pre-event in
 
 test('a Paleoproterozoic rebound is never counted as the GOE', () => {
   const data = later('oxic', 500, 'open'), run = data.runs[0];
+  delete run.checkpoints;
   run.oxygen.fill(0.016 * TODAY);
   run.oxygen.fill(0.03 * TODAY, 300);
   const row = measure(data, run.seed, data), summary = summarise([row]);
   assert.equal(summary.timingApplicable, false);
+  assert.equal(summary.archeanSulfate.applicable, false);
   assert.equal(row.midpointMa, null);
   assert.equal(row.pal2200, 0.016);
   assert.equal(row.pal2330, undefined);

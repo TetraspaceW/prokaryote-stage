@@ -23,6 +23,9 @@ const target = 2330, tolerance = 100; // Ma before present, so larger means earl
 // concentrations during the event remain uncertain [@Crockford2026].
 const minPAL = 0.01, maxPAL = 0.10;
 const inBand = x => x >= minPAL && x <= maxPAL;
+// Allow ten times the Archean seawater upper bound inferred by [@Crowe2014].
+// The 2.8 Ga checkpoint is a prediction only for worlds started earlier.
+const sulfateAgeMa = GEO.archean, sulfateLimitUM = 25;
 const lateStart = era => 2 * Math.max(GEO[era] - 2220, 0);
 const steps = [0.25, 0.5];
 const text = { type: 'string' };
@@ -76,6 +79,7 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
     largest = Math.max(largest, run.oxygen[i] - run.oxygen[i - 180]);
   return {
     ...common,
+    archeanSulfateUM: startMa > sulfateAgeMa ? run.checkpoints?.[sulfateAgeMa]?.deepSulfateUM ?? null : null,
     pal2330: run.oxygen[2 * (startMa - target)] / TODAY,
     medianPAL2220to1700: distribution(latePAL).median,
     fractionInBand2220to1700: latePAL.filter(inBand).length / latePAL.length,
@@ -114,10 +118,7 @@ function timing(rows, key) {
   };
 }
 
-export function summarise(rows) {
-  if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
-  const era = rows[0].era;
-  if (rows.some(r => r.era !== era)) throw Error('Mixed eras');
+function oxygenSummary(rows, era) {
   if (era === 'oxic') {
     const fields = ['pal2200', 'minPAL2200to1700', 'medianPAL2200to1700', 'fractionInBand2200to1700', 'finalPAL'];
     const levels = Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))]));
@@ -126,7 +127,7 @@ export function summarise(rows) {
       worlds: rows.length, timingApplicable: false, medianMa: null, ...levels,
       abundance: {
         minPAL, maxPAL,
-        medianTargetsMet: passes(Object.fromEntries(fields.map(k => [k, levels[k].median]))),
+        oxygenTargetsMet: passes(Object.fromEntries(fields.map(k => [k, levels[k].median]))),
         worldsInBand: rows.filter(passes).length,
         worldsAlwaysInBand: rows.filter(r => r.fractionInBand2200to1700 === 1).length,
       },
@@ -150,7 +151,7 @@ export function summarise(rows) {
     ...dates, timingApplicable: true,
     abundance: {
       minPAL, maxPAL,
-      medianTargetsMet: dates.medianInWindow && inBand(levels.medianPALFromEndpoint.median) &&
+      oxygenTargetsMet: dates.medianInWindow && inBand(levels.medianPALFromEndpoint.median) &&
         inBand(levels.finalPAL.median),
       worldsMeetingBoth: rows.filter(matches).length,
       medianDateWorlds: rows.filter(r => centralDates.includes(r.midpointMa)).map(r => ({
@@ -199,14 +200,41 @@ export function reservoirDistributions(samples) {
   return result;
 }
 
-export function assess(rows, late) {
-  const stats = summarise(rows);
-  const range = medianRange(late), span = rows[0].era === 'oxic' ? '2200to1700' : '2220to1700';
-  stats['minMedianPAL' + span] = range.min / TODAY;
-  stats['maxMedianPAL' + span] = range.max / TODAY;
-  stats.abundance.medianAlwaysInBand = inBand(range.min / TODAY) && inBand(range.max / TODAY);
-  stats.abundance.medianTargetsMet &&= stats.abundance.medianAlwaysInBand;
+function sulfateSummary(rows, era) {
+  const applicable = GEO[era] > sulfateAgeMa;
+  const target = { applicable, ageMa: sulfateAgeMa, limitUM: sulfateLimitUM };
+  if (!applicable) return target;
+  // Archived histories may lack deep-water measurements. Never take a
+  // median of just the worlds that happened to record the checkpoint.
+  const values = rows.map(r => r.archeanSulfateUM).filter(v => v != null);
+  if (values.some(v => !Number.isFinite(v) || v < 0)) throw Error('Invalid Archean sulfate');
+  const medianUM = values.length === rows.length ? distribution(values).median : null;
+  return {
+    ...target, measured: values.length, medianUM,
+    worldsBelowLimit: values.filter(v => v < sulfateLimitUM).length,
+    medianBelowLimit: medianUM === null ? null : medianUM < sulfateLimitUM,
+  };
+}
+
+export function summarise(rows, range) {
+  if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
+  const era = rows[0].era ?? 'hadean'; // original Hadean archives predate the era field
+  if (rows.some(r => (r.era ?? 'hadean') !== era)) throw Error('Mixed eras');
+  const stats = oxygenSummary(rows, era), { abundance } = stats;
+  if (range) {
+    const span = era === 'oxic' ? '2200to1700' : '2220to1700';
+    stats['minMedianPAL' + span] = range.min / TODAY;
+    stats['maxMedianPAL' + span] = range.max / TODAY;
+    abundance.medianAlwaysInBand = inBand(range.min / TODAY) && inBand(range.max / TODAY);
+    abundance.oxygenTargetsMet &&= abundance.medianAlwaysInBand;
+  }
+  const sulfate = stats.archeanSulfate = sulfateSummary(rows, era);
+  abundance.medianTargetsMet = abundance.oxygenTargetsMet && (!sulfate.applicable || sulfate.medianBelowLimit === true);
   return stats;
+}
+
+export function assess(rows, late) {
+  return summarise(rows, medianRange(late));
 }
 
 async function ensemble(config) {

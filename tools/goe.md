@@ -28,10 +28,27 @@ through 1.7 Gya, including both endpoints. The ensemble passes the
 abundance check if the median of these values and the median at 1.7 Gya
 are both in the band. A world without a qualifying event has no post-event
 median. Its final O₂ still counts. The report also lists the actual worlds
-at the middle date ranks and counts how many individual histories meet all
-three criteria. The full persistence check also requires every sampled
+at the middle date ranks and counts how many individual histories meet the
+timing and both O₂ abundance criteria. The full persistence check also requires every sampled
 cross-world median to remain in the band from 2.22 to 1.7 Gya, or from
 the start for a younger world. The world at the median can change.
+
+### Archean sulfate
+
+For worlds starting in the Hadean, the ensemble median **deep-ocean
+sulfate at 2.8 Gya must be below 25 µM**. Exactly 25 µM fails. This is
+a modelling tolerance of ten times the upper bound inferred by
+[Crowe et al. (2014)](https://doi.org/10.1126/science.1258966).
+Use the exact checkpoint from each continuous history. At 2.8 Gya the
+Neoarchean start supplies its own initial sulfate, and Paleoproterozoic
+runs have yet to begin. The check is inapplicable to both later starts.
+
+The ensemble report gives the measured median and count below the limit
+in `archeanSulfate`. The CSV records each prediction in `archeanSulfateUM`.
+`abundance.oxygenTargetsMet` reports the oxygen checks separately.
+`abundance.medianTargetsMet` requires oxygen and all applicable reservoir
+checks. Hadean archives without the checkpoint cannot pass. Sulfate
+does not enter GOE dating or the individual oxygen counts.
 
 ### Later starts
 
@@ -148,11 +165,11 @@ the geological estimates above, even when the atmospheric target passes.
 | 2.8 | 1.42 × 10⁻⁹ | 0.666 | 5,213 | 2.66 | 5.43 × 10²⁰ | 5.66 × 10¹⁸ |
 | 2.2 | 1.83 | 1.16 × 10⁻⁷ | 8,239 | 2.20 | 6.05 × 10²⁰ | 2.54 × 10¹⁸ |
 
-At 2.8 Ga all 21 worlds exceed the Archean sulfate bound used here.
-The median is over 2,000 times that bound. In 20 worlds dissolved
+The original Hadean ensemble passes the oxygen checks but fails the
+sulfate criterion. At 2.8 Ga, 0 of 21 worlds are below 25 µM and the
+median is about 209 times the calibration limit. In 20 worlds dissolved
 ferrous iron is below 40 µM, with a median about 1/60 of that value.
-At 2.2 Ga, the
-Lomagundi sulfate constraint is a lower bound, so exceeding the chosen
+At 2.2 Ga, the Lomagundi sulfate constraint is a lower bound, so exceeding the chosen
 3 mM cannot on its own reject a history. The later starts test how the
 model evolves from plausible reservoirs. They do not establish that
 the model builds those reservoirs correctly.
@@ -187,7 +204,7 @@ model used subduction and the new weathering curves but retained the
 unlimited sulfate source. The revised model at `59b83ec` also recycles
 gypsum. Changing the chemistry can change which lineages evolve.
 
-| Model and seeds | Median date (Gya) | Early / in window / late | Median post-event O₂ (% PAL) | Median final O₂ (% PAL) | Lowest late median (% PAL) | Worlds meeting all targets |
+| Model and seeds | Median date (Gya) | Early / in window / late | Median post-event O₂ (% PAL) | Median final O₂ (% PAL) | Lowest late median (% PAL) | Worlds meeting timing and both O₂ abundance targets |
 |---|---:|---:|---:|---:|---:|---:|
 | Baseline, all 42 | 2.388 | 12 / 25 / 5 | 0.314 | 0.142 | 0.135 | 3 |
 | Intermediate, all 42 | 2.355 | 7 / 21 / 14 | 2.04 | 1.11 | 1.04 | 11 |
@@ -225,8 +242,8 @@ seeds=$(printf 'hadean-%02d\n' {1..21} {106..126} | paste -sd,)
 env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe --seeds "$seeds" --jobs 10 > /tmp/goe.log 2>&1
 ```
 
-The JSON summary stores concentrations as fractions of PAL and dates
-in Ma. The CSV has one row per seed. Use the same arguments with
+The JSON summary stores atmospheric oxygen as fractions of PAL, deep
+sulfate in µM and dates in Ma. The CSV has one row per seed. Use the same arguments with
 `--analyse` to repeat the measurements without rerunning the simulation.
 
 ## Explicit membrane synthesis
