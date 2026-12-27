@@ -14,7 +14,11 @@ const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // how far wild
 
 export class Game {
   constructor(o) {
-    const s = STARTS.find(x => x.id === o.start) || STARTS[0];
+    const start = STARTS.find(x => x.id === o.start) || STARTS[0];
+    // Starter parts occupy the first tiles in the web. Keep the original
+    // tile layout when a saved lineage predates an extra starter enzyme.
+    const s = o.startTiles < start.parts.length ? { ...start, parts: start.parts.slice(0, o.startTiles),
+      put: start.put.filter(([i]) => i < o.startTiles) } : start;
     this.start = s; this.seed = o.seed; this.name = o.name; this.gen = 1; this.mp = s.mp; this.won = false;
     this.web = makeWeb(o.seed + s.id, s, o.webSeed); this.startTiles = Object.keys(this.web.unlocked).length;
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
@@ -137,7 +141,7 @@ export class Game {
     });
     const p = this.world.player, G = g => ({ w: g.wall, e: g.extra, i: g.items.map(it => ({ ...it })) });
     return {
-      seed: this.seed, webSeed: this.web.seed, start: this.start.id, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
+      seed: this.seed, webSeed: this.web.seed, start: this.start.id, startTiles: this.startTiles, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
@@ -149,7 +153,8 @@ export class Game {
   static load(d) {
     if (!d) return null;
     const G = g => ({ wall: g.w, extra: g.e, items: g.i }), at = d.p ? [d.p.x, d.p.y] : null;
-    const m = new Game({ start: d.start, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
+    const startTiles = d.startTiles ?? (d.start === 'phototroph' ? 4 : undefined);
+    const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
     w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;

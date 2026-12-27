@@ -39,6 +39,7 @@ test('copy time follows trace building blocks and iron down to zero', () => {
     assert.equal(appraise(g, at).t, Infinity);
   }
   const { g, at } = setup('phototroph');
+  g.items = g.items.filter(({ p }) => p.rx !== 'glc>co2+fa+h2o');
   at.c[IX.fa] = at.c[IX.ace] = 0;
   assert.equal(appraise(g, at).t, Infinity);
 });

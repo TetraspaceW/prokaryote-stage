@@ -184,8 +184,9 @@ export const STARTS = [
   {
     id: 'phototroph', ...START_TEXT.phototroph, tag: 'Like the first cyanobacteria', biome: 'shallows',
     hue: 140, mp: 0, wall: { type: 'peptidoglycan', nm: 24 },
-    parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5), part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q')],
-    put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88], [3, 0], [3, 0]],
+    parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5), part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q'),
+      E('glc>co2+fa+h2o', 1.3, 27, 7.4, 1.5)],
+    put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88], [3, 0], [3, 0], [4, 0.56]],
   },
   {
     id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open', era: 'oxic', // it breathes oxygen, so it begins after the Great Oxygenation

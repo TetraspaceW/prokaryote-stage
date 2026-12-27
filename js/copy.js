@@ -22,7 +22,7 @@ export const START_TEXT = {
   // No flagellum and no wall: a bare membrane. A peptidoglycan wall can be grown for 40 mutation points from the first generation. It brings no mutation points
   acetogen: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
-  phototroph: { title: 'Photosynthesizer', blurb: 'Fixes CO₂ into glucose using sunlight and water, then performs respiration.' },
+  phototroph: { title: 'Photosynthesizer', blurb: 'Makes glucose in sunlight and uses it for respiration, amino acids and membrane fats.' },
   // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
   // One enzyme: respires glucose with oxygen. Can't make amino acids, so it has to find those too. One flagellum, thin 10 nm wall.
   // Alteromonas is a common open-ocean swimmer that eats sugars and other dissolved leftovers, and turns up fast where there is a lot of it
