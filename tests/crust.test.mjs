@@ -34,6 +34,62 @@ test('weathering requires buried substrate and scales with its inventory', () =>
   }
 });
 
+test('only previously deposited gypsum can return sulfate to the shallows', () => {
+  const p = planet(), shore = p.water.shallows, i = IX.so4;
+  const dissolve = p.burns.find(r => r.key === 'gypsum>calcium+so4');
+  const precipitate = mineral(p, 'gypsum precipitation');
+  const s = new System([], [p.sea, shore], [precipitate, dissolve]);
+  p.sea.c[i] = 0.05;
+  shore.c[i] = 0;
+  const sea = () => mol(i, p.sea.c[i] * p.sea.holds(i));
+  const coast = () => mol(i, shore.c[i] * shore.holds(i) * p.cover.shallows);
+  const total = sea();
+  const step = () => {
+    p.updateSources(0.5);
+    s.step(0.5);
+    assert.ok(!s.skipped);
+    p.inventory.settle();
+    close(sea() + coast() + p.crustMol.gypsum, total);
+  };
+  assert.equal(p.crustMol.gypsum, 0);
+  step();
+  assert.equal(coast(), 0);
+  assert.ok(p.crustMol.gypsum > 0);
+  const stock = p.crustMol.gypsum;
+  step();
+  close(coast(), 0.5e6 * 1.5e12 * stock / MODERN_CRUST.gypsum);
+  const save = p.save(), restored = planet();
+  restored.load(save);
+  close(restored.crustMol.gypsum, p.crustMol.gypsum);
+  delete save.crustMol.gypsum;
+  restored.load(save);
+  assert.equal(restored.crustMol.gypsum, 0);
+});
+
+test('subduction transfers sedimentary carbon once without consuming atmospheric oxygen', () => {
+  const p = planet(), t = flow(p, 'organic carbon subduction');
+  const air = p.air.c[IX.o2];
+  p.updateSources(0.5);
+  assert.equal(t.maximum(), 0);
+  p.crustMol.organic = MODERN_CRUST.organic / 2;
+  const initial = p.crustMol.organic;
+  p.updateSources(0.5);
+  close(t.maximum(), 0.5e12 * 1e6);
+  t.record(null, 0.25, false);
+  t.record(null, 0.25, true);
+  p.inventory.settle();
+  close(p.inventory.mol.mantle.organic, 0.25e18);
+  close(initial - p.crustMol.organic, p.inventory.mol.mantle.organic);
+  assert.equal(p.air.c[IX.o2], air);
+  const restored = planet(), save = p.save();
+  restored.load(save);
+  assert.equal(restored.inventory.mol.mantle.organic, p.inventory.mol.mantle.organic);
+  delete save.stocks;
+  restored.load(save);
+  assert.equal(restored.inventory.mol.mantle.organic, 0);
+  assert.equal(restored.crustMol.organic, p.crustMol.organic);
+});
+
 test('weathering cannot spend more rock than exists even with a short lifetime', () => {
   const p = planet('oxic'), before = AIR_BUF.o2;
   try {

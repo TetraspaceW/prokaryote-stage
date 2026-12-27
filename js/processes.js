@@ -39,16 +39,15 @@ export const DEEP_DEPTH = (OCEAN.m3 - mixed) / mixed;
 const overridden = key => definitions.find(d => d.rate.override === key)?.rate;
 export const IRON = { start: ocean.ferrousStart, volc: perSecond(FE2, overridden('volc')?.molYear ?? 0) / 4 };
 const MINUTES = GEO.myr * 1e6 * 365.25 * 1440;
-const SEA = ocean.sulfateStart;
 const settlingTime = YEARS(days(ocean.mixedMetres / constants.settlingMetresDay));
-// Reference inventories in mol C, FeS2 and Fe. Convert pyrite sulfur
+// Reference inventories in mol C, FeS2, gypsum and Fe. Convert pyrite sulfur
 // [@Ozaki2022, §2.5] to FeS2 and subtract its iron from the reduced
 // iron in the Ronov & Yaroshevsky column [@Lecuyer1999, table 3].
 export const MODERN_CRUST = Object.freeze(mapValues(geology.reservoirs.crust?.stocks ?? {}, s => s.modernMol));
 export const globalMol = MOLES_PER_UNIT / AIR;
 // Annual mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
 // game's H2SO4 and Fe(OH)3 conventions. See tools/physical-rates.md.
-const weathering = definitions.filter(d => d.type === 'stockPower');
+const weathering = definitions.filter(d => d.stockDriven);
 const referenceDemand = weathering.reduce((sum,d) => sum + (d.rate.driver === 'o2' ? d.rate.molYear * d.cost : 0), 0);
 const weatheringLifetime = referenceDemand ? TODAY / perSecond(O2, referenceDemand) : 1;
 export const AIR_BUF = { o2: weatheringLifetime, ch4: YEARS(overridden('ch4')?.lifetimeYears ?? 27000) };
@@ -87,9 +86,11 @@ export const solubility = (i, T) => { const [s, k] = CHEM[i].sol; return SOL * s
 export const ions = (i, pH) => { const p = CHEM[i].pKa; return p ? 1 + 10 ** (p[1] * (p[0] - pH)) : 1; };
 const bisulfide = pH => 1 - 1 / ions(H2S, pH);
 const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH)), phosphate = pH => 1 / (1 + 10 ** (12.35 - pH) + 10 ** (19.55 - 2 * pH) + 10 ** (21.7 - 3 * pH));
-// Use the starting sea at pH 7.5 as the saturation reference. Lake Matano
-// [@Crowe2008] is a modern analogue for ferruginous water.
-const S0 = BIOME.open.start, FES = SEA * S0[H2S] * bisulfide(7.5), FECO3 = SEA * S0[CO2] * carbonate(7.5), VIV = SEA ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
+// Keep the ferruginous sea reference at pH 7.5 independent of changes to
+// initial sulfate or iron. Lake Matano [@Crowe2008] is a modern analogue.
+const S0 = BIOME.open.start, refFe = constants.mineralReferenceFe2;
+const FES = refFe * S0[H2S] * bisulfide(7.5), FECO3 = refFe * S0[CO2] * carbonate(7.5);
+const VIV = refFe ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
 
 const UNIT = HOLDS[FE2];
 const helpers = {
@@ -192,16 +193,23 @@ function reaction(p, d, pool, env, area, name) {
   }
   const options = { route, massAction:d.massAction, units:d.units };
   let rate, maximum;
-  if (d.type === 'stockPower') {
+  if (d.stockDriven) {
     const i = IX[r.driver], capacity = r.molYear / (globalMol * YEARS(1));
     const account = p.inventory.accounts[basis.stock];
     Object.assign(options, { perPatch:true, units:d.units * basis.atoms, modifiers:[i],
       massAction:d.terms.every(t => t.n > 0 || !t.bulk || t.i === i) });
-    maximum = () => scaleWeathering(capacity * account.mol / basis.reference, r.driver);
+    // Normalise both laws to the measured flux at the reference concentration.
+    // The Monod curve reaches half its asymptote at K times the reference
+    // [@Ozaki2022, eqs. 96–97]. Reserve its full asymptote in the stock budget.
+    const K = r.halfSaturation;
+    const limit = K === undefined ? capacity : capacity * (1 + K);
+    maximum = () => scaleWeathering(limit * account.mol / basis.reference, r.driver);
     rate = q => {
-      // Extrapolate linearly below the floor for a finite derivative at zero.
-      const x = clamp((route[i]?.c ?? q)[i] / r.reference);
-      return maximum() * (x * Math.max(x,r.floor) ** (r.order - 1));
+      const x = Math.max(0, (route[i]?.c ?? q)[i] / r.reference);
+      if (K !== undefined) return maximum() * (x / (x + K));
+      // Extrapolate the power law linearly below the floor for a finite slope at zero.
+      const capped = Math.min(x, 1);
+      return maximum() * (capped * Math.max(capped,r.floor) ** (r.order - 1));
     };
   } else if (d.type === 'flux') {
     const factor = forcing(p,d,BIOME[pool.id]);
@@ -230,12 +238,12 @@ function reaction(p, d, pool, env, area, name) {
       p.predictions.push({ pool, pH: env.pH, predict: predictVivianite });
   }
   const proc = routedReaction(p,d,pool,name,rate,options,maximum);
-  if (d.type === 'stockPower') p.weathering.push({ reaction:proc, stock:basis.stock.split('.')[1] });
+  if (d.stockDriven) p.weathering.push({ reaction:proc, stock:basis.stock.split('.')[1] });
   if (d.report === 'rust') {
     if (pool === p.sea) p.seaRust = proc;
     else p.rusting.push([proc,p.cover[pool.id] || 0]);
   }
-  if (pool === p.air && d.type !== 'stockPower' && d.type !== 'flux') p.sinks.push(proc);
+  if (pool === p.air && !d.stockDriven && d.type !== 'flux') p.sinks.push(proc);
   // Preserve accumulation order for the stiff solve. Mineral reactions
   // run alongside sedimentation, before the aqueous and gas reactions.
   (rx.abiotic ? p.flows : p.burns).push(proc);

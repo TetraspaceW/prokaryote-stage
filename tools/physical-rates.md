@@ -6,7 +6,7 @@ background reading on possible changes to oxidative weathering separately.
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
 inventory and area. The biological multiplier comes from the
-[GOE fit with explicit membrane synthesis](goe.md#explicit-membrane-synthesis).
+[GOE calibration](goe.md).
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 
@@ -92,23 +92,27 @@ resources.
 The dissolved concentration describes what remains after uptake. Cells
 in the live window can also intercept fresh debris. Each accepted
 population step records the mass of the dead across all chemistry
-substeps. The biomass conversion gives the gross amount returned
-before other cells feed. This quantity is sampled
-for gameplay only. It is already included in the planetary mass balance.
+substeps. Dead biomass and excretions are already included in the
+planetary mass balance. To sample these releases for swimming, multiply
+their concentrations by the storage per square and `squaresPerFlux`
+(the number of squares divided by the biological multiplier). This
+undoes the global scaling once. Otherwise a local population releases
+food at 150× its local feeding rate at the default setting.
 
-For glucose, amino acids and nucleotides, the biome stores `CLUMPS` times
+For glucose, amino acids, lipids and nucleotides, the biome stores `CLUMPS` times
 the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
 release as particulate and samples the same fraction of the
-population as it does for living cells. Half the particulate protein
-and sugar goes into flakes, as in local cell lysis. Patches release the
-rest into the shared water grid where the player and wild cells feed.
+population as it does for living cells. Half of each structural material
+goes into flakes, as in local cell lysis. Patches release the rest
+and sampled excretions into the shared grid where all cells feed.
 
 Newly explored water samples each biome's recent debris. The expected
 amount decays with the existing 200-second patch and 380-second flake
 times on the swimming clock. These are gameplay approximations. New
-worlds and older saves initialize this estimate from the particulate
-share of the biome's water inventory. New saves retain the estimate.
-Actual positions are sampled when water comes into view.
+worlds and saves without debris initialize this estimate from the
+biome's particulate inventory. In older saves with debris, only releases
+above the estimated surviving initial stock are rescaled. New saves
+retain the local estimate. Actual positions are sampled on entry.
 
 ### Competition and infection
 
@@ -320,7 +324,7 @@ produces one O₂ per two H₂.
 
 ## Oxidative weathering
 
-Each `stockPower` entry in [geology.json](../data/geology.json) runs a balanced
+Each rock oxidation entry in [geology.json](../data/geology.json) runs a balanced
 reaction. Oxidation removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
 sulfate and ferric particles to the deep ocean. Water follows the accepted
 reaction extent. The formulas use the game's representations of sulfate
@@ -328,14 +332,20 @@ and rust. FeO stands for the ferrous component of minerals.
 
 | Rock oxidation | Modern reference | Tmol O₂/yr | Oxygen dependence |
 |---|---|---:|---|
-| CH₂O + O₂ → CO₂ + H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Square root as a simplified global approximation discussed by [Daines2017](https://doi.org/10.1038/ncomms14379) |
-| FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Square root using the laboratory oxygen order from [Johnson2019](https://doi.org/10.1016/j.gca.2019.01.022) as a global proxy |
+| CH₂O + O₂ → CO₂ + H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Half-saturation at 0.334 PAL |
+| FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Half-saturation at 0.017 PAL |
 | FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3) gives 1 Tmol O₂/yr, equivalent to 4 Tmol Fe/yr | 1.00 | Linear as a model assumption |
 
-The oxygen factor scales with atmospheric O₂ relative to today and stops
-increasing at one present atmospheric level (PAL). Below 10⁻⁸ PAL the
-square-root laws continue linearly to zero to keep a finite slope for the
-solver. The model assumes all ferric particles reach the sea.
+For kerogen and pyrite, `stockMonod` uses the global weathering curves in
+[Ozaki2022, equations 96–97](https://doi.org/10.5194/gmd-15-7593-2022).
+For atmospheric oxygen x in present atmospheric levels (PAL), the rate
+factor is (1 + K)x/(x + K). At 1% PAL this gives 3.88% of the modern
+kerogen rate and 37.7% of the modern pyrite rate at reference inventories.
+Both reach the modern flux at one PAL. Their high-oxygen limits are
+(1 + K) times that flux. The stock budget reserves this upper bound.
+The earlier model applied the same square-root dependence to both materials.
+Ferrous mineral oxidation still uses `stockPower` and saturates at one PAL.
+The model assumes all ferric particles reach the sea.
 
 The modern atmospheric O₂ inventory divided by reference demand gives
 4.083 Myr. The optional `--air-o2` override sets that ratio in simulated
@@ -348,8 +358,9 @@ still describes the effect of hydrogen escape on reducing gas supply.
 
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
-| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation |
+| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation and subduction |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Pyrite precipitation from ferrous or ferric iron | Pyrite oxidation |
+| `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
 | `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | No remobilisation yet |
 
@@ -362,23 +373,44 @@ ferric iron and divide by 0.055845 kg/mol. Count pyritic iron once by
 subtracting it from the reduced iron assigned to other minerals.
 
 The oxic scenario starts at the references. Hadean and standalone Archean
-starts assume no inherited sedimentary organic carbon or pyrite and put the
-corresponding iron in ferrous minerals. These are initial conditions, not
-estimates of ancient inventories. Older saves lack burial histories and
-use the same defaults. Continuous histories carry their stocks across eras.
+starts assume no inherited sedimentary organic carbon, pyrite or gypsum
+and put the corresponding iron in ferrous minerals. These initial
+conditions are uncertain. Older saves use the same defaults for missing
+stocks. Continuous histories carry their stocks across eras.
 
-Each weathering rate equals its reference flux times the current-to-reference
+Each oxidative weathering rate equals its reference flux times the current-to-reference
 inventory ratio times the oxygen factor. Riverine Fe²⁺ also scales with
 ferrous inventory. The joint demand cannot exceed the material present at
 the start of the step. The model credits accepted burial after the solve,
 weighted by biome area. Weathered iron enters the water before it can settle
 back into the ferric inventory. Hydrothermal iron remains an external input.
 
-This tracks carbon atoms in buried organics and uses CH₂O equivalents for
-weathering. It does not track the full chemical composition of sedimentary
-organics or the carbonate and phosphate bound in ferrous minerals. Erosion,
-exhumation delays, new igneous crust, metamorphism and subduction are not
-modelled. Bulk inventory serves as a proxy for exposed material.
+Gypsum precipitation and dissolution are opposite reactions. Calcium
+hydroxide represents the external calcium supply. Each mole of gypsum
+binds one mole of sulfate. Dissolution scales with the opening gypsum
+inventory [as in equation 99 of Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022).
+The modern inventory divided by 1.5 Tmol S/yr gives a lifetime of 133 Myr.
+The model previously supplied 2.3 Tmol S/yr of sulfate even on a lifeless
+planet without evaporites. This included 0.8 Tmol S/yr of volcanic sulfur.
+In the source model, that flux recycles sedimentary sulfur from gypsum
+and pyrite (equations 101–102). We omit that recycling until the model
+can account for its redox chemistry. The independent H₂S input remains.
+
+Subduction transfers organic carbon from `crust.organic` into
+`mantle.organic` without consuming O₂. [Clift2017](https://doi.org/10.1002/2016RG000531)
+estimates a modern sedimentary carbon flux of about 60 Mt C/yr, roughly
+20% organic. Dividing 12 Mt C/yr by 12 g/mol gives the reference
+1 Tmol C/yr. Scaling this flux by the crustal organic inventory gives a
+1.25 Gyr residence time against subduction alone. Weathering and subduction
+draw from the same finite stock. Saves track the cumulative transfer,
+starting at zero in new games and in saves that predate this process.
+
+The modern flux is a proxy. The timing of early subduction, the survival
+of sedimentary carbon at depth and its eventual return are uncertain.
+The second stock counts carbon exported below the weathering zone.
+The model omits arc recycling of that stock, metamorphism and exhumation
+delays. It counts organic carbon as CH₂O equivalents and omits the carbonate
+and phosphate bound in ferrous minerals.
 
 ## Habitat areas and water exchange
 
@@ -448,7 +480,7 @@ Land and seafloor weathering both use the net reaction
 CaSiO₃ + CO₂ → CaCO₃ + SiO₂. These are model equivalents. Calcium and
 silicate supply are external, and the model does not track a separate
 inventory for each buried mineral. The finite stocks still track carbon,
-pyrite and the two iron pools. Sedimentation moves organic compounds
+gypsum, pyrite and the two iron pools. Sedimentation moves organic compounds
 intact and counts their carbon. Kerogen oxidation draws on that stock as CH₂O.
 Settling, adsorption and already dissolved river and vent inputs remain
 transfers. The water budget records solvent changes without changing the
@@ -469,7 +501,7 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | Existing deep hydrothermal Fe supply, counted once | 7 × 10¹¹ |
 | [Early Earth H₂ outgassing scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5) | 3 × 10¹² |
 | [Volcanic H₂S](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.235.pdf#page=19) | 5 × 10¹⁰ |
-| Evaporites plus [volcanic sulfur](https://doi.org/10.5194/gmd-2022-12) represented as sulfate | 1.5 × 10¹² + 8 × 10¹¹ |
+| [Gypsum weathering](#finite-crustal-inventories) at the modern inventory | 1.5 × 10¹² |
 | [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
 | [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
 

@@ -45,15 +45,15 @@ test('oxidative weathering couples modern fluxes to atmospheric O2 and routes pr
   close(AIR_BUF.o2, 0.15 * NA * MIX(IX.o2) / ((68e12 / 12 + 0.65e12 * 3.75 + 1e12) * years));
   assert.equal(flow(p, 'oxygen weathering rock'), undefined);
   assert.equal(flow(p, 'weathered pyrite'), undefined);
-  for (const [name, demand, order, products] of [
-    ['kerogen oxidation', 68e12 / 12, 0.5, [[p.air, IX.co2, 1]]],
-    ['pyrite oxidation', 1.3e12 * 15 / 8, 0.5, [[p.sea, IX.so4, 8 / 15], [p.sea, IX.fe3, 4 / 15]]],
-    ['ferrous mineral oxidation', 1e12, 1, [[p.sea, IX.fe3, 4]]],
+  for (const [name, demand, response, products] of [
+    ['kerogen oxidation', 68e12 / 12, x => 1.334 * x / (x + 0.334), [[p.air, IX.co2, 1]]],
+    ['pyrite oxidation', 1.3e12 * 15 / 8, x => 1.017 * x / (x + 0.017), [[p.sea, IX.so4, 8 / 15], [p.sea, IX.fe3, 4 / 15]]],
+    ['ferrous mineral oxidation', 1e12, x => Math.min(1, x), [[p.sea, IX.fe3, 4]]],
   ]) {
     const t = mineral(p, name);
-    for (const pal of [0, 0.01, 1, 2]) {
+    for (const pal of [0, 1e-8, 0.01, 0.017, 0.1, 0.334, 1, 2]) {
       p.air.c[IX.o2] = pal * 0.15;
-      const expected = demand * Math.min(1, pal) ** order;
+      const expected = demand * response(pal);
       const changes = [];
       t.flow((pool, i, amount) => {
         if (!pool.endless) changes.push([pool, i, annual(i, amount)]);
@@ -134,7 +134,9 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     const rock = k => flow(p, k + "'s rock");
     for (const k of ['soda', 'spring', 'acid'])
       for (const name of Object.keys(ROCK_MOL_YR)) assert.equal(rock(k).pace(IX[name]), 0);
-    close(annual(IX.so4, p.cover.shallows * rock('shallows').pace(IX.so4)), ROCK_MOL_YR.so4);
+    const gypsum = reaction(p, p.water.shallows, 'gypsum>calcium+so4');
+    close(annual(IX.so4, p.cover.shallows * gypsum.pace(IX.so4)), 1.5e12);
+    assert.equal(rock('shallows').pace(IX.so4), 0);
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
       const total = Object.entries(p.cover).reduce((a, [k, area]) =>

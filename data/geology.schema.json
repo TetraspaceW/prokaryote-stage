@@ -20,7 +20,7 @@
         "$comment":{"$ref":"#/$defs/text"},
         "m3":{"$ref":"#/$defs/positive"}, "area":{"$ref":"#/$defs/positive"}, "mixedMetres":{"$ref":"#/$defs/positive"},
         "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "ventKgYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
-        "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/positive"}
+        "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/number"}
       }
     },
     "hydrology": {
@@ -39,8 +39,8 @@
       }
     },
     "constants": {
-      "type":"object","required":["settlingMetresDay","hydrogenMolM3","pyriteConstant"],
-      "properties":{"pyriteConstant":{"$ref":"#/$defs/positive"},"settlingMetresDay":{"$ref":"#/$defs/positive"},"hydrogenMolM3":{"$ref":"#/$defs/positive"}},
+      "type":"object","required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","mineralReferenceFe2"],
+      "properties":{"mineralReferenceFe2":{"$ref":"#/$defs/positive"},"pyriteConstant":{"$ref":"#/$defs/positive"},"settlingMetresDay":{"$ref":"#/$defs/positive"},"hydrogenMolM3":{"$ref":"#/$defs/positive"}},
       "additionalProperties":{"$ref":"#/$defs/number"}
     },
     "reservoirs": {
@@ -135,6 +135,7 @@
         {"properties":{"type":{"const":"exchange"},"equilibrium":{"enum":["equal","solubility","carbonate"]},"perStep":{"$ref":"#/$defs/value"},"overrides":{"type":"object","additionalProperties":{"$ref":"#/$defs/channel"}}},"required":["equilibrium","perStep"]},
         {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
         {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},
+        {"properties":{"type":{"const":"stockMonod"},"molYear":{"$ref":"#/$defs/number"},"halfSaturation":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","halfSaturation","driver","reference"]},
         {"properties":{"type":{"const":"stockPower"},"molYear":{"$ref":"#/$defs/number"},"order":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"},"floor":{"$ref":"#/$defs/positive","maximum":1}},"required":["molYear","order","driver","reference","floor"]},
         {"properties":{"type":{"const":"yield"},"kgYear":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"ventFlow"}]},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},
         {"properties":{"type":{"const":"climateFlux"},"molYear":{"$ref":"#/$defs/value"}},"required":["molYear"]},

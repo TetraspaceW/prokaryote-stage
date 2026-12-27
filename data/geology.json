@@ -80,6 +80,12 @@
           "modernMol": 1e+20,
           "earlyMol": 0
         },
+        "gypsum": {
+          "$comment": "Sedimentary sulfate [@Ozaki2022, §2.5.5]. Assume no inherited evaporites.",
+          "molecule": "gypsum",
+          "modernMol": 2e20,
+          "earlyMol": 0
+        },
         "ferrous": {
           "$comment": "Continental crust mass × 4.35% Fe(II) [@Lecuyer1999, table 3], less iron in pyrite. Use modern total Fe as an early proxy.",
           "element": "Fe",
@@ -94,13 +100,19 @@
         }
       }
     },
-    "mantle": {"type": "boundary"},
+    "mantle": {"type": "boundary", "stocks": {
+      "organic": {
+        "$comment": "Cumulative subducted organic carbon since the start of the simulation.",
+        "molecule": "organic", "initialMol": 0
+      }
+    }},
     "space": {"type": "boundary", "escape": true}
   },
   "constants": {
     "referenceCarbon": 15e12,
     "floorFraction": 0.25,
     "settlingMetresDay": 5,
+    "mineralReferenceFe2": 0.4,
     "pyriteConstant": 0.000103,
     "hydrogenMolM3": 10
   },
@@ -131,9 +143,9 @@
       "rate": {"type": "flux", "molYear": 5e10, "factor": "crust * ventActivity"}
     },
     "sulfate": {
-      "$comment": "Evaporites (1.5 Tmol S/yr) [@Burke2018] plus volcanic sulfur (0.8 Tmol S/yr) [@Ozaki2022], all represented as sulfate.",
-      "from": "crust", "to": "site", "compound": "so4", "sites": ["shallows"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 23e11}
+      "$comment": "Gypsum weathering proportional to the available stock [@Ozaki2022, eq. 99] at 1.5 Tmol S/yr for the modern inventory [@Burke2018].",
+      "sites": ["shallows"], "name": "gypsum weathering", "reaction": "gypsum>calcium+so4", "basis": "gypsum", "route": {"gypsum": "crust.gypsum", "calcium": "crust"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "2e20 / 1.5e12"}
     },
     "methane": {
       "$comment": "Geological methane estimate [@Thompson2022].",
@@ -170,14 +182,14 @@
       "rate": {"type": "biology"}
     },
     "carbonWeathering": {
-      "$comment": "68 Mt C/yr [@Zondervan2023] converted to mol C/yr. Approximate global square-root O₂ dependence [@Daines2017].",
+      "$comment": "68 Mt C/yr [@Zondervan2023] converted to mol C/yr. Global O₂ dependence [@Ozaki2022, eq. 96].",
       "sites": ["air"], "name": "kerogen oxidation", "reaction": "o2+organic>co2+h2o", "basis": "organic", "route": {"organic": "crust.organic", "h2o": "water.h2o"},
-      "rate": {"type": "stockPower", "molYear": 5666666666666.667, "order": 0.5, "reference": 0.15, "driver": "o2", "floor": 1e-08}
+      "rate": {"type": "stockMonod", "molYear": 5666666666666.667, "halfSaturation": 0.334, "reference": 0.15, "driver": "o2"}
     },
     "pyriteWeathering": {
-      "$comment": "1.3 Tmol S/yr [@Burke2018] gives 0.65 Tmol FeS₂/yr. Use the laboratory O₂ order [@Johnson2019] globally.",
+      "$comment": "1.3 Tmol S/yr [@Burke2018] gives 0.65 Tmol FeS₂/yr. Global O₂ dependence [@Ozaki2022, eq. 97].",
       "sites": ["air"], "name": "pyrite oxidation", "reaction": "h2o+o2+pyrite>fe3+so4", "basis": "pyrite", "route": {"fe3": "sea", "so4": "sea", "h2o": "water.h2o", "pyrite": "crust.pyrite"},
-      "rate": {"type": "stockPower", "molYear": 65e10, "order": 0.5, "reference": 0.15, "driver": "o2", "floor": 1e-08}
+      "rate": {"type": "stockMonod", "molYear": 65e10, "halfSaturation": 0.017, "reference": 0.15, "driver": "o2"}
     },
     "ferrousWeathering": {
       "$comment": "1 Tmol O₂/yr [@Catling2014] oxidises 4 Tmol Fe/yr. Assume linear O₂ dependence.",
@@ -214,7 +226,7 @@
     },
     "gypsum": {
       "$comment": "Assume burial balances evaporite weathering [@Burke2018] at 28 mmol sulfate/kg.",
-      "sites": ["sea"], "name": "gypsum precipitation", "reaction": "calcium+so4>gypsum", "basis": "so4", "massAction": true, "route": {"calcium": "crust", "gypsum": "crust"},
+      "sites": ["sea"], "name": "gypsum precipitation", "reaction": "calcium+so4>gypsum", "basis": "so4", "massAction": true, "route": {"calcium": "crust", "gypsum": "crust.gypsum"},
       "rate": {"type": "firstOrder", "lifetimeYears": "0.028 * oceanVolume * 1000 / 1.5e12"}
     },
     "bandedIron": {
@@ -231,6 +243,11 @@
       "$comment": "15 Gt sediment/yr [@Li2024] × 10 mL/g [@Abdulgawad2024]. Assume adsorbed ammonium stays buried.",
       "from": "sea", "to": "crust", "compounds": ["nh3"], "batch": "the sea floor",
       "rate": {"type": "firstOrder", "lifetimeYears": "oceanVolume / (1.5e13 * 0.01)"}
+    },
+    "organicSubduction": {
+      "$comment": "Modern sediment subduction ~60 Mt C/yr, ~20% organic [@Clift2017]. Scale with the weatherable organic inventory.",
+      "from": "crust.organic", "to": "mantle.organic", "name": "organic carbon subduction", "compound": "organic",
+      "rate": {"type": "flux", "molYear": 1e12}
     },
     "organicBurial": {
       "$comment": "Effective lifetime from 660 Pg dissolved C [@Hansell2021] divided by 0.16 Pg C/yr total burial [@Hedges1995].",

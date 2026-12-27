@@ -8,7 +8,7 @@
 // or escapes to space. The processes are declared in data/geology.json and bound in processes.js. The initial state is
 // worked out from the same processes (ground).
 //   Pools: each biome's water; the deep ocean, which only marine waters mix through; the air every biome shares; and the crust,
-//   the mantle and space. The crust has finite stocks of organic carbon, pyrite and iron.
+//   the mantle and space. The crust has finite stocks of organic carbon, gypsum, pyrite and iron.
 //   Geology, the only source of anything that life and sunlight do not make: volcanoes breathe out CO2 (climate.js) and hydrothermal
 //   water brings ferrous iron to the sea; marine habitats receive geological inputs (data/geology.json) from vent fluid,
 //   volcanic gas, seeps and rivers, sharing a global flux, and less of what is

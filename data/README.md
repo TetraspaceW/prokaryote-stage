@@ -176,6 +176,13 @@ stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
 ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
+`ocean.ferrousStart` sets the initial deep-water Fe²⁺ for early starts.
+`ocean.sulfateStart` sets initial deep-water sulfate for oxic starts. Both
+can be zero. Neither changes mineral solubility. The Fe²⁺ concentration
+used to calculate reference saturation products is `constants.mineralReferenceFe2`.
+Changing `reservoirs.crust.stocks.gypsum` controls the supply of sulfate
+from existing evaporites.
+
 A stock can hold one `molecule` or count an `element` across compounds.
 With both fields it counts the element in just that molecule. Use
 `initialMol` for all eras or supply `earlyMol` and `modernMol` for early
@@ -183,7 +190,7 @@ and oxic starts. An optional `capacityMol` limits storage. A stock's
 composition must match every compound routed to or from it. For example,
 vivianite deposits three Fe per molecule in `crust.ferrous`.
 
-This patch adds a water pool and moves buried kerogen into a finite slab.
+This patch adds a water pool and redirects organic subduction to a finite slab.
 
 ```json
 {
@@ -194,7 +201,7 @@ This patch adds a water pool and moves buried kerogen into a finite slab.
     }}
   },
   "processes": {
-    "subduction": {
+    "organicSubduction": {
       "from": "crust.organic", "to": "slab.kerogen", "compound": "organic",
       "rate": {"type": "flux", "molYear": 1e12}
     }
@@ -346,6 +353,7 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `firstOrder` | Multiply the transfer source or the reaction's dissolved or finite-stock `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
 | `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
 | `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
+| `stockMonod` | Uses the same stock, driver, reference and budget units as `stockPower`. Set `halfSaturation` to a positive fraction or multiple of the reference concentration. For relative concentration x and half-saturation K the rate factor is (1 + K)x/(x + K), reaching one at the reference and tending to 1 + K at high concentrations. |
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
 | `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |

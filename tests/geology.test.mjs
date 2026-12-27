@@ -16,8 +16,8 @@ test('default forcings and source factors reproduce the original curves exactly'
     assert.equal(luminosity(t), 1 / (1 + 0.4 * t / 4570));
   }
   const p = new World('hadean-01','shallows').planet;
-  assert.equal(p.flows.length, 75);
-  assert.equal(p.burns.length, 106);
+  assert.equal(p.flows.length, 76);
+  assert.equal(p.burns.length, 107);
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
   const h = rock('alkaline').pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
   assert.ok(h > 0 && sulfide > 0);
@@ -83,6 +83,7 @@ test('geological equations conserve each element and keep rocks out of the cell 
   assert.equal(equation('pyriteWeathering'),'14 H₂O + 15 O₂ + 4 FeS₂ → 4 Fe(OH)₃ + 8 H₂SO₄');
   assert.equal(equation('vivianite'),'3 Fe(OH)₂ + 2 H₂O + 2 H₃PO₄ → Fe₃(PO₄)₂·8H₂O');
   assert.equal(equation('gypsum'),'Ca(OH)₂ + H₂SO₄ → CaSO₄·2H₂O');
+  assert.equal(equation('sulfate'),'CaSO₄·2H₂O → Ca(OH)₂ + H₂SO₄');
   assert.equal(equation('apatite'),'5 Ca(OH)₂ + 3 H₃PO₄ → Ca₅(PO₄)₃OH + 9 H₂O');
   assert.equal(equation('landWeathering'),'CO₂ + CaSiO₃ → CaCO₃ + SiO₂');
 });
@@ -104,6 +105,8 @@ test('weathering and precipitation use Reaction, including the buffered carbon s
 test('mods cannot override a balance, route an absent product or mint iron from a transfer', () => {
   const weather = change => ({processes:{pyriteWeathering:change}});
   for (const bad of [
+    weather({rate:{halfSaturation:0}}), weather({rate:{halfSaturation:-1}}),
+    weather({rate:{halfSaturation:null}}), weather({rate:{order:0.5}}),
     weather({terms:{'sea.fe3':99}}), weather({water:99}),
     weather({reaction:'h2o+o2+pyrite>99fe3+so4'}), weather({reaction:'o2+pyrite>fe3+so4'}),
     weather({reaction:'h2o+o2+pyrite>fe3+fe3+so4'}), weather({reaction:'h2o+o2+pyrite>fe2+fe3+so4'}),
@@ -129,7 +132,8 @@ test('expressions have arithmetic precedence and only expose declared inputs', (
 test('invalid mod references and conflicting sites fail before simulation', () => {
   for (const change of [
     {processes:{vivianite:{predict:"unknown"}}},
-    {ocean:{mixedMetres:-1}}, {history:{land:'elapsed'}}, {unknown:0},
+    {ocean:{mixedMetres:-1}}, {ocean:{sulfateStart:-1}}, {constants:{mineralReferenceFe2:0}},
+    {history:{land:'elapsed'}}, {unknown:0},
     {reservoirs:{crust:{stocks:{ferrous:null}}}}, {processes:{hydrogen:{sites:['@vents','smoker']}}},
     {processes:{methane:{sites:['missing']}}}, {processes:{hydrogen:{stock:'missing'}}},
     {processes:{rust:{rate:{type:'unknown'}}}}, {processes:{carbonWeathering:{terms:{'sea.xyz':2}}}},
@@ -179,6 +183,21 @@ function fixture(t,changes,script) {
   writeFileSync(join(dir,'mods/custom.json'), JSON.stringify(changes));
   runMod(dir,'custom',script);
 }
+
+test('changing initial sulfate does not change iron mineral saturation', t => {
+  fixture(t,{ocean:{sulfateStart:0}},`
+    import { BIOME } from './js/biomes.js';
+    p.begin('oxic');
+    const c = p.sea.c;
+    assert.equal(c[IX.so4],0);
+    c[IX.h2s] = BIOME.open.start[IX.h2s];
+    const pyrite = p.burns.find(r => r.id === 'pyrite');
+    c[IX.fe2] = 0.39;
+    assert.equal(Math.abs(pyrite.pace(IX.fe2)),0);
+    c[IX.fe2] = 0.41;
+    assert.ok(pyrite.pace(IX.fe2) < 0);
+  `);
+});
 
 test('one mod updates shared molecule data before cellular and planetary chemistry initialise', t => {
   fixture(t,{molecules:{fe2:{col:'#abcdef'},pyrite:{name:'Iron disulfide'}}},`

@@ -11,11 +11,12 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Cyclic photophosphorylation in anoxygenic phototrophs — [Klamt2008](https://doi.org/10.1038/msb4100191)
 - Evolution of photosynthetic reaction centres — [Cardona2019](https://doi.org/10.1098/rsob.180246)
 - Host nutrients and cyanophage infection — [Wilson1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
-- Atmospheric oxygen constraints — [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
+- Atmospheric oxygen constraints — [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Liu2021](https://doi.org/10.1038/s41467-020-20484-7), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)
 
-- Crustal carbon, pyrite and iron inventories — [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Lecuyer1999](https://doi.org/10.1016/S0012-821X(98)00267-2)
+- Organic carbon subduction — [Clift2017](https://doi.org/10.1002/2016RG000531)
+- Crustal carbon, pyrite, gypsum and iron inventories and weathering kinetics — [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Lecuyer1999](https://doi.org/10.1016/S0012-821X(98)00267-2)
 - Weathering and riverine sulfur budgets — [Daines2017](https://doi.org/10.1038/ncomms14379), [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022)
 - Oxidation of rock organic carbon — [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9)
 - Pyrite and ferrous mineral oxidation — [Johnson2019](https://doi.org/10.1016/j.gca.2019.01.022), [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3)

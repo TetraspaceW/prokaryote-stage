@@ -39,7 +39,7 @@ function calculator(ocean, variables) {
 export function compileHydrology({ ocean, hydrology }) {
   fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','ventKgYear','gasMetresDay','ferrousStart','sulfateStart']);
   for (const [k,v] of Object.entries(ocean))
-    check(Number.isFinite(v) && (k === 'ferrousStart' ? v >= 0 : v > 0),'ocean.'+k);
+    check(Number.isFinite(v) && (k === 'ferrousStart' || k === 'sulfateStart' ? v >= 0 : v > 0),'ocean.'+k);
   check(ocean.m3 > ocean.area * ocean.mixedMetres,'ocean depth');
   fields(hydrology,'hydrology',['variables','renewalYears','habitats']);
   const { variables, habitats } = hydrology;
