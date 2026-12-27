@@ -8,7 +8,7 @@ import { makeWeb } from '../js/web.js';
 import { BLOCKS, ACE } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 
-// A cell shows the building blocks and the acetate it makes fatty acids from, everything its complexes' reactions use or make,
+// A cell shows the building blocks and the acetate it makes lipids from, everything its complexes' reactions use or make,
 // and what it stores.
 const seen = parts => {
   const s = new Set(BLOCKS).add(ACE);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RX, REACTIONS } from '../js/chem.js';
+import { CHEM, IX, RX, REACTIONS } from '../js/chem.js';
 import { makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
@@ -14,6 +14,19 @@ test('the default catalog resolves 58 distinct curated reactions with biological
     assert.equal(socketName(r.key), r.name);
   }
   assert.equal(names.size, 58);
+});
+
+test('both prokaryotic lipid synthesis routes use the palmitic acid representative', () => {
+  const lipid = CHEM[IX.fa];
+  assert.equal(lipid.name, 'Lipids');
+  assert.equal(lipid.root, 'lipid');
+  assert.equal(lipid.as, 'palmitic acid');
+  assert.equal(lipid.formula, 'C16H32O2');
+  for (const [input, label] of [['ace', 'Acetate'], ['glc', 'Glucose']]) {
+    const r = RX[input + '>co2+fa+h2o'];
+    assert.equal(r.name, label + '-fed lipid synthesis complex');
+    assert.equal(r.who, 'prokaryotes');
+  }
 });
 
 test('nitrogen fixation keeps its biological name and example', () => {

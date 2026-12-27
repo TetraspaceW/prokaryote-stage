@@ -226,12 +226,12 @@
       ]
     },
     "fa": {
-      "name": "Fatty acids",
+      "name": "Lipids",
       "formula": "C16H32O2",
       "as": "palmitic acid",
       "slot": 12,
       "rank": 8.5,
-      "root": "fatty acid",
+      "root": "lipid",
       "E": 19.62,
       "w": 4.3,
       "gas": 0,

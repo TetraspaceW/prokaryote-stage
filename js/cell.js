@@ -6,7 +6,7 @@ import { sunlit, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
-// What a cell builds from: amino acids and glucose for its complexes and wall, fatty acids for its membrane and nucleotides for its genome
+// What a cell builds from: amino acids and glucose for its complexes and wall, lipids for its membrane and nucleotides for its genome
 export const BLOCKS = new Set([AA, GLC, FA, NUC]);
 // Each block, with what it is called in ph.cost, the share of the body copied so far (on the cell), how much body one unit of it lays down
 // (chem.js), and how much of a full store the cell keeps back for its complexes to work on
@@ -196,7 +196,7 @@ export function express(g) {
   ph.dna = ph.genome * sh.copies;
   ph.M = new Float64Array(NF); ph.caps = new Float64Array(NF).fill(cap);
   ph.enz = []; ph.mov = []; ph.sec = []; ph.att = []; ph.mpBonus = 0; ph.ants = [];
-  const use = new Set(BLOCKS).add(ACE), makes = new Set(); // acetate for the membrane's fatty acids (live)
+  const use = new Set(BLOCKS).add(ACE), makes = new Set(); // acetate for the membrane's lipids (live)
   let size = 0, aa = 0, fe = 0;
   const boost = ph.boost = 1 + 0.6 * spare / (1 + spare); // spare genome copies raise expression
   const sOf = new Map(settleRim(g.items, sh).map(a => [a.i, a.s]));
@@ -228,17 +228,17 @@ export function express(g) {
   ph.use = [...use]; ph.makes = [...makes];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
-  // In units of body (BUILD): the membrane is fatty acids and the genome nucleotides, each laying down as much body as chem.js says;
+  // In units of body (BUILD): the membrane uses lipids and the genome nucleotides, each laying down as much body as chem.js says;
   // fe is iron, laid down along with the rest
   ph.cost = { aa: aa + wallQ * w.aa + 2, glc: wallQ * w.glc + size * 0.35, fa: 0.5 * SA, nuc: 0.35 * ph.dna, fe };
   ph.cost.all = ph.cost.aa + ph.cost.glc + ph.cost.fa + ph.cost.nuc;
   ph.cost.parts = { complexes: aa + size * 0.35, genome: 0.35 * ph.dna, wall: wallQ, membrane: 0.5 * SA + 2 };
-  // Free fatty acids are detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
+  // Free fatty acids can act as detergents, so a cell takes in only what its next membrane needs, as E. coli turns on its fatty acid pumps
   // only when it can burn them. A complex that works on them, or a lipid body to keep them in, lets it hold more.
   if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === FA))) ph.caps[FA] = ph.M[FA] + ph.cost.fa / GLC_PER_FA;
   // Free iron makes radicals, so a cell keeps only what its next copy needs, unless a complex works on it or a store holds it
   if (fe) for (const i of [FE2, FE3]) if (!ph.enz.some(e => e.rx.reL.some(x => x[0] === i))) ph.caps[i] = ph.M[i] + fe;
-  ph.lipo = ph.cost.fa / GLC_PER_FA / LIPO_T; // fatty acids a second it can make from acetate (live)
+  ph.lipo = ph.cost.fa / GLC_PER_FA / LIPO_T; // lipids a second it can make from acetate (live)
   ph.costATP = COPY_ATP * ph.cost.all;
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
@@ -322,12 +322,12 @@ const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v
 // The share of the ATP store a cell needs before it grows
 const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
-// Every cell makes the fatty acids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
-// with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each fatty acid, since most of acetate's carbon is burned for
+// Every cell makes the lipids for its membrane from acetate while it is short of them (LIPOGENESIS in chem.js), fast enough to keep up
+// with the fastest a cell can grow, 45 s, if it has the acetate: about 12 for each lipid, since most of acetate's carbon is burned for
 // the electrons that reduce the rest.
 export const MIN_COPY_SECONDS = 45;
 export const LIPO_T = MIN_COPY_SECONDS;
-const FA_MADE = LIPOGENESIS.prL.find(x => x[0] === FA)[1]; // fatty acids for each time the reaction runs
+const FA_MADE = LIPOGENESIS.prL.find(x => x[0] === FA)[1]; // lipids for each time the reaction runs
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
 // building blocks it has no energy to build with.
@@ -411,7 +411,7 @@ export function live(c, env, dt, o = {}) {
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
     c.atp += ext * (buy ? -e.price : e.atp);
   }
-  // fatty acids for the membrane, from acetate, giving off the CO2 left over. What energy the reaction would release goes as heat: the
+  // lipids for the membrane, from acetate, giving off the CO2 left over. What energy the reaction would release goes as heat: the
   // real pathway spends ATP to start it
   const short = Math.min((ph.cost.fa - c.gFa) / GLC_PER_FA, ph.caps[FA]) - st[FA];
   if (short > 0 && st[ACE] > 0) {
@@ -491,7 +491,7 @@ export function forecast(g, at) {
 }
 
 // What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
-// membrane as fatty acids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
+// membrane as lipids and the genome as nucleotides, and its iron as it took it in (World.lyse, which spreads the same about)
 export function contents(c) {
   const o = Float64Array.from(c.st), cost = c.sp.ph.cost, [fe2, fe3] = ironIn(c);
   for (const b of BUILD) o[b.i] += (c[b.g] + cost[b.k]) / b.per;

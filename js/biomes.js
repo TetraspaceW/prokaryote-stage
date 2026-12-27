@@ -21,7 +21,7 @@ const ripple = (i, x, y) => { const r = RIPPLE, q = 6 * i; return 0.5 + 0.25 * M
 export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 
 // T, pH, light and the resting level of each compound. like: where it falls on the heat, sun and acid maps (0 to 1).
-// Fatty acids gather where cells pile up and burst, in mud and mats. Phosphate is scarce in open water, where life strips it, richer in
+// Lipids gather where cells pile up and burst, in mud and mats. Phosphate is scarce in open water, where life strips it, richer in
 // mud and acid water, where rotting and acid free it, and richest in soda lakes, whose water keeps the calcium that would take it out of
 // solution. Nucleotides, from cells that burst, are a trace everywhere but mud, and the vents
 // that carried the first cells, which lived on what the rock made, as the last common ancestor seems to have (Weiss et al. 2016).

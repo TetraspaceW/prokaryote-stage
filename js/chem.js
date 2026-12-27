@@ -151,10 +151,11 @@ recordReaction('fe3+nh3>fe2+h2o+no2', 'Nitrite-forming Feammox complex', 'Acidim
 // Distribution of amino acid biosynthesis across prokaryotes. [HernandezMontes2008]
 recordReaction('glc+nh3>aa+h2o', 'Transaminase', 'prokaryotes');
 recordReaction('ace>glc', 'Glyoxylate shunt', 'Escherichia coli');
-// Both precursor routes represent bacterial type II fatty acid synthesis. [Hopf2022, Lennen2012]
-recordReaction('ace>co2+fa+h2o', 'Acetate-fed fatty acid synthase', 'Bacteria');
-// Central carbon metabolism supplies lipid precursors. Palmitate represents the fatty acid pool. [Wijker2019, Hu2013]
-recordReaction('glc>co2+fa+h2o', 'Glucose-fed fatty acid synthase', 'Bacteria');
+// Palmitate represents both bacterial fatty acid tails and archaeal isoprenoid tails. [Hopf2022, Lennen2012, Jain2014]
+// Both routes group distinct pathways by carbon source. Individual species may use only one or neither.
+recordReaction('ace>co2+fa+h2o', 'Acetate-fed lipid synthesis complex', 'prokaryotes');
+// Central carbon metabolism supplies lipid precursors. [Wijker2019, Hu2013]
+recordReaction('glc>co2+fa+h2o', 'Glucose-fed lipid synthesis complex', 'prokaryotes');
 // Purine biosynthesis varies across prokaryotes. [CostaBrandaoCruz2019]
 recordReaction('co2+glc+nh3+pho>h2o+nuc', 'Purine synthesis pathway', 'prokaryotes');
 
@@ -354,14 +355,13 @@ export const REACTIONS = (() => {
   return out;
 })();
 export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
-// What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A fatty acid lays down as much
-// as the glucose it could be made from: 23 glucose make 6 fatty acids, 42 carbon dioxide and 42 water. A nucleotide lays down as much as
+// What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A lipid lays down as much
+// as the glucose it could be made from: 23 glucose make 6 lipids, 42 carbon dioxide and 42 water. A nucleotide lays down as much as
 // the same weight of amino acids and glucose, mixed 0.13 to 0.22.
 export const GLC_PER_FA = (q => Math.abs(q[0] / q[1]))(balance([IX.glc, IX.fa, IX.co2, IX.h2o]));
 const weight = i => Object.keys(CHEM[i].a).reduce((m, e) => m + MASS[e] * CHEM[i].a[e], 0);
 export const NUC_UNITS = weight(IX.nuc) / ((0.13 * weight(IX.aa) + 0.22 * weight(IX.glc)) / 0.35);
-// The fatty acids every cell makes for its membrane, from acetate, as Escherichia coli does when that is all it has to grow on: 23 acetate
-// make 2 fatty acids, burning 14 to carbon dioxide for the electrons to reduce the rest
+// Every cell can make membrane lipids from acetate. In palmitate equivalents, 23 acetate yield 2 lipids and 14 CO2.
 export const LIPOGENESIS = RX['ace>co2+fa+h2o'];
 export const ACE_PER_FA = (r => r.reL[0][1] / r.prL.find(x => x[0] === IX.fa)[1])(LIPOGENESIS);
 

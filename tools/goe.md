@@ -967,7 +967,7 @@ Sum accepted transfer amounts by compound, weighted by biome area,
 including all mineral reactants and products. Thus pyrite burial credits
 3.75 per FeS₂ after accounting for H₂ released. `ferrousBurial` includes
 siderite and vivianite. `dissolvedOrganic` includes glucose, amino acids,
-acetate, fatty acids and nucleotides buried at the sea floor. `dead`
+acetate, lipids and nucleotides buried at the sea floor. `dead`
 counts direct burial of those compounds at death and extinction.
 `iron` includes both hydrothermal and riverine Fe²⁺ inputs. The three
 weathering columns use actual O₂ uptake. The signed sum of `sources`
@@ -1012,7 +1012,7 @@ outputs byte for byte. Ages are Ma before present. Sampled after initial
 settlement and at 2.33 and 1.7 Gya, the stocks exclude rock and space.
 
 * `organicGtC` is carbon in cellular glucose, amino acids, acetate,
-  fatty acids and nucleotides, including intracellular stores. Use the
+  lipids and nucleotides, including intracellular stores. Use the
   actual species mass arrays weighted by biome area, divided by
   `squaresPerPopulation` and converted to mol, then 12 g C/mol.
 * `fullGtC` applies the same calculation to population times current
@@ -1309,7 +1309,7 @@ The two histories alone cannot isolate the effect of that mutation.
 #### Audit method
 
 The CSV uses elapsed Myr and mol C. For each accepted chemistry substep,
-sum each species' exchange of glucose, amino acids, fatty acids, acetate
+sum each species' exchange of glucose, amino acids, lipids, acetate
 and nucleotides weighted by carbon count, active population, duration,
 biome area and the model's conversion to moles. Separate positive and
 negative net exchanges by species over each 30 Myr reporting period

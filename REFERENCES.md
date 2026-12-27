@@ -76,6 +76,7 @@ The comments beside each reaction explain where the game simplifies the substrat
 - Adenine utilization and the reclassification of purine fermenters — [Durre1981](https://doi.org/10.1099/00207713-31-2-184), [Poehlein2017](https://doi.org/10.1099/ijsem.0.002008)
 - Separate fates of the sugar and base in nucleoside metabolism — [Mura1978](https://doi.org/10.1016/s0021-9258(17)34457-5), [Rimaux2011](https://doi.org/10.1128/aem.00498-11)
 - Bacterial fatty acid synthesis and carbon sources for lipids — [Hopf2022](https://doi.org/10.3389/fmicb.2022.891610), [Lennen2012](https://doi.org/10.1016/j.tibtech.2012.09.006), [Wijker2019](https://doi.org/10.1073/pnas.1818372116), [Hu2013](https://doi.org/10.1016/j.apenergy.2012.08.047)
+- Archaeal membrane ether lipid synthesis — [Jain2014](https://doi.org/10.3389/fmicb.2014.00641)
 
 ### Respiration and methane oxidation
 

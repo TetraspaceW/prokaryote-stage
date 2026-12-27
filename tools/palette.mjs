@@ -4,7 +4,7 @@
 //   node tools/palette.mjs --only fe2,fe3 [--write]   solves for these alone, holding every other compound at its colour now
 //
 // Every compound has a look in data/molecules.json: the colour to start from. The look is the colour people know the compound by, as sugar is
-// pale, or the colour of the part of the cell it builds, as drawn (fatty acids the membrane, nucleotides the genome's DNA), or else its
+// pale, or the colour of the part of the cell it builds, as drawn (lipids the membrane, nucleotides the genome's DNA), or else its
 // base atom’s Jmol colour (https://jmol.sourceforge.net/jscolors/). Water stays cyan and is excluded from pair scoring.
 // Each colour must stay within STRAY of its original look in D50 CIELAB.
 // Within that, compounds are pushed apart the more often they share a cell. A player needs to tell apart what is in their own cell's
