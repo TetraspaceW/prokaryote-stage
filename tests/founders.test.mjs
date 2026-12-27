@@ -117,3 +117,18 @@ test('a producer competes on its own carbon supply without changing the water', 
   assert.ok(judge({ ...s.g, items: s.g.items.slice(1) }) <= 0);
   assert.ok(at.c.every(x => x === 0.5));
 });
+
+test('established communities can start with water-splitting founders and fund their biomass', () => {
+  for (const era of ['hadean', 'archean', 'oxic']) {
+    const w = new World('hadean-02', 'shallows', 0, 0, era), p = w.planet;
+    const l = w.settlers('open', p.near.open);
+    const producers = l.list.filter(s => s.g.items.some(i => i.p.rx === 'co2+h2o>glc+o2'));
+    if (era === 'hadean') assert.equal(producers.length, 0);
+    else assert.ok(producers.length > 0);
+    for (const s of producers) {
+      assert.ok(s.g.items.some(i => i.p.type === 'antenna'));
+      p.freshen(s);
+      assert.ok(s.mass.some(x => x > 0) && s.pop > 0);
+    }
+  }
+});

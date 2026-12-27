@@ -9,7 +9,8 @@
       "type":"object", "additionalProperties":false, "required":["land","luminosity","crustOxygenMol"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
-        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"}
+        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"},
+        "crustFraction":{"type":"object","propertyNames":{"enum":["archean","oxic"]},"additionalProperties":{"type":"number","minimum":0,"maximum":1}}
       }
     },
     "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
@@ -85,6 +86,7 @@
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "element":{"$ref":"#/$defs/element"},"molecule":{"$ref":"#/$defs/id"},
+        "archeanMol":{"$ref":"#/$defs/number"},"oxicMol":{"$ref":"#/$defs/number"},
         "earlyMol":{"$ref":"#/$defs/number"},"modernMol":{"$ref":"#/$defs/number"},
         "initialMol":{"oneOf":[{"$ref":"#/$defs/number"},{"enum":["oceanMoles","waterMoles"]}]},
         "capacityMol":{"$ref":"#/$defs/positive"}
@@ -93,12 +95,13 @@
     "stocks":{"type":"object","propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"$ref":"#/$defs/stock"}},
     "reservoir":{
       "type":"object","required":["type"],"unevaluatedProperties":false,
+      "properties":{"$comment":{"$ref":"#/$defs/text"}},
       "oneOf":[
         {"properties":{"type":{"const":"biomes"},"depth":{"$ref":"#/$defs/positive"},"clumps":{"$ref":"#/$defs/list"},"capacity":{"type":"number","minimum":1}},"required":["depth","clumps","capacity"]},
         {"properties":{
           "type":{"const":"pool"},"depth":{"oneOf":[{"enum":["deepDepth","airDepth"]},{"$ref":"#/$defs/positive"}]},
           "pH":{"oneOf":[{"const":"deepPH"},{"$ref":"#/$defs/number"}]},
-          "initial":{"$ref":"#/$defs/composition"},"oxic":{"$ref":"#/$defs/composition"},
+          "initial":{"$ref":"#/$defs/composition"},"archean":{"$ref":"#/$defs/composition"},"oxic":{"$ref":"#/$defs/composition"},
           "capacity":{"type":"object","additionalProperties":{"$ref":"#/$defs/positive"}}
         },"required":["depth"]},
         {"properties":{"type":{"const":"inventory"},"stocks":{"$ref":"#/$defs/stocks"}},"required":["stocks"]},

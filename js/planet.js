@@ -53,7 +53,7 @@ import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.
 import { COVER, WATERS } from './hydrology.js';
 import { Inventories } from './reservoirs.js';
 import { geology, chem, land as LAND, modName } from './geology.js';
-import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH,
+import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH, RENEWAL,
   solubility, ions, MOLES_PER_UNIT } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, solubility, ions };
 export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABIOTIC } from './processes.js';
@@ -175,12 +175,16 @@ export class Planet {
   // Distribute each annual flux to the marine habitats receiving it, by area.
   // The initial concentrations describe a transient, not a maintained state.
   ground() {
-    this.inventory.reset(this.oxicStart,OCEAN_MOLES,WATER_MOLES);
-    this.store = STORE(); this.k = { crust: 1, sea: 1 }; // the crust's reducing power, and what rock gives of what is reduced (step)
     const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = this.x0 = new Float64Array(NF), s = this.sea.c;
+    this.inventory.reset(c.era, OCEAN_MOLES, WATER_MOLES);
+    // Remaining reducing power and burial products are initial conditions.
+    // After the start, only the integrated fluxes change these inventories.
+    this.store = STORE() * (geology.history.crustFraction?.[c.era] ?? 1);
+    this.k = {};
+    this.forcing();
     const Ts = Math.max(-1.8, c.ref.Tm - 273.15), even = i => solubility(i, Ts) * ions(i, this.sea.pH); // the sea then
     s.set(from.open); s[CO2] = 0; s[FE2] = ox ? 0 : IRON.start; s[SO4] = ox ? ocean.sulfateStart : 0;
-    x0[CO2] = c.ref.p / MIX(CO2); x0[CH4] = BACKGROUND[c.era] / MIX(CH4); x0[O2] = ox ? TODAY : 0;
+    x0[CO2] = c.ref.p / MIX(CO2); x0[CH4] = BACKGROUND[c.era] / MIX(CH4); x0[O2] = reservoirs.air[c.era]?.o2 ?? reservoirs.air.initial?.o2 ?? 0;
     for (const i of GAS) if (i !== CO2) {
       // Limit initial trace gases by geological supply and atmospheric
       // lifetime, rather than outgassing a biome's abundance planet-wide.
@@ -198,7 +202,7 @@ export class Planet {
     for (const pool of this.core) {
       if (pool !== this.sea && pool !== this.air) pool.c.fill(0);
       const r = reservoirs[pool.id];
-      for (const [id,v] of Object.entries({ ...r.initial, ...(ox && r.oxic) })) pool.c[IX[id]] = v;
+      for (const [id,v] of Object.entries({ ...r.initial, ...r[c.era] })) pool.c[IX[id]] = v;
     }
     this.updateSources(0);
   }
@@ -301,15 +305,24 @@ export class Planet {
   }
   // A new biome tests hundreds of genomes. Yield between species, and
   // publish the community only if the player has not arrived there first.
-  *settle() {
-    const w = this.world, k = BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
+  *settle(first) {
+    const w = this.world, k = first ?? BIOMES.map(b => b.id).find(id => !w.life.has(id) && this.near[id]);
     if (k) {
       const l = yield* w.founders(k, this.near[k]);
       if (!w.life.has(k)) {
         yield* w.adapt(l);
-        if (!w.life.has(k)) w.life.set(k, l);
+        if (!w.life.has(k)) {
+          w.life.set(k, l);
+          // Even when this frame's work budget runs out, the opening
+          // roster must be funded before the first solve.
+          if (first) for (const s of l.list) this.freshen(s);
+        }
       }
     }
+    // A new game's background founders must match the opening worker.
+    // Dispersal draws from the live swimming RNG and starts on the usual
+    // settlement schedule, after the opening has been committed.
+    if (first) return;
     for (const [id, biome] of w.life) {
       if (biome.list.some(s => s.pop >= 0.5)) {
         if (!this.inView(id) && this.near[id] && WATERS[id].exchangesPerYear) {
@@ -366,25 +379,40 @@ export class Planet {
     }
     this.inventory.prepare(h);
   }
+  // Fluxes in the geology table share a single reference submarine
+  // fraction, so the same geological date has the same vent activity.
+  forcing() {
+    this.k.crust = clamp(this.store / STORE());
+    this.k.sea = (1 - LAND(this.climate.ago(this.t))) / (1 - LAND(GEO.hadean));
+  }
   advanceSources(h) {
     this.t += h;
-    const c = this.climate;
-    this.k.crust = clamp(this.store / STORE()); this.k.sea = (1 - LAND(c.ago(this.t))) / (1 - LAND(GEO[c.era]));
+    this.forcing();
     this.updateSources(h);
   }
   prepareStep(h) {
     this.advanceSources(h);
     this.deaths(h);
   }
+  // At an oxic start the surface food pulse and ferruginous deep water
+  // are both transient. Holding founder competition fixed for 500 kyr
+  // lets weathering consume the inherited oxygen before cells respond.
+  // Reassess after one deep-ocean exchange, within the same first step.
+  openingStep() {
+    return this.oxicStart && this.t === 0 && this.world.life.size
+      ? Math.min(STEP, DEEP_DEPTH * RENEWAL) : STEP;
+  }
   // Run on the worker's disposable copy of a new world. Only the stiff
   // first solve is speculative. The live game commits its fluxes, climate
   // and births at the usual time, against the live species objects.
   solveOpening() {
-    this.prepareStep(STEP);
+    if (this.settling) this.work(Infinity);
+    const h = this.openingStep();
+    this.prepareStep(h);
     const initial = this.bulk.order.map(p => p.c.slice());
-    this.bulk.step(STEP);
+    this.bulk.step(h);
     if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
-    return { ...this.solution(), seed: this.world.seed, modName, initial, inventory: structuredClone(this.inventory.mol) };
+    return { ...this.solution(), h, seed: this.world.seed, modName, initial, inventory: structuredClone(this.inventory.mol) };
   }
   solution() {
     return {
@@ -397,7 +425,7 @@ export class Planet {
     const lives = Object.values(this.lives);
     // Changed water or populations must be solved afresh. Check everything
     // before writing to any pool or accepting any population change.
-    if (this.t !== 0 || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (this.t !== 0 || result.h !== this.openingStep() || this.world.seed !== result.seed || result.modName !== modName) return false;
     if (!result.inventory || Object.values(this.inventory.accounts).some(a =>
       result.inventory[a.id]?.[a.key] !== a.mol)) return false;
     if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
@@ -413,12 +441,12 @@ export class Planet {
   // only the fixed inputs to that solve, never the local cells or genomes.
   // Keep the elapsed time, phage densities and inventories uncommitted so
   // saving or leaving the game mid-step cannot spend them twice.
-  requestStep(phages) {
+  requestStep(phages, h) {
     const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
     const pending = this.pendingStep = { species, phages };
     const { era, t0, T, p, at } = this.climate;
     this.solver.solve({
-      h: STEP, t: this.t, store: this.store, lifeScale: this.lifeScale,
+      h, t: this.t, store: this.store, lifeScale: this.lifeScale,
       climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
       pools: this.bulk.order.map(pool => pool.c),
       life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
@@ -460,7 +488,14 @@ export class Planet {
   }
   step(dt, chemistrySteps = 1) {
     this.due += dt;
-    if (this.waiting || this.due < STEP) return;
+    // A worker may still owe the second part of the first half-Myr.
+    const remaining = this.t > 0 && this.t < STEP ? STEP - this.t : STEP;
+    if (this.waiting || this.due < remaining) return;
+    if (this.t === 0 && this.settling) {
+      this.work(3);
+      if (this.settling) return;
+    }
+    const interval = this.t === 0 ? this.openingStep() : remaining;
     let pending = this.pendingStep;
     if (pending) {
       if (!pending.result) return;
@@ -475,16 +510,16 @@ export class Planet {
       // player changed its inputs, re-solve on the regular worker too.
       const phages = [], result = this.opening;
       this.opening = null;
-      this.deaths(STEP, phages);
+      this.deaths(interval, phages);
       if (result && this.matchesOpening(result)) pending = { result, phages };
-      else if (this.solver) return this.requestStep(phages);
+      else if (this.solver) return this.requestStep(phages, interval);
     }
     // If the player started before the worker finished, repay the
     // elapsed time in ordinary half-Myr steps spaced across frames.
     if (!pending && this.catchup > 0 && (this.catchup -= dt) > 0) return;
-    const h = pending || this.catchup != null ? STEP : this.due;
+    const h = pending || this.catchup != null || interval < STEP ? interval : this.due;
     this.due -= h;
-    this.catchup = this.due >= STEP ? 0.1 : null;
+    this.catchup = this.due >= STEP && this.t + h >= STEP ? 0.1 : null;
     if (pending) {
       this.advanceSources(h);
       for (const [v, pop] of pending.phages) v.pop = pop;
@@ -507,6 +542,12 @@ export class Planet {
     this.inventory.settle(); this.accountWater(); this.climate.feel(); // and each biome's pH follows what life did to its carbon
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
+    if (this.t < STEP) {
+      // Worker solves keep the unspent part in due until both commits
+      // complete. Synchronous simulations can finish in the same call.
+      for (const s of this.everyone()) this.freshen(s);
+      this.step(0, chemistrySteps);
+    }
   }
   // The carbon cycle over h seconds, with the climate settling as it goes, in steps that change the air's CO2 by no more than 5%
   carbon(h) {
@@ -651,13 +692,15 @@ export class Planet {
   }
   // Begin in the selected climate, with life built from the water of that era.
   begin(era = 'archean') {
-    if (era === 'oxic') this.oxic(); else if (era !== this.climate.era) { this.climate.reset(era, this.t); this.ground(); } else return;
+    if (era === this.climate.era) return;
+    this.oxicStart = era === 'oxic';
+    if (this.oxicStart || this.climate.era === 'oxic') for (const b of BIOMES) {
+      this.land.from[b.id] = this.oxicStart ? b.c : b.start;
+      this.land.chem[b.id].set(this.land.from[b.id]);
+    }
+    this.told = this.oxicStart ? { rusted: 1, oxic: 1 } : {};
+    this.climate.reset(era, this.t); this.ground();
     for (const s of this.everyone()) { s.mass = null; if (s.ex) this.found(s); }
-  }
-  oxic() {
-    for (const b of BIOMES) { this.land.from[b.id] = b.c; this.land.chem[b.id].set(b.c); }
-    this.told = { rusted: 1, oxic: 1 }; this.oxicStart = true;
-    this.climate.reset('oxic', this.t); this.ground();
   }
 
   save() {
@@ -674,7 +717,8 @@ export class Planet {
     this.due = d.due ?? 0;
     this.catchup = this.due >= STEP ? 0 : null;
     this.lifeScale = d.lifeScale ?? LIFE.scale;
-    if (d.oxic) this.oxic(); else this.oxicStart = false;
+    this.oxicStart = !!d.oxic;
+    for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
     this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
     for (const pool of this.core) if (d.pools?.[pool.id]) pool.c.set(d.pools[pool.id]);
@@ -682,7 +726,9 @@ export class Planet {
     if (d.crustMol) Object.assign(this.crustMol, d.crustMol);
     this.waterMol = d.waterMol ?? this.waterMol;
     const fill = (pool, o) => { for (const k in o) pool.c[IX[k]] = o[k]; };
-    this.sea.c.fill(0); // saves omit zero concentrations, including compounds added later
+    this.forcing();
+    // Saves omit zero concentrations, which can differ from era defaults.
+    this.air.c.fill(0); this.sea.c.fill(0);
     fill(this.air, d.air); fill(this.sea, d.sea);
     this.updateSources(0);
   }

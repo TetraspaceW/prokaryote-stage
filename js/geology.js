@@ -217,7 +217,11 @@ function definition(id, d, model, groups, chem, reactions) {
 export function compile(model) {
   fields(model,'model',['groups','history','ocean','hydrology','molecules','reservoirs','constants','processes'],['$schema']);
   const { groups, history, molecules, reservoirs, constants, processes } = model;
-  fields(history,'history',['land','luminosity','crustOxygenMol']);
+  fields(history,'history',['land','luminosity','crustOxygenMol'],['crustFraction']);
+  if ('crustFraction' in history) {
+    fields(history.crustFraction,'crustFraction',[],['archean','oxic']);
+    for (const v of Object.values(history.crustFraction)) check(number(v) && v <= 1,'crustFraction');
+  }
   check(positive(history.crustOxygenMol),'crustOxygenMol');
   const hydrology = model === geology ? HYDROLOGY : compileHydrology(model);
   for (const table of [groups,molecules,reservoirs,constants,processes]) {

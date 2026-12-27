@@ -197,3 +197,43 @@ test('save and restore inventories independently, with era defaults for older sa
     assert.deepEqual(restored.crustMol, initial);
   }
 });
+
+test('era starts use one volcanic history and newly buried material changes the inherited stocks', () => {
+  const h = planet(), a = planet('archean'), o = planet('oxic');
+  assert.equal(a.climate.ago(0), 2800);
+  assert.equal(o.climate.ago(0), 2200);
+  assert.equal(h.oxygen(), 0);
+  assert.equal(a.oxygen(), 0);
+  assert.equal(o.oxygen(), 0.016);
+  assert.ok(a.crustMol.organic > 0 && a.crustMol.organic < o.crustMol.organic);
+  assert.ok(o.crustMol.pyrite > a.crustMol.pyrite && o.crustMol.pyrite < MODERN_CRUST.pyrite);
+  assert.ok(o.k.crust < a.k.crust && a.k.crust < h.k.crust);
+  assert.ok(o.k.sea < 0.4);
+  h.t = 2000;
+  a.t = 600;
+  for (const p of [h, a, o]) p.advanceSources(0.5);
+  assert.equal(h.k.sea, o.k.sea);
+  assert.equal(a.k.sea, o.k.sea);
+  assert.equal(o.sea.c[IX.o2], 0);
+  assert.ok(o.sea.c[IX.fe2] > 0);
+  assert.ok(o.sea.c[IX.so4] > a.sea.c[IX.so4]);
+  const pyrite = o.crustMol.pyrite;
+  o.step(0.5);
+  assert.ok(o.crustMol.pyrite < pyrite);
+  assert.ok(o.oxygen() < 0.016);
+});
+
+test('loading an oxygen-depleted save does not restore the opening oxygen stock', () => {
+  const p = planet('oxic');
+  p.air.c[IX.o2] = 0;
+  p.sea.c[IX.so4] = 0;
+  p.store *= 0.5;
+  const restored = planet();
+  restored.load(p.save());
+  assert.equal(restored.oxygen(), 0);
+  assert.equal(restored.sea.c[IX.so4], 0);
+  close(restored.k.crust, 0.1);
+  restored.begin('hadean');
+  assert.equal(restored.oxicStart, false);
+  assert.deepEqual(restored.sea.c, planet().sea.c);
+});

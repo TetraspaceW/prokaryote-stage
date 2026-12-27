@@ -11,10 +11,11 @@
     ]
   },
   "history": {
-    "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. Crustal oxygen equivalent [@Catling2014].",
+    "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. Crustal oxygen equivalent [@Catling2014]. Later reducing capacity assumes 2e21 mol O₂ equivalents lost to H escape by 2.4 Ga [@Pope2012]. See tools/goe.md for interpolation and uncertainties.",
     "land": "0.2 + 0.5 / (1 + exp((ageMa - 2400) / 20))",
     "luminosity": "1 / (1 + 0.4 * ageMa / 4570)",
-    "crustOxygenMol": 2.5e+21
+    "crustOxygenMol": 2.5e+21,
+    "crustFraction": {"archean": 0.38, "oxic": 0.20}
   },
   "ocean": {
     "$comment": "Modern volume and area [@NOAAVolume, @NOAAArea]. Assume a 50 m mixed layer. Vent fluid throughput [@Baker1996].",
@@ -26,7 +27,7 @@
     "ventKgYear": 18e12,
     "gasMetresDay": 4.2,
     "ferrousStart": 0.4,
-    "sulfateStart": 0.4
+    "sulfateStart": 1.3364
   },
   "hydrology": {
     "$comment": "Modern area proxies for shelf [@Harris2014, table 6], seeps [@RamirezLlodra2020] and vents [@Orcutt2020]. Plume entrainment uses the low estimate [@German2014].",
@@ -59,8 +60,22 @@
   },
   "reservoirs": {
     "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc", "fa"], "capacity": 2.5},
-    "sea": {"type": "pool", "depth": "deepDepth", "pH": "deepPH"},
-    "air": {"type": "pool", "depth": "airDepth"},
+    "sea": {
+      "$comment": "Deep water scenario in model concentration units. 80 µM Fe²⁺ [@Catling2020] and 0.063 µM phosphate [@Rego2023] extrapolated to the ferruginous deep sea at 2.2 Ga. Sulfate starts at 1 µM [@Crowe2014] and 3 mM (ocean.sulfateStart, [@Planavsky2012]). No assumed deep inventory of labile food or fixed N.",
+      "type": "pool", "depth": "deepDepth", "pH": "deepPH",
+      "archean": {
+        "fe2": 0.03564, "fe3": 0, "so4": 0.0004455, "pho": 0.00002806,
+        "no3": 0, "no2": 0, "nh3": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0
+      },
+      "oxic": {
+        "fe2": 0.03564, "fe3": 0, "o2": 0, "pho": 0.00002806,
+        "no3": 0, "no2": 0, "nh3": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0
+      }
+    },
+    "air": {
+      "$comment": "1.6% PAL is a Proterozoic scenario [@Liu2021]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
+      "type": "pool", "depth": "airDepth", "oxic": {"o2": 0.0024}
+    },
     "water": {"type": "inventory", "stocks": {
       "h2o": {"molecule": "h2o", "initialMol": "waterMoles"}
     }},
@@ -68,33 +83,38 @@
       "type": "boundary",
       "stocks": {
         "organic": {
-          "$comment": "Modern sedimentary carbon [@Ozaki2022, §2.5]. Assume no inherited organic stock.",
+          "$comment": "Modern sedimentary carbon [@Ozaki2022, §2.5]. Use net organic production [@Hayes2006, fig. 9] as a stock proxy for later starts.",
           "element": "C",
+          "archeanMol": 3e20, "oxicMol": 6e20,
           "modernMol": 1.25e+21,
           "earlyMol": 0
         },
         "pyrite": {
-          "$comment": "Modern sedimentary sulfur [@Ozaki2022, §2.5] divided by two for FeS₂. Assume no inherited pyrite.",
+          "$comment": "Modern sedimentary sulfur [@Ozaki2022, §2.5] divided by two for FeS₂. Later stocks use sediment S and organic C [@Stueken2012, table S3] with the carbon proxy [@Hayes2006].",
           "element": "Fe",
           "molecule": "pyrite",
+          "archeanMol": 1.44e19, "oxicMol": 3.71e19,
           "modernMol": 1e+20,
           "earlyMol": 0
         },
         "gypsum": {
-          "$comment": "Sedimentary sulfate [@Ozaki2022, §2.5.5]. Assume no inherited evaporites.",
+          "$comment": "Sedimentary sulfate [@Ozaki2022, §2.5.5]. Zero inherited gypsum is a lower bound for all three starts.",
           "molecule": "gypsum",
+          "archeanMol": 0, "oxicMol": 0,
           "modernMol": 2e20,
           "earlyMol": 0
         },
         "ferrous": {
-          "$comment": "Continental crust mass × 4.35% Fe(II) [@Lecuyer1999, table 3], less iron in pyrite. Use modern total Fe as an early proxy.",
+          "$comment": "Continental crust mass × 4.35% Fe(II) [@Lecuyer1999, table 3], less iron in pyrite. Use modern total Fe for the Hadean and a continental volume proxy [@Dhuime2017] for later starts.",
           "element": "Fe",
+          "archeanMol": 1.236e22, "oxicMol": 1.363e22,
           "modernMol": 1.8283024442653772e+22,
           "earlyMol": 1.838302444265377e+22
         },
         "ferric": {
-          "$comment": "Continental crust mass × 1.68% Fe(III) [@Lecuyer1999, table 3]. Use the same modern proxy for both starts.",
+          "$comment": "Continental crust mass × 1.68% Fe(III) [@Lecuyer1999, table 3]. Use the same continental volume proxy [@Dhuime2017] for later starts.",
           "element": "Fe",
+          "archeanMol": 4.78e21, "oxicMol": 5.28e21,
           "modernMol": 7.099650819231802e+21,
           "earlyMol": 7.099650819231802e+21
         }

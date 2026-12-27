@@ -4,7 +4,7 @@ import { System } from '../js/bulk.js';
 import { World } from '../js/world.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, NA, MIX } from '../js/climate.js';
-import { AIR, AIR_BUF, ABIOTIC, ROCK_MOL_YR, OCEAN, ions, solubility } from '../js/planet.js';
+import { MODERN_CRUST, AIR, AIR_BUF, ABIOTIC, ROCK_MOL_YR, OCEAN, ions, solubility } from '../js/planet.js';
 import { BIOME } from '../js/biomes.js';
 
 const years = GEO.myr * 1e6;
@@ -42,6 +42,8 @@ test('atmospheric lifetimes include ozone, and oxidation stops without oxygen', 
 
 test('oxidative weathering couples modern fluxes to atmospheric O2 and routes products once', () => {
   const p = planet(undefined, 'oxic');
+  Object.assign(p.crustMol, MODERN_CRUST);
+  p.updateSources(0);
   close(AIR_BUF.o2, 0.15 * NA * MIX(IX.o2) / ((68e12 / 12 + 0.65e12 * 3.75 + 1e12) * years));
   assert.equal(flow(p, 'oxygen weathering rock'), undefined);
   assert.equal(flow(p, 'weathered pyrite'), undefined);
@@ -130,7 +132,11 @@ test('lightning fixes mol N, rain deposits the inventory once, both independent 
 
 test('marine inputs and maximum synthesis yields retain the global budgets', () => {
   for (const id of ['hadean-01', 'hadean-16']) {
-    const p = planet(id, 'oxic');
+    // Evaluate the tabulated rates at their reference inventories and
+    // submarine fraction. The Paleoproterozoic has different stocks.
+    const p = planet(id);
+    Object.assign(p.crustMol, MODERN_CRUST);
+    p.updateSources(0);
     const rock = k => flow(p, k + "'s rock");
     for (const k of ['soda', 'spring', 'acid'])
       for (const name of Object.keys(ROCK_MOL_YR)) assert.equal(rock(k).pace(IX[name]), 0);

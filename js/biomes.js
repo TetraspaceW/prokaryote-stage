@@ -31,8 +31,9 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // data/geology.json assigns each global geological input to its receiving habitats.
 // Rivers bring weathered phosphate, sulfate and iron, vents bring reduced gases, and seeps release gas from buried mud.
 // The deep ocean receives hydrothermal iron directly. Inland waters start with their local mineral inventories.
-// c is today's water. A game starts earlier, in the Archean, before oxygenic photosynthesis had put oxygen into anything: start is that
-// water, which life then changes (Land.chem, planet.js), and which a web is chosen to suit (web.js). Without oxygen there was
+// c is the local oxic reference. Earlier starts use start for surface
+// patches. Planet.ground separately initializes the atmosphere, deep
+// ocean and rocks for each date. Without oxygen there was
 // next to no sulfate, which comes from rock that oxygen weathers, and next to no nitrate, which cells make from ammonia with oxygen.
 // archean: a biome's own share of today's levels then, where it differs. then: its levels then outright, for iron. The Archean sea was
 // full of dissolved ferrous iron, which oxygen has since rusted out of all but acid, buried and vent water; the rust settled, and

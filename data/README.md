@@ -169,24 +169,32 @@ kinds of reservoir.
 | `boundary` | An external source or sink. A boundary may also have finite stocks. For example, `crust` supplies unlimited silicate, while `crust.ferrous` supplies finite iron. Set `escape` to true for a one-way loss to space. |
 
 Additional pools start empty. Set concentrations in `initial`, then override
-individual compounds with `oxic` for an oxic start. In the required `air`
+individual compounds with `archean` or `oxic` for a later start. In the required `air`
 and `sea` pools these fields override the existing climate and gas equilibrium
 initialization. Atmospheric CO₂ retains its carbonate buffer. Water is the
 stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
 ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
-`ocean.ferrousStart` sets the initial deep-water Fe²⁺ for early starts.
+`ocean.ferrousStart` sets Hadean deep-water Fe²⁺. Later starts override
+it in `reservoirs.sea.archean.fe2` and `reservoirs.sea.oxic.fe2`.
 `ocean.sulfateStart` sets initial deep-water sulfate for oxic starts. Both
 can be zero. Neither changes mineral solubility. The Fe²⁺ concentration
 used to calculate reference saturation products is `constants.mineralReferenceFe2`.
 Changing `reservoirs.crust.stocks.gypsum` controls the supply of sulfate
 from existing evaporites.
 
+`history.crustFraction` can specify the fraction of reducing power remaining
+at the start of `archean` and `oxic` games. Omitted fractions default to 1.
+The submarine fraction of volcanism is always relative to its value at
+4.2 Ga. See [the later starts](../tools/goe.md#later-starts) for sources.
+
 A stock can hold one `molecule` or count an `element` across compounds.
 With both fields it counts the element in just that molecule. Use
-`initialMol` for all eras or supply `earlyMol` and `modernMol` for early
-and oxic starts. An optional `capacityMol` limits storage. A stock's
+`initialMol` for a common default, or supply `earlyMol` and `modernMol`
+for early and oxic defaults. Optional `archeanMol` and `oxicMol` override
+the corresponding starting stock. Weathering still uses `modernMol` as
+its reference. An optional `capacityMol` limits storage. A stock's
 composition must match every compound routed to or from it. For example,
 vivianite deposits three Fe per molecule in `crust.ferrous`.
 

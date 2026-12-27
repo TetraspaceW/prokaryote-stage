@@ -98,10 +98,11 @@ function randomPart(rng, at, ring, type, items, rx) {
 // producer sampled with external fatty acids can still depend on them.
 const BEFORE_OXYGEN = REACTIONS.filter(q => !q.prL.some(([i]) => i === IX.o2));
 const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
-const PHOTOSYSTEMS = [...FIXATION.slice(1), RX['co2+h2o>glc+o2']];
-function producerGenome(rng, at, ring) {
+const ESTABLISHED = [...FIXATION, RX['co2+h2o>glc+o2']];
+const PHOTOSYSTEMS = ESTABLISHED.slice(1);
+function producerGenome(rng, at, ring, established) {
   const items = [];
-  const route = rng.weighted(FIXATION, r => {
+  const route = rng.weighted(established ? ESTABLISHED : FIXATION, r => {
     const energy = energyAt(r, at.T);
     return usable(r, at.c, energy < 0 ? 1 : lit(r, at.light, energy));
   });
@@ -147,7 +148,7 @@ export function dress(sp, rng) {
 }
 
 // worth(g): how well a genome should do, as learned from the pool
-export function newSpecies(rng, at, ring, home, worth, producer = false) {
+export function newSpecies(rng, at, ring, home, worth, producer = false, established = false) {
   let best = null, bs = -Infinity;
   // All candidate cells are sampled in the same water.
   const power = [];
@@ -159,7 +160,7 @@ export function newSpecies(rng, at, ring, home, worth, producer = false) {
     if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
   }
   for (let i = 0; i < 26; i++) {
-    const g = producer ? producerGenome(rng, at, ring) : simpleGenome(rng, at, ring, power), s = worth(g);
+    const g = producer ? producerGenome(rng, at, ring, established) : simpleGenome(rng, at, ring, power), s = worth(g);
     if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);

@@ -15,6 +15,9 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)
 
+- Archean seawater sulfate, phosphorus and the Lomagundi sulfate rise — [Crowe2014](https://doi.org/10.1126/science.1258966), [Rego2023](https://doi.org/10.1093/pnasnexus/pgad025), [Planavsky2012](https://doi.org/10.1073/pnas.1120387109)
+- Continental growth, crustal organic carbon and sediment sulfur — [Dhuime2017](https://doi.org/10.1016/j.sedgeo.2017.06.001), [Hayes2006](https://doi.org/10.1098/rstb.2006.1840), [Stueken2012](https://doi.org/10.1038/ngeo1585)
+- Cumulative oxidation by hydrogen escape — [Pope2012](https://doi.org/10.1073/pnas.1115705109)
 - Organic carbon subduction — [Clift2017](https://doi.org/10.1002/2016RG000531)
 - Crustal carbon, pyrite, gypsum and iron inventories and weathering kinetics — [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Lecuyer1999](https://doi.org/10.1016/S0012-821X(98)00267-2)
 - Weathering and riverine sulfur budgets — [Daines2017](https://doi.org/10.1038/ncomms14379), [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022)

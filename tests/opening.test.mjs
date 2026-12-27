@@ -100,10 +100,21 @@ test('a save during startup can prepare its own opening and older saves can rege
   const result = structuredClone(Game.load(JSON.parse(save)).world.planet.solveOpening());
   const restored = Game.load(JSON.parse(save)).world.planet;
   restored.bulk.step = () => assert.fail('repeated chemistry when resuming');
+  const worker = new World('restored', 'open').planet;
+  const solves = [];
+  restored.solver = { async solve(input) {
+    solves.push(input.h);
+    return structuredClone(worker.solveStep(structuredClone(input)));
+  } };
   await restored.waitForOpening(Promise.resolve(result));
   restored.step(0.2);
   assert.equal(restored.t, 0);
   restored.step(0.05);
+  assert.ok(result.h > 0 && result.h < 0.5);
+  assert.equal(restored.t, result.h);
+  assert.deepEqual(solves, [0.5 - result.h]); // no repeat of the precomputed interval
+  await Promise.resolve();
+  restored.step(0);
   assert.equal(restored.t, 0.5);
   assert.equal(restored.due, 0);
 });
@@ -140,7 +151,7 @@ test('changing seeds cancels old work and a worker failure releases both waiters
 });
 
 test('background chemistry commits the same budgets, deaths and births as synchronous play', async () => {
-  for (const start of ['phototroph', 'heterotroph']) {
+  for (const start of ['phototroph', 'heterotroph', 'sulfur']) {
     const a = new Game({ ...options, start }).world.planet;
     const b = new Game({ ...options, start }).world.planet;
     const worker = new World('other', 'shallows').planet;
@@ -157,6 +168,13 @@ test('background chemistry commits the same budgets, deaths and births as synchr
       assert.deepEqual(b.save(), { ...before, due: before.due + 0.5 + 0.1 });
       await Promise.resolve();
       b.step(0);
+      if (i === 0 && a.oxicStart) {
+        assert.ok(b.world.life.has('open'));
+        assert.equal(b.t, a.openingStep());
+        assert.equal(b.t + b.due, 0.6);
+        await Promise.resolve();
+        b.step(0);
+      }
       a.step(0.5);
       const state = p => [p.t, p.inventory.mol, p.bulk.order.map(pool => pool.c), p.dead,
         p.everyone().map(s => [s.pop, s.mass]), [...p.world.life.values()].map(l => l.strains.map(v => v.pop))];

@@ -20,10 +20,10 @@ export function validateReservoirs(table, chem) {
       check(positive(r.depth) && positive(r.capacity) && r.capacity >= 1 && Array.isArray(r.clumps) &&
         r.clumps.length && r.clumps.every(solute) && new Set(r.clumps).size === r.clumps.length,id);
     } else if (r.type === 'pool') {
-      fields(r,id,['type','depth'],['pH','initial','oxic','capacity']);
+      fields(r,id,['type','depth'],['pH','initial','archean','oxic','capacity']);
       check(positive(r.depth) || ['deepDepth','airDepth'].includes(r.depth),id+'.depth');
       if ('pH' in r) check(amount(r.pH) || r.pH === 'deepPH',id+'.pH');
-      for (const key of ['initial','oxic','capacity']) if (key in r)
+      for (const key of ['initial','archean','oxic','capacity']) if (key in r)
         check(record(r[key]) && Object.entries(r[key]).every(([k,v]) =>
           solute(k) && (key === 'capacity' ? positive(v) : amount(v))),id+'.'+key);
     } else {
@@ -38,7 +38,7 @@ export function validateReservoirs(table, chem) {
         const path = id+'.'+key;
         check(validId(key) && record(s),path);
         const single = 'initialMol' in s;
-        fields(s,path,single ? ['initialMol'] : ['earlyMol','modernMol'],['element','molecule','capacityMol']);
+        fields(s,path,single ? ['initialMol'] : ['earlyMol','modernMol'],['element','molecule','capacityMol','archeanMol','oxicMol']);
         const molecule = chem.find(c => c.id === s.molecule);
         if ('molecule' in s) check(molecule,path+'.molecule');
         if ('element' in s) check(typeof s.element === 'string' && /^[A-Z][a-z]?$/.test(s.element) &&
@@ -47,6 +47,7 @@ export function validateReservoirs(table, chem) {
         const max = s.capacityMol ?? Infinity;
         if ('capacityMol' in s) check(positive(max),path+'.capacityMol');
         const fits = n => amount(n) && n <= max;
+        for (const field of ['archeanMol','oxicMol']) if (field in s) check(fits(s[field]),path+'.'+field);
         check(single ? fits(s.initialMol) || ['oceanMoles','waterMoles'].includes(s.initialMol) && max === Infinity :
           fits(s.earlyMol) && fits(s.modernMol),path+'.inventory');
       }
@@ -100,10 +101,10 @@ export class Inventories {
       }
     }
   }
-  reset(oxic, oceanMoles, waterMoles) {
+  reset(era, oceanMoles, waterMoles) {
     const volumes = { oceanMoles, waterMoles };
     for (const { s, values, key } of Object.values(this.accounts))
-      values[key] = volumes[s.initialMol] ?? s.initialMol ?? (oxic ? s.modernMol : s.earlyMol);
+      values[key] = s[era + 'Mol'] ?? volumes[s.initialMol] ?? s.initialMol ?? (era === 'oxic' ? s.modernMol : s.earlyMol);
   }
   bind(path, process, coefficient, change) {
     const a = this.accounts[path];

@@ -372,11 +372,11 @@ Multiply 2.36 × 10²² kg of continental crust by 4.35% ferrous or 1.68%
 ferric iron and divide by 0.055845 kg/mol. Count pyritic iron once by
 subtracting it from the reduced iron assigned to other minerals.
 
-The oxic scenario starts at the references. Hadean and standalone Archean
-starts assume no inherited sedimentary organic carbon, pyrite or gypsum
-and put the corresponding iron in ferrous minerals. These initial
-conditions are uncertain. Older saves use the same defaults for missing
-stocks. Continuous histories carry their stocks across eras.
+The Hadean start assumes no inherited sedimentary organic carbon, pyrite
+or gypsum and puts the corresponding iron in ferrous minerals. The
+[later starts](goe.md#later-starts) have their own estimated stocks.
+Saved stocks take precedence. Continuous histories carry their stocks
+across eras. All three use the same reference fluxes and inventories.
 
 Each oxidative weathering rate equals its reference flux times the current-to-reference
 inventory ratio times the oxygen factor. Riverine Fe²⁺ also scales with

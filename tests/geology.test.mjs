@@ -16,6 +16,7 @@ test('default forcings and source factors reproduce the original curves exactly'
     assert.equal(luminosity(t), 1 / (1 + 0.4 * t / 4570));
   }
   const p = new World('hadean-01','shallows').planet;
+  p.begin('hadean');
   assert.equal(p.flows.length, 76);
   assert.equal(p.burns.length, 107);
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
@@ -133,6 +134,10 @@ test('invalid mod references and conflicting sites fail before simulation', () =
   for (const change of [
     {processes:{vivianite:{predict:"unknown"}}},
     {ocean:{mixedMetres:-1}}, {ocean:{sulfateStart:-1}}, {constants:{mineralReferenceFe2:0}},
+    {history:{crustFraction:{archean:1.2}}}, {history:{crustFraction:{oxic:-1}}},
+    {reservoirs:{sea:{archean:{o2:-1}}}}, {reservoirs:{sea:{archean:{unknown:1}}}},
+    {reservoirs:{crust:{stocks:{organic:{oxicMol:-1}}}}},
+    {reservoirs:{water:{stocks:{h2o:{archeanMol:'bad'}}}}},
     {history:{land:'elapsed'}}, {unknown:0},
     {reservoirs:{crust:{stocks:{ferrous:null}}}}, {processes:{hydrogen:{sites:['@vents','smoker']}}},
     {processes:{methane:{sites:['missing']}}}, {processes:{hydrogen:{stock:'missing'}}},
@@ -159,6 +164,7 @@ function runMod(cwd, mod, script) {
 
 test('example mod supplies mantle hydrogen independently and still responds to vent activity', () => {
   runMod(new URL('../',import.meta.url), 'constant-mantle', `
+    p.begin('hadean');
     const t = p.flows.find(t => t.a === p.water.alkaline && t.b === p.mantle);
     const start = t.pace(IX.h2);
     assert.ok(start > 0);
@@ -288,6 +294,7 @@ test('removing or replacing processes changes the solver, including buffered car
 
 test('removing organicBurial stops all organic deposits, including after extinction', t => {
   fixture(t,{processes:{organicBurial:null}},`
+    p.begin('hadean');
     const pool = p.water.open;
     const mass = new Float64Array(pool.c.length);
     mass[IX.glc] = 1;
@@ -337,9 +344,11 @@ test('metamorphic degassing uses finite kerogen and credits both atmospheric gas
     import { System } from './js/bulk.js';
     import { HOLDS } from './js/chem.js';
     import { globalMol } from './js/processes.js';
+    p.begin('hadean');
     const r = p.burns.find(r => r.key === 'organic>ch4+co2');
     assert.equal(r.rate(p.air.c),0);
-    p.begin('oxic');
+    p.crustMol.organic = 1.25e21;
+    p.updateSources(0.5);
     const initial = r.rate(p.air.c);
     p.k.sea = 0.5;
     p.updateSources(0.5);

@@ -429,7 +429,15 @@ export class World {
   populate(ring, remains, preview = false) {
     this.preview = preview;
     this.ring = ring; this.peopled = true; this.people(); this.settle();
-    if (!preview) this.planet.work(1e9);
+    if (!preview) {
+      const p = this.planet;
+      p.work(1e9);
+      // Most marine photosynthesis takes place outside a player's mat.
+      // Populate the open ocean before the first oxic solve, spreading
+      // the assays over swimming frames like other remote habitats.
+      if (p.oxicStart && !p.t && !this.life.has('open') && p.near.open)
+        p.settling = p.settle('open');
+    }
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
       [k, initialDebris(k, c)]));
     this.furnish(this.window(), false);
@@ -460,20 +468,22 @@ export class World {
   *founders(k, site) {
     const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota();
     for (let n = 0; n < KINDS; n++) {
-      l.list.push(this.newKind(r, k, l, site));
+      l.list.push(this.newKind(r, k, l, site, this.planet.climate.era));
       yield;
     }
     settleViruses(r, l, k);
     return l;
   }
   // Each species' home is well inside its region's pure middle
-  newKind(r, k, l, site) {
+  newKind(r, k, l, site, openingEra) {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
-    // Choose the first producer without preformed organic food. Fund
-    // the population from the actual water once it has a genome.
-    const producer = !l.list.length;
+    // Continued Hadean histories typically have one producer in open
+    // water at 2.8 Ga and two at 2.2 Ga (tools/goe.md). Give the opening
+    // community those opportunities. Later immigrants use the usual pool.
+    const established = openingEra === 'archean' || openingEra === 'oxic';
+    const producer = !l.list.length || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
     if (producer) producerWater(at);
-    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, MAX_FOUNDERS); return s;
+    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer, established); s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
   // Currents can repopulate vacant feeding patches while a few residents
   // survive. Once there is space for a founding community, the chance
