@@ -172,14 +172,7 @@ export const STARTS = [
   {
     id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline', era: 'hadean', // as the last common ancestor lived (GEO)
     hue: 172, mp: 0, wall: { ...BARE_WALL },
-    parts: [
-      E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8),
-      E('ace>glc', 1.9, 60, 8.8, 1.8),
-      E('glc+nh3>aa+h2o', 0.5, 60, 8.8, 1.8),
-      E('co2+glc+nh3+pho>h2o+nuc', 1.9, 60, 8.8, 1.8),
-      E('ace>co2+fa+h2o', 1.9, 60, 8.8, 1.8),
-    ],
-    put: [[0, 0.12], [0, 0.62], [1, 0.29], [2, 0.45], [3, 0.79], [4, 0.95]],
+    parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
   {
     id: 'fermenter', title: 'Fermenter', tag: 'Like Clostridium', biome: 'mud',

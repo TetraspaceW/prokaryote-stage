@@ -20,7 +20,7 @@ export const PLACES = {
 export const START_TEXT = {
   // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It does not ferment.
   // No flagellum and no wall: a bare membrane. A peptidoglycan wall can be grown for 40 mutation points from the first generation. It brings no mutation points
-  acetogen: { title: 'Protocell', blurb: 'Uses vent hydrogen to turn carbon dioxide into acetate. Makes its own building blocks but barely moves.' },
+  acetogen: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Makes glucose in sunlight and uses it for respiration, amino acids and membrane fats.' },
   // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
