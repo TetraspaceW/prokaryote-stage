@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
 import assert from 'node:assert/strict';
-import { measure, minimumOfMedians, options, summarise } from '../tools/ensemble.mjs';
+import { assess, measure, minimumOfMedians, options, reservoirDistributions, summarise } from '../tools/ensemble.mjs';
 
 test('the ensemble can stay elevated while individual histories dip at different times', () => {
   const traces = [[0, 3, 3], [4, 0, 4], [2, 2, 0]];
@@ -240,4 +240,70 @@ test('report a trace gain separately from absent gains, larger rises and later r
   assert.equal(report.medianPALFinal300.median, 0);
   assert.equal(report.lateMinusEarlyPAL.n, 5);
   assert.equal(report.lateOverEarly.n, 0);
+});
+
+function later(era, seconds, home) {
+  const data = fixture(), run = data.runs[0];
+  Object.assign(data, { era, seconds, home });
+  run.rows[0].t = seconds;
+  run.home = home;
+  run.oxygen = Array(seconds * 2 + 1).fill(0);
+  return data;
+}
+
+test('a Neoarchean record uses absolute ages and only the available pre-event interval', () => {
+  const data = later('archean', 1100, 'mud'), run = data.runs[0];
+  run.oxygen.fill(1e-9 * TODAY, 0, 200);
+  run.oxygen.fill(0.04 * TODAY, 2 * (2800 - 2285));
+  const row = measure(data, run.seed, data);
+  assert.equal(row.midpointMa, 2330);
+  assert.equal(row.toEndMidpointMa, 2330);
+  assert.equal(row.peakMa, 2285);
+  assert.equal(row.pal2330, 0);
+  assert.equal(row.pal2200, 0.04);
+  assert.equal(row.medianPAL3500to2700, undefined);
+  assert.equal(row.medianPAL2800to2700, 1e-9);
+  assert.equal(summarise([row]).abundance.medianTargetsMet, true);
+  assert.throws(() => measure(data, run.seed, { ...data, home: 'open' }), /Unexpected/);
+  assert.throws(() => measure(data, run.seed, { ...data, era: 'hadean' }), /Mismatched/);
+});
+
+test('a Paleoproterozoic rebound is never counted as the GOE', () => {
+  const data = later('oxic', 500, 'open'), run = data.runs[0];
+  run.oxygen.fill(0.016 * TODAY);
+  run.oxygen.fill(0.03 * TODAY, 300);
+  const row = measure(data, run.seed, data), summary = summarise([row]);
+  assert.equal(summary.timingApplicable, false);
+  assert.equal(row.midpointMa, null);
+  assert.equal(row.pal2200, 0.016);
+  assert.equal(row.pal2330, undefined);
+  assert.equal(row.medianPAL2200to1700, 0.03);
+  assert.equal(summary.abundance.worldsAlwaysInBand, 1);
+  run.oxygen[1] = 0;
+  const dip = measure(data, run.seed, data);
+  assert.equal(dip.fractionInBand2200to1700, 1000 / 1001);
+  assert.equal(summarise([dip]).abundance.worldsAlwaysInBand, 0);
+  assert.equal(assess([dip], [run.oxygen]).abundance.medianTargetsMet, false);
+  run.oxygen[1] = 0.02 * TODAY;
+  assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, true);
+  run.oxygen[1] = 0.11 * TODAY;
+  assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, false);
+  assert.throws(() => summarise([row, { ...row, seed: 'other', era: 'archean' }]), /Mixed/);
+  run.oxygen.pop();
+  assert.throws(() => measure(data, run.seed, data), /Incomplete/);
+});
+
+test('era and location select a real planetary start', () => {
+  const args = ['--out', '/tmp/test', '--era', 'oxic', '--home'];
+  assert.equal(options([...args, 'mat']).home, 'mat');
+  assert.throws(() => options([...args, 'unknown']), /biome/);
+  assert.throws(() => options(['--out', '/tmp/test', '--era', 'myr']), /era/);
+});
+
+test('reservoir comparisons require matching coverage across histories', () => {
+  const sample = value => ({ 2800: { deepFerrousUM: value } });
+  const stats = reservoirDistributions([sample(60), sample(100), sample(80)]);
+  assert.equal(stats[2800].deepFerrousUM.median, 80);
+  assert.throws(() => reservoirDistributions([sample(60), {}]), /coverage/);
+  assert.throws(() => reservoirDistributions([sample(60), sample(null)]), /Invalid/);
 });

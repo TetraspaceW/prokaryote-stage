@@ -6,8 +6,10 @@ import { geologyId, modName } from './geology.mjs';
 import { writeFileSync } from 'node:fs';
 import { World } from '../js/world.js';
 import { BIOMES } from '../js/biomes.js';
-import { CHEM, IX, NF } from '../js/chem.js';
+import { CHEM, IX, HOLDS } from '../js/chem.js';
 import { MEMORY, IRON, AIR_BUF, BURN, CRUST, LIFE } from '../js/planet.js';
+import { GEO } from '../js/climate.js';
+import { globalMol, OCEAN } from '../js/processes.js';
 import { Rng } from '../js/util.js';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
@@ -26,10 +28,35 @@ IRON.start = +opt('iron', IRON.start); IRON.volc = +opt('volc', IRON.volc); AIR_
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // as game.js
 const r3 = v => +v.toPrecision(3);
 
+let start;
+// The regular 30 Myr snapshots miss both later starting dates. Compare
+// the actual deep ocean at each date with the independent initial states.
+// globalMol converts one unit in one mixed layer to moles. Dividing by
+// that layer's volume gives mol/m³ at any depth.
+const perM3 = globalMol / (OCEAN.area * OCEAN.mixedMetres);
+const ages = new Set([GEO.archean, GEO.oxic, 1700]);
+function checkpoint(p, samples) {
+  const age = p.climate.ago(p.t);
+  if (!ages.has(age)) return;
+  const uM = i => p.sea.c[i] * HOLDS[i] * perM3 * 1000;
+  samples[age] = {
+    oxygenPAL: p.oxygen(), deepFerrousUM: uM(IX.fe2), deepSulfateUM: uM(IX.so4),
+    deepPhosphateUM: uM(IX.pho), deepNitrateUM: uM(IX.no3),
+    organicMol: p.crustMol.organic, pyriteMol: p.crustMol.pyrite, gypsumMol: p.crustMol.gypsum,
+    ferrousMol: p.crustMol.ferrous, ferricMol: p.crustMol.ferric,
+  };
+}
+
 const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
-  const w = new World(seed, HOME), P = w.planet; P.bulk.ptc = ptc; P.begin(ERA); w.rewater(); const t0 = performance.now(), rows = [];
+  const w = new World(seed, HOME), P = w.planet;
+  P.bulk.ptc = ptc;
+  P.begin(ERA);
+  if (args.includes('--iron')) P.sea.c[IX.fe2] = IRON.start;
+  start ??= Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, w.land.chem[b.id][i]]))]));
+  w.rewater();
+  const t0 = performance.now(), rows = [];
   P.activityTolerance = +opt('activity-tolerance', P.activityTolerance);
   if (!(P.activityTolerance > 0 && P.activityTolerance <= 1)) throw Error('Use --activity-tolerance in (0, 1]');
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(s => s.pop > 0 && f(s)).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
@@ -42,6 +69,8 @@ for (const seed of SEEDS) {
     cells: Object.fromEntries(BIOMES.map(b => [b.id, Math.round(kinds(b.id, () => true, true))])),
   });
   for (const b of BIOMES) { P.t = P.next; P.work(1e9); } P.next -= P.t; P.t = 0; rows.push(snap(1)); // every biome settled from the start
+  const checkpoints = {};
+  checkpoint(P, checkpoints);
   const oxygen = args.includes('--trace-o2') ? [P.air.c[IX.o2]] : undefined;
   for (let gen = 1; gen <= GENS; gen++) {
     const duration = Math.min(GEN_S, seconds - P.t);
@@ -50,6 +79,7 @@ for (const seed of SEEDS) {
       if (!P.bulk.order.every(pool => pool.c.every(Number.isFinite))) throw Error(seed + ' non-finite chemistry at t=' + P.t);
       if (P.bulk.skipped) throw Error(seed + ' failed to integrate chemistry at t=' + P.t);
       if (t % 10 === 0 || P.t >= P.next) P.work(1e9);
+      checkpoint(P, checkpoints);
       oxygen?.push(P.air.c[IX.o2]);
       if ((t + 0.5) % 30 === 0 || P.t === seconds) rows.push(snap(gen + (t + 0.5) / GEN_S));
     }
@@ -63,6 +93,6 @@ for (const seed of SEEDS) {
   }
   console.log(`${seed}: ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   const skipped = P.bulk.skipped || 0;
-  runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, skipped });
+  runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, checkpoints, skipped });
 }
-if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, b.start[i]]))])), runs }));
+if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start, runs }));

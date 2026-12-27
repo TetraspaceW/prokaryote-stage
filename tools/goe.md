@@ -4,8 +4,8 @@
 
 The calibration uses two sets of 21 Hadean histories, seeds 01–21 and
 106–126. We examined both sets during development, so the comparison
-measures variation between ensembles. Independent validation would
-require fresh seeds.
+measures variation between ensembles. The later starts below also use a
+fresh set of seeds for validation.
 The clock advances one Myr per simulated second from 4.2 to 1.7 Gya.
 After 27 generations of 90 seconds, the final interval lasts 70 seconds.
 
@@ -29,8 +29,133 @@ abundance check if the median of these values and the median at 1.7 Gya
 are both in the band. A world without a qualifying event has no post-event
 median. Its final O₂ still counts. The report also lists the actual worlds
 at the middle date ranks and counts how many individual histories meet all
-three criteria. For persistence, examine the lowest cross-world median
-from 2.22 to 1.7 Gya as well as the minima on individual planets.
+three criteria. The full persistence check also requires every sampled
+cross-world median to remain in the band from 2.22 to 1.7 Gya, or from
+the start for a younger world. The world at the median can change.
+
+### Later starts
+
+Use independent geological estimates to initialize the planet in
+[geology.json](../data/geology.json). They are also checkpoints for
+continuous Hadean histories. The simulation never overwrites an advancing
+world with a later starting state. A concentration supplied at the start
+can only test subsequent persistence. The common biological multiplier
+remains 150×.
+
+| Reservoir | 2.8 Ga | 2.2 Ga | Interpretation |
+|---|---:|---:|---|
+| Atmospheric O₂ (% PAL) | 0 | 1.6 | Anoxic limit and a [Proterozoic scenario](https://doi.org/10.1038/s41467-020-20484-7). The [absolute value at the GOE is uncertain](https://doi.org/10.1038/s43247-026-03518-8). |
+| Deep Fe²⁺ (µM) | 80 | 80 | Midpoint of the [40–120 µM Archean estimate](https://doi.org/10.1126/sciadv.aax1420). Extrapolate ferruginous, anoxic deep water to 2.2 Ga. |
+| Deep sulfate (µM) | 1 | 3,000 | Scenarios inside the [Archean upper bound of 2.5 µM](https://doi.org/10.1126/science.1258966) and above the [Lomagundi lower bound of about 2.5 mM](https://doi.org/10.1073/pnas.1120387109). |
+| Deep phosphate (µM) | 0.063 | 0.063 | [Low-P reconstruction](https://doi.org/10.1093/pnasnexus/pgad025), also extrapolated to 2.2 Ga. |
+| Organic carbon (mol C) | 3 × 10²⁰ | 6 × 10²⁰ | [Hayes and Waldbauer](https://doi.org/10.1098/rstb.2006.1840), fig. 9. Approximate retained carbon by net organic production. Interpolate between 460 Emol at 2.45 Ga and 820 at 1.8 Ga. |
+| Pyrite (mol FeS₂) | 1.44 × 10¹⁹ | 3.71 × 10¹⁹ | Use [sedimentary S and organic C](https://doi.org/10.1038/ngeo1585), supplement table S3, as a global proxy. |
+| Gypsum (mol) | 0 | 0 | Lower bound on inherited evaporites. The 2.2 Ga case omits known sulfate deposits of uncertain total mass. |
+| Fe in ferrous minerals (mol) | 1.236 × 10²² | 1.363 × 10²² | Scale total reduced Fe by continental volume, then subtract pyrite Fe. |
+| Ferric Fe (mol) | 4.78 × 10²¹ | 5.28 × 10²¹ | Same volume scaling of the modern ferric reference. |
+| Remaining reducing capacity | 38% | 20% | Illustrative hydrogen escape history described below. |
+
+The sediment estimates are especially uncertain. Apply the ratios of
+mean S to mean organic C by mass from successive age bins to the carbon
+added in each bin. Use 300, 137 and 163 Emol C with ratios 0.12/0.47,
+0.49/1.52 and 0.98/2.07. Multiply by 12/(2 × 32) and sum through the
+starting date. This assigns all sedimentary sulfur to pyrite and assumes
+the sampled sediments represent the whole crust. One Emol is 10¹⁸ mol.
+
+For iron, interpolate linearly from 65% of current continental volume
+at 3 Ga to 100% today, following the lower end of a [crustal growth
+reconstruction](https://doi.org/10.1016/j.sedgeo.2017.06.001). Keep the
+modern bulk Fe composition. For the separate hydrogen escape budget,
+assume cumulative oxidation grew linearly from zero at 4.2 Ga to
+2 × 10²¹ mol O₂ equivalent by 2.4 Ga, the low end of the range discussed
+by [Pope et al.](https://doi.org/10.1073/pnas.1115705109). Use that same
+drawdown at 2.2 Ga. Neither interpolation is a measured time series.
+After each start only the simulated fluxes change the stocks.
+
+Surface habitats retain their local food and mineral patches. The deep
+sea starts without preloaded labile food or fixed nitrogen, a lower-bound
+assumption. One simulation concentration unit for these inorganic solutes
+is about 2.245 mmol/L at the default geometry. The model retains its
+existing era-specific climate initialization. The 2.8 and 2.2 Ga
+communities can include oxygenic producers immediately. In the original
+42 Hadean histories, open water typically had one water-splitting lineage
+at 2.8 Ga and two at 2.2 Ga. Use one and two producer candidates,
+respectively, in lit water. Each still competes among eligible fixation
+routes and pays for its own biomass. This ecological choice came from the
+model, so this is a partial test of the geochemistry.
+
+At the oxic start, the first half-million years include one extra
+biological update after a deep-ocean exchange (about 915 years). This
+lets cells respond to the opening food pulse while weathering consumes
+oxygen. Holding founder competition fixed for the entire first interval
+gave a median of 0.588% PAL at the first sample in the original 21 seeds.
+The extra update subdivides the same elapsed time, with the same oxygen
+sources and sinks. When the player starts outside open water, its
+founders are also established before the first oxic solve.
+
+Run the same seed names in separate directories. The 2.8 Ga run has
+12 full generations and 20 seconds left over. The 2.2 Ga run has five
+and 50 seconds left over. For this last start the GOE predates the
+record. Report the median over the entire history, final oxygen and
+persistence. A subsequent rise cannot count as the GOE.
+
+```sh
+node tools/ensemble.mjs --era archean --out /tmp/goe-archean --jobs 10 > /tmp/goe-archean.log 2>&1
+node tools/ensemble.mjs --era oxic --out /tmp/goe-oxic --jobs 10 > /tmp/goe-oxic.log 2>&1
+```
+
+The default home is `shallows` for paired comparisons. Use `--home mud`,
+`--home open` or `--home mat` to vary it. These are offscreen planetary
+histories. Player actions and local swimming are outside this assay.
+The `checkpoints` in each history and summary use exact ages, including
+2.8, 2.2 and 1.7 Ga where covered. They report the deep pool itself in
+µM alongside atmospheric PAL and crustal stocks in moles.
+
+#### Validation against continuous histories
+
+For the fresh set, use `seeds=$(printf 'validation-%02d\n' {1..21} | paste -sd,)`
+in Bash and add `--seeds "$seeds"` to both commands, using fresh output
+directories. Follow the corresponding log with `tail -F`. The original
+seeds are `hadean-01` through `hadean-21`. Each row covers 21 worlds
+with no skipped chemistry. The late range gives the lowest and highest
+cross-world median at any sample from 2.22 Ga (2.2 Ga for oxic starts)
+to 1.7 Ga. Post-event O₂ uses the whole record for oxic starts.
+
+| Start and seeds | Median GOE (Gya) | Early / in window / late | Median post-event O₂ (% PAL) | Final median (% PAL) | Late range (% PAL) |
+|---|---:|---:|---:|---:|---:|
+| Hadean, original | 2.378 | 4 / 12 / 5 | 2.06 | 2.11 | 1.67–2.40 |
+| Neoarchean, original | 2.368 | 3 / 12 / 6 | 5.19 | 3.99 | 3.77–5.21 |
+| Neoarchean, fresh | 2.2975 | 0 / 12 / 9 | 4.64 | 5.53 | 2.65–5.60 |
+| Paleoproterozoic, original | — | — | 1.97 | 3.40 | 1.011–3.40 |
+| Paleoproterozoic, fresh | — | — | 1.50 | 2.42 | 1.001–2.42 |
+
+Both Neoarchean worlds at the median date met both abundance criteria.
+Only 6 original and 5 fresh Neoarchean worlds met timing and both
+abundance criteria together. The middle half of dates spanned
+2.2045–2.3945 and 1.9445–2.3885 Gya respectively. The Paleoproterozoic
+median came close to the lower edge at 2.175 Ga in the fresh set.
+Only four worlds in each Paleoproterozoic set stayed within the band
+for the entire record. These outcomes depend on uncertain starting
+stocks. In an exploratory run with the modern pyrite to organic C
+molar ratio (0.08), the original Neoarchean median fell at 2.1965 Gya.
+
+The continuous Hadean runs reproduced the original oxygen histories
+exactly. Their median deep-water composition differs substantially from
+the geological estimates above, even when the atmospheric target passes.
+
+| Age (Ga) | O₂ (% PAL) | Deep Fe²⁺ (µM) | Deep sulfate (µM) | Deep phosphate (µM) | Organic C (mol) | Pyrite (mol) |
+|---|---:|---:|---:|---:|---:|---:|
+| 2.8 | 1.42 × 10⁻⁹ | 0.666 | 5,213 | 2.66 | 5.43 × 10²⁰ | 5.66 × 10¹⁸ |
+| 2.2 | 1.83 | 1.16 × 10⁻⁷ | 8,239 | 2.20 | 6.05 × 10²⁰ | 2.54 × 10¹⁸ |
+
+At 2.8 Ga all 21 worlds exceed the Archean sulfate bound used here.
+The median is over 2,000 times that bound. In 20 worlds dissolved
+ferrous iron is below 40 µM, with a median about 1/60 of that value.
+At 2.2 Ga, the
+Lomagundi sulfate constraint is a lower bound, so exceeding the chosen
+3 mM cannot on its own reject a history. The later starts test how the
+model evolves from plausible reservoirs. They do not establish that
+the model builds those reservoirs correctly.
 
 ### Physical assumptions
 
@@ -45,7 +170,8 @@ published models. Applying them to early Earth is an assumption.
 
 The simulation still prescribes a shift in the geography of volcanism
 around 2.4 Gya. That shift helps set the date by lowering the supply of
-reduced material. There is no prescribed oxygen concentration or event.
+reduced material. After initialization,
+no oxygen level or event is prescribed.
 
 ### Results
 

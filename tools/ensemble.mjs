@@ -10,7 +10,9 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
-import { analyse } from './goe.mjs';
+import { BIOME } from '../js/biomes.js';
+import { GEO } from '../js/climate.js';
+import { analyse, duration, eras } from './goe.mjs';
 
 // Centre the model's ±100 Myr window on the rapid transition [@Luo2016].
 // The earlier onset [@Gumsley2017] and later persistence [@Poulton2021]
@@ -21,16 +23,19 @@ const target = 2330, tolerance = 100; // Ma before present, so larger means earl
 // concentrations during the event remain uncertain [@Crockford2026].
 const minPAL = 0.01, maxPAL = 0.10;
 const inBand = x => x >= minPAL && x <= maxPAL;
-const lateStart = 2 * (4200 - 2220); // half-Myr samples from 2.22 Gya through the last sample
+const lateStart = era => 2 * Math.max(GEO[era] - 2220, 0);
 const steps = [0.25, 0.5];
 const text = { type: 'string' };
 
 export function options(args) {
   const { values: v } = parseArgs({ args, options: {
-    out: text, count: text, seeds: text, jobs: text, scale: text, 'chemistry-step': text, analyse: { type: 'boolean' },
+    out: text, era: text, home: text, count: text, seeds: text, jobs: text, scale: text, 'chemistry-step': text, analyse: { type: 'boolean' },
   } });
   if (!v.out) throw Error('Supply --out DIRECTORY');
   if (v.count != null && v.seeds != null) throw Error('Use either --count or --seeds');
+  const era = v.era ?? 'hadean', home = v.home ?? 'shallows';
+  if (!eras.includes(era)) throw Error('Use --era ' + eras.join(', '));
+  if (!Object.hasOwn(BIOME, home)) throw Error('Unknown --home biome');
   const count = Number(v.count ?? 21), scale = Number(v.scale ?? LIFE.scale);
   const jobs = Number(v.jobs ?? Math.min(12, availableParallelism()));
   const chemistryStepMyr = Number(v['chemistry-step'] ?? 0.5);
@@ -41,36 +46,43 @@ export function options(args) {
   const seeds = v.seeds?.split(',') ?? Array.from({ length: count }, (_, i) => 'hadean-' + String(i + 1).padStart(2, '0'));
   if (seeds.some(s => !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(s) || s === 'summary')) throw Error('Invalid seed name');
   if (new Set(seeds).size !== seeds.length) throw Error('Duplicate seed');
-  return { dir: v.out, seeds, jobs, scale, chemistryStepMyr, analyseOnly: !!v.analyse };
+  return { dir: v.out, era, home, seeds, jobs, scale, chemistryStepMyr, analyseOnly: !!v.analyse };
 }
 
-export function measure(data, seed, { scale, chemistryStepMyr }) {
+export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', home = 'shallows' }) {
   if ((data.geologyId || null) !== (modName ? geologyId : null)) throw Error('Mismatched geology for ' + seed);
-  if (data.era !== 'hadean' || data.seconds !== 2500 || data.genS !== 90 || !data.ptc ||
+  if (data.era !== era || data.seconds !== duration(era) || data.genS !== 90 || !data.ptc ||
       data.scale !== scale || data.chemistryStepMyr !== chemistryStepMyr) throw Error('Mismatched settings for ' + seed);
   const run = data.runs[0];
-  if (data.runs.length !== 1 || run.seed !== seed || run.home !== 'shallows') throw Error('Unexpected history for ' + seed);
+  if (data.runs.length !== 1 || run.seed !== seed || run.home !== home) throw Error('Unexpected history for ' + seed);
   if (run.skipped !== 0) throw Error('Skipped or unverified chemistry for ' + seed);
   // analyse checks the full 0.5 Myr trace, even for half-step chemistry.
-  const result = analyse(run);
+  const result = analyse(run, era), startMa = GEO[era];
   const peak = Math.max(...run.oxygen);
-  const latePAL = run.oxygen.slice(lateStart).map(x => x / TODAY);
+  const latePAL = run.oxygen.slice(lateStart(era)).map(x => x / TODAY);
+  const common = {
+    ...result, era, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
+    peakMa: startMa - run.oxygen.indexOf(peak) / 2,
+    pal2200: run.oxygen[2 * (startMa - 2200)] / TODAY,
+  };
+  if (era === 'oxic') return {
+    ...common, minPAL2200to1700: Math.min(...latePAL),
+    fractionInBand2200to1700: latePAL.filter(inBand).length / latePAL.length,
+  };
   // Diagnostic only. A tiny qualifying rise can coexist with a much
   // larger pulse that failed the second window.
   let largest = 0;
   for (let i = 180; i + 180 < run.oxygen.length; i++)
     largest = Math.max(largest, run.oxygen[i] - run.oxygen[i - 180]);
   return {
-    ...result, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
-    pal2330: run.oxygen[2 * (4200 - target)] / TODAY,
-    pal2200: run.oxygen[2 * (4200 - 2200)] / TODAY,
+    ...common,
+    pal2330: run.oxygen[2 * (startMa - target)] / TODAY,
     medianPAL2220to1700: distribution(latePAL).median,
     fractionInBand2220to1700: latePAL.filter(inBand).length / latePAL.length,
     minPAL2220to1700: Math.min(...latePAL),
     fractionAbove1e_6PAL2220to1700: latePAL.filter(x => x > 1e-6).length / latePAL.length,
     largestRisePAL: largest / TODAY,
     persistentShare: largest && result.risePAL != null ? result.risePAL * TODAY / largest : null,
-    peakMa: 4200 - run.oxygen.indexOf(peak) / 2,
   };
 }
 
@@ -104,7 +116,24 @@ function timing(rows, key) {
 
 export function summarise(rows) {
   if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
-  const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
+  const era = rows[0].era;
+  if (rows.some(r => r.era !== era)) throw Error('Mixed eras');
+  if (era === 'oxic') {
+    const fields = ['pal2200', 'minPAL2200to1700', 'medianPAL2200to1700', 'fractionInBand2200to1700', 'finalPAL'];
+    const levels = Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))]));
+    const passes = r => inBand(r.pal2200) && inBand(r.medianPAL2200to1700) && inBand(r.finalPAL);
+    return {
+      worlds: rows.length, timingApplicable: false, medianMa: null, ...levels,
+      abundance: {
+        minPAL, maxPAL,
+        medianTargetsMet: passes(Object.fromEntries(fields.map(k => [k, levels[k].median]))),
+        worldsInBand: rows.filter(passes).length,
+        worldsAlwaysInBand: rows.filter(r => r.fractionInBand2200to1700 === 1).length,
+      },
+    };
+  }
+  const early = era === 'archean' ? 'medianPAL2800to2700' : 'medianPAL3500to2700';
+  const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', early, 'pal2330',
     'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALFromEndpoint', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
     'fractionAbove1e_6PAL2220to1700', 'lateMinusEarlyPAL', 'lateOverEarly',
     'pal2200', 'medianPALFromEndpoint', 'medianPAL2220to1700', 'fractionInBand2220to1700'];
@@ -118,7 +147,7 @@ export function summarise(rows) {
   // Dates alone can describe vanishingly small changes. Show the existing
   // 10^-6 PAL Archean reference [@Catling2020] separately from the timing criterion.
   return {
-    ...dates,
+    ...dates, timingApplicable: true,
     abundance: {
       minPAL, maxPAL,
       medianTargetsMet: dates.medianInWindow && inBand(levels.medianPALFromEndpoint.median) &&
@@ -131,7 +160,7 @@ export function summarise(rows) {
     },
     laterReversals: rows.filter(r => r.firstDropMa != null).length,
     stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
-    aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r.medianPAL3500to2700).length,
+    aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r[early]).length,
     gainsAbove1e_6PAL: rows.filter(r => r.risePAL > 1e-6).length,
     finalAbove1e_6PAL: rows.filter(r => r.finalPAL > 1e-6).length,
     sustainedAbove1e_6PAL2220to1700: rows.filter(r => r.minPAL2220to1700 > 1e-6).length,
@@ -149,17 +178,41 @@ export function summarise(rows) {
 
 // The world at the median can change from one sample to the next.
 // This answers a different question from the median of individual minima.
-export function minimumOfMedians(traces) {
-  let low = Infinity;
-  for (let i = 0; i < traces[0].length; i++)
-    low = Math.min(low, distribution(traces.map(t => t[i])).median);
-  return low;
+export function medianRange(traces) {
+  const medians = traces[0].map((_, i) => distribution(traces.map(t => t[i])).median);
+  return { min: Math.min(...medians), max: Math.max(...medians) };
+}
+
+export const minimumOfMedians = traces => medianRange(traces).min;
+
+export function reservoirDistributions(samples) {
+  const result = {};
+  for (const age of new Set(samples.flatMap(s => Object.keys(s)))) {
+    const records = samples.map(s => s[age]);
+    if (records.some(r => !r)) throw Error('Mixed reservoir coverage at ' + age + ' Ma');
+    result[age] = Object.fromEntries(Object.keys(records[0]).map(key => {
+      const values = records.map(r => r[key]);
+      if (values.some(v => !Number.isFinite(v) || v < 0)) throw Error('Invalid reservoir ' + key);
+      return [key, distribution(values)];
+    }));
+  }
+  return result;
+}
+
+export function assess(rows, late) {
+  const stats = summarise(rows);
+  const range = medianRange(late), span = rows[0].era === 'oxic' ? '2200to1700' : '2220to1700';
+  stats['minMedianPAL' + span] = range.min / TODAY;
+  stats['maxMedianPAL' + span] = range.max / TODAY;
+  stats.abundance.medianAlwaysInBand = inBand(range.min / TODAY) && inBand(range.max / TODAY);
+  stats.abundance.medianTargetsMet &&= stats.abundance.medianAlwaysInBand;
+  return stats;
 }
 
 async function ensemble(config) {
-  const { dir, seeds, scale, chemistryStepMyr, jobs, analyseOnly } = config;
+  const { dir, era, home, seeds, scale, chemistryStepMyr, jobs, analyseOnly } = config;
   const file = seed => join(dir, seed + '.json');
-  const rows = new Array(seeds.length), late = new Array(seeds.length);
+  const rows = [], late = [], checkpoints = [];
   if (!analyseOnly) {
     mkdirSync(dir, { recursive: true });
     if ([...seeds, 'summary'].some(s => existsSync(file(s)))) throw Error('Use a fresh directory or --analyse');
@@ -175,7 +228,7 @@ async function ensemble(config) {
       const i = next++, seed = seeds[i];
       if (!analyseOnly) {
         const child = spawn(process.execPath, [join(import.meta.dirname, 'planet.mjs'), file(seed),
-          '--era', 'hadean', '--seconds', '2500', '--gen-s', '90', '--ptc', '--trace-o2',
+          '--era', era, '--home', home, '--seconds', String(duration(era)), '--gen-s', '90', '--ptc', '--trace-o2',
           '--seeds', seed, '--scale', String(scale), '--chemistry-step', String(chemistryStepMyr)],
         { signal: controller.signal, stdio: 'inherit' });
         const [code, signal] = await once(child, 'close');
@@ -184,9 +237,11 @@ async function ensemble(config) {
       const data = JSON.parse(readFileSync(file(seed), 'utf8'));
       const row = rows[i] = measure(data, seed, config);
       // Report persistence from 2.22 Gya separately from event selection.
-      late[i] = data.runs[0].oxygen.slice(lateStart);
+      checkpoints[i] = data.runs[0].checkpoints ?? {};
+      late[i] = data.runs[0].oxygen.slice(lateStart(era));
       const width = Math.floor(20 * ++done / seeds.length);
       console.log('[' + '#'.repeat(width) + '-'.repeat(20 - width) + ']', done + '/' + seeds.length, seed,
+        era === 'oxic' ? 'final ' + row.finalPAL.toExponential(3) + ' PAL' :
         row.midpointMa == null ? 'no qualifying rise' : row.midpointMa + ' Ma, gain ' + row.risePAL.toExponential(3) + ' PAL');
     }
   }
@@ -197,11 +252,11 @@ async function ensemble(config) {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
   }
-  const stats = summarise(rows);
-  stats.minMedianPAL2220to1700 = minimumOfMedians(late) / TODAY;
+  const stats = assess(rows, late);
+  stats.checkpoints = reservoirDistributions(checkpoints);
   const keys = Object.keys(rows[0]);
   writeFileSync(join(dir, 'summary.csv'), [keys.join(','), ...rows.map(r => keys.map(k => r[k]).join(','))].join('\n') + '\n');
-  writeFileSync(file('summary'), JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale, chemistryStepMyr, ...stats, rows }, null, 2) + '\n');
+  writeFileSync(file('summary'), JSON.stringify({ ...(modName ? { modName, geologyId } : {}), era, home, scale, chemistryStepMyr, ...stats, rows }, null, 2) + '\n');
   console.log(JSON.stringify(stats, null, 2));
 }
 
