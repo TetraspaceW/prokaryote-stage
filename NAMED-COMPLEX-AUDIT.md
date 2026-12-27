@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**54 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 41, removes 13 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
+**55 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 42, removes 12 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -50,7 +50,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `glc+h2o>co2+h2` | Dark-fermentation hydrogenase | **Glucose dehydrogenase** | Thermotoga | **—** | [Dark fermentation](https://en.wikipedia.org/wiki/Dark_fermentation) | Dark fermentation identifies the source of H₂. Thermotoga yields four H₂ per glucose in its acetate-producing route, while the model yields twelve. |
 | `glc>ch4+co2` | Methanogenic consortium chain | **Glucose lyase** | anaerobic digesters | **—** | [Methanogenesis](https://en.wikipedia.org/wiki/Methanogenesis) | This digester balance spans fermenters that break down sugar and methanogens that consume their products. |
 | `aa+h2o>ch4+co2+nh3` | Methanogenic consortium chain | **Amino acid lyase** | anaerobic digesters | **—** | [Methanogenesis](https://en.wikipedia.org/wiki/Methanogenesis) | Amino acid fermenters release ammonia. Methanogens use the fermentation products. |
-| `aa+h2o>ace+nh3` | Stickland complex | **Amino acid lyase** | Clostridium sporogenes | **—** | [Fermentation](https://en.wikipedia.org/wiki/Fermentation) | The model releases ammonia and acetate from a single amino acid pool. It lacks the paired substrates of Stickland fermentation. |
+| `aa+h2o>ace+nh3` | Stickland complex | **Alanine fermentation complex** | Clostridium sporogenes | **Acetobacterium woodii** | [Acetogenesis](https://en.wikipedia.org/wiki/Acetogenesis) | This acetogen ferments alanine to acetate and ammonium using a single amino acid substrate. |
 | `ace>co2+fa+h2o` | Acetate lyase | **Acetate-fed fatty acid synthase** | — | **Bacteria** | [Fatty acid synthesis](https://en.wikipedia.org/wiki/Fatty_acid_synthesis) | Most bacteria use type II fatty acid synthesis. Escherichia coli illustrates the acetate supply route. |
 | `glc>co2+fa+h2o` | Glucose lyase | **Glucose-fed fatty acid synthase** | — | **Bacteria** | [Fatty acid synthesis](https://en.wikipedia.org/wiki/Fatty_acid_synthesis) | The same bacterial machinery can use acetyl-CoA derived from sugars. Escherichia coli illustrates the glucose route. |
 | `co2+glc+nh3+pho>h2o+nuc` | Purine synthesis pathway | Purine synthesis pathway | Escherichia coli | **prokaryotes** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | De novo purine synthesis is widespread in both domains. The model uses AMP to represent nucleotides. |
@@ -71,7 +71,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 
 ## Constituent reactions behind removed attributions
 
-All 13 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
+All 12 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
 
 ### Routes with independently attributed steps
 
@@ -79,6 +79,7 @@ These pairs reproduce the net balance. A cell or community still needs access to
 
 | Parent losing its example | First complex | Second complex | What cancels and why it matters |
 |---|---|---|---|
+| `aa+h2o>ch4+co2+nh3` | 1 × Alanine fermentation complex · `aa+h2o>ace+nh3` · renamed · Acetobacterium woodii | 3 × Acetoclastic complex · `ace>ch4+co2` · existing · Methanosarcina | Two alanines yield three acetates and two ammonia. The methanogen converts the three acetates into three methane and three CO₂. |
 | `glc>ch4+co2` | 1 × Homoacetogenic complex · `glc>ace` · existing · Moorella thermoacetica | 3 × Acetoclastic complex · `ace>ch4+co2` · existing · Methanosarcina | Three acetates pass from the fermenter to the methanogen. |
 | `glc+so4>co2+h2o+h2s` | 1 × Homoacetogenic complex · `glc>ace` · existing · Moorella thermoacetica | 3 × Acetate–sulfate respiratory chain · `ace+so4>co2+h2o+h2s` · existing · Desulfobacter | Three acetates pass to the sulfate reducer. This is one possible community route. |
 | `co2+h2+nh3>aa+h2o` | 1 × Reverse Krebs complex · `co2+h2>glc+h2o` · existing · Chlorobiaceae | 1 × Transaminase · `glc+nh3>aa+h2o` · existing · prokaryotes | One glucose cancels, giving two parent balances. Carbon fixation and assimilation can occur in one cell. |
@@ -94,7 +95,6 @@ These pairs reproduce the net balance. A cell or community still needs access to
 |---|---|---|---|
 | `ch4+so4>co2+h2o+h2s` | 1 × `ch4+h2o>co2+h2` · proxy | 1 × Hydrogen–sulfate respiratory chain · `h2+so4>h2o+h2s` · existing · Desulfovibrio | Four H₂ cancel. The [observed partnership](https://www.nature.com/articles/nature15512) can transfer electrons directly. Do not attribute H₂ release to the archaea. |
 | `fe2+h2o+no3>fe3+n2` | 2 × Iron-dependent nitrate reductase · `fe2+h2o+no3>fe3+no2` · **added** · Pseudogulbenkiania sp. strain 2002 | 1 × `fe2+h2o+no2>fe3+n2` · proxy | Two nitrites cancel. [Washed cells of strain 2002](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) supported only the first step. Evidence for the second remains insufficient. |
-| `aa+h2o>ch4+co2+nh3` | 1 × `aa+h2o>ace+nh3` · proxy | 3 × Acetoclastic complex · `ace>ch4+co2` · existing · Methanosarcina | Three acetates cancel. The first step itself loses its attribution. See the alanine route below. |
 | `h2o+nuc+o2>co2+nh3+pho` | 1 × `h2o+nuc>ace+co2+nh3+pho` · proxy | 15 × Acetate oxidase · `ace+o2>co2+h2o` · existing · Escherichia coli | Fifteen acetates cancel, giving two parent balances. The first step is unresolved. [Aerobic purine catabolism](https://link.springer.com/article/10.1007/s44351-025-00025-7) can instead proceed through urate. |
 
 ### Gaps requiring chemistry changes
@@ -103,7 +103,6 @@ These parts cannot yet run independently. The names identify proposed roles. Org
 
 | Parent losing its example | Proposed steps | Missing chemistry or model change |
 |---|---|---|
-| `aa+h2o>ace+nh3` | **Alanine dehydrogenase** → **Pyruvate oxidation complex** → **Acetate kinase**, with hydrogenase for electron disposal | Aminobacterium colombiense illustrates alanine fermentation. Pyruvate and activated acetate intermediates are absent. [Alanine fermentation](https://journals.asm.org/doi/10.1128/AEM.72.2.1079-1085.2006) can also produce CO₂ and H₂. For the methane route, the existing Methyl-CoM reductase in Methanobacteriales, `co2+h2>ch4+h2o`, can use these alongside the acetate-consuming partner. |
 | `h2o+nuc>ace+co2+nh3+pho` | **AMP nucleosidase** → separate **Purine fermentation complex** and **Ribose phosphate catabolic chain** | In [Escherichia coli](https://link.springer.com/article/10.1007/s44351-025-00025-7), AMP cleavage can yield adenine and ribose phosphate. Both are missing. The sugar branch must also account for phosphate. [Purine fermentation](https://journals.asm.org/doi/10.1128/microbiolspec.tbs-0010-2012) can yield formate. The aerobic parent also needs an **Aerobic purine degradation chain** for the base. |
 
 Two other routes need changes to represent the biology directly. Methane oxidation with sulfate needs **Reverse methanogenesis** and **Sulfate reduction** complexes linked by electron transfer. A faithful *Thermotoga* route needs a **Glucose fermentation complex** producing two acetate, two CO₂ and four H₂ per glucose. The unique-balance rule cannot select that ratio.
@@ -115,6 +114,7 @@ Two other routes need changes to represent the biology directly. Methane oxidati
 
 - **Prokaryotes.** Comparative surveys document the distribution of [amino acid biosynthesis](https://link.springer.com/article/10.1186/gb-2008-9-6-r95) and [purine biosynthesis](https://academic.oup.com/gbe/article/11/4/1235/5345563) across Bacteria and Archaea. Individual pathways and dependencies vary.
 - **Bacteria.** Surveys support the breadth of [oxygen respiration](https://www.nature.com/articles/nrmicro2970) and [type II fatty acid synthesis](https://pmc.ncbi.nlm.nih.gov/articles/PMC9260719/). The glucose and acetate balances illustrate different ways to supply the shared machinery.
+- **Alanine fermentation.** [Acetobacterium woodii](https://journals.asm.org/doi/10.1128/aem.02023-18) produced acetate and ammonium during growth on alanine. The model idealizes the measured yields as three acetates and two ammonia per two alanines. [Stickland fermentation](https://portlandpress.com/biochemj/article-pdf/29/2/288/790723/bj0290288.pdf) requires paired amino acid substrates.
 - **Escherichia coli.** Evidence covers [acetate consumption](https://pmc.ncbi.nlm.nih.gov/articles/PMC6304666/), [alanine use](https://journals.asm.org/doi/full/10.1128/ecosalplus.3.4.7), [lipids from glucose](https://pmc.ncbi.nlm.nih.gov/articles/PMC6589753/) and [hydrogen oxidation coupled to nitrate reduction](https://pubmed.ncbi.nlm.nih.gov/11506918/). The last study found no corresponding coupling to nitrite.
 - **Nitrogen metabolism.** [Nitrosomonas](https://pubmed.ncbi.nlm.nih.gov/11318035/) and [Nitrobacter](https://pubmed.ncbi.nlm.nih.gov/3733717/) illustrate successive steps. [Nitrospira inopinata](https://pubmed.ncbi.nlm.nih.gov/28847001/) performs both. [Candidatus Brocadiia](https://www.sciencedirect.com/science/article/pii/S0723202021000953) groups anammox bacteria. [Pseudomonas aeruginosa](https://pubmed.ncbi.nlm.nih.gov/6404887/) and [Agrobacterium fabrum](https://pubmed.ncbi.nlm.nih.gov/33206969/) illustrate different denitrification endpoints.
 - **Carbon metabolism.** [Hydrogen-consuming methanogens](https://pmc.ncbi.nlm.nih.gov/articles/PMC6546324/), [purple sulfur bacteria](https://doi.org/10.1111/1462-2920.16591) and [green sulfur bacteria](https://pmc.ncbi.nlm.nih.gov/articles/PMC2975208/) illustrate the group-level choices for methane production and anoxygenic carbon fixation.
@@ -123,7 +123,7 @@ Two other routes need changes to represent the biology directly. Methane oxidati
 ## Why the combined reactions remain procedural
 
 - [Photosystem II](https://pmc.ncbi.nlm.nih.gov/articles/PMC2614092/) releases electrons and protons. Hydrogen production requires additional machinery.
-- [Thermotoga fermentation](https://www.sciencedirect.com/science/article/pii/S0360319919302563) retains carbon in organic acids. [Stickland fermentation](https://portlandpress.com/biochemj/article-pdf/29/2/288/790723/bj0290288.pdf) pairs distinct amino acids.
+- [Thermotoga fermentation](https://www.sciencedirect.com/science/article/pii/S0360319919302563) retains carbon in organic acids.
 - [Acidovorax experiments](https://pubmed.ncbi.nlm.nih.gov/25612223/) leave a role for cosubstrates and chemical oxidation. [Direct electron transfer](https://www.nature.com/articles/nature15512) can couple methane oxidation to sulfate reduction without a hydrogen intermediate.
 - The [iron–nitrite control](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) and the hydrogen-producing reverse of methanogenesis remain in the analysis above only.
 
@@ -171,6 +171,6 @@ Purine utilization alone does not establish the fate of ribose. Complete glucose
 
 - All 977 balances and energy values are unchanged. The [catalog](js/chem.js#L36) rejects duplicate keys and missing examples. Unattributed reactions use generated labels, which can repeat.
 - [Discovery](js/parts.js#L43) gives curated reactions 20 times the base weight. [Genome generation](js/species.js#L91) gives them 32 times the weight in one selection step and [restricts the initial power pool](js/species.js#L155) to curated reactions. Catalog membership can change seeded worlds.
-- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and eight constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
+- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and nine constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
 
 </details>

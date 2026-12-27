@@ -4,7 +4,7 @@ import { RX, REACTIONS } from '../js/chem.js';
 import { makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
-test('the default catalog resolves 54 distinct curated reactions with biological examples', () => {
+test('the default catalog resolves 55 distinct curated reactions with biological examples', () => {
   const names = new Set();
   for (const r of REACTIONS) {
     assert.equal(r.known, Boolean(r.who), r.key);
@@ -13,7 +13,7 @@ test('the default catalog resolves 54 distinct curated reactions with biological
     names.add(r.name);
     assert.equal(socketName(r.key), r.name);
   }
-  assert.equal(names.size, 54);
+  assert.equal(names.size, 55);
 });
 
 test('nitrogen fixation keeps its biological name and example', () => {
@@ -27,7 +27,7 @@ test('unsupported balances remain playable with generated names and ordinary dis
   for (const key of [
     'ch4+no3>co2+h2o+n2', 'ch4+so4>co2+h2o+h2s', 'glc+so4>co2+h2o+h2s',
     'co2+h2+nh3>aa+h2o', 'h2o>h2+o2', 'glc+h2o>co2+h2', 'glc>ch4+co2', 'aa+h2o>ch4+co2+nh3',
-    'aa+h2o>ace+nh3', 'h2o+nuc>ace+co2+nh3+pho', 'h2o+nuc+o2>co2+nh3+pho', 'fe2+h2o+no3>fe3+n2',
+    'h2o+nuc>ace+co2+nh3+pho', 'h2o+nuc+o2>co2+nh3+pho', 'fe2+h2o+no3>fe3+n2',
     'fe3+nh3>fe2+h2o+n2', 'ch4+h2o>co2+h2', 'fe2+h2o+no2>fe3+n2',
   ]) {
     const r = RX[key];
@@ -56,10 +56,17 @@ test('the two ferredoxin steps have distinct biological examples', () => {
   assert.equal(hydrogenase.who, 'Synechocystis');
 });
 
+test('the single amino acid balance represents alanine fermentation', () => {
+  const r = RX['aa+h2o>ace+nh3'];
+  assert.equal(r.name, 'Alanine fermentation complex');
+  assert.equal(r.who, 'Acetobacterium woodii');
+});
+
 test('named constituents can replace aggregate balances with matching intermediate fluxes', () => {
   for (const [target, a, m, b, n, count] of [
     ['h2o>h2+o2', 'fe3>fe2+h2o+o2', 1, 'fe2+h2o>fe3+h2', 2, 1],
     ['ch4+so4>co2+h2o+h2s', 'ch4+fe3>co2+fe2+h2o', 1, 'fe2+h2o+so4>fe3+h2s', 1, 1],
+    ['aa+h2o>ch4+co2+nh3', 'aa+h2o>ace+nh3', 1, 'ace>ch4+co2', 3, 1],
     ['glc>ch4+co2', 'glc>ace', 1, 'ace>ch4+co2', 3, 1],
     ['glc+so4>co2+h2o+h2s', 'glc>ace', 1, 'ace+so4>co2+h2o+h2s', 3, 1],
     ['glc+h2o>co2+h2', 'glc>ace', 1, 'ace+h2o>co2+h2', 3, 1],
