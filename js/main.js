@@ -2,7 +2,7 @@
 import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
 import { CHEM, IX, NF, formula } from './chem.js';
 import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
-import { World } from './world.js';
+import { World, flakeEnzyme } from './world.js';
 import { AA, GLC, FE2, FE3, BUILD, fit, shape, byLight } from './cell.js';
 import { Game } from './game.js';
 import { prepareOpening, discardOpening } from './opening.js';
@@ -130,7 +130,20 @@ function steer() {
   p.aim = ptr.seen && app.t - ptr.seen < 6 ? Math.atan2(py, px) : p.dir; if (p.meal) p.thrust *= 0.4;
 }
 function secrete() { const m = app.m, p = m.world.player, s = p.sp.ph.sec; if (!s.length) return hint('Your cell has no secretion complex yet.', 3); app.agent %= s.length; if (m.world.secrete(p, app.agent)) { sound.play('puff'); m.told.sec = 1; } else if (p.cd <= 0) { sound.play('no'); const glc = m.world.price(s[app.agent]).glc; hint(glc ? `Slime needs ${glc} glucose and some ATP.` : 'Not enough amino acids or ATP to secrete that.', 2.5); } }
-function attach() { const w = app.m.world, p = w.player, r = w.attach(p); if (r === false) { sound.play('no'); hint(p.sp.ph.reach ? 'Nothing within reach of your pili.' : 'Your cell has no pili or fimbriae yet.', 2.5); } else { sound.play('grab'); if (r === 'solid') hint('Holding on. The current cannot move you; swim straight out to let go.', 3); } }
+function attach() {
+  const w = app.m.world, p = w.player, r = w.attach(p);
+  if (r === false) {
+    sound.play('no');
+    return hint(p.sp.ph.reach ? 'Nothing within reach of your pili.' : 'Your cell has no pili or fimbriae yet.', 2.5);
+  }
+  sound.play('grab');
+  if (r === 'flake') {
+    const kind = p.hold.flake.k;
+    app.agent = p.sp.ph.sec.findIndex(s => s.p.agent === flakeEnzyme[kind]);
+    hint(`Gripping a ${kind} flake. Space digests a bite. E lets go.`, 4);
+  } else if (r === 'cell' && p.sp.ph.sec.length) hint('Attached. Space delivers the selected agent directly to this cell. E lets go.', 4);
+  else if (r === 'solid') hint('Holding on. Swim straight out to let go.', 3);
+}
 function engulf() { const w = app.m.world, r = w.engulf(w.player); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
 function divide() { if (app.mode !== 'swim' || !app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
 function enterEditor() { app.mode = 'editor'; keys.clear(); ptr.down = false; $('hud').hidden = true; app.ed.open(); app.frameCell(); }
@@ -208,6 +221,9 @@ function hud() {
   if (lf > 0.05) needs.push(lf.toFixed(1) + ' iron');
   put($('vGrow'), p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${needs.length > 1 ? needs.slice(0, -1).join(', ') + ' and ' + needs[needs.length - 1] : needs[0] || 'a moment'}`);
   $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
+  const grip = $('aAttach').firstChild;
+  const action = p.hold ? 'Let go' : 'Attach';
+  if (grip.nodeValue !== action) grip.nodeValue = action;
   if (ph.sec.length) { app.agent %= ph.sec.length; const n = AGENTS[ph.sec[app.agent].p.agent].name; if ($('aSecrete').dataset.n !== n) { $('aSecrete').dataset.n = n; $('aSecrete').innerHTML = `${n === 'Exopolysaccharide' ? 'Slime' : n}<kbd>Space</kbd>`; } }
   put($('zone'), w.zone(p.x, p.y)); if (app.t - (app.mt || 0) > 0.4) { app.mt = app.t; paintMap($('map'), w, { x: p.x, y: p.y, span: REGION * 1.6 }, m.kin.map(c => ({ x: c.x, y: c.y, r: 2.4, c: '#ffffff' })).concat({ x: p.x, y: p.y, r: 5.5, c: '#ff7f5f', o: '#ffffff' })); }
 }
@@ -230,7 +246,7 @@ function hints() {
     || once('h2', m.time > 20 && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the alkaline vents, and some fermenters give it off.', 8)
     || once('metab', m.time > 34 && procs.length, 'The metabolism panel shows what each reaction is doing and what holds it back. Pick one to see its complexes on your cell.', 9)
     || once('region', m.time > 45, HINTS.region, 9) || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
-    || once('sec', ph.sec.length, 'Space secretes. Aim with the pointer; enzymes also digest drifting flakes into food.') || once('att', ph.reach, 'Press E near a rock to hold on, or near another species for four seconds to take its plasmid.', 8) || once('eng', m.won, 'Press Q against a smaller cell to swallow it.');
+    || once('sec', ph.sec.length, 'Space secretes. Aim with the pointer; enzymes also digest drifting flakes into food.') || once('att', ph.reach, 'Press E to grip an edible flake or rock, or hold another species for four seconds to take its plasmid.', 8) || once('eng', m.won, 'Press Q against a smaller cell to swallow it.');
 }
 
 // ---------- sheets
@@ -249,11 +265,12 @@ function mineralGuide() {
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide: amino acids and glucose for its complexes and wall, lipids for its membrane, and nucleotides for its genome. Every cell makes lipids from acetate, but nucleotides it has to find, unless it evolves a complex that makes them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
+<h3>Feeding on flakes</h3><p>Protease turns purple protein flakes into amino acids. Glycosidase turns yellow sugar flakes into glucose. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
 <h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>
 <h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must be paid: by light, or with ATP. Light is a budget, so a reaction that needs twice the energy runs half as fast in the same light. A complex paid with light is a reaction centre. Its own pigment catches only a little of the light it could use; pigment antennae catch the rest, pooled for all the cell's reaction centres to share. ATP pays at the rate the cell banks it, so a pair of reactions that undo each other gains nothing. If negative, the cell banks it as ATP. A complex banks or is paid at least a quarter ATP for each molecule of its busiest compound, so a reaction that releases or needs less than that can neither bank anything nor go by itself: the cell pays a quarter ATP for each to drive it. A complex's energy is taken at the temperature it likes best: one whose reaction makes more molecules than it uses gains energy the hotter it likes it, and one that uses more than it makes loses it. Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust. Nearly every complex that moves electrons needs a little iron to build, so a copy waits for it where oxygen has rusted the water, though a cell that only ferments needs none.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${esc(c.name)}${c.as ? ' (as ' + esc(c.as) + ')' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
 <h3>Nitrogen cycle</h3><p>Ammonia oxidizers release nitrite (HNO₂). Nitrite oxidizers use oxygen to turn it into nitrate (HNO₃). Complete nitrification does both jobs. Anammox instead combines nitrite with ammonia to release nitrogen gas.</p>
 ${mineralGuide()}
-<h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. Bacteriocin harms everyone, less so behind a thick wall.</p>
+<h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. While attached to another cell, Space delivers the agent directly to it. Slime slows the held cell instead of forming a capsule. Bacteriocin harms everyone, less so behind a thick wall.</p>
 <div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
 }
 app.victory = () => {

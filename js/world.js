@@ -82,6 +82,10 @@ class Spill extends Transfer {
 // patches and flakes as for a local death (lyse). Ages are residence
 // times in seconds of swimming for water outside the live window.
 const PATCH = 1 - 1 / CLUMPS, WELL_SIZE = 95, FLAKE_SIZE = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
+export const flakeRadius = f => 0.26 * Math.sqrt(f.m);
+export const flakeEnzyme = { protein: 'protease', sugar: 'glycosidase' };
+const tetherLimit = (c, o) => (c.sp.ph.L + o.sp.ph.L) * 0.42 + 0.25 + c.sp.ph.reach * 1.8 + c.sp.ph.grip;
+const flakeGap = (c, f) => lineDist(c, f.x, f.y) - c.sp.ph.radius - flakeRadius(f);
 const FLAKE = { protein: AA, sugar: GLC }, FLAKY = Object.values(FLAKE), flaked = i => (FLAKY.includes(i) ? FLAKED : 0);
 function portions(amount) {
   return { well: CLUMPED.map(i => amount(i) * (1 - flaked(i))), flake: FLAKY.map(i => amount(i) * flaked(i)) };
@@ -553,23 +557,62 @@ export class World {
   price(sec) { const k = AGENTS[sec.p.agent].cost; return sec.p.agent === 'slime' ? Object.fromEntries(Object.entries(k).map(([q, v]) => [q, v * sec.n])) : k; }
   secrete(c, k) {
     const sec = c.sp.ph.sec[k]; if (!sec || c.cd > 0) return false;
+    const victim = c.hold?.cell;
+    if (victim && (victim.dead || victim.hp <= 0 || !c.sp.ph.reach || !this.inside(victim.x, victim.y, 2) || Math.hypot(victim.x - c.x, victim.y - c.y) > tetherLimit(c, victim))) {
+      this.release(c); return false;
+    }
+    const flake = c.hold?.flake;
+    if (flake && !this.canGrip(c, flake)) { this.release(c); return false; }
     const cost = this.price(sec);
     if (c.atp < cost.atp || c.st[AA] < (cost.aa || 0) || c.st[GLC] < (cost.glc || 0)) return false;
     c.atp -= cost.atp; c.st[AA] -= cost.aa || 0; c.st[GLC] -= cost.glc || 0;
     const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y), f = sec.at.map(a => fit(a.p, T, pH)); // each works as well as the water suits it
     if (sec.p.agent === 'slime') {
       c.cd = 0.9 / (0.6 + 0.4 * fit(sec.p, T, pH));
+      if (victim) {
+        victim.slow = Math.max(victim.slow, 2 * sec.power);
+        return true;
+      }
       c.shield = Math.max(c.shield, 7 * sec.at.reduce((s, a, i) => s + a.p.power * (0.4 + 0.6 * f[i]), 0));
       this.puffs.push({ x: c.x, y: c.y, vx: 0, vy: 0, r: 1.4, t: 0, life: 9, agent: 'slime', pow: sec.power, sp: c.sp, c });
     } else { // a puff from every secretor, as often as they would all fire one after another, each a matching share of one of its own shots
       const go = f.map(x => 0.6 + 0.4 * x), all = go.reduce((s, x) => s + x, 0), cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim !== undefined ? c.aim : c.dir;
       c.cd = 0.9 / all;
+      const power = i => sec.at[i].p.power * (0.35 + 0.65 * f[i]) * go[i] / all;
+      const dose = go.reduce((sum, _, i) => sum + power(i), 0);
+      if (victim) {
+        this.strike(victim, c, sec.p.agent, dose, c.x, c.y);
+        return true;
+      }
+      if (flake && flakeEnzyme[flake.k] === sec.p.agent) {
+        // One second's worth of enzyme delivered down the tether, instead of a free puff.
+        this.dissolve(flake, 11 * dose, c);
+        if (flake.m <= 0.6) this.release(c);
+        return true;
+      }
       sec.at.forEach((a, i) => {
         const q = rim(c.sp.ph.sh, a.s, 0.3);
-        this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: sec.p.agent, pow: a.p.power * (0.35 + 0.65 * f[i]) * go[i] / all, sp: c.sp, c });
+        this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: sec.p.agent, pow: power(i), sp: c.sp, c });
       });
     }
     return true;
+  }
+
+  dissolve(f, amount, feeder) {
+    const i = FLAKE[f.k], m = Math.min(f.m, amount);
+    f.m -= m; f.dig = 0.3;
+    let take = 0;
+    if (feeder) {
+      take = Math.min(m * 0.5, Math.max(0, feeder.sp.ph.caps[i] - feeder.st[i]));
+      feeder.st[i] += take;
+    }
+    this.pour({ i, x: f.x, y: f.y, r: 2.6 }, m - take);
+  }
+
+  strike(c, by, agent, dose, x, y) {
+    if (dose <= 0 || c.sp === by.sp) return;
+    this.damage(c, 15 * dose * this.bite(agent, c.sp.g), by, 'lysed by ' + AGENTS[agent].name.toLowerCase());
+    if (c !== this.player) c.danger = { x, y, until: this.t + 1.2 };
   }
 
   damage(c, amt, by, why) {
@@ -592,14 +635,34 @@ export class World {
     this.say('lyse', c.x, c.y, { col: bodyColor(c.sp.g, c.sp.ph.sh), r: c.sp.ph.L });
   }
 
-  attach(c) {
+  canGrip(c, f) {
+    return c.sp.ph.reach > 0 && f.m > 0.6 && flakeGap(c, f) <= c.sp.ph.reach + (c.hold?.flake === f ? c.sp.ph.grip : 0) && this.flakes.includes(f);
+  }
+  // Players grab the nearest surface. Wild cells can specify their intended meal.
+  attach(c, target) {
     if (c.hold) { this.release(c); return null; }
     const ph = c.sp.ph; if (!ph.reach) return false;
-    let best = null, bd = ph.reach + ph.L / 2;
-    for (const o of this.cells.concat(this.player || [])) if (o !== c && !o.dead && !(c === this.player && o.sp === c.sp)) { const d = Math.hypot(o.x - c.x, o.y - c.y) - o.sp.ph.L / 2; if (d < bd) { bd = d; best = { cell: o, d: Math.hypot(o.x - c.x, o.y - c.y) }; } }
-    for (const g of [-1, 0, 1]) for (const h of [-1, 0, 1]) for (const s of this.solidsNear(c.x + g * 6, c.y + h * 6)) { const d = Math.hypot(s.x - c.x, s.y - c.y) - s.r; if (d < bd - 0.8) { bd = d; best = { solid: s, a: Math.atan2(c.y - s.y, c.x - s.x) }; } }
+    let best = null, bd = ph.reach;
+    const flakes = target ? (target.flake ? [target.flake] : []) : this.flakes;
+    for (const f of flakes) {
+      if (!ph.sec.some(s => s.p.agent === flakeEnzyme[f.k]) || !this.canGrip(c, f)) continue;
+      const d = flakeGap(c, f);
+      if (d <= bd) { bd = d; best = { flake: f }; }
+    }
+    const cells = target ? (target.cell ? [target.cell] : []) : this.cells.concat(this.player || []);
+    for (const o of cells) {
+      if (o === c || o.dead || o.sp === c.sp) continue;
+      const d = between(c, o)[2] - ph.radius - o.sp.ph.radius;
+      if (d < bd) { bd = d; best = { cell: o }; }
+    }
+    if (!target) for (const g of [-1, 0, 1]) for (const h of [-1, 0, 1]) {
+      for (const s of this.solidsNear(c.x + g * 6, c.y + h * 6)) {
+        const d = Math.hypot(s.x - c.x, s.y - c.y) - s.r - ph.L / 2;
+        if (d < bd - 0.8) { bd = d; best = { solid: s, a: Math.atan2(c.y - s.y, c.x - s.x) }; }
+      }
+    }
     if (!best) return false;
-    c.hold = { ...best, t: 0 }; return best.cell ? 'cell' : 'solid';
+    c.hold = { ...best, t: 0 }; return best.flake ? 'flake' : best.cell ? 'cell' : 'solid';
   }
   release(c) { c.hold = null; }
 
@@ -640,7 +703,7 @@ export class World {
   moveCell(c, dt) {
     const ph = c.sp.ph; this.jiggle(c, dt);
     let sp = 0;
-    if (c.thrust > 0 && !(c.hold && c.hold.solid !== undefined)) {
+    if (c.thrust > 0 && (!c.hold || c.hold.cell)) {
       if (!(c.topT > this.t) || c.topPh !== ph) { // how well the motors run here changes slowly; look again a few times a second
         const at = { T: this.T(c.x, c.y), pH: this.pH(c.x, c.y) }; c.top = swimSpeed(ph, at); c.idle = speedAt(ph, at.T, 0); c.motorF = motorForce(ph, at); c.topT = this.t + 0.15; c.topPh = ph;
       }
@@ -664,7 +727,12 @@ export class World {
   }
   holdOn(c, dt) {
     const h = c.hold, ph = c.sp.ph; h.t += dt;
-    if (h.solid !== undefined) {
+    if (h.flake) {
+      const f = h.flake, gap = flakeGap(c, f);
+      if (!this.canGrip(c, f)) return this.release(c);
+      const a = Math.atan2(f.y - c.y, f.x - c.x), pull = gap * (1 - Math.exp(-dt * (6 + ph.grip)));
+      c.x += Math.cos(a) * pull; c.y += Math.sin(a) * pull;
+    } else if (h.solid !== undefined) {
       const s = h.solid, R = s.r + ph.radius + Math.min(0.5, ph.reach * 0.2);
       if (c.thrust > 0) h.a += clamp(Math.sin(c.want - h.a), -1, 1) * dt * 2.2 / s.r; // crawl along the surface
       const tx = s.x + Math.cos(h.a) * R, ty = s.y + Math.sin(h.a) * R, k = 1 - Math.exp(-dt * 5);
@@ -674,41 +742,129 @@ export class World {
       const o = h.cell; if (o.dead || !this.inside(o.x, o.y, 2)) { c.hold = null; return; }
       const dx = o.x - c.x, dy = o.y - c.y, d = Math.hypot(dx, dy) || 0.01, L = (ph.L + o.sp.ph.L) * 0.42 + 0.25;
       if (d > L) { const m = (d - L) * Math.min(1, dt * 4); c.x += dx / d * m * 0.5; c.y += dy / d * m * 0.5; o.x -= dx / d * m * 0.5; o.y -= dy / d * m * 0.5; o.slow = Math.max(o.slow, 0.2); }
-      if (d > L + ph.reach * 1.8 + ph.grip) c.hold = null;
+      if (d > tetherLimit(c, o)) c.hold = null;
       if (c === this.player && o.sp !== c.sp && !this.conj[o.sp.id] && h.t > 4) { this.conj[o.sp.id] = 1; this.say('conj', o.x, o.y, { sp: o.sp }); }
     }
   }
 
-  think(c, dt) {
-    // E. coli's own algorithm: keep going while things improve, tumble when they do not.
-    const sp = c.sp, ph = sp.ph, w = this, rnd = Math.random;
-    const T = w.T(c.x, c.y), pH = w.pH(c.x, c.y);
-    let v = 2.6 * comfort(ph, T, pH);
-    for (const i of ph.use) { const q = w.conc(i, c.x, c.y), hungry = 1 - c.st[i] / ph.caps[i]; v += 1.5 * hungry * q / (q + 0.18); } // whatever it takes in, by how short of it it is
-    if (ph.enz.some(e => byLight(e.p))) v += 1.6 * w.light(c.x, c.y);
-    c.mem = c.mem === undefined ? v : c.mem + (v - c.mem) * (1 - Math.exp(-dt / 1.4));
-    const better = v - c.mem;
-    // Motors run on spare energy, as real ones slow when the cell's charge runs down: not at all at the store that
-    // building needs, at full cruise with twice that. Their work goes as thrust squared, so half speed costs a quarter
-    c.thrust = ph.F ? 0.75 * clamp((c.atp / ph.atpCap - GROWS) / GROWS, 0, 1) : 0.5;
-    if (rnd() < dt * (better > 0.004 ? 0.18 : better < -0.004 ? 1.5 : 0.6)) c.want = c.dir + (rnd() - 0.5) * 3.8;
-    if (c.touch !== undefined && rnd() < 0.3) { c.want += Math.PI * (0.6 + rnd() * 0.8); }
-    c.touch = undefined;
-    // hunters close in and let go
-    if (sp.hunter && c.atp > ph.atpCap * 0.4) {
-      let prey = null, bd = 13;
-      for (const o of w.near(c.x, c.y, 13)) if (o.sp !== sp && !o.dead) { const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < bd && w.harm(ph.sec, o) > 0.6) { bd = d; prey = o; } }
-      if (prey) {
-        c.want = Math.atan2(prey.y - c.y, prey.x - c.x); c.thrust = 1;
-        const k = ph.sec.findIndex(s => s.p.agent !== 'slime'); // tries more often with more secretors, which can fire more often
-        if (bd < 5.5 && k >= 0 && rnd() < dt * 1.1 * ph.sec[k].n) { c.aim = c.want; w.secrete(c, k); }
-      }
-    } else if (ph.sec.length && c.flash > 0.3 && rnd() < 0.3) { const k = ph.sec.findIndex(s => s.p.agent === 'slime'); if (k >= 0) w.secrete(c, k); }
-    if (c.flash > 0.4 && !sp.hunter) { c.thrust = 1; if (rnd() < dt * 2) c.want += (rnd() - 0.5) * 2; }
-    if (ph.reach && !c.hold && better < 0 && c.comfort > 0.6 && rnd() < dt * 0.25) w.attach(c) === 'cell' && w.release(c);
-    else if (c.hold && rnd() < dt * 0.05) w.release(c);
+  // Slow on approach so fast swimmers don't cross the whole patch between decisions.
+  approach(c, o, stop) {
+    const dx = o.x - c.x, dy = o.y - c.y, d = Math.hypot(dx, dy);
+    c.want = Math.atan2(dy, dx);
+    const speed = c.top || swimSpeed(c.sp.ph, { T: this.T(c.x, c.y), pH: this.pH(c.x, c.y) });
+    c.thrust = Math.min(c.thrust, Math.max(0, d - stop) / (0.55 * speed));
+    return d;
   }
-  harm(sec, o) { let m = 0; for (const s of sec) m = Math.max(m, this.bite(s.p.agent, o.sp.g)); return m; }
+
+  forage(c) {
+    const ph = c.sp.ph;
+    // Even after the last scrap dissolves, follow the patch for a few breaths.
+    if (c.harvest && this.t < c.harvest.until) {
+      const f = c.harvest.flake;
+      this.approach(c, f, 0.8);
+      if (c.hold?.flake) c.thrust = 0;
+      return true;
+    }
+    c.harvest = null;
+    let best, score = 0, slot;
+    for (const f of this.flakes) {
+      const d = Math.hypot(c.x - f.x, c.y - f.y);
+      if (d > 14 || f.m < 2) continue;
+      const i = FLAKE[f.k], hunger = 1 - c.st[i] / ph.caps[i];
+      if (hunger < 0.15) continue;
+      const k = ph.sec.findIndex(s => s.p.agent === flakeEnzyme[f.k]);
+      if (k < 0) continue;
+      const cost = this.price(ph.sec[k]);
+      if (c.st[AA] < cost.aa || c.atp < cost.atp + GROWS * ph.atpCap) continue;
+      const value = hunger * Math.min(f.m, 12) / (2 + d);
+      if (value > score) { best = f; score = value; slot = k; }
+    }
+    if (!best) return false;
+    if (c.hold && c.hold.flake !== best) this.release(c);
+    this.approach(c, best, 0.7);
+    if (ph.reach && !c.hold) this.attach(c, { flake: best });
+    if (c.hold) c.thrust = 0;
+    if (ph.reach ? !c.hold : flakeGap(c, best) > 1.4) return true;
+    c.aim = c.want;
+    if (best.dig > 0 || this.secrete(c, slot)) c.harvest = { flake: best, until: this.t + 2.5 };
+    return true;
+  }
+
+  hunt(c) {
+    const ph = c.sp.ph;
+    let prey, slot, score = 0;
+    for (const o of this.near(c.x, c.y, 13)) {
+      if (o.sp === c.sp || o.dead || o.hp <= 0) continue;
+      const d = Math.hypot(o.x - c.x, o.y - c.y);
+      for (const [k, sec] of ph.sec.entries()) {
+        const bite = this.bite(sec.p.agent, o.sp.g);
+        if (bite < 0.6 || c.st[AA] < this.price(sec).aa) continue;
+        const value = bite * sec.power / ((2 + d) * (0.5 + o.hp / o.sp.ph.hpMax));
+        if (value > score) { prey = o; slot = k; score = value; }
+      }
+    }
+    if (!prey) return false;
+    if (c.hold && c.hold.cell !== prey) this.release(c);
+    const d = this.approach(c, prey, 0.8);
+    if (ph.reach && !c.hold) this.attach(c, { cell: prey });
+    if (c.hold || d < 4) {
+      c.aim = c.want;
+      this.secrete(c, slot);
+    }
+    return true;
+  }
+
+  think(c) {
+    const ph = c.sp.ph;
+    c.thrust = ph.F ? 0.75 * clamp((c.atp / ph.atpCap - GROWS) / GROWS) : 0.5;
+    const rock = c.touch; c.touch = undefined;
+    if (c.danger?.until > this.t) {
+      this.release(c); c.harvest = null;
+      c.want = Math.atan2(c.y - c.danger.y, c.x - c.danger.x);
+      c.thrust = 1;
+      if (c.shield <= 0) this.secrete(c, ph.sec.findIndex(s => s.p.agent === 'slime'));
+      return;
+    }
+    if (rock && !c.hold && !c.harvest) {
+      c.want = Math.atan2(c.y - rock.y, c.x - rock.x) + (Math.random() < 0.5 ? -1 : 1);
+      return;
+    }
+    if (ph.sec.some(s => s.p.agent === 'protease' || s.p.agent === 'glycosidase') && this.forage(c)) return;
+    if (c.sp.hunter && c.atp > ph.atpCap * 0.4 && this.hunt(c)) return;
+    if (c.hold && !c.hold.solid) this.release(c);
+
+    // Compare nearby water periodically. Between samples keep the course, or
+    // tumble out of a flat patch. Only count substrates this cell can use.
+    if (c.senseAt > this.t) { if (c.grazing) c.thrust = 0; return; }
+    c.grazing = false;
+    c.senseAt = this.t + 0.5;
+    const photo = ph.enz.some(e => byLight(e.p));
+    const quality = (x, y) => {
+      let v = 2.6 * comfort(ph, this.T(x, y), this.pH(x, y));
+      if (photo) v += 1.6 * this.light(x, y);
+      for (const i of ph.use) {
+        const q = this.conc(i, x, y);
+        v += 1.5 * (1 - c.st[i] / ph.caps[i]) * q / (q + 0.18);
+      }
+      return v;
+    };
+    const here = quality(c.x, c.y);
+    let best = -Infinity, heading;
+    for (let j = 0; j < 4; j++) {
+      const a = c.dir + j * Math.PI / 2, x = c.x + 3 * Math.cos(a), y = c.y + 3 * Math.sin(a);
+      if (!this.inside(x, y)) continue;
+      const v = quality(x, y);
+      if (v > best) { best = v; heading = a; }
+    }
+    if (best > here + 0.025) {
+      this.release(c); c.want = heading;
+    } else if (best < here - 0.025) {
+      c.grazing = true; c.thrust = 0;
+      if (ph.reach && !c.hold && this.attach(c) !== 'solid') this.release(c);
+    } else if (Math.random() < 0.3) {
+      this.release(c); c.want = c.dir + (Math.random() - 0.5) * 3.8;
+    }
+  }
   bite(agent, g) {
     if (agent === 'bacteriocin') return 1.25 * 32 / (32 + g.wall.nm);
     if (agent === 'slime') return 0;
@@ -748,12 +904,12 @@ export class World {
         if (c.sp === p.sp || c.dead) continue;
         const d = lineDist(c, p.x, p.y) - c.sp.ph.sh.r * 0.7; if (d > p.r) continue;
         if (p.agent === 'slime') c.slow = Math.max(c.slow, 0.5);
-        else this.damage(c, 15 * dose * this.bite(p.agent, c.sp.g) * dt, p.c, 'lysed by ' + AGENTS[p.agent].name.toLowerCase());
+        else this.strike(c, p.c, p.agent, dose * dt, p.x, p.y);
       }
       if (p.agent === 'protease' || p.agent === 'glycosidase' || p.agent === 'lysozyme') for (const f of this.flakes) {
         if (Math.hypot(f.x - p.x, f.y - p.y) > p.r + 1) continue;
         const good = (f.k === 'protein') === (p.agent === 'protease') ? (p.agent === 'lysozyme' ? 0.3 : 1) : 0.05;
-        const m = Math.min(f.m, 11 * p.pow * good * dt); f.m -= m; f.dig = 0.3; this.pour({ i: FLAKE[f.k], x: f.x, y: f.y, r: 2.6 }, m);
+        this.dissolve(f, 11 * p.pow * good * dt);
       }
     }
     this.puffs = this.puffs.filter(p => p.t < p.life);
@@ -788,12 +944,13 @@ export class World {
     const kids = [];
     for (const c of this.cells) {
       if (c.dead || c.rest) continue;
+      if (c.hp <= 0) { this.lyse(c); continue; }
       const dt = Math.min(c.lag, 0.12); c.lag = 0; c.tick += dt;
       if (c.tick > 0.2) {
         const l = this.lifeOf(c), did = this.record(l, c.sp), min = c.tick / 60, had = laid(c);
         live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
         did.t += min; did.up += (laid(c) - had) / c.sp.ph.cost.all;
-        this.think(c, c.tick); c.tick = 0;
+        this.think(c); c.tick = 0;
         if (c.grow >= 1) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; }
       }
       this.moveCell(c, dt);
@@ -811,6 +968,7 @@ export class World {
     this.flakes = this.flakes.filter(f => f.m > 0.6 && this.inside(f.x, f.y, 2));
     for (const e of this.fx) e.t += dt; this.fx = this.fx.filter(e => e.t < 3);
     const p = this.player;
+    if (p && !p.dead && p.hp <= 0) this.lyse(p);
     if (p && !p.dead) {
       const env = this.envAt(p.x, p.y, p);
       live(p, env, dt, { work: swimWork(p, dt), trace: true });
