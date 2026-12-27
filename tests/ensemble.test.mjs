@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { LIFE } from '../js/planet.js';
+import { TODAY } from '../js/processes.js';
 import assert from 'node:assert/strict';
 import { measure, minimumOfMedians, options, summarise } from '../tools/ensemble.mjs';
 
@@ -36,6 +37,42 @@ function fixture() {
   };
   return { era: 'hadean', seconds: 2500, genS: 90, scale: 350000, ptc: true, chemistryStepMyr: 0.25, runs: [run] };
 }
+
+test('evaluate the post-GOE and final oxygen band without filtering or redating rises', () => {
+  const rows = [1e-10, 0.01, 0.03, 0.10, 0.20].map((level, i) => {
+    const data = fixture(), run = data.runs[0];
+    run.seed = 'band-' + i;
+    run.oxygen.fill(level * TODAY, (4200 - 2285) * 2);
+    return measure(data, run.seed, data);
+  });
+  assert.ok(rows.every(r => r.midpointMa === 2330));
+  const report = summarise(rows);
+  assert.equal(report.abundance.worldsMeetingBoth, 3);
+  assert.equal(report.abundance.medianTargetsMet, true);
+  assert.equal(report.abundance.medianDateWorlds.length, 5); // tied dates
+  assert.equal(report.fractionInBand2220to1700.median, 1);
+  assert.equal(report.medianPALFromEndpoint.median, 0.03);
+  assert.equal(report.pal2200.median, 0.03);
+  assert.equal(summarise(rows.slice(0, 1)).abundance.medianTargetsMet, false);
+  const missing = fixture(), absent = measure(missing, missing.runs[0].seed, missing);
+  assert.equal(absent.medianPALFromEndpoint, null);
+  assert.equal(summarise([absent]).abundance.worldsMeetingBoth, 0);
+});
+
+test('the median-date world can collapse even when both ensemble medians pass', () => {
+  const rows = [2400, 2330, 2250].map((age, i) => {
+    const data = fixture(), run = data.runs[0];
+    run.seed = 'world-' + i;
+    run.oxygen.fill(0.05 * TODAY, (4200 - age + 45) * 2);
+    if (i === 1) run.oxygen[5000] = 0;
+    return measure(data, run.seed, data);
+  });
+  const { abundance } = summarise(rows);
+  assert.equal(abundance.medianTargetsMet, true);
+  assert.equal(abundance.worldsMeetingBoth, 2);
+  assert.equal(abundance.medianDateWorlds[0].seed, 'world-1');
+  assert.equal(abundance.medianDateWorlds[0].meetsBoth, false);
+});
 
 test('ensemble uses a 0.5 Myr trace for both chemistry steps and preserves pre-rise oxygen independently', () => {
   const data = fixture(), run = data.runs[0];

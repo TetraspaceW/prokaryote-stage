@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { LOW_IRON } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
+import { TODAY } from '../js/processes.js';
 
 // Absolute GOE oxygen levels are uncertain [@Crockford2026]. The two 90 Myr
 // windows are a simulation diagnostic chosen to avoid an abundance threshold.
@@ -57,14 +58,14 @@ export function analyse({ seed, rows, oxygen, skipped }) {
   const drop = fine && oxygen.findIndex((v, i) => i > end && v < oxygen[end]);
   // Match the original, rounded snapshots. The final 10 Myr is not a full sample.
   const coarse = event(rows.filter(r => r.t % 30 === 0).map(r => r.air.o2), 30);
-  const pal = oxygen.map(v => v / 0.15); // TODAY in js/planet.js
+  const pal = oxygen.map(v => v / TODAY);
   const archean = pal.slice(2 * (4200 - 3500), 2 * (4200 - 2700));
   const late = pal.slice(2 * (4200 - 2000)); // 2.0 through 1.7 Gya, both inclusive
   const earlyMedian = median(archean), lateMedian = median(late);
   const later = fine ? pal.slice(end + 180 + 1) : []; // strictly after the retention window
   return {
     seed, midpointMa: fine?.midpointMa, snapshotMa: coarse?.midpointMa,
-    risePAL: fine && fine.rise / 0.15,
+    risePAL: fine && fine.rise / TODAY,
     firstLowIronMa: rows.find(r => r.fe2 < LOW_IRON)?.climate.ago,
     minPAL3500to2700: Math.min(...archean),
     medianPAL3500to2700: earlyMedian,
@@ -75,14 +76,15 @@ export function analyse({ seed, rows, oxygen, skipped }) {
     flatSteps: oxygen.filter((v, i) => i > 0 && v === oxygen[i - 1]).length,
     peakPAL: Math.max(...pal), finalPAL: pal.at(-1), finalFe2: last.fe2,
     endpointPAL: fine && pal[end],
-    minPALFromEndpoint: fine && minimum / 0.15,
+    medianPALFromEndpoint: fine && median(pal.slice(end)),
+    minPALFromEndpoint: fine && minimum / TODAY,
     // How much of the original rise survives even at the lowest point
     // from its endpoint to 1.7 Ga? Negative means below the starting level.
-    retainedGainPAL: fine && (minimum - oxygen[fine.start]) / 0.15,
+    retainedGainPAL: fine && (minimum - oxygen[fine.start]) / TODAY,
     firstDropMa: drop > 0 ? GEO.hadean - drop * 0.5 : null,
     minPALAfterRetention: later.length ? Math.min(...later) : null,
     toEndMidpointMa: toEnd?.midpointMa ?? null,
-    toEndRisePAL: toEnd && toEnd.rise / 0.15,
+    toEndRisePAL: toEnd && toEnd.rise / TODAY,
     toEndEndpointPAL: toEnd && pal[toEnd.start + 180],
     minPALFinal300: Math.min(...late), medianPALFinal300: lateMedian,
     lateMinusEarlyPAL: lateMedian - earlyMedian,

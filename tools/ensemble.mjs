@@ -9,12 +9,18 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LIFE } from '../js/planet.js';
+import { TODAY } from '../js/processes.js';
 import { analyse } from './goe.mjs';
 
 // Centre the model's ±100 Myr window on the rapid transition [@Luo2016].
 // The earlier onset [@Gumsley2017] and later persistence [@Poulton2021]
 // are distinct observations. Use the latter for the separate late-time check.
 const target = 2330, tolerance = 100; // Ma before present, so larger means earlier
+// Scenario range in fractions of today's O₂, independent of event selection.
+// A low Proterozoic estimate [@Liu2021] motivates the lower end. Absolute
+// concentrations during the event remain uncertain [@Crockford2026].
+const minPAL = 0.01, maxPAL = 0.10;
+const inBand = x => x >= minPAL && x <= maxPAL;
 const lateStart = 2 * (4200 - 2220); // half-Myr samples from 2.22 Gya through the last sample
 const steps = [0.25, 0.5];
 const text = { type: 'string' };
@@ -48,7 +54,7 @@ export function measure(data, seed, { scale, chemistryStepMyr }) {
   // analyse checks the full 0.5 Myr trace, even for half-step chemistry.
   const result = analyse(run);
   const peak = Math.max(...run.oxygen);
-  const latePAL = run.oxygen.slice(lateStart).map(x => x / 0.15);
+  const latePAL = run.oxygen.slice(lateStart).map(x => x / TODAY);
   // Diagnostic only. A tiny qualifying rise can coexist with a much
   // larger pulse that failed the second window.
   let largest = 0;
@@ -56,11 +62,14 @@ export function measure(data, seed, { scale, chemistryStepMyr }) {
     largest = Math.max(largest, run.oxygen[i] - run.oxygen[i - 180]);
   return {
     ...result, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
-    pal2330: run.oxygen[2 * (4200 - target)] / 0.15,
+    pal2330: run.oxygen[2 * (4200 - target)] / TODAY,
+    pal2200: run.oxygen[2 * (4200 - 2200)] / TODAY,
+    medianPAL2220to1700: distribution(latePAL).median,
+    fractionInBand2220to1700: latePAL.filter(inBand).length / latePAL.length,
     minPAL2220to1700: Math.min(...latePAL),
     fractionAbove1e_6PAL2220to1700: latePAL.filter(x => x > 1e-6).length / latePAL.length,
-    largestRisePAL: largest / 0.15,
-    persistentShare: largest && result.risePAL != null ? result.risePAL * 0.15 / largest : null,
+    largestRisePAL: largest / TODAY,
+    persistentShare: largest && result.risePAL != null ? result.risePAL * TODAY / largest : null,
     peakMa: 4200 - run.oxygen.indexOf(peak) / 2,
   };
 }
@@ -97,11 +106,29 @@ export function summarise(rows) {
   if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
   const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
     'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALFromEndpoint', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
-    'fractionAbove1e_6PAL2220to1700', 'lateMinusEarlyPAL', 'lateOverEarly'];
+    'fractionAbove1e_6PAL2220to1700', 'lateMinusEarlyPAL', 'lateOverEarly',
+    'pal2200', 'medianPALFromEndpoint', 'medianPAL2220to1700', 'fractionInBand2220to1700'];
+  const dates = timing(rows, 'midpointMa');
+  const levels = Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))]));
+  // A shared median date and median abundance need not describe the same
+  // planet. Report the joint count and the actual middle world(s) as well.
+  const centralDates = dates.datesMa.slice(Math.floor((rows.length - 1) / 2), Math.floor(rows.length / 2) + 1);
+  const matches = r => Math.abs(r.midpointMa - target) <= tolerance &&
+    inBand(r.medianPALFromEndpoint) && inBand(r.finalPAL);
   // Dates alone can describe vanishingly small changes. Show the existing
   // 10^-6 PAL Archean reference [@Catling2020] separately from the timing criterion.
   return {
-    ...timing(rows, 'midpointMa'),
+    ...dates,
+    abundance: {
+      minPAL, maxPAL,
+      medianTargetsMet: dates.medianInWindow && inBand(levels.medianPALFromEndpoint.median) &&
+        inBand(levels.finalPAL.median),
+      worldsMeetingBoth: rows.filter(matches).length,
+      medianDateWorlds: rows.filter(r => centralDates.includes(r.midpointMa)).map(r => ({
+        seed: r.seed, midpointMa: r.midpointMa, medianPALFromEndpoint: r.medianPALFromEndpoint,
+        finalPAL: r.finalPAL, meetsBoth: matches(r),
+      })),
+    },
     laterReversals: rows.filter(r => r.firstDropMa != null).length,
     stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
     aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r.medianPAL3500to2700).length,
@@ -110,7 +137,7 @@ export function summarise(rows) {
     sustainedAbove1e_6PAL2220to1700: rows.filter(r => r.minPAL2220to1700 > 1e-6).length,
     sustainedAbove1e_6PALFromEndpoint: rows.filter(r => r.minPALFromEndpoint > 1e-6).length,
     finalOverEndpoint: distribution(rows.filter(r => r.endpointPAL > 0).map(r => r.finalPAL / r.endpointPAL)),
-    ...Object.fromEntries(fields.map(key => [key, distribution(rows.map(r => r[key]))])),
+    ...levels,
     toEnd: {
       ...timing(rows, 'toEndMidpointMa'),
       risePAL: distribution(rows.map(r => r.toEndRisePAL)),
@@ -171,7 +198,7 @@ async function ensemble(config) {
     process.off('SIGTERM', stop);
   }
   const stats = summarise(rows);
-  stats.minMedianPAL2220to1700 = minimumOfMedians(late) / 0.15;
+  stats.minMedianPAL2220to1700 = minimumOfMedians(late) / TODAY;
   const keys = Object.keys(rows[0]);
   writeFileSync(join(dir, 'summary.csv'), [keys.join(','), ...rows.map(r => keys.map(k => r[k]).join(','))].join('\n') + '\n');
   writeFileSync(file('summary'), JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale, chemistryStepMyr, ...stats, rows }, null, 2) + '\n');
