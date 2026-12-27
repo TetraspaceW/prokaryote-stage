@@ -50,11 +50,13 @@ function molecule(id, spec) {
   const cell = 'slot' in spec;
   const required = ['name','formula'];
   if (cell) required.push('slot','E','w','rank','look','col');
-  fields(spec,path,required,cell ? ['as','root','gas','sol','pKa','solid','rad','quick','rich'] : []);
+  fields(spec,path,required,cell ? ['as','root','unlimited','gas','sol','pKa','solid','rad','quick','rich'] : []);
   check(label(spec.name),path+'.name');
   const parsed = parseFormula(id,spec.formula);
   if (!cell) return { id, ...spec, ...parsed, abiotic:true };
 
+  // Only the solvent is unlimited for cells. Geology still tracks its inventory.
+  check((spec.unlimited ?? false) === (id === 'h2o'),path+'.unlimited');
   check(Number.isSafeInteger(spec.slot) && spec.slot >= 0,path+'.slot');
   check(Object.keys(parsed.a).every(e => EL.includes(e)),path+'.formula');
   check(positive(spec.E) && positive(spec.w) && Number.isFinite(spec.rank),path);
@@ -84,7 +86,8 @@ function build(table) {
 
 const { cells, all } = build(model.molecules);
 export const CHEM = cells;
-export const NF = cells.length - 1;
+export const RESOURCES = cells.filter(c => !c.unlimited);
+export const NF = RESOURCES.length;
 export const IX = Object.fromEntries(cells.map((c,i) => [c.id,i]));
 
 // Alternate compilations can add or replace rocks. A different cell table

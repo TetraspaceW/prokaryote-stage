@@ -13,8 +13,8 @@ test('two nitrifiers share the yield of complete nitrification at room temperatu
   const per = (key, i) => RX[key].atp / RX[key].re.find(([j]) => j === i)[1];
   const split = per(first, IX.nh3) + per(second, IX.no2);
   assert.ok(Math.abs(split - per('nh3+o2>h2o+no3', IX.nh3)) < 1e-10);
-  assert.equal(RX['nh3+no2>h2o+n2'].name, 'Anammox pathway');
-  assert.equal(RX['h2+no3>h2o+no2'].name, 'Nitrate reductase');
+  assert.equal(RX['nh3+no2>h2o+n2'].name, 'Anammox complex');
+  assert.equal(RX['h2+no3>h2o+no2'].name, 'Hydrogen-dependent nitrate reductase');
   assert.ok(BIOMES.every(b => b.start[IX.no2] === 0));
 });
 

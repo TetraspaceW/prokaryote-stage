@@ -63,7 +63,7 @@ formula and element counts from the same `formula` string.
   The model represents **Kerogen** with the simplified formula CH₂O.
 * Entries with a `slot` participate in cell chemistry. Slot numbers preserve
   the ordering of saved cell stores and seeded reaction webs. Water occupies
-  the last slot and has no finite cell store. Keep slot numbers fixed.
+  the last slot and has `"unlimited": true` because cells draw it from the solvent. Keep slot numbers fixed.
 * Entries without a slot need only `name` and `formula`. They can participate
   in geological reactions without entering the metabolic search. The
   [hematite example](#adding-an-abiotic-reaction) adds one in a mod.

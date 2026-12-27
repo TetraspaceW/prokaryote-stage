@@ -6,7 +6,7 @@
       "formula": "CO2",
       "slot": 0,
       "rank": 0.6,
-      "root": "carbon",
+      "root": "carbon dioxide",
       "E": 1.6,
       "w": 3.3,
       "sol": [
@@ -344,6 +344,7 @@
       "name": "Water",
       "formula": "H2O",
       "slot": 19,
+      "unlimited": true,
       "rank": 0.1,
       "E": 0.92,
       "w": 2.65,

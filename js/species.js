@@ -1,6 +1,6 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { CHEM, IX, NF, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
+import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt, ACE_PER_FA } from './chem.js';
 import { lit } from './biomes.js';
 import { makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
@@ -9,7 +9,7 @@ import { express, fit, comfort, AA, GLC, ACE, FA, FE2, FE3, BUILD, timeFor, byLi
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
 // t: seconds to copy itself, or Infinity if a required input is unavailable.
 export function appraise(g, at) {
-  const ph = express(g), drawn = v => Array.from({ length: NF }, (_, i) => at.c[i] * drawRate(ph, i, v, at.food) * (CHEM[i].gas ? 0.6 : 1));
+  const ph = express(g), drawn = v => RESOURCES.map((c, i) => at.c[i] * drawRate(ph, i, v, at.food) * (c.gas ? 0.6 : 1));
   // A producer can feed downstream pathways before any food has accumulated.
   const stage = e => e.rx.key === 'co2+h2>ace+h2o' ? 0 : e.rx.prL.some(([i]) => i === GLC) ? 1 : 2;
   const order = ph.enz.slice().sort((a, b) => stage(a) - stage(b));

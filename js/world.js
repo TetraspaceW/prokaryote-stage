@@ -1,7 +1,7 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, HOLDS } from './chem.js';
+import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
 import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, LAG, comfort, fit, byLight, AA, GLC, NUC, BUILD, laid, unlaid, rim, ironIn } from './cell.js';
 import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
@@ -123,7 +123,7 @@ export class World {
     this.planet = new Planet(this); // the air every biome shares, and what life does to water out of sight
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
-    this.F = Array.from({ length: NF }, grid); this.B = Array.from({ length: NF }, grid); this.tmp = grid();
+    this.F = RESOURCES.map(grid); this.B = RESOURCES.map(grid); this.tmp = grid();
     this.field = new Grid('the window', this.F); this.spread = new Spread(this); this.drift = new Drift(this); this.spill = new Spill(this);
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid(); this.Hg = grid().fill(1);
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
@@ -219,7 +219,7 @@ export class World {
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: Array.from({ length: NF }, (_, i) => avg((x, y) => this.conc(i, x, y))) };
+    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: RESOURCES.map((_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {

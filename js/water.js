@@ -1,6 +1,6 @@
 // Water shaders fed by the simulation's own fields, so what you see is what is there.
 import { labString } from './colour.js';
-import { CHEM, NF } from './chem.js';
+import { RESOURCES } from './chem.js';
 import { GX, GY, W, H } from './world.js';
 
 const VS = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
@@ -122,10 +122,10 @@ void main(){
 
 export class Water {
   constructor(canvas) {
-    this.version = 0; this.cv = canvas; this.env = new Uint8Array(GX * GY * 4); this.show = new Array(NF).fill(false); this.food = new Float32Array(GX * GY * 4);
+    this.version = 0; this.cv = canvas; this.env = new Uint8Array(GX * GY * 4); this.show = new Array(RESOURCES.length).fill(false); this.food = new Float32Array(GX * GY * 4);
     // Normalise only for texture storage. The same encoding works on devices
     // limited to byte textures. Blend in Lab before converting to display RGB.
-    this.cols = CHEM.slice(0, NF).map(({ lab: [l, a, b] }) => [l / 100, a / 256 + 0.5, b / 256 + 0.5]);
+    this.cols = RESOURCES.map(({ lab: [l, a, b] }) => [l / 100, a / 256 + 0.5, b / 256 + 0.5]);
     const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false });
     if (!gl) { this.c2 = canvas.getContext('2d', { alpha: false }); return; }
     this.setup();
@@ -167,8 +167,8 @@ export class Water {
   refresh() {
     this.version++;
     const w = this.world, M = this.food, N = GX * GY; M.fill(0);
-    for (let i = 0; i < NF; i++) if (this.show[i]) {
-      const f = w.F[i], [l, a, b] = this.cols[i], gas = CHEM[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
+    for (let i = 0; i < RESOURCES.length; i++) if (this.show[i]) {
+      const f = w.F[i], [l, a, b] = this.cols[i], gas = RESOURCES[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
       for (let j = 0, q = 0; j < N; j++, q += 4) { const v = (f[j] - base) * k; if (v > 0) { M[q] += l * v; M[q + 1] += a * v; M[q + 2] += b * v; M[q + 3] += v; } }
     }
     for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; M[q] *= m; M[q + 1] *= m; M[q + 2] *= m; M[q + 3] = a * m; }

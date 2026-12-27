@@ -25,6 +25,7 @@
         "required":["E","w","rank","look","col"],
         "properties":{
           "slot":{"type":"integer","minimum":0},
+          "unlimited":{"type":"boolean"},
           "rank":{"type":"number"},
           "root":{"$ref":"#/$defs/label"},
           "as":{"$ref":"#/$defs/label"},

@@ -29,6 +29,13 @@ test('both prokaryotic lipid synthesis routes use the palmitic acid representati
   }
 });
 
+test('a curated name takes precedence over the generated donor name', () => {
+  const r = RX['ace+h2o>co2+h2'];
+  assert.equal(r.name, 'Reverse Wood–Ljungdahl complex');
+  assert.equal(r.who, 'Thermacetogenium phaeum');
+  assert.equal(r.baseName, 'acetate dehydrogenase');
+});
+
 test('alternative biosynthesis routes have distinct names and examples', () => {
   for (const [key, name, who] of [
     ['glc+no3>aa+co2+h2o', 'Nitrate assimilation chain', 'Klebsiella oxytoca'],
@@ -64,7 +71,7 @@ test('unsupported balances remain playable with generated names and ordinary dis
     assert.equal(part.name, r.name);
     assert.equal(part.rx, key);
   }
-  assert.equal(RX['glc>ch4+co2'].name, 'Glucose lyase');
+  assert.equal(RX['glc>ch4+co2'].name, 'Decarboxylating glucose oxidoreductase');
 });
 
 test('iron-dependent nitrate reduction distinguishes nitrogen gas from nitrite', () => {

@@ -1,10 +1,10 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World, biota } from './world.js';
-import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost } from './parts.js';
+import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, enzymeName } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
 import { dress, setNextId, cloneG } from './species.js';
-import { IX, NF, RX } from './chem.js';
+import { IX, NF } from './chem.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
@@ -150,7 +150,12 @@ export class Game {
   }
   static load(d) {
     if (!d) return null;
-    const G = g => ({ wall: g.w, extra: g.e, items: g.i }), at = d.p ? [d.p.x, d.p.y] : null;
+    const G = g => {
+      // Names are derived from the current catalogue and the enzyme's power source.
+      for (const { p } of g.i) if (p.type === 'enzyme') p.name = enzymeName(p);
+      return { wall: g.w, extra: g.e, items: g.i };
+    };
+    const at = d.p ? [d.p.x, d.p.y] : null;
     const m = new Game({ start: d.start, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
     w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
@@ -159,7 +164,7 @@ export class Game {
     // only recorded the parts placed in the cell or its editor draft.
     for (const p of d.parts ?? [...d.base.i, ...d.g.i].map(it => it.p)) if (p.id) {
       const { q, r, ring } = m.web.tile(p.id);
-      if (p.type === 'enzyme') p.name = RX[p.rx].name;
+      if (p.type === 'enzyme') p.name = enzymeName(p);
       m.web.memo.set(p.id, { q, r, ring, part: p });
     }
     const own = g => { for (const it of g.items) if (it.p.id) it.p = m.web.tile(it.p.id).part; return g; };

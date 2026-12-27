@@ -1,7 +1,7 @@
 // The lie of the land: an endless map of big regions, worked out from the seed alone, so any spot can be asked about
 // at any time. The live part of the world (world.js) is a small window that slides over it.
 import { Rng, clamp, lerp, hashStr, TAU } from './util.js';
-import { CHEM, IX, NF, RX } from './chem.js';
+import { CHEM, IX, NF, RESOURCES, RX } from './chem.js';
 import { PLACES } from './copy.js';
 
 // Micrometres between the middles of neighbouring regions: a little further than a cell with one flagellum gets in a generation
@@ -40,7 +40,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 const ARCHEAN = { o2: 0.03, so4: 0.02, no3: 0.02 }; // what is left of each compound then, of c
 const UNLISTED = { n2: 0.42 }; // what water holds of what a biome does not list: dissolved nitrogen, the same everywhere
 const B = (id, T, pH, light, like, c, o) => {
-  const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from({ length: NF }, (_, i) => c[CHEM[i].id] || UNLISTED[CHEM[i].id] || 0) };
+  const b = { id, name: PLACES[id], T, pH, light, like, silt: 0, food: 1, ...o, c: Float64Array.from(RESOURCES, compound => c[compound.id] || UNLISTED[compound.id] || 0) };
   b.start = b.c.map((v, i) => (o && o.then && o.then[CHEM[i].id]) ?? v * ((o && o.archean && o.archean[CHEM[i].id]) ?? ARCHEAN[CHEM[i].id] ?? 1));
   // Split the oxic starting inventory of oxidised nitrogen. Give the mat enough
   // nitrite to support specialists. In early water it must first be produced.
@@ -88,7 +88,7 @@ export const CORE = 0.15;
 export const BIOME = Object.fromEntries(BIOMES.map(b => [b.id, b]));
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
-const USUAL = Array.from({ length: NF }, (_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
+const USUAL = RESOURCES.map((_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);
 export const richIn = b => [...b.c.keys()].filter(i => b.c[i] > 0.12 && b.c[i] > USUAL[i] * 1.25).sort((x, y) => b.c[y] / USUAL[y] - b.c[x] / USUAL[x]);
 // What life there has used up, or let build up, against how the water started out (Land.from)
 export const shifted = (o, c) => { const l = [...c.keys()].filter(i => Math.abs(c[i] - o[i]) > 0.04).sort((x, y) => Math.abs(c[y] - o[y]) - Math.abs(c[x] - o[x])); return { less: l.filter(i => c[i] < o[i] * 0.7), more: l.filter(i => c[i] > o[i] * 1.4) }; };
