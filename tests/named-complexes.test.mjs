@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { RX, REACTIONS } from '../js/chem.js';
+import { makePart, socketName } from '../js/parts.js';
+import { Rng } from '../js/util.js';
+
+test('the default catalog resolves 50 distinct curated reactions with biological examples', () => {
+  const names = new Set();
+  for (const r of REACTIONS) {
+    assert.equal(r.known, Boolean(r.who), r.key);
+    if (!r.known) continue;
+    assert.ok(r.name && !names.has(r.name), r.key);
+    names.add(r.name);
+    assert.equal(socketName(r.key), r.name);
+  }
+  assert.equal(names.size, 50);
+});
+
+test('unsupported balances remain playable with generated names and ordinary discovery weights', () => {
+  for (const key of [
+    'ch4+no3>co2+h2o+n2', 'ch4+so4>co2+h2o+h2s', 'glc+so4>co2+h2o+h2s', 'h2+n2>nh3',
+    'co2+h2+nh3>aa+h2o', 'h2o>h2+o2', 'glc+h2o>co2+h2', 'glc>ch4+co2', 'aa+h2o>ch4+co2+nh3',
+    'aa+h2o>ace+nh3', 'h2o+nuc>ace+co2+nh3+pho', 'h2o+nuc+o2>co2+nh3+pho', 'fe2+h2o+no3>fe3+n2',
+    'fe3+nh3>fe2+h2o+n2', 'ch4+h2o>co2+h2', 'fe2+h2o+no2>fe3+n2',
+  ]) {
+    const r = RX[key];
+    assert.equal(r.known, false, key);
+    assert.equal(r.who, null, key);
+    assert.ok(r.name, key);
+    const part = makePart('enzyme', { rx: key, ring: 0, T: 25, pH: 7 }, Rng(key));
+    assert.equal(part.name, r.name);
+    assert.equal(part.rx, key);
+  }
+  assert.equal(RX['glc>ch4+co2'].name, 'Glucose lyase');
+});
+
+test('named constituents can replace aggregate balances with matching intermediate fluxes', () => {
+  for (const [target, a, m, b, n, count] of [
+    ['glc>ch4+co2', 'glc>ace', 1, 'ace>ch4+co2', 3, 1],
+    ['glc+so4>co2+h2o+h2s', 'glc>ace', 1, 'ace+so4>co2+h2o+h2s', 3, 1],
+    ['glc+h2o>co2+h2', 'glc>ace', 1, 'ace+h2o>co2+h2', 3, 1],
+    ['co2+h2+nh3>aa+h2o', 'co2+h2>glc+h2o', 1, 'glc+nh3>aa+h2o', 1, 2],
+    ['ch4+no3>co2+h2o+n2', 'ch4+no3>co2+h2o+no2', 2, 'ch4+no2>co2+h2o+n2', 1, 1],
+    ['fe3+nh3>fe2+h2o+n2', 'fe3+nh3>fe2+h2o+no2', 1, 'nh3+no2>h2o+n2', 1, 1],
+  ]) {
+    assert.ok(RX[a].known && RX[b].known && !RX[target].known, target);
+    const delta = new Map();
+    for (const [key, runs] of [[a, m], [b, n], [target, -count]]) {
+      for (const [side, sign] of [[RX[key].pr, 1], [RX[key].re, -1]]) {
+        for (const [i, amount] of side) delta.set(i, (delta.get(i) || 0) + sign * runs * amount);
+      }
+    }
+    assert.ok([...delta.values()].every(x => x === 0), target);
+  }
+});

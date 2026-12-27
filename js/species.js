@@ -88,7 +88,7 @@ function randomPart(rng, at, ring, type, items, rx) {
     const pool = items.some(({ p }) => centre(p)) ? REACTIONS : BEFORE_OXYGEN;
     const r = rx || rng.weighted(pool, q => {
       const energy = energyAt(q, at.T);
-      return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.who ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
+      return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.known ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
     }), E = energyAt(r, at.T);
     o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
@@ -152,7 +152,7 @@ export function newSpecies(rng, at, ring, home, worth, producer = false) {
   // All candidate cells are sampled in the same water.
   const power = [];
   if (!producer) for (const r of REACTIONS) {
-    if (!r.who) continue;
+    if (!r.known) continue;
     const E = energyAt(r, at.T);
     if (!(E < 0)) continue;
     const u = usable(r, at.c, 1);

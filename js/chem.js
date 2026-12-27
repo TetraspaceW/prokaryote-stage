@@ -31,65 +31,78 @@ export const energyAt = (r, T) => {
   return Math.abs(energy) < minimum ? minimum : energy;
 };
 
-// Known metabolisms, keyed reactants>products.
-const KNOWN = {
-  'co2+h2o>glc+o2': ['Oxygenic photosystem', 'Cyanobacteria'],
-  'glc+o2>co2+h2o': ['Aerobic respiratory chain', 'Escherichia coli'],
-  'co2+h2>ch4+h2o': ['Methyl-CoM reductase', 'Methanocaldococcus'],
-  'co2+h2>ace+h2o': ['Wood–Ljungdahl complex', 'Acetobacterium woodii'],
-  'ace>ch4+co2': ['Acetoclastic complex', 'Methanosarcina'],
-  'glc>ace': ['Homoacetic fermentase', 'Moorella thermoacetica'],
-  'ch4+o2>co2+h2o': ['Methane monooxygenase', 'Methylococcus'],
-  'ch4+no3>co2+h2o+n2': ['Denitrifying methane oxidase', 'Methylomirabilis'],
-  'ch4+so4>co2+h2o+h2s': ['Reverse methanogenase', 'ANME archaea'],
-  'h2+so4>h2o+h2s': ['Sulfate reductase', 'Desulfovibrio'],
-  'ace+so4>co2+h2o+h2s': ['Acetate–sulfate reductase', 'Desulfobacter'],
-  'h2s+o2>so4': ['Sulfide oxidase', 'Thiobacillus'],
-  'h2s+no3>h2o+n2+so4': ['Sulfide–nitrate oxidase', 'Thiomargarita'],
-  'h2o+h2s+no3>nh3+so4': ['Sulfide-dependent nitrate ammonifier', 'Thioploca'],
-  'nh3+o2>h2o+no2': ['Ammonia oxidation pathway', 'Nitrosopumilus'],
-  'no2+o2>no3': ['Nitrite oxidoreductase', 'Nitrospira'],
-  'nh3+o2>h2o+no3': ['Complete nitrification', 'Nitrospira'],
-  'nh3+no2>h2o+n2': ['Anammox pathway', 'Brocadia'],
-  'h2+no3>h2o+no2': ['Nitrate reductase', 'Paracoccus'],
-  'h2+no3>h2o+n2': ['Denitrification chain', 'Paracoccus'],
-  'h2+no3>h2o+nh3': ['Nitrate ammonifier', 'Wolinella'],
-  'h2+n2>nh3': ['Nitrogenase', 'Azotobacter'],
-  'h2+o2>h2o': ['Knallgas hydrogenase', 'Aquifex'],
-  'co2+h2o+h2s>glc+so4': ['Purple sulfur photosystem', 'Allochromatium'],
-  'co2+h2>glc+h2o': ['Reverse Krebs complex', 'Chlorobium'],
-  'glc+nh3>aa+h2o': ['Transaminase', 'nearly all cells'],
-  'co2+h2+nh3>aa+h2o': ['Reductive aminase', 'Methanococcus'],
-  'ace+o2>co2+h2o': ['Acetate oxidase', 'Pseudomonas'],
-  'aa+o2>co2+h2o+nh3': ['Amino acid oxidase', 'Pseudomonas'],
-  'glc+no3>co2+h2o+n2': ['Nitrate respiratory chain', 'Pseudomonas'],
-  'glc+so4>co2+h2o+h2s': ['Sulfate respiratory chain', 'Desulfotomaculum'],
-  'ace>glc': ['Glyoxylate shunt', 'Escherichia coli'],
-  'h2o>h2+o2': ['Photosystem II core', 'Cyanobacteria'],
-  'glc+h2o>co2+h2': ['Dark-fermentation hydrogenase', 'Thermotoga'],
-  'glc>ch4+co2': ['Methanogenic consortium chain', 'anaerobic digesters'],
-  'fa+o2>co2+h2o': ['Beta-oxidation chain', 'Escherichia coli'],
-  'fa+so4>co2+h2o+h2s': ['Fatty acid–sulfate reductase', 'Desulfococcus'],
-  'fa+h2o>ace+h2': ['Syntrophic beta-oxidation', 'Syntrophomonas'],
-  // Ribose from glucose, the rings' carbon from glycine, formate and carbon dioxide, their nitrogen from ammonia by way of glutamine and
-  // aspartate: what the whole pathway comes to. The first cells may not have had it, and took nucleotides from the water.
-  'co2+glc+nh3+pho>h2o+nuc': ['Purine synthesis pathway', 'Escherichia coli'],
-  'h2o+nuc>ace+co2+nh3+pho': ['Purine fermentase', 'Clostridium purinilyticum'],
-  'h2o+nuc+o2>co2+nh3+pho': ['Purine oxidation chain', 'Bacillus subtilis'],
-  'glc+no3>co2+h2o+n2o': ['Truncated denitrification chain', 'Agrobacterium'],
-  'h2+n2o>h2o+n2': ['Nitrous oxide reductase', 'Wolinella'],
-  'nh3+o2>h2o+n2o': ['Nitrifier denitrification', 'Nitrosomonas'],
-  'fe2+h2o+o2>fe3': ['Iron oxidase', 'Gallionella'],
-  'co2+fe2+h2o>fe3+glc': ['Photoferrotroph photosystem', 'Rhodobacter ferrooxidans'],
-  'fe3+h2>fe2+h2o': ['Iron-reducing hydrogenase', 'Pyrobaculum islandicum'],
-  'ace+fe3>co2+fe2+h2o': ['Iron respiratory chain', 'Geobacter'],
-  'fe3+glc>co2+fe2+h2o': ['Glucose–rust respiratory chain', 'Rhodoferax ferrireducens'],
-  'fe2+h2o+no3>fe3+n2': ['Nitrate-dependent iron oxidase', 'Acidovorax'],
-  'fe3+nh3>fe2+h2o+n2': ['Feammox complex', 'Acidimicrobium A6'],
-  'ch4+fe3>co2+fe2+h2o': ['Iron-dependent methane oxidase', 'Methanoperedens'],
-  'aa+h2o>ace+nh3': ['Stickland complex', 'Clostridium sporogenes'],
-  'aa+h2o>ch4+co2+nh3': ['Methanogenic consortium chain', 'anaerobic digesters'],
-};
+// Only individually attributed reactions get curated names and the discovery bonus.
+// Community balances and other unsupported reactions use the ordinary generator.
+const KNOWN = new Map();
+function recordReaction(key, name, who) {
+  if (KNOWN.has(key)) throw new Error('Duplicate reaction: ' + key);
+  if (!who) throw new Error('Missing biological example: ' + key);
+  KNOWN.set(key, { name, who });
+}
+
+// Carbon fixation and fermentation
+recordReaction('co2+h2o>glc+o2', 'Oxygenic photosystem', 'Cyanobacteria');
+recordReaction('co2+h2o+h2s>glc+so4', 'Purple sulfur photosystem', 'Chromatiaceae');
+recordReaction('co2+fe2+h2o>fe3+glc', 'Photoferrotroph photosystem', 'Rhodobacter ferrooxidans');
+recordReaction('co2+h2>glc+h2o', 'Reverse Krebs complex', 'Chlorobiaceae');
+recordReaction('co2+h2>ace+h2o', 'Wood–Ljungdahl complex', 'Acetobacterium woodii');
+recordReaction('glc>ace', 'Homoacetogenic complex', 'Moorella thermoacetica');
+recordReaction('ace+h2o>co2+h2', 'Reverse Wood–Ljungdahl complex', 'Thermacetogenium phaeum');
+recordReaction('fa+h2o>ace+h2', 'Syntrophic beta-oxidation chain', 'Syntrophomonas');
+
+// Methane
+recordReaction('co2+h2>ch4+h2o', 'Methyl-CoM reductase', 'Methanobacteriales');
+recordReaction('ace>ch4+co2', 'Acetoclastic complex', 'Methanosarcina');
+recordReaction('ch4+o2>co2+h2o', 'Methane monooxygenase', 'Methylococcus');
+recordReaction('ch4+no3>co2+h2o+no2', 'Methane–nitrate respiratory chain', 'Candidatus Methanoperedens');
+recordReaction('ch4+no2>co2+h2o+n2', 'Nitrite-dependent methane oxidation chain', 'Candidatus Methylomirabilis');
+recordReaction('ch4+no3>co2+h2o+nh3', 'Methane-dependent nitrate ammonifier', 'Candidatus Methanoperedens nitroreducens');
+recordReaction('ch4+fe3>co2+fe2+h2o', 'Iron-dependent methane oxidase', 'Candidatus Methanoperedens');
+
+// Aerobic respiration
+recordReaction('glc+o2>co2+h2o', 'Aerobic respiratory chain', 'Bacteria');
+recordReaction('ace+o2>co2+h2o', 'Acetate oxidase', 'Escherichia coli');
+recordReaction('aa+o2>co2+h2o+nh3', 'Amino acid oxidase', 'Escherichia coli');
+recordReaction('fa+o2>co2+h2o', 'Beta-oxidation chain', 'Escherichia coli');
+recordReaction('h2+o2>h2o', 'Knallgas hydrogenase', 'Aquifex');
+
+// Sulfur
+recordReaction('h2+so4>h2o+h2s', 'Hydrogen–sulfate respiratory chain', 'Desulfovibrio');
+recordReaction('ace+so4>co2+h2o+h2s', 'Acetate–sulfate respiratory chain', 'Desulfobacter');
+recordReaction('fa+so4>co2+h2o+h2s', 'Fatty acid–sulfate respiratory chain', 'Desulfococcus');
+recordReaction('h2s+o2>so4', 'Sulfide oxidase', 'Thiobacillus');
+recordReaction('h2s+no3>h2o+n2+so4', 'Sulfide denitrification chain', 'Thiobacillus denitrificans');
+recordReaction('h2o+h2s+no3>nh3+so4', 'Sulfide-dependent nitrate ammonifier', 'Thioploca');
+
+// Nitrogen
+recordReaction('nh3+o2>h2o+no2', 'Ammonia oxidation chain', 'Nitrosomonas');
+recordReaction('no2+o2>no3', 'Nitrite oxidoreductase', 'Nitrobacter');
+recordReaction('nh3+o2>h2o+no3', 'Comammox respiratory chain', 'Nitrospira inopinata');
+recordReaction('nh3+no2>h2o+n2', 'Anammox complex', 'Candidatus Brocadiia');
+recordReaction('nh3+o2>h2o+n2o', 'Nitrifier denitrification chain', 'Nitrosomonas');
+recordReaction('h2+no3>h2o+no2', 'Hydrogen-dependent nitrate reductase', 'Escherichia coli');
+recordReaction('h2+no3>h2o+n2', 'Hydrogen denitrification chain', 'Paracoccus');
+recordReaction('glc+no3>co2+h2o+n2', 'Glucose denitrification chain', 'Pseudomonas aeruginosa');
+recordReaction('ace+no3>co2+h2o+n2', 'Acetate denitrification chain', 'Paracoccus denitrificans');
+recordReaction('glc+no3>co2+h2o+n2o', 'Truncated glucose denitrification chain', 'Agrobacterium fabrum');
+recordReaction('h2+n2o>h2o+n2', 'Nitrous oxide reductase', 'Wolinella');
+recordReaction('h2+no3>h2o+nh3', 'Hydrogen-dependent nitrate ammonifier', 'Wolinella');
+recordReaction('ace+no3>co2+h2o+nh3', 'Acetate-dependent nitrate ammonifier', 'Geobacter lovleyi');
+
+// Iron
+recordReaction('fe2+h2o+o2>fe3', 'Iron oxidase', 'Gallionella');
+recordReaction('fe3+h2>fe2+h2o', 'Iron-reducing hydrogenase', 'Pyrobaculum islandicum');
+recordReaction('ace+fe3>co2+fe2+h2o', 'Acetate–iron respiratory chain', 'Geobacter');
+recordReaction('fe3+glc>co2+fe2+h2o', 'Glucose–iron respiratory chain', 'Rhodoferax ferrireducens');
+recordReaction('fe2+h2o+no3>fe3+no2', 'Iron-dependent nitrate reductase', 'Pseudogulbenkiania sp. strain 2002');
+recordReaction('fe3+nh3>fe2+h2o+no2', 'Nitrite-forming Feammox complex', 'Acidimicrobiaceae sp. strain A6');
+
+// Biosynthesis
+recordReaction('glc+nh3>aa+h2o', 'Transaminase', 'prokaryotes');
+recordReaction('ace>glc', 'Glyoxylate shunt', 'Escherichia coli');
+recordReaction('ace>co2+fa+h2o', 'Acetate-fed fatty acid synthase', 'Bacteria');
+recordReaction('glc>co2+fa+h2o', 'Glucose-fed fatty acid synthase', 'Bacteria');
+recordReaction('co2+glc+nh3+pho>h2o+nuc', 'Purine synthesis pathway', 'prokaryotes');
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const abs = x => (x < 0 ? -x : x);
@@ -211,7 +224,7 @@ function makeReaction(set, q, dir) {
   const has = (l, id) => l.some(x => CHEM[x[0]].id === id);
   const ids = l => l.map(x => CHEM[x[0]].id).sort();
   const key = ids(re).join('+') + '>' + ids(pr).join('+');
-  const known = KNOWN[key];
+  const known = KNOWN.get(key);
   const kept = l => l.filter(x => x[0] < NF), lim = l => kept(l).filter(x => x[0] !== IX.h2); // lim: leaving out hydrogen too, as the names do
   // Rule 3, one wire: a complex passes electrons from one donor to one acceptor, so at most two elements change oxidation state.
   // One element may be both ends, as when glucose splits into methane and carbon dioxide.
@@ -222,7 +235,7 @@ function makeReaction(set, q, dir) {
   const E = sum(re) - sum(pr);
   const most = f => Math.max(...f(re).concat(f(pr)).map(x => x[1])), bits = f => f(re).concat(f(pr)).reduce((m, x) => m | (1 << x[0]), 0);
   const mainP = pr[0][0];
-  let name = known && known[0];
+  let name = known?.name;
   if (!name) {
     const donor = lim(re).find(x => !['no3', 'no2', 'so4', 'o2', 'fe3', 'n2o'].includes(CHEM[x[0]].id)) || re[0];
     const R = CHEM[donor[0]].root, P = CHEM[mainP].root;
@@ -239,14 +252,14 @@ function makeReaction(set, q, dir) {
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
   // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
-  return { key, name, mask: bits(kept), norm: most(kept), who: known ? known[1] : null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
+  return { key, name, mask: bits(kept), norm: most(kept), known: !!known, who: known?.who ?? null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
 }
 
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
 //   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
 //      opens a second way, the reaction is two smaller ones side by side, each lacking one of its compounds, with nothing passing between
 //      them, and two such jobs gain nothing from sharing a complex. So a reaction has at most as many compounds as there are elements in
-//      play, and hydrogen meets oxygen only in the Knallgas hydrogenase and Photosystem II core, since alone they balance with water.
+//      play, and hydrogen meets oxygen only in the two directions of water formation, since alone they balance with water.
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.

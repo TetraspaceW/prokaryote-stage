@@ -40,7 +40,7 @@ export const AGENTS = {
 };
 
 const pct = v => Math.round(v * 100) / 100;
-const KNOWN_W = r => (r.who ? 7 : 0.35);
+const KNOWN_W = r => (r.known ? 7 : 0.35);
 
 // How alike two reactions are (shared species), so related enzymes sit together on the web.
 const shares = (a, b) => { let m = a.mask & b.mask, n = 0; while (m) { m &= m - 1; n++; } return n; };
