@@ -45,6 +45,7 @@ export function measure(data, seed, { scale, chemistryStepMyr }) {
   // analyse checks the full 0.5 Myr trace, even for half-step chemistry.
   const result = analyse(run);
   const peak = Math.max(...run.oxygen);
+  const latePAL = run.oxygen.slice(lateStart).map(x => x / 0.15);
   // Diagnostic only. A tiny qualifying rise can coexist with a much
   // larger pulse that failed the second window.
   let largest = 0;
@@ -53,7 +54,8 @@ export function measure(data, seed, { scale, chemistryStepMyr }) {
   return {
     ...result, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
     pal2330: run.oxygen[2 * (4200 - target)] / 0.15,
-    minPAL2220to1700: Math.min(...run.oxygen.slice(lateStart)) / 0.15,
+    minPAL2220to1700: Math.min(...latePAL),
+    fractionAbove1e_6PAL2220to1700: latePAL.filter(x => x > 1e-6).length / latePAL.length,
     largestRisePAL: largest / 0.15,
     persistentShare: largest && result.risePAL != null ? result.risePAL * 0.15 / largest : null,
     peakMa: 4200 - run.oxygen.indexOf(peak) / 2,
@@ -92,7 +94,7 @@ export function summarise(rows) {
   if (!rows.length || new Set(rows.map(r => r.seed)).size !== rows.length) throw Error('Expected distinct histories');
   const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', 'medianPAL3500to2700', 'pal2330',
     'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALFromEndpoint', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
-    'lateMinusEarlyPAL', 'lateOverEarly'];
+    'fractionAbove1e_6PAL2220to1700', 'lateMinusEarlyPAL', 'lateOverEarly'];
   // Dates alone can describe vanishingly small changes. Show the existing
   // 10^-6 PAL abundance reference separately, never as a timing criterion.
   return {
@@ -101,6 +103,7 @@ export function summarise(rows) {
     stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
     aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r.medianPAL3500to2700).length,
     gainsAbove1e_6PAL: rows.filter(r => r.risePAL > 1e-6).length,
+    finalAbove1e_6PAL: rows.filter(r => r.finalPAL > 1e-6).length,
     sustainedAbove1e_6PAL2220to1700: rows.filter(r => r.minPAL2220to1700 > 1e-6).length,
     sustainedAbove1e_6PALFromEndpoint: rows.filter(r => r.minPALFromEndpoint > 1e-6).length,
     finalOverEndpoint: distribution(rows.filter(r => r.endpointPAL > 0).map(r => r.finalPAL / r.endpointPAL)),

@@ -74,6 +74,16 @@ test('persistence from the event includes the endpoint and is distinct from the 
   assert.equal(measureRun().minPALFromEndpoint, 0);
 });
 
+test('one low late sample breaks continuity without erasing the time spent oxygenated', () => {
+  const data = fixture(), run = data.runs[0];
+  run.oxygen.fill(0.015, 3960);
+  run.oxygen[3960] = 0;
+  const stats = summarise([measure(data, run.seed, data)]);
+  assert.equal(stats.fractionAbove1e_6PAL2220to1700.median, 1040 / 1041);
+  assert.equal(stats.sustainedAbove1e_6PAL2220to1700, 0);
+  assert.equal(stats.finalAbove1e_6PAL, 1);
+});
+
 test('a world can lose most of its oxygen and still stay above its early baseline', () => {
   const data = fixture(), run = data.runs[0];
   const start = 2 * (4200 - 2220);

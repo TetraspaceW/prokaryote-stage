@@ -169,9 +169,19 @@ probabilities and representation of a photosystem by a game part are
 hypotheses. They give no age or oxygen trigger for the innovation.
 
 At settlement checks (every 12 Myr) and between generations, an empty
-biome can receive an immigrant through the game's existing species generator.
-Founders take their body materials from the biome. A snapshot taken just
+biome can receive an immigrant. If there is no viable donor, a new
+founder draws its body materials from the biome. A snapshot taken just
 after settlement may count a lineage that dies in the next chemistry step.
+
+At the same settlement checks, an occupied marine biome outside the
+swimming window can receive immigrants while residents survive. Both
+habitats must exchange water with the ocean. When there is room for
+a founding community (8 × 16 feeding squares), the probability of an
+attempt is the unoccupied fraction of the feeding area. We sample by
+total abundance among viable donors whose species name is absent at
+the destination. Transfer conserves area-weighted cell counts, biomass
+and associated phages. These are game approximations to dispersal.
+The checks use no oxygen or age criterion.
 
 ## Air
 

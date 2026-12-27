@@ -1,5 +1,140 @@
 # Planetary transport and biological calibration
 
+## Explicit membrane synthesis
+
+New worlds use **150× biological throughput**. Loading a world with a
+saved multiplier preserves that value. The clock, inventories, transport,
+geological fluxes, oxidation laws and the [event rule](goe.mjs) are
+unchanged. The simulation still has a prescribed 2.4 Gya shift in the
+geography of volcanism. That shift influences the date by lowering the
+supply of reduced material.
+
+These results use the shared development checkout at `9b75634` including
+the concurrent cell changes. In particular, the cells in these runs have
+no automatic membrane synthesis, can collect fatty acids from debris and
+pay the revised costs of copying proteins. These runs require those
+additional edits to reproduce the simulation at that commit.
+
+### Why change the producers?
+
+In six baseline histories (01, 05, 06, 08, 13 and 15) the dominant
+open-ocean population lacked an acetate-to-fatty-acid enzyme at all 498
+checks, spaced 30 Myr apart. Fatty acids gave the smallest material
+budget for a copy in 390 checks. This compares the supply of each
+building block per required unit. Energy, competition and infection can
+limit reproduction independently.
+
+In seeds 05 and 08, net biological fatty acid output across habitats
+averaged about 1.7 and 3.3 billion mol/yr respectively. Vent production
+averaged about 100,000 and 88,000 mol/yr. Almost all net output went
+into seafloor burial. These global averages hide long intervals when
+cells depending on local uptake could barely reproduce. Most membrane
+material going into new cells at capacity also returned through deaths.
+
+The [founding assay](physical-rates.md#wild-evolution) now selects a
+producer that can make its own membrane material with a normal enzyme.
+In a 650× pilot on four matching seeds (01, 05, 06 and 08), fatty
+acids gave the tightest material budget in 7 of 332 checks, down from
+265. Earlier oxygenation became common. We also removed a second
+random draw that made donor substitutions less probable with each
+additional gene. Both changes affect evolution. Only the bulk biology
+multiplier was fitted numerically. The final comparison combines these
+changes and cannot isolate any one of them.
+
+We also tested immigration. Previously one surviving population could
+keep a mostly empty habitat closed to new arrivals. Connected marine
+habitats now have a chance to receive an existing species when feeding
+space opens up. Colonists, their biomass and associated phages leave
+the donor habitat. The new rule never introduces a fresh genome into
+occupied water. See [wild evolution](physical-rates.md#wild-evolution).
+
+In the final 21 development worlds the most abundant open-ocean species
+had a fatty acid synthesis enzyme at all 1,743 checks. Fatty acids were
+the tightest material constraint in 23. The playable photosynthesizer
+has a separate, removable enzyme that converts glucose to fatty acids,
+CO₂ and water. Its starting genome does not participate in the planetary
+ensemble.
+
+For a separate gameplay check we ran the photosynthesizer for 60 seconds
+without steering, stepping the world 30 times per second. With seeds
+`play8`, `play617`, `play25` and `play77`, it copied 10.4%, 60.3%,
+13.6% and 19.5% of its membrane before the change. With the extra
+enzyme it completed the membrane in all four starts. No cell finished
+every component in the first minute. The extra enzyme has the same
+nominal rate, preferred conditions and size as the starter's amino
+acid synthesis enzyme. These four trials only test one starting genome.
+
+### Timing and persistence
+
+The date is the midpoint of the largest 90 Myr increase whose endpoint
+held for 90 Myr. An arbitrarily small rise can qualify. Separately, the
+two persistence counts require every half-Myr sample through 1.7 Gya
+to exceed 10⁻⁶ of the present atmospheric oxygen level (PAL). One
+starts at 2.22 Gya and the other starts at the end of each world's
+selected rise, accommodating late transitions. The second diagnostic
+was added after examining the development runs. Neither changes dates
+or excludes worlds. The median at each time can come from a different
+world.
+
+| Measure | Baseline | Producers | With dispersal | Check without dispersal | Check with dispersal |
+|---|---:|---:|---:|---:|---:|
+| Seeds | 01–21 | 01–21 | 01–21 | 106–126 | 106–126 |
+| Bulk biology | 650× | 150× | 150× | 150× | 150× |
+| Median event, Gya | 2.3475 | 2.3535 | **2.3545** | 2.354 | **2.354** |
+| Middle half, Gya | 2.175–3.063 | 2.264–2.385 | 2.3455–2.388 | 2.170–2.412 | 2.1745–2.3945 |
+| Early / in window / late | 8 / 6 / 7 | 4 / 13 / 4 | 1 / 17 / 3 | 5 / 10 / 6 | 1 / 14 / 6 |
+| Rise above 10⁻⁶ PAL | 10 | 16 | 20 | 16 | 18 |
+| Sustained since own endpoint | 5 | 11 | 12 | 8 | 10 |
+| Sustained since 2.22 Gya | 4 | 9 | 10 | 7 | 9 |
+| Median share of late samples above 10⁻⁶ PAL | 17.39% | 97.98% | 99.90% | 97.98% | 98.08% |
+| Above 10⁻⁶ PAL at 1.7 Gya | 9 | 13 | 19 | 15 | 17 |
+| Lowest late median, PAL | 1.66e−11 | 5.08e−5 | 1.50e−3 | 2.41e−4 | 7.12e−4 |
+| Final median, PAL | 3.06e−11 | 5.08e−5 | 1.62e−3 | 7.21e−4 | 1.90e−3 |
+| Median of world medians at 3.5–2.7 Gya, PAL | 2.77e−18 | 4.96e−12 | 9.16e−12 | 2.12e−12 | 6.04e−12 |
+
+Both final ensembles met the date target and the median atmosphere
+stayed oxygenated throughout 2.22–1.7 Gya. The typical individual
+trajectory still had interruptions. Of 1,041 late samples the median
+number at or below 10⁻⁶ PAL was one in the development set and 20 in
+the check set. A minority in each set cleared the entire fixed interval.
+The share of late samples was added as a descriptive statistic after
+seeing the interruptions. It gives brief dips less weight than long
+collapses. Neither this reference level nor the very low early simulated
+oxygen concentrations are estimates of Earth's oxygen abundance.
+
+The world at the median development date, seed 08, dipped below the
+reference for 42 samples from 1.855 to 1.8345 Gya and recovered to
+3.17e−4 PAL. Two check worlds tied at 2.354 Gya. Seed 118 stayed above
+3.81e−4 PAL from its endpoint and seed 111 stayed below 10⁻⁶ PAL
+throughout the late interval. A threshold-free date can still represent
+a trace increase. The complete date ranges were 1.8805–3.7015 Gya and
+1.9015–2.445 Gya. With the final code, replaying seeds 08 and 118
+reproduced all 5,001 oxygen samples exactly.
+
+The baseline used the same concurrent cell rules with the prior producer
+assay and donor proposals. The producers column includes both revisions
+and the multiplier fit. The last two columns use a second set of seeds
+with the multiplier fixed. We inspected that set before the dispersal
+experiment, so the comparison measures repeatability across two seed
+sets. Migration can alter which mutations are drawn and selected.
+
+### Repeating the calculation
+
+Run these commands in Bash with the cell rules above. Use fresh output
+directories and follow progress with `tail -F /tmp/goe-development.log`
+or `tail -F /tmp/goe-check.log` in another terminal.
+
+```bash
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe-development --jobs 10 > /tmp/goe-development.log 2>&1
+seeds=$(printf 'hadean-%02d\n' {106..126} | paste -sd,)
+env -u GEOLOGY_MOD node tools/ensemble.mjs --out /tmp/goe-check --jobs 10 --seeds "$seeds" > /tmp/goe-check.log 2>&1
+```
+
+Each run spans 4.2–1.7 Gya at one Myr per simulated second with
+27 generations of 90 seconds and a final 70 seconds. All histories
+completed with no skipped chemistry. An independent exhaustive scan
+of the half-Myr samples reproduced every final event date.
+
 ## Numerical integration check
 
 The [local chemistry update](physical-rates.md#rapid-food-depletion-during-settlement)
@@ -98,7 +233,7 @@ It still included 10% burial at death. The current model combines that
 hydrology with [seafloor burial alone](#organic-sedimentation). The
 statistics below describe the earlier run.
 
-New worlds use **650× biological throughput**. Recorded multipliers in
+That version used **650× biological throughput**. Recorded multipliers in
 saves are preserved. The model uses a 2.4 Gya geological transition for
 submarine inputs. The [hydrology table](physical-rates.md#habitat-areas-and-water-exchange)
 sets water volumes and exchange independently of swimming distances and
