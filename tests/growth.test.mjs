@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF } from '../js/chem.js';
+import { BIOME } from '../js/biomes.js';
 import { STARTS } from '../js/parts.js';
 import { express, forecast, live, newCell, timeFor } from '../js/cell.js';
 import { appraise, newSpecies, mutate } from '../js/species.js';
@@ -14,11 +15,32 @@ function setup(id) {
   return { g: { items, wall: start.wall, extra: 0 }, at: { T, pH, light: 1, c: Array(NF).fill(1) } };
 }
 
+// Isolate uptake limits by removing the starter's biosynthetic pathways.
+function dependentAcetogen() {
+  const { g, at } = setup('acetogen');
+  g.items = g.items.filter(({ p }) => p.rx === 'co2+h2>ace+h2o');
+  return { g, at };
+}
+
+test('the starting acetogen can copy itself without external organics', () => {
+  const { g } = setup('acetogen');
+  const vent = BIOME[STARTS.find(s => s.id === 'acetogen').biome];
+  const at = { ...vent, c: vent.start.slice() };
+  for (const key of ['ace', 'glc', 'aa', 'nuc', 'fa']) at.c[IX[key]] = 0;
+  assert.ok(Number.isFinite(appraise(g, at).t));
+  assert.ok(Number.isFinite(forecast(g, at).t));
+  const cell = newCell({ g, ph: express(g) }, 0, 0, () => 0.5);
+  cell.st[IX.aa] = cell.st[IX.glc] = 0;
+  const env = { ...at, conc: i => at.c[i], avail: i => at.c[i], give() {} };
+  for (let i = 0; i < 5000 && cell.grow < 1; i++) live(cell, env, 0.2);
+  assert.equal(cell.grow, 1);
+});
+
 test('zero demand needs no supply and negative ATP cannot pay for a copy', () => {
   assert.equal(timeFor(0, 0), 0);
   assert.equal(timeFor(1, -1), Infinity);
   assert.equal(timeFor(1, 0.0001), 10000);
-  const { g, at } = setup('acetogen');
+  const { g, at } = dependentAcetogen();
   at.c[IX.h2] = 0;
   const a = appraise(g, at);
   assert.ok(a.atp < 0);
@@ -28,7 +50,7 @@ test('zero demand needs no supply and negative ATP cannot pay for a copy', () =>
 
 test('copy time follows trace building blocks and iron down to zero', () => {
   for (const key of ['aa', 'glc', 'nuc', 'fe2']) {
-    const { g, at } = setup('acetogen');
+    const { g, at } = dependentAcetogen();
     at.c[IX.fe3] = 0;
     at.c[IX[key]] = 1e-8;
     const t = appraise(g, at).t;
@@ -51,7 +73,7 @@ test('an iron-free genome can grow without iron', () => {
 });
 
 test('forecast requires every unfinished component and respects zero food', () => {
-  const { g, at } = setup('acetogen');
+  const { g, at } = dependentAcetogen();
   assert.ok(Number.isFinite(forecast(g, at).t));
   assert.equal(forecast(g, { ...at, food: 0 }).t, Infinity);
   at.c[IX.nuc] = 0;
