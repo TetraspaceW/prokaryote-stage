@@ -4,7 +4,7 @@ This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-
 
 **Completed.** Removed 16 identical declarations, from Knallgas hydrogenase through syntrophic beta-oxidation. All 977 generated reactions and 54 named entries were unchanged. The recommendations below have no effect on gameplay until implemented.
 
-**Name each part for its signature enzyme.** Choose the enzyme that best distinguishes the reaction. If several parts share it, add the substrate, direction or endpoint in parentheses. These qualifiers describe the game route. Use the tooltip for the full pathway and reserve “Seen in” for supported organism examples. Keep a broader label when the catalyst is uncertain.
+**Name each part for its signature enzyme.** Choose the enzyme that best distinguishes the reaction. When parts share an enzyme, keep the same display name. The reaction formula already shows the inputs and products. Reserve “Seen in” for supported organism examples. Keep a broader label when the catalyst is uncertain.
 
 **Already addressed on this branch.** The [sulfur starter](js/parts.js#L199) uses the Thioploca ammonium branch. [Anammox](https://pmc.ncbi.nlm.nih.gov/articles/PMC13822523/) uses nitrite. Both can keep their current reaction keys.
 
@@ -28,10 +28,10 @@ Tag these examples as community balances. A signature enzyme identifies one part
 
 | Reaction | Suggested display name | Contribution |
 |---|---|---|
-| `glc>ch4+co2` | **Methyl-CoM reductase (glucose)** | A methanogen completes methane formation after partners ferment glucose. |
-| `aa+h2o>ch4+co2+nh3` | **Methyl-CoM reductase (amino acids)** | Partners first break down the amino acids. |
-| `ch4+so4>co2+h2o+h2s` | **Methyl-CoM reductase (reverse)** | ANME archaea activate methane in the [partnership with sulfate reducers](https://acris.aalto.fi/ws/portalfiles/portal/32961299/CHEM_Scheller_Ermler_Shima_Methane_2017_chapter_Anaerobic_Utilization.pdf). |
-| `ch4+no3>co2+h2o+n2` | **Particulate methane monooxygenase (consortium)** | A partner supplies nitrite. [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) produces oxygen internally and uses it to activate methane. |
+| `glc>ch4+co2` | **Methyl-CoM reductase** | A methanogen completes methane formation after partners ferment glucose. |
+| `aa+h2o>ch4+co2+nh3` | **Methyl-CoM reductase** | Partners first break down the amino acids. |
+| `ch4+so4>co2+h2o+h2s` | **Methyl-CoM reductase** | ANME archaea activate methane in the [partnership with sulfate reducers](https://acris.aalto.fi/ws/portalfiles/portal/32961299/CHEM_Scheller_Ermler_Shima_Methane_2017_chapter_Anaerobic_Utilization.pdf). |
+| `ch4+no3>co2+h2o+n2` | **Particulate methane monooxygenase** | A partner supplies nitrite. [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) produces oxygen internally and uses it to activate methane. |
 
 ## Existing reactions worth naming
 
@@ -39,48 +39,48 @@ For nitrogen respiration, choose the enzyme that explains the endpoint. [Nitrous
 
 | Existing key | Suggested label and evidence | Why it matters |
 |---|---|---|
-| `ch4+no2>co2+h2o+n2` | **Particulate methane monooxygenase (nitrite)**, [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) | Move the organism example here from the nitrate reaction. |
+| `ch4+no2>co2+h2o+n2` | **Particulate methane monooxygenase**, [Methylomirabilis](https://journals.asm.org/doi/10.1128/AEM.00124-19) | Move the organism example here from the nitrate reaction. |
 | `fe3+nh3>fe2+h2o+no2` | **Feammox complex**, [Acidimicrobiaceae sp. A6](https://journals.asm.org/doi/10.1128/AEM.02029-18) | Move the A6 attribution here. Keep a descriptive label until the catalyst is established. The model charges energy at 25 °C, so review its energetics separately. |
-| `ch4+no3>co2+h2o+no2` | **Nitrate reductase (methane)**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | This branch supplies nitrite to the methane oxidizer above. Together the two reactions explain the community balance. |
-| `ace>co2+fa+h2o` | **Fatty acid synthase (acetate)**, [E. coli fatty acid synthesis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3856887/) | Prioritize the reaction already used for membrane growth. |
-| `glc>co2+fa+h2o` | **Fatty acid synthase (glucose)**, [cyanobacterial type II fatty acid synthesis](https://www.osti.gov/servlets/purl/1171495) | Both routes group precursor supply with fatty acid synthesis. Their exact yields are model balances. |
-| `ace+no3>co2+h2o+n2` | **Nitrous oxide reductase (acetate)**, [Paracoccus denitrificans](https://ir.lib.nycu.edu.tw/server/api/core/bitstreams/7559d3ce-103f-4573-afdc-155d90c33667/content) | Connects the starting acetogen's product to nitrate respiration and nitrogen loss. |
-| `ace+no3>co2+h2o+nh3` | **Ammonifying nitrite reductase (acetate)**, [Geobacter lovleyi](https://pmc.ncbi.nlm.nih.gov/articles/PMC4579468/) | Currently shares the preceding reaction's generic name despite retaining fixed nitrogen. |
-| `ace+h2o>co2+h2` | **Acetyl-CoA synthase (reverse)**, [Thermacetogenium phaeum](https://journals.asm.org/doi/10.1128/jb.187.10.3471-3476.2005) | Reverse of the starter's Wood–Ljungdahl reaction. The bacterium performs this half while a partner removes hydrogen. The game charges energy at 25 °C. |
-| `ch4+no3>co2+h2o+nh3` | **Ammonifying nitrite reductase (methane)**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | Qualify as the ammonium branch. Nitrite is also a major endpoint. |
+| `ch4+no3>co2+h2o+no2` | **Nitrate reductase**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | This branch supplies nitrite to the methane oxidizer above. Together the two reactions explain the community balance. |
+| `ace>co2+fa+h2o` | **Fatty acid synthase**, [E. coli fatty acid synthesis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3856887/) | Prioritize the reaction already used for membrane growth. |
+| `glc>co2+fa+h2o` | **Fatty acid synthase**, [cyanobacterial type II fatty acid synthesis](https://www.osti.gov/servlets/purl/1171495) | Both routes group precursor supply with fatty acid synthesis. Their exact yields are model balances. |
+| `ace+no3>co2+h2o+n2` | **Nitrous oxide reductase**, [Paracoccus denitrificans](https://ir.lib.nycu.edu.tw/server/api/core/bitstreams/7559d3ce-103f-4573-afdc-155d90c33667/content) | Connects the starting acetogen's product to nitrate respiration and nitrogen loss. |
+| `ace+no3>co2+h2o+nh3` | **Ammonifying nitrite reductase**, [Geobacter lovleyi](https://pmc.ncbi.nlm.nih.gov/articles/PMC4579468/) | Currently shares the preceding reaction's generic name despite retaining fixed nitrogen. |
+| `ace+h2o>co2+h2` | **Acetyl-CoA synthase**, [Thermacetogenium phaeum](https://journals.asm.org/doi/10.1128/jb.187.10.3471-3476.2005) | Reverse of the starter's Wood–Ljungdahl reaction. The bacterium performs this half while a partner removes hydrogen. The game charges energy at 25 °C. |
+| `ch4+no3>co2+h2o+nh3` | **Ammonifying nitrite reductase**, [Ca. Methanoperedens nitroreducens](https://journals.asm.org/doi/10.1128/AEM.00124-19) | Qualify as the ammonium branch. Nitrite is also a major endpoint. |
 
 ## Why prioritize acetate for palmitate?
 
-Both acetate and glucose can supply acetyl-CoA. The names distinguish the upstream supply route. They do not imply two different fatty acid synthases. The [type II system](https://pmc.ncbi.nlm.nih.gov/articles/PMC3856887/) uses activated intermediates and reducing equivalents that the game combines into a net balance.
+Both acetate and glucose can supply acetyl-CoA. Call both parts **Fatty acid synthase**. The reaction formula shows which carbon source the cell needs. The [type II system](https://pmc.ncbi.nlm.nih.gov/articles/PMC3856887/) uses activated intermediates and reducing equivalents that the game combines into a net balance.
 
 | Modeled inputs | Modeled products | Recommendation |
 |---|---|---|
 | 23 acetate | 2 palmitate + 14 CO₂ + 14 H₂O | Name first. The model oxidizes some carbon to supply reducing power. |
-| 23 glucose | 6 palmitate + 42 CO₂ + 42 H₂O | Name separately. This route includes the conversion of sugar into precursors. |
+| 23 glucose | 6 palmitate + 42 CO₂ + 42 H₂O | The glucose route includes the conversion of sugar into precursors. |
 | 8 acetate + 14 H₂ | 1 palmitate + 14 H₂O | Leave `ace+h2>fa+h2o` generic pending evidence for external hydrogen use. |
 
 [Built-in membrane synthesis](js/cell.js#L414) uses acetate when a cell is short of fatty acids. It releases excess energy as heat. A separately installed complex using the same key can earn ATP under the general reaction rules. Keep these cases distinct when reviewing the energy budget.
 
 ## Other signature enzymes
 
-Keep **Methyl-CoM reductase** for hydrogenotrophic methanogenesis and **Methane monooxygenase** for aerobic methane oxidation. Use [acetyl-CoA synthase](https://pubs.acs.org/achre4/article/37/10/775/3453492/Unraveling-the-Structure-and-Mechanism-of-Acetyl) for the Wood–Ljungdahl reactions, with a qualifier for each route.
+Keep **Methyl-CoM reductase** for hydrogenotrophic methanogenesis and **Methane monooxygenase** for aerobic methane oxidation. Use [acetyl-CoA synthase](https://pubs.acs.org/achre4/article/37/10/775/3453492/Unraveling-the-Structure-and-Mechanism-of-Acetyl) for the Wood–Ljungdahl reactions.
 
-| Current name | Suggested display name | What the tooltip should explain |
+| Current name | Suggested display name | Reason for the name |
 |---|---|---|
-| Sulfide-dependent nitrate ammonifier | **Ammonifying nitrite reductase (sulfide)** | The sulfur starter retains fixed nitrogen as ammonium. |
+| Sulfide-dependent nitrate ammonifier | **Ammonifying nitrite reductase** | The sulfur starter retains fixed nitrogen as ammonium. |
 | Anammox pathway | **Hydrazine synthase** | This signature enzyme represents the full ammonium–nitrite reaction. |
 | Ammonia oxidation pathway | **Ammonia monooxygenase** | The chain produces nitrite, which other cells can oxidize further. |
-| Complete nitrification | **Ammonia monooxygenase (comammox)** | [Comammox Nitrospira](https://www.nature.com/articles/nature16461) carries oxidation through nitrite to nitrate. |
+| Complete nitrification | **Ammonia monooxygenase** | [Comammox Nitrospira](https://www.nature.com/articles/nature16461) carries oxidation through nitrite to nitrate. |
 | Aerobic respiratory chain | **Cytochrome bo₃ ubiquinol oxidase** | This [E. coli terminal oxidase](https://www.nature.com/articles/nsb1000_910) reduces oxygen at the end of glucose respiration. |
 | Beta-oxidation chain | **Acyl-CoA dehydrogenase** | [FadE](https://www.kegg.jp/entry/eco%3Ab0221) acts on activated fatty acids. Other enzymes complete oxidation. |
-| Sulfate reductase | **Dissimilatory sulfite reductase (hydrogen)** | [DsrAB](https://www.sciencedirect.com/science/article/pii/S0006291X1301807X) acts on sulfite after sulfate activation and reduction. Use the same enzyme name with acetate, glucose or fatty acid qualifiers for the other sulfate respiration entries. |
-| Denitrification chain | **Nitrous oxide reductase (hydrogen)** | The final step releases N₂. Use the glucose qualifier for the nitrate respiratory chain. |
-| Nitrate ammonifier | **Ammonifying nitrite reductase (hydrogen)** | The cell reduces nitrate to nitrite before making ammonium. |
+| Sulfate reductase | **Dissimilatory sulfite reductase** | [DsrAB](https://www.sciencedirect.com/science/article/pii/S0006291X1301807X) acts on sulfite after sulfate activation and reduction. The same enzyme name fits the other sulfate respiration entries. |
+| Denitrification chain | **Nitrous oxide reductase** | The final step releases N₂. The denitrification chain uses hydrogen and the nitrate respiratory chain uses glucose. |
+| Nitrate ammonifier | **Ammonifying nitrite reductase** | The cell uses hydrogen to reduce nitrate through nitrite to ammonium. |
 | Transaminase | **Alanine aminotransferase** | Alanine represents the amino acid pool. The game groups glucose breakdown and nitrogen assimilation with the final transfer step. |
 | Glyoxylate shunt | **Isocitrate lyase** | The enzyme stands for the glyoxylate shunt and the additional steps that make sugar from acetate. |
 | Reverse Krebs complex | **ATP citrate lyase** | Citrate cleavage is a distinguishing step in the [reverse cycle in green sulfur bacteria](https://journals.asm.org/doi/10.1128/AEM.02473-10). |
-| Wood–Ljungdahl complex | **Acetyl-CoA synthase (CO₂)** | The starting acetogen uses hydrogen to reduce CO₂ and form acetate. |
-| Homoacetic fermentase | **Acetyl-CoA synthase (glucose)** | The part combines glucose breakdown and the Wood–Ljungdahl machinery that produces the remaining acetate. |
+| Wood–Ljungdahl complex | **Acetyl-CoA synthase** | The starting acetogen uses hydrogen to reduce CO₂ and form acetate. |
+| Homoacetic fermentase | **Acetyl-CoA synthase** | The part combines glucose breakdown and the Wood–Ljungdahl machinery that produces the remaining acetate. |
 
 Keep the three nucleotide pathways as coarse models pending evidence for the exact AMP balances. In particular, purine utilization alone does not establish the fate of the ribose. Also verify complete glucose oxidation for the named [Desulfotomaculum strains](https://pmc.ncbi.nlm.nih.gov/articles/PMC4149029/) before treating the sulfate route as strain-specific. The remaining entries passed the initial pathway screen. This is not experimental validation of every strain, ratio or energy yield.
 
