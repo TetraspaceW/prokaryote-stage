@@ -84,12 +84,15 @@ export const solubility = (i, T) => { const [s, k] = CHEM[i].sol; return SOL * s
 // How many times as much of gas i water at pH holds as the gas itself, with its ion (pKa in data/molecules.json). Only the gas itself crosses to the
 // air, so water holds that many times more against the air, and trades with it that many times more slowly.
 export const ions = (i, pH) => { const p = CHEM[i].pKa; return p ? 1 + 10 ** (p[1] * (p[0] - pH)) : 1; };
-const bisulfide = pH => 1 - 1 / ions(H2S, pH);
 const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH)), phosphate = pH => 1 / (1 + 10 ** (12.35 - pH) + 10 ** (19.55 - 2 * pH) + 10 ** (21.7 - 3 * pH));
 // Keep the ferruginous sea reference at pH 7.5 independent of changes to
 // initial sulfate or iron. Lake Matano [@Crowe2008] is a modern analogue.
 const S0 = BIOME.open.start, refFe = constants.mineralReferenceFe2;
-const FES = refFe * S0[H2S] * bisulfide(7.5), FECO3 = refFe * S0[CO2] * carbonate(7.5);
+const FECO3 = refFe * S0[CO2] * carbonate(7.5);
+// FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S, log K = 3.5 [@Rickard2006]. Express the
+// Fe²⁺ × HS⁻ threshold at pH 7.5 in model units, using ideal activities.
+// Mods without HS⁻ speciation retain their zero bisulfide threshold.
+const FES = CHEM[H2S].pKa ? 10 ** (3.5 - CHEM[H2S].pKa[0] - 7.5) / (molPerM3 / 1000) ** 2 : 0;
 const VIV = refFe ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
 
 const UNIT = HOLDS[FE2];

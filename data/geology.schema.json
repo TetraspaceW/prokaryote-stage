@@ -113,8 +113,13 @@
       "oneOf":[
         {"required":["from","to"]},
         {"required":["reaction","sites"]},
+        {"required":["reactions","sites"]},
         {"required":["sites"],"properties":{"rate":{"properties":{"type":{"const":"biology"}}}}}
       ],
+      "dependentSchemas":{"reactions":{
+        "properties":{"rate":{"properties":{"type":{"const":"firstOrder"}}}},
+        "not":{"anyOf":[{"required":["basis"]},{"required":["reaction"]},{"required":["from"]},{"required":["to"]}]}
+      }},
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "name":{"$ref":"#/$defs/text"}, "from":{"$ref":"#/$defs/pool"}, "to":{"$ref":"#/$defs/pool"},
@@ -122,6 +127,7 @@
         "compounds":{"oneOf":[{"$ref":"#/$defs/list"},{"enum":["all","gases","nonGases"]}]},
         "exclude":{"$ref":"#/$defs/list"}, "batch":{"$ref":"#/$defs/text"},
         "reaction":{"$ref":"#/$defs/text"}, "massAction":{"type":"boolean"}, "report":{"const":"rust"},
+        "reactions":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"$ref":"#/$defs/text"}},
         "basis":{"$ref":"#/$defs/text"},
         "route":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},
         "predict":{"const":"vivianite"}, "rate":{"$ref":"#/$defs/rate"}

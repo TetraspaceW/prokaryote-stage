@@ -257,7 +257,7 @@ function mineralGuide() {
     `<tr><td>${esc(d.name || d.id)}</td><td>${formula(d.rx, true)}</td></tr>`);
   if (!rows.length) return '';
   return `<details><summary>Geological reactions</summary>
-    <p>These reactions run without enzymes. The numbers count molecules or mineral formula units. Your cell can use the dissolved compounds, while the rock stays outside it.</p>
+    <p>These reactions include mineral chemistry and the combined activity of microbes in seafloor sediments. The numbers count molecules or mineral formula units. Your cell can use the dissolved compounds, while the rock stays outside it.</p>
     <table><tr><th>Process</th><th>Balanced reaction</th></tr>${rows.join('')}</table></details>`;
 }
 function guide() {

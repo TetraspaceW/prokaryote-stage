@@ -359,10 +359,10 @@ still describes the effect of hydrogen escape on reducing gas supply.
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
 | `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation and subduction |
-| `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Pyrite precipitation from ferrous or ferric iron | Pyrite oxidation |
+| `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation and sedimentary sulfate reduction | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
-| `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | No remobilisation yet |
+| `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | Pyrite formation in sediment |
 
 [Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
 provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
@@ -412,6 +412,59 @@ The model omits arc recycling of that stock, metamorphism and exhumation
 delays. It counts organic carbon as CH₂O equivalents and omits the carbonate
 and phosphate bound in ferrous minerals.
 
+Pyrite follows the same stock accounting. The modern estimate of
+[0.17 ± 0.07 Tmol S/yr in subducted sediments](https://doi.org/10.2475/10.2021.01)
+gives 0.085 Tmol FeS₂/yr at the reference stock, a lifetime of 1.18 Gyr.
+The model scales this flux with weatherable pyrite and stores the iron and
+both sulfur atoms together in `mantle.pyrite`. This is a one-way transfer
+with no oxygen consumption. Its extrapolation to early Earth is uncertain.
+
+### Sedimentary sulfate reduction
+
+The model resolves a net reaction for microbes in anoxic sediment and
+the local precipitation of their sulfide as pyrite. This community is
+implicit. It has no evolving population, and the rate depends on available
+organic matter even if no living cells remain in the water. The ordinary
+cellular reactions still exchange dissolved sulfide and sulfate separately.
+
+For glucose the balanced net reaction is
+
+**8 Fe(OH)₃ + 5 C₆H₁₂O₆ + 16 H₂SO₄ → 30 CO₂ + 58 H₂O + 8 FeS₂**.
+
+Acetate, fatty acids, amino acids and nucleotides use their own balances.
+The latter two return nitrogen as ammonia and nucleotides also return
+phosphate. The same implicit solve allocates deep organic substrates
+between this pathway, intact burial and exchange. Each accepted extent
+consumes dissolved sulfate and iron from the opening ferric stock, returns
+carbon to the buffered CO₂ pool and credits solvent and weatherable pyrite.
+Treating deposited ferric iron as reactive is an upper-bound assumption.
+The model omits porewater transport and does not track the fractions of
+sulfide that escape or are reoxidised locally. This sediment pathway also
+omits competition from nitrate reduction and the use of methane as an
+electron donor. High deep-ocean nitrate could therefore make the predicted
+drawdown of sulfate too strong.
+
+The first-order rate relative to intact burial is the product of
+
+* **1.7** for the potential ratio of carbon oxidation to burial.
+  [Bowles et al. (2014)](https://doi.org/10.1126/science.1249213) estimate
+  11.3 Tmol S/yr reduced in modern marine sediment. Two CH₂O equivalents
+  per sulfate give 22.6 Tmol C/yr, compared with 13.3 Tmol C/yr buried
+  in the [modern carbon budget](https://doi.org/10.1016/0304-4203(95)00008-F).
+  The comparison sets a rate scale. Each reaction pays its own carbon cost.
+* **S/(S + 2.6)** for sulfate S in µM. We use the high-affinity population
+  of [Tarpgaard et al. (2011)](https://doi.org/10.1016/j.gca.2011.03.028).
+* **8/(8 + O)** for bottom-water O₂ in µM, borrowing the oxygen inhibition
+  scale of [van de Velde et al. (2021), Table 3](https://doi.org/10.5194/gmd-14-2713-2021).
+* **1 − 0.883 tanh(O)** for pyrite retention, taking O numerically in µM.
+  We use [Ozaki et al. (2022), equations 58 and 62–63](https://doi.org/10.5194/gmd-15-7593-2022)
+  as a guide. Their anoxic limit is 100% and their fitted modern reference
+  efficiency is 11.7%.
+
+Combining these modern estimates into a single net sink is a scenario
+assumption. The rate does not use geological age, the GOE detector or
+the target sulfate concentration.
+
 ## Habitat areas and water exchange
 
 The [hydrology table](../data/geology.json) sets planetary areas and
@@ -459,7 +512,7 @@ one calculated with the old map weights.
 | Dissolved CH₄ and H₂ | Assume negligible direct cold-water oxidation by molecular oxygen without catalysts. [Methane](https://www.nature.com/articles/s42004-022-00803-3) and [hydrogen](https://www.skb.se/publikation/977598/TR-05-09.pdf#page=67) have kinetic barriers. Microbial pathways and atmospheric oxidation still operate. |
 | Ferric particles | Use [5 m/day](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2020.00568/full) as a representative aggregate speed. Divide each layer depth by that speed. Both layers retain the model's direct export to crust. Phosphate scavenging uses the actual settling rate and the existing partition coefficient. |
 | Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
-| Pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. |
+| Water-column pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. For Fe²⁺ we use [mackinawite dissolution at 23 °C](https://doi.org/10.1016/j.gca.2006.02.029), log K = 3.5 for FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S. We approximate free-ion activities by molar concentrations and omit aqueous FeS complexes. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
 | Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
 | Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |

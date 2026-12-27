@@ -182,6 +182,23 @@ test('sulfide oxidation and particle removal resolve the correct physical depths
   }
 });
 
+test('sediment sulfate reduction competes with burial and falls as bottom water oxygen rises', () => {
+  const p = planet(), c = p.sea.c;
+  const unit = i => NA * MIX(i) * 1000 / (AIR * OCEAN.mixedMetres * OCEAN.area);
+  const floor = flow(p, 'the sea floor');
+  for (const k of ['glc','ace','aa','fa','nuc']) {
+    const i = IX[k];
+    const r = p.burns.find(t => t.id === 'Sedimentary sulfate reduction' && t.of(i) < 0);
+    c[i] = 0.001;
+    c[IX.o2] = c[IX.so4] = 0;
+    assert.equal(Math.abs(r.pace(i)), 0);
+    c[IX.so4] = 2.6 / unit(IX.so4);
+    close(r.pace(i) / floor.pace(i), 1.7 / 2);
+    c[IX.o2] = 8 / unit(IX.o2);
+    close(r.pace(i) / floor.pace(i), 1.7 / 4 * (1 - 0.883 * Math.tanh(8)));
+  }
+});
+
 test('sea-floor removal and mineral precipitation use independent physical rates', () => {
   const p = planet(), c = p.sea.c, floor = flow(p, 'the sea floor');
   c.fill(0.1);

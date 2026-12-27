@@ -90,6 +90,61 @@ test('subduction transfers sedimentary carbon once without consuming atmospheric
   assert.equal(restored.crustMol.organic, p.crustMol.organic);
 });
 
+test('subducted pyrite leaves the weatherable stock and stays in the mantle on reload', () => {
+  const p = planet(), t = flow(p, 'pyrite subduction');
+  p.updateSources(0.5);
+  assert.equal(t.maximum(), 0);
+  const initial = p.crustMol.pyrite = MODERN_CRUST.pyrite / 2;
+  p.updateSources(0.5);
+  t.record(null, 0.5, false);
+  p.inventory.settle();
+  const lost = initial - p.crustMol.pyrite;
+  close(lost, 0.5 * 0.5e6 * 0.17e12 / 2);
+  close(p.inventory.mol.mantle.pyrite, lost);
+  const restored = planet(), save = p.save();
+  restored.load(save);
+  close(restored.inventory.mol.mantle.pyrite, lost);
+  delete save.stocks.mantle.pyrite;
+  restored.load(save);
+  assert.equal(restored.inventory.mol.mantle.pyrite, 0);
+});
+
+test('seafloor sulfate reduction pays for pyrite with fresh carbon, dissolved sulfate and finite iron', () => {
+  const p = planet(), c = p.sea.c;
+  const reactions = p.burns.filter(r => r.id === 'Sedimentary sulfate reduction');
+  assert.equal(reactions.length, 5);
+  const system = new System([], [p.air, p.sea], reactions);
+  c.fill(0);
+  c[IX.so4] = 0.02;
+  const so4 = () => mol(IX.so4, c[IX.so4] * p.sea.holds(IX.so4));
+  const carbon = () => mol(IX.glc, c[IX.glc] * p.sea.holds(IX.glc)) * 6;
+  const step = () => {
+    p.updateSources(0.5);
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    p.inventory.settle();
+  };
+  step();
+  assert.equal(p.crustMol.pyrite, 0);
+  c[IX.glc] = 0.001;
+  p.crustMol.ferric = 0;
+  step();
+  assert.equal(p.crustMol.pyrite, 0);
+  const iron = p.crustMol.ferric = 1e18;
+  // Carbonate buffering sets the capacity for this step at its opening CO₂.
+  const capacity = p.air.holds(IX.co2);
+  const before = { sulfate:so4(), carbon:carbon(), co2:p.air.c[IX.co2] };
+  step();
+  const deposited = p.crustMol.pyrite;
+  assert.ok(deposited > 0);
+  close(iron - p.crustMol.ferric, deposited);
+  close(before.sulfate - so4(), 2 * deposited);
+  close(before.carbon - carbon(), 3.75 * deposited);
+  close(mol(IX.co2, (p.air.c[IX.co2] - before.co2) * capacity), 3.75 * deposited);
+  assert.equal(p.crustMol.organic, 0);
+  assert.equal(c[IX.o2], 0);
+});
+
 test('weathering cannot spend more rock than exists even with a short lifetime', () => {
   const p = planet('oxic'), before = AIR_BUF.o2;
   try {
@@ -171,15 +226,31 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   close(p.crustMol.organic, deep - carbon(p.sea));
 });
 
-test('full planet step conserves iron across crust and water except for mantle input', () => {
+test('full planet step conserves iron across crust, water and subducted pyrite except for vent input', () => {
   const p = planet('oxic');
   const water = w => [IX.fe2, IX.fe3].reduce((v, i) => v + mol(i, w.c[i] * w.holds(i)), 0);
-  const total = () => p.crustMol.pyrite + p.crustMol.ferrous + p.crustMol.ferric + water(p.sea) +
+  const total = () => p.inventory.mol.mantle.pyrite + p.crustMol.pyrite + p.crustMol.ferrous + p.crustMol.ferric + water(p.sea) +
     Object.entries(p.cover).reduce((v, [k, area]) => v + area * water(p.water[k]), 0);
   const before = total();
   p.step(0.5, 2);
   assert.ok(!p.bulk.skipped);
   close(total() - before, mol(IX.fe2, flow(p, 'hydrothermal iron').moved[IX.fe2]));
+});
+
+test('sulfur balances across all waters, atmosphere, gypsum and both pyrite stocks', () => {
+  for (const era of ['hadean','archean','oxic']) {
+    const p = planet(era);
+    const total = () => p.crustMol.gypsum + 2 * (p.crustMol.pyrite + p.inventory.mol.mantle.pyrite) +
+      p.bulk.order.reduce((v, w) => v + (p.cover[w.id] ?? 1) *
+        (mol(IX.h2s, w.c[IX.h2s] * w.holds(IX.h2s)) + mol(IX.so4, w.c[IX.so4] * w.holds(IX.so4))), 0);
+    const before = total();
+    p.step(0.5, 2);
+    assert.ok(!p.bulk.skipped);
+    const input = p.flows.reduce((v, t) => t.b?.endless ?
+      v + (p.cover[t.a.id] ?? 1) * mol(IX.h2s, t.moved[IX.h2s]) : v, 0);
+    assert.ok(input > 0);
+    close(total() - before, input);
+  }
 });
 
 test('save and restore inventories independently, with era defaults for older saves', () => {

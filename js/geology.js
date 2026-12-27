@@ -238,7 +238,18 @@ export function compile(model) {
     exposed:biomes.filter(k => waters[k].sky) };
   const chem = catalogue(molecules), reactions = Object.create(null);
   validateReservoirs(reservoirs,chem);
-  const definitions = Object.entries(processes).map(([id,d]) => definition(id,d,model,selectors,chem,reactions));
+  // Competing substrates can share a first-order rate law. Each gets its own
+  // balanced reaction, solver dependencies and claims on finite inventories.
+  const definitions = Object.entries(processes).flatMap(([id,d]) => {
+    if (!record(d) || !('reactions' in d)) return definition(id,d,model,selectors,chem,reactions);
+    const { reactions: byBasis, ...shared } = d;
+    check(record(byBasis) && Object.keys(byBasis).length && d.rate?.type === 'firstOrder' &&
+      !('reaction' in d) && !('basis' in d),id+'.reactions');
+    return Object.entries(byBasis).map(([basis,reaction]) => {
+      check(compound(basis) && text(reaction),id+'.reactions.'+basis);
+      return definition(id+'.'+basis,{...shared,basis,reaction},model,selectors,chem,reactions);
+    });
+  });
   check(definitions.filter(d => d.type === 'biology').length === 1,'population binding');
   const land = expression(history.land,['ageMa']), sun = expression(history.luminosity,['ageMa']);
   return { hydrology, definitions, chem, reactions,

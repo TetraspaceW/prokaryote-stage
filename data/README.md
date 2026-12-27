@@ -179,8 +179,9 @@ totals take precedence. Changing the stock does not resize the water layers.
 `ocean.ferrousStart` sets Hadean deep-water Fe²⁺. Later starts override
 it in `reservoirs.sea.archean.fe2` and `reservoirs.sea.oxic.fe2`.
 `ocean.sulfateStart` sets initial deep-water sulfate for oxic starts. Both
-can be zero. Neither changes mineral solubility. The Fe²⁺ concentration
-used to calculate reference saturation products is `constants.mineralReferenceFe2`.
+can be zero. Neither changes mineral solubility. Siderite and vivianite
+use `constants.mineralReferenceFe2` to calculate their reference saturation
+products. Iron sulfide uses the dissolution constant and sulfide speciation.
 Changing `reservoirs.crust.stocks.gypsum` controls the supply of sulfate
 from existing evaporites.
 
@@ -294,9 +295,12 @@ of ferrous iron and adds an oxidation reaction in mud.
   to depletion. Reaction fluxes can name stock inputs explicitly.
 
 Dead cells return their full composition to biome water. Other organisms
-can consume the released compounds. Those reaching the deep sea are subject
-to `organicBurial`, which credits carbon to the organic stock. To turn
-off organic sedimentation, use `{"processes":{"organicBurial":null}}`.
+can consume the released compounds. In the deep sea, `organicBurial`
+credits carbon to the organic stock. It competes with
+`sedimentarySulfateReduction`, which consumes the same substrates, sulfate
+and ferric iron to form pyrite and return CO₂. Both use
+`constants.organicBurialYears` as a reference lifetime. To switch off
+intact burial alone, use `{"processes":{"organicBurial":null}}`.
 
 ### Adding an abiotic reaction
 
@@ -372,10 +376,18 @@ choose a trial point near the iron–phosphate saturation boundary. The
 `perStep` expression still determines the actual rate. Remove the hint with
 `"predict": null` when changing that boundary.
 
+For several first-order reactions with the same rate law and routing, use
+`reactions` in place of `reaction` and `basis`. Each key names a dissolved
+reactant to use as the basis for its equation. The solver balances and
+limits each equation separately. For example, see
+`sedimentarySulfateReduction` in [geology.json](geology.json). A patch
+can remove just the glucose pathway with
+`{"processes":{"sedimentarySulfateReduction":{"reactions":{"glc":null}}}}`.
+
 ### Expressions
 
 Use numbers, parentheses, `+ - * / ^`, unary minus, `exp`, `log` (natural),
-`sqrt`, and two-argument `min` and `max`. Expressions are limited to 1024
+`sqrt`, `tanh`, and two-argument `min` and `max`. Expressions are limited to 1024
 characters. The parser permits only the variables and functions for that
 context. Numeric entries in `constants` are available to chemistry, exchange
 and climate rates.

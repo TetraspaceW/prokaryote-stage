@@ -4,7 +4,8 @@ const ops = {
   '*': [2, (a,b) => a*b], '/': [2, (a,b) => a/b],
   '^': [4, (a,b) => a**b],
 };
-const functions = { exp: Math.exp, sqrt: Math.sqrt, log: Math.log, min: Math.min, max: Math.max };
+const functions = { exp: Math.exp, sqrt: Math.sqrt, log: Math.log, min: Math.min, max: Math.max, tanh: Math.tanh };
+export const isBuiltin = name => Object.hasOwn(functions, name);
 
 export function expression(source, variables, indices = null, helpers = {}) {
   if (typeof source !== 'string' || source.length > 1024) throw Error('Expected a short geology expression');
@@ -22,7 +23,7 @@ export function expression(source, variables, indices = null, helpers = {}) {
       const key = indices ? indices[token] : token;
       left = v => v[key];
     }
-    else if (Object.hasOwn(functions, token) || Object.hasOwn(helpers, token)) {
+    else if (isBuiltin(token) || Object.hasOwn(helpers, token)) {
       const fn = Object.hasOwn(helpers, token) ? helpers[token] : functions[token];
       expect('(');
       const a = parse();

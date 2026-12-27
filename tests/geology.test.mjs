@@ -17,8 +17,8 @@ test('default forcings and source factors reproduce the original curves exactly'
   }
   const p = new World('hadean-01','shallows').planet;
   p.begin('hadean');
-  assert.equal(p.flows.length, 76);
-  assert.equal(p.burns.length, 107);
+  assert.equal(p.flows.length, 77);
+  assert.equal(p.burns.length, 112);
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
   const h = rock('alkaline').pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
   assert.ok(h > 0 && sulfide > 0);
@@ -192,17 +192,47 @@ function fixture(t,changes,script) {
 
 test('changing initial sulfate does not change iron mineral saturation', t => {
   fixture(t,{ocean:{sulfateStart:0}},`
-    import { BIOME } from './js/biomes.js';
+    import { OCEAN, globalMol, ions } from './js/processes.js';
+    import { HOLDS } from './js/chem.js';
     p.begin('oxic');
     const c = p.sea.c;
     assert.equal(c[IX.so4],0);
-    c[IX.h2s] = BIOME.open.start[IX.h2s];
+    // Free Fe(II) at equilibrium with 1 µM molecular H2S, including
+    // ionisation in the total dissolved sulfide concentration.
+    const M = i => globalMol * HOLDS[i] / (OCEAN.mixedMetres * OCEAN.area * 1000);
+    const pH = p.acidity(), saturation = 10 ** (3.5 - 2 * pH) / 1e-6;
+    c[IX.h2s] = 1e-6 * ions(IX.h2s, pH) / M(IX.h2s);
     const pyrite = p.burns.find(r => r.id === 'pyrite');
-    c[IX.fe2] = 0.39;
+    c[IX.fe2] = 0.99 * saturation / M(IX.fe2);
     assert.equal(Math.abs(pyrite.pace(IX.fe2)),0);
-    c[IX.fe2] = 0.41;
+    c[IX.fe2] = 1.01 * saturation / M(IX.fe2);
     assert.ok(pyrite.pace(IX.fe2) < 0);
   `);
+});
+
+test('geology mods can still omit bisulfide speciation', t => {
+  fixture(t,{molecules:{h2s:{pKa:null}}},`
+    import { ions } from './js/processes.js';
+    p.begin('archean');
+    assert.equal(ions(IX.h2s,7.5),1);
+    p.sea.c[IX.fe2] = p.sea.c[IX.h2s] = 0.001;
+    assert.ok(p.burns.find(r => r.id === 'pyrite').pace(IX.fe2) < 0);
+  `);
+});
+
+test('each shared rate has one valid balanced reaction per substrate', () => {
+  const d = geology.processes.sedimentarySulfateReduction;
+  const variants = compile(geology).definitions.filter(p => p.id.startsWith('sedimentarySulfateReduction.'));
+  assert.deepEqual(variants.map(v => v.basis).sort(), [...geology.processes.organicBurial.compounds].sort());
+  for (const v of variants) {
+    assert.equal(v.rx.key, d.reactions[v.basis]);
+    assert.ok(v.basisTerm.n < 0);
+  }
+  for (const invalid of [{reactions:{}}, {basis:'ace'}, {reaction:d.reactions.ace},
+    {reactions:{glc:d.reactions.ace}}, {reactions:{bad:d.reactions.glc}}, {rate:{type:'extent',perStep:1}}]) {
+    const processes = {...geology.processes, sedimentarySulfateReduction:{...d,...invalid}};
+    assert.throws(() => compile({...geology,processes}), /Invalid geology/);
+  }
 });
 
 test('one mod updates shared molecule data before cellular and planetary chemistry initialise', t => {
@@ -623,7 +653,7 @@ test('hydrology rejects invalid geometry, circulation, exposure and expressions 
     {habitats:{soda:{exchangesPerYear:2}}}, {habitats:{ice:{sky:'true'}}},
     {habitats:{ice:{marine:1}}}, {habitats:{seep:{exposure:-1}}},
     {variables:{vents:'unknown'}}, {variables:{vents:'km2(0)'}},
-    {variables:{a:'b',b:'a'}}, {variables:{pi:3}},
+    {variables:{a:'b',b:'a'}}, {variables:{pi:3}}, {variables:{tanh:1}},
     {variables:{entrainment:-1}}, {renewalYears:'1/0'},
   ]) assert.throws(() => compile(patch(geology,{hydrology})),/Invalid geology/);
 });

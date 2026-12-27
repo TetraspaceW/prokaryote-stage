@@ -2,7 +2,7 @@
 // Areas are fractions of the ocean surface, independent of the swimming map.
 import { model, check, fields, record } from './data.js';
 import { BIOME } from './biomes.js';
-import { expression } from './expression.js';
+import { expression, isBuiltin } from './expression.js';
 
 // Use the same restricted expression language as process rates. Resolve
 // references on demand so patches can introduce a variable in any order.
@@ -13,7 +13,7 @@ function calculator(ocean, variables) {
   const names = Object.keys(variables);
   for (const k of names) {
     check(/^[a-zA-Z]\w*$/.test(k) && !(k in values) && !Object.hasOwn(helpers,k) &&
-      !['exp','sqrt','log','min','max'].includes(k), 'hydrology.variables.'+k);
+      !isBuiltin(k), 'hydrology.variables.'+k);
   }
   function resolve(k) {
     if (Object.hasOwn(values,k)) return values[k];
