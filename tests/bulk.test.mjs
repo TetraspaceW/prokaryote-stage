@@ -183,7 +183,7 @@ test('pseudo-transient continuation only records the original implicit balance',
 });
 
 test('independent transfers give the full Jacobian even as fluxes start and stop', () => {
-  const a = new Pool('water'), b = new Pool('air');
+  const a = new Pool('water'), b = new Pool('air', new Float32Array(a.c.length));
   const transfer = new Transfer('exchange', a, b, i => i + 1, {
     share: 0.25, eq: (i, v) => v * v, independent: true,
   });

@@ -56,6 +56,7 @@ export class Transfer {
     // Opt in only when changing concentration i cannot affect any other
     // compound's flux, including through rate, equilibrium and capacity.
     this.independent = !!o.independent;
+    this.batch = o.batch;
     this.compounds = this.of ? ALL.filter(i => this.of.includes(i)) : ALL;
     this.outputs = this.compounds;
     // Optional list of concentrations that can affect this transfer in any
@@ -87,13 +88,15 @@ export class Transfer {
   // How fast it moves each compound as the pools stand, per second: add(pool, i, amount per patch of that pool). A source that takes
   // out of a takes in proportion to what a has, against what it had as the step began (c0), so that it never takes more than there is.
   flow(add) {
-    const { a, b } = this;
+    const { a, b, batch } = this;
+    if (batch) batch.refresh();
+    const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
     const compounds = this.compounds;
     for (let j = 0; j < compounds.length; j++) {
       const i = compounds[j];
       let m;
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
-      else { const k = rateOf(this.k, i); if (!(k > 0)) continue; m = k * ((this.eq ? this.eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
+      else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
       if (!m) continue;
       add(a, i, m); if (!(m < 0 && this.gone && this.gone.has(i))) add(b, i, -m * this.share);
     }
@@ -151,7 +154,7 @@ export class Reaction {
     this.now = 0; this.ran = 0; // how many times it ran, the last step
   }
   // A routed reactant draws on the same reservoir the rate law sees.
-  flow(add, trial, column, h) {
+  extent(h) {
     const p = this.pool;
     let x = this.rate(p.c, p);
     if (!h || this.constrained) x = Math.min(x,this.limit);
@@ -160,6 +163,10 @@ export class Reaction {
       x *= v / (v + GUARD);
     }
     this.now = x / this.units;
+    return x;
+  }
+  flow(add, trial, column, h) {
+    const x = this.extent(h);
     if (!x) return;
     for (const [i, n, pool] of this.channels) add(pool, i, n * x * this.depth / HOLDS[i]);
   }
@@ -214,11 +221,6 @@ export class System {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
     this.reactions = procs.filter(p => p instanceof Reaction);
     this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
-    // Keep process order for reproducible floating-point sums in each column.
-    this.by = order.flatMap(p => {
-      const readers = procs.map((q, j) => q.reads.includes(p) ? j : -1).filter(j => j >= 0);
-      return Array.from({ length: NF }, (_, i) => readers.filter(j => !procs[j].dependsOn || procs[j].dependsOn.includes(i)));
-    });
     // Pair base and trial fluxes by destination so a process that starts
     // or stops moving a compound still contributes its full derivative.
     this.flows = procs.map(proc => {
@@ -247,12 +249,21 @@ export class System {
       // A reaction changes only its substrates and products. Deduplicate
       // the indices as each row already sums all terms for that compound.
       const outputs = proc.outputs ? ALL.filter(i => proc.outputs.includes(i)) : ALL;
-      return { proc, rows, destinations, outputs, base: adder('base'), trial: adder('trial') };
+      // A balanced reaction has one extent and fixed stoichiometry.
+      // Map each unique output directly to a solver row instead of
+      // clearing and filling every compound of every destination.
+      const channels = proc instanceof Reaction && new Set(proc.outputs).size === proc.outputs.length
+        ? proc.channels.filter(([, , p]) => at.has(p)).map(([i, n, p]) => ({
+          row: at.get(p) * NF + i, n, holds: HOLDS[i], value: 0,
+        })) : null;
+      const inputs = proc.dependsOn ? ALL.filter(i => proc.dependsOn.includes(i)) : ALL;
+      return { proc, rows, destinations, outputs, channels, inputs, base: adder('base'), trial: adder('trial') };
     });
     // Trials of an independent transfer can perturb all compounds in the
     // same pool together. Each output sees only its own concentration.
     this.original = new Float64Array(NF);
-    this.independent = order.map(pool => this.flows.filter(f => f.proc.independent && f.proc.reads.includes(pool)));
+    this.raised = new Float64Array(NF);
+    this.readers = order.map(pool => this.flows.filter(f => f.proc.reads.includes(pool)));
     this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
     // Dimensions do not change during a history. Refill the same factor
     // blocks and local right-hand sides on every Newton solve.
@@ -263,6 +274,7 @@ export class System {
     }));
     this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
     this.coreRhs = new Float64Array(nc);
+    this.dx = new Float64Array(N);
     this.refine = null; // optional accuracy check after convergence, before committing any flow
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
@@ -271,6 +283,15 @@ export class System {
   residual(h) {
     const { order, R, F, c0, H } = this; R.fill(0);
     for (const f of this.flows) {
+      if (f.channels && f.proc.flow === Reaction.prototype.flow) {
+        const p = f.proc, x = p.extent(h);
+        for (let i = 0; i < f.channels.length; i++) {
+          const ch = f.channels[i];
+          ch.value = x ? ch.n * x * p.depth / ch.holds : 0;
+          R[ch.row] += ch.value;
+        }
+        continue;
+      }
       for (const row of f.rows) row.base.fill(0);
       f.proc.flow(f.base, false, undefined, h);
       for (const { offset, base } of f.rows) for (const i of f.outputs) R[offset + i] += base[i];
@@ -301,37 +322,51 @@ export class System {
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
   jacobian(h, relative = 1e-7, probe = 1e-200) {
-    const { order, J, N, H } = this; J.fill(0);
+    const { order, J, N, H, original, raised } = this; J.fill(0);
     for (let r = 0; r < N; r++) J[r * N + r] = 1;
     for (let k = 0; k < order.length; k++) {
-      const c = order[k].c, original = this.original;
+      const c = order[k].c, start = k * NF;
       original.set(c);
-      for (let i = 0; i < NF; i++) c[i] += relative * Math.abs(c[i]) + probe;
-      for (const f of this.independent[k]) {
-        for (const row of f.rows) row.trial.fill(0);
-        f.proc.flow(f.trial);
-      }
-      c.set(original);
-      for (let i = 0; i < NF; i++) {
-        const v = c[i], col = k * NF + i;
-        c[i] += relative * Math.abs(v) + probe;
-        const d = c[i] - v; // actual representable increment
-        for (const j of this.by[col]) {
-          // Some processes know that increasing i leaves all their fluxes unchanged.
-          if (this.procs[j].unchanged?.(i)) continue;
-          // Apply the precomputed diagonal differences in the original process order.
-          const f = this.flows[j], single = f.proc.independent;
-          const end = single ? 1 : f.outputs.length;
-          if (!single) {
-            for (const row of f.rows) row.trial.fill(0);
-            f.proc.flow(f.trial, true, i, h);
+      for (let i = 0; i < NF; i++) raised[i] = c[i] + (relative * Math.abs(c[i]) + probe);
+      // Each column must accumulate in process order. Visiting all
+      // columns of one process together also keeps its operands hot.
+      for (const f of this.readers[k]) {
+        const p = f.proc;
+        if (p.independent) {
+          c.set(raised);
+          for (const row of f.rows) row.trial.fill(0);
+          p.flow(f.trial);
+          // Use the actual representable increment in the pool's array.
+          for (const { offset, base, trial } of f.rows) for (let t = 0; t < f.inputs.length; t++) {
+            const i = f.inputs[t], dv = trial[i] - base[i];
+            if (dv && !p.unchanged?.(i)) J[(offset + i) * N + start + i] -= h * dv / (c[i] - original[i]) / H[offset + i];
           }
-          for (const { offset, base, trial } of f.rows) for (let r = 0; r < end; r++) {
-            const n = single ? i : f.outputs[r], dv = trial[n] - base[n];
-            if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
-          }
+          c.set(original);
+          continue;
         }
-        c[i] = v;
+        for (let t = 0; t < f.inputs.length; t++) {
+          const i = f.inputs[t];
+          if (p.unchanged?.(i)) continue;
+          const v = c[i], col = start + i;
+          c[i] = raised[i];
+          const d = c[i] - v;
+          if (f.channels && p.flow === Reaction.prototype.flow) {
+            const x = p.extent(h);
+            for (let r = 0; r < f.channels.length; r++) {
+              const ch = f.channels[r];
+              const dv = (x ? ch.n * x * p.depth / ch.holds : 0) - ch.value;
+              if (dv) J[ch.row * N + col] -= h * dv / d / H[ch.row];
+            }
+          } else {
+            for (const row of f.rows) row.trial.fill(0);
+            p.flow(f.trial, true, i, h);
+            for (const { offset, base, trial } of f.rows) for (let r = 0; r < f.outputs.length; r++) {
+              const n = f.outputs[r], dv = trial[n] - base[n];
+              if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
+            }
+          }
+          c[i] = v;
+        }
       }
     }
   }
@@ -364,7 +399,7 @@ export class System {
     // Only accepted extents reduce the remaining whole-step budget.
     for (const r of this.reactions) if (r.budget < Infinity)
       r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
-    for (let k = 0; k < order.length; k++) { const p = order[k]; p.c0 = Float64Array.from(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
+    for (let k = 0; k < order.length; k++) { const p = order[k]; (p.c0 ??= new Float64Array(NF)).set(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, e, valid = true, cancel, leaf, revisions = 0;
     for (; n < 16; n++) {
@@ -619,7 +654,7 @@ export class System {
   }
   // Solve J dx = -F with them: each leaf on its own, then the core with what the leaves leave it, then the leaves again
   solve() {
-    const { F, N, nl, nc } = this, L = nl * NF, g = this.coreRhs, dx = new Float64Array(N);
+    const { F, N, nl, nc } = this, L = nl * NF, g = this.coreRhs, dx = this.dx;
     for (let a = 0; a < nc; a++) g[a] = F[L + a];
     this.leaf.forEach(({ A, piv, C, y }, l) => {
       for (let i = 0; i < NF; i++) y[i] = F[l * NF + i];
@@ -642,6 +677,27 @@ function lu(A, n, piv) {
   }
 }
 function luSolve(A, piv, n, B, m) {
+  if (m === 1) {
+    // The right-hand side of a Newton correction is a single vector.
+    for (let k = 0; k < n; k++) {
+      const p = piv[k];
+      if (p !== k) { const t = B[k]; B[k] = B[p]; B[p] = t; }
+    }
+    for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) {
+      const f = A[r * n + k];
+      if (f) B[r] -= f * B[k];
+    }
+    for (let k = n - 1; k >= 0; k--) {
+      const d = A[k * n + k];
+      let v = B[k];
+      for (let r = k + 1; r < n; r++) {
+        const f = A[k * n + r];
+        if (f) v -= f * B[r];
+      }
+      B[k] = d ? v / d : 0;
+    }
+    return;
+  }
   for (let k = 0; k < n; k++) { const p = piv[k]; if (p !== k) for (let q = 0; q < m; q++) { const t = B[k * m + q]; B[k * m + q] = B[p * m + q]; B[p * m + q] = t; } }
   for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) { const f = A[r * n + k]; if (f) for (let q = 0; q < m; q++) B[r * m + q] -= f * B[k * m + q]; }
   // Traverse right-hand sides together, skipping zero coefficients.

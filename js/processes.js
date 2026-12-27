@@ -106,13 +106,24 @@ const fixed = mapValues({
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
   renewal: RENEWAL, gasVelocity: KX, settlingTime, rainArea: RAIN_AREA,
-}, value => () => value);
+}, value => Object.assign(() => value, { constant: value }));
 const concentrations = mapValues(IX, i => q => q[i]);
 
 // The physical-rate diagnostic evaluates the same expression as the solver.
 export function oxygenLoss(fe2, pH) {
   const law = definitions.find(d => d.report === 'rust');
   return law ? law.k.bind({ ...fixed, fe2: () => fe2, pH: () => pH }, helpers)() : 0;
+}
+
+// Acid dissociation and mineral speciation are constant through a
+// Newton solve. Cache by pH rather than by step, including during probes.
+function atPH(pH, calculate) {
+  let last, value;
+  return () => {
+    const x = pH();
+    if (x !== last) { last = x; value = calculate(x); }
+    return value;
+  };
 }
 
 function readers(p, pool) {
@@ -126,7 +137,7 @@ function readers(p, pool) {
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
     dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : q => q[CO2],
-    sulfideIons: () => ions(H2S,pH()), carbonateFraction: () => carbonate(pH()), phosphateFraction: () => phosphate(pH()),
+    sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate), phosphateFraction: atPH(pH, phosphate),
   };
 }
 
@@ -280,11 +291,15 @@ function exchange(p,d,b,name) {
       exposure: () => exposure, iceExposure: () => at.air, dissolved: () => dissolved[i] });
     rates[i] = () => nonnegative(f(),d.id);
     if (law === 'carbonate') eqs[i] = v => p.carbonate(k,v);
-    else if (law === 'solubility') eqs[i] = v => { refresh(); return ratios[i] * v; };
+    else if (law === 'solubility') eqs[i] = v => ratios[i] * v;
   }
   const eq = eqs.length ? (i,v) => eqs[i] ? eqs[i](v) : v : null;
+  // Bulk evaluation refreshes the whole table once for all compounds.
+  // Direct rate queries still see the latest temperature, pH and ice.
   const t = new Transfer(name,pool,p.reservoirs[d.from],i => { refresh(); return coefficients[i] ?? 0; },
-    { independent:true, of:d.of, share:p.cover[k] || 0, eq });
+    { independent:true, of:d.of, share:p.cover[k] || 0,
+      eq: eq && ((i,v) => { refresh(); return eq(i,v); }),
+      batch: { refresh, coefficients, eq } });
   if (d.from === 'air') p.trades.push([k,t]);
   p.flows.push(t);
 }

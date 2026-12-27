@@ -131,7 +131,9 @@ export class Planet {
     this.inventory = new Inventories(reservoirs);
     this.reservoirs = {};
     this.core = [];
-    const room = i => CLUMPED.includes(i) ? CLUMPS : 1;
+    const capacity = new Float64Array(NF).fill(1);
+    for (const i of CLUMPED) capacity[i] = CLUMPS;
+    const room = i => capacity[i];
     this.water = Object.fromEntries(BIOMES.map(b => [b.id, new Pool(b.id, this.land.chem[b.id], { depth: DEPTH, room })]));
     const depths = { airDepth:AIR, deepDepth:DEEP_DEPTH };
     for (const [id,r] of Object.entries(reservoirs)) {
@@ -221,7 +223,13 @@ export class Planet {
   // The player's kind, once it has a home biome to live in out of sight
   kin() { const s = this.world.species.find(q => q.kin); return s && s.home && s.home.k in BIOME ? s : null; }
   // Who lives in a biome, all of it, out of sight: what the window shows is only a sample of it
-  living(k) { const l = this.world.life.get(k), kin = this.kin(); return (l ? l.list : []).concat(kin && kin.home.k === k ? [kin] : []); }
+  living(k, snapshot = true) {
+    const list = this.world.life.get(k)?.list ?? [], kin = this.kin();
+    if (kin && kin.home.k === k) return list.concat(kin);
+    // Evolution may append a branch during iteration. Solver trials only
+    // read the roster and can reuse the existing array.
+    return snapshot ? list.slice() : list;
+  }
   // Every species whose exchange counts
   everyone() { return [...this.world.life.keys()].flatMap(k => this.living(k)); }
   // The genome can change before the machinery it encodes is built.
@@ -780,7 +788,7 @@ class Life {
   }
   *going() {
     const available = this.#concentrations();
-    for (const s of this.P.living(this.k)) {
+    for (const s of this.P.living(this.k, false)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
       const ex = this.#prepare(s.ex);
       ex.evaluate(s.ex.c, available);
@@ -790,8 +798,8 @@ class Life {
   // Integrate constant per-cell rates over the biological time represented
   // by this chemistry substep. At capacity, further births displace cells.
   // Keep the endpoint separate from gross counts (billions of turnovers).
-  census(s, rate, starve, h) {
-    const a = this.#accepted.get(s), start = a?.pop ?? s.pop;
+  census(s, rate, starve, h, a = this.#accepted.get(s)) {
+    const start = a?.pop ?? s.pop;
     const duration = h * TURNOVER, net = rate - starve - (s.dying ?? 0);
     const limit = s.capacity ?? Math.max(s.pop, this.P.world.F[0].length);
     const initial = Math.min(start, limit);
@@ -923,7 +931,7 @@ class Life {
       for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
       return;
     }
-    const w = this.pool, n = this.P.squaresPerFlux;
+    const w = this.pool, scale = h * TURNOVER * this.P.squaresPerFlux;
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
     if (trial) available[compound] = w.c[compound] * w.holds(compound) / w.depth;
@@ -934,7 +942,7 @@ class Life {
     if (!trial) {
       this.#limited = 0;
       active.length = 0;
-      for (const s of this.P.living(this.k)) {
+      for (const s of this.P.living(this.k, false)) {
         if (!(s.ex && s.mass && (this.#accepted.get(s)?.pop ?? s.pop) > 0)) continue;
         this.#prepare(s.ex);
         active.push(s);
@@ -950,8 +958,9 @@ class Life {
       }
       const mask = ex.evaluate(s.ex.c, available, trialBit);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
-      const { seconds, retired, pop } = this.census(s, ex.rate, ex.starve, h);
-      const change = pop - (this.#accepted.get(s)?.pop ?? s.pop);
+      const prev = this.#accepted.get(s);
+      const { seconds, retired, pop } = this.census(s, ex.rate, ex.starve, h, prev);
+      const change = pop - (prev?.pop ?? s.pop);
       const old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
         const body = ex.bodyAt(i), previous = old ? old[i] : s.mass[i] / s.pop;
@@ -959,7 +968,7 @@ class Life {
         // and any change of composition to avoid subtracting gross turnover.
         const stock = retired * (previous - body) - body * change;
         const v = seconds * ex.chemistry[i] + stock;
-        const amount = v ? v / (h * TURNOVER * n * HOLDS[i]) : 0;
+        const amount = v ? v / (scale * HOLDS[i]) : 0;
         if (!trial) ex.base[i] = amount;
         total[i] += amount;
       }
@@ -980,8 +989,8 @@ class Life {
       return;
     }
     for (const [s, rate, net, water, starve] of this.going()) {
-      const step = this.census(s, rate, starve, h);
       let a = this.#accepted.get(s);
+      const step = this.census(s, rate, starve, h, a);
       if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
       a.pop = step.pop; a.left = step.left;
       // Keep only net exports after the cell has supplied its own copy.

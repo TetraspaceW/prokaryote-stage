@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CellBudget, ReactionSum, exchange, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
+import { CellBudget, ReactionSum, exchange, exchangePhenotype, express, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
 import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
 import { AIR, TURNOVER, WATER_MOLES } from '../js/planet.js';
@@ -33,6 +33,22 @@ test('a reaction exchange preserves all elements including water and new biomass
   const sum = new ReactionSum();
   assert.throws(() => sum.run({ key: 'h2o>h2+o2', re: [], pr: [[IX.o2, 1]] }, 1));
   assert.throws(() => sum.run(RX['h2o>h2+o2'], -1));
+});
+
+test('reusing an enzyme slot keeps different extents and ATP yields separate', () => {
+  const rx = RX['glc>ch4+co2'], light = RX['h2o>h2+o2'];
+  const sum = new ReactionSum(), expected = new ReactionSum(), body = new Float64Array(NF);
+  sum.run(rx, 2, 4, 1);
+  sum.run(rx, 3, 4, 1);
+  sum.run(rx, 1, 2, 1);
+  sum.run(light, 1, 0, 1);
+  sum.run(rx, 4, 4, 1);
+  expected.run(rx, 9, 4);
+  expected.run(rx, 1, 2);
+  expected.run(light, 1, 0);
+  assert.deepEqual(sum.exchange(1, 0, body, 0), expected.exchange(1, 0, body, 0));
+  assert.throws(() => sum.run(rx, NaN, 4, 1));
+  assert.throws(() => sum.run(rx, 1, NaN, 1));
 });
 
 test('acetate availability limits methanogenesis independently of water splitting', () => {
@@ -497,10 +513,15 @@ test('a fermenter can earn ATP without constructing a genome or reporting a birt
   const p = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15, rx: 'glc>ch4+co2', rate: 2, cx: 2.92 };
   const g = { items: [{ p, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
   const c = new Float64Array(NF).fill(1), at = { c, T: 25, pH: 8, light: 1, food: 1 };
+  const ph = express(g), all = { ...ph, use: Array.from({ length: NF }, (_, i) => i) };
   const fed = exchange(g, at);
+  // Following every solute in the pond gives the same assay as following
+  // only those used for growth or involved in a reaction.
+  assert.deepEqual(exchangePhenotype(all, at), fed);
   close(fed.rate, 1 / MIN_COPY_SECONDS);
   c[IX.nuc] = 0;
   const blocked = exchange(g, at);
+  assert.deepEqual(exchangePhenotype(all, at), blocked);
   assert.ok(blocked[IX.ch4] > 0);
   assert.equal(blocked.rate, 0);
   assert.deepEqual(blocked.body, fed.body);

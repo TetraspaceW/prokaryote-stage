@@ -547,7 +547,7 @@ export class World {
   *adapt(l) { // they went on evolving while nobody looked
     for (let n = Math.min(8, Math.round((this.ring - l.ring) / 0.6)); n > 0; n--) for (const s of l.list) {
       const at = this.expect(s.home.x, s.home.y);
-      this.mutate(s, at, this.ring, this.worth(l, at, s));
+      if (!s.replacing) this.mutate(s, at, this.ring, this.worth(l, at, s));
       yield;
     }
     l.ring = this.ring; return l;
@@ -588,10 +588,22 @@ export class World {
       const bare = producerWater({ ...at, c: at.c.slice() }, !sp.ph.makes.includes(IX.fa));
       const parent = exchange(sp.g, bare);
       if (parent.rate > 0) {
-        const initial = sp.g;
+        // A branch can offer the same deletion, gain or wall repeatedly.
+        // Reuse assays only in this fixed water. Internal drawing positions
+        // do not affect physiology, while membrane positions affect thrust.
+        const tried = [sp.g], scores = [parent.rate];
         return g => {
-          const q = g === initial ? parent : exchange(g, bare);
-          return q.died ? -1 / q.died : q.rate;
+          candidate: for (let j = 0; j < tried.length; j++) {
+            const b = tried[j];
+            if (b.extra !== g.extra || b.wall.nm !== g.wall.nm || b.wall.type !== g.wall.type || b.items.length !== g.items.length) continue;
+            for (let i = 0; i < b.items.length; i++)
+              if (b.items[i].p !== g.items[i].p || b.items[i].s !== g.items[i].s) continue candidate;
+            return scores[j];
+          }
+          const q = exchange(g, bare);
+          tried.push(g);
+          scores.push(q.died ? -1 / q.died : q.rate);
+          return scores[scores.length - 1];
         };
       }
     }

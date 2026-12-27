@@ -123,6 +123,17 @@ test('mods cannot override a balance, route an absent product or mint iron from 
   ]) assert.throws(() => compile(patch(geology,bad)), /Invalid geology/);
 });
 
+test('a constant rate factor still reads the current trial concentrations', () => {
+  const k = Object.assign(() => 3, { constant: 3 });
+  const rate = expression('sqrt(k^2) * max(0, x - k)', name => name === 'k' ? k : q => q[name]);
+  const q = { x: 4 };
+  assert.equal(rate(q), 3);
+  q.x = 2;
+  assert.equal(rate(q), 0);
+  q.x = 5;
+  assert.equal(rate(q), 6);
+});
+
 test('expressions have arithmetic precedence and only expose declared inputs', () => {
   assert.equal(expression('min(8, 2^3) - 2*3 + max(-1, sqrt(x))', ['x'])({x:9}), 5);
   for (const text of ['x.y','eval(1)','1 +','1 2','constructor','exp(x, 0)','unknown'])

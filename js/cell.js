@@ -358,15 +358,28 @@ export function live(c, env, dt, o = {}) {
   const before = o.trace ? Float64Array.from(st) : null, atp0 = c.atp;
   const uptake = 1 - 0.5 ** (dt * 40); // half of it every 1/40 s, however often it is asked
   if (o.trace) { CAME.fill(0); WENT.fill(0); }
-  for (let i = 0; i < NF; i++) {
-    const ce = env.conc(i), cap = ph.caps[i];
+  const water = env.pond;
+  for (let j = 0; j < (water ? water.length : NF); j++) {
+    const ch = water && water[j], i = ch ? ch.i : j;
+    const ce = ch ? ch.c : env.conc(i);
     let d;
-    if (CHEM[i].gas || !ph.keep[i]) {
+    if (ch ? ch.loose : CHEM[i].gas || !ph.keep[i]) {
+      const k = ch ? ch.k : 1.7 * (CHEM[i].quick || 1) * solid(ph, i) * SA;
       const loose = Math.max(0, st[i] - ph.M[i]);
-      d = 1.7 * (CHEM[i].quick || 1) * solid(ph, i) * SA * (ce - loose / ph.cap) * dt;
-    } else d = 0.56 * solid(ph, i) * SA * ce * Math.max(0, 1 - st[i] / cap) * dt;
-    if (d > 0) d = Math.min(d, env.avail(i) * uptake); else d = Math.max(d, -st[i]);
-    st[i] += d; env.give(i, -d);
+      d = k * (ce - loose / ph.cap) * dt;
+    } else {
+      const k = ch ? ch.k : 0.56 * solid(ph, i) * SA;
+      d = k * ce * Math.max(0, 1 - st[i] / ph.caps[i]) * dt;
+    }
+    if (d > 0) d = Math.min(d, (ch ? ce * ch.q : env.avail(i)) * uptake);
+    else d = Math.max(d, -st[i]);
+    st[i] += d;
+    if (ch) {
+      // Only uptake depletes an assay pond. No other operation reads
+      // it during this step, so refill immediately after uptake.
+      const left = d > 0 ? Math.max(0, ce - d / ch.q) : ce;
+      ch.c = ch.concentration + (left - ch.concentration) * ch.back;
+    } else env.give(i, -d);
     if (o.trace) { if (d > 0) CAME[i] += d; else WENT[i] -= d; }
   }
   // Temperature, pH and light are constant throughout a pond assay.
@@ -381,13 +394,28 @@ export function live(c, env, dt, o = {}) {
     const buy = cached ? cached.buy : buys(e), like = cached ? cached.like : fit(e.p, env.T, env.pH);
     const push = e.E <= 0 ? 1 : buy ? spare : pool;
     const k = e.rate * like * push;
-    let sat = 1, lim = Infinity, food = false;
-    for (const [i, n] of rx.reL) { sat = Math.min(sat, fed(st[i], ph.cap)); lim = Math.min(lim, st[i] / n); if (BLOCKS.has(i)) food = true; }
+    let sat = 1, lim = Infinity;
+    for (let r = 0; r < rx.reL.length; r++) {
+      const pair = rx.reL[r], v = st[pair[0]];
+      sat = Math.min(sat, fed(v, ph.cap));
+      lim = Math.min(lim, v / pair[1]);
+    }
     let block = 1, builds = false;
-    for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) { builds = true; block = Math.min(block, roomFor(st[i], ph.caps[i])); }
+    if (cached) {
+      builds = cached.storage.length > 0;
+      for (let r = 0; r < cached.storage.length; r++) {
+        const i = cached.storage[r];
+        block = Math.min(block, roomFor(st[i], ph.caps[i]));
+      }
+    } else {
+      for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) {
+        builds = true;
+        block = Math.min(block, roomFor(st[i], ph.caps[i]));
+      }
+    }
     let idle = builds ? 1 : throttle;
     if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
-    const thrift = builds && food && rx.reL.some(x => x[0] === GLC) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
+    const thrift = builds && (cached ? cached.glucose : rx.reL.some(x => x[0] === GLC)) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
     if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
@@ -398,14 +426,21 @@ export function live(c, env, dt, o = {}) {
     }
     if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, cycle, ease, dt);
     if (ext <= 0) continue;
-    o.reactions?.run(rx, ext, buy ? -e.price : e.atp);
-    for (const [i, n] of rx.reL) st[i] -= ext * n;
-    for (const [i, n] of rx.prL) st[i] += ext * n;
+    o.reactions?.run(rx, ext, buy ? -e.price : e.atp, j);
+    for (let r = 0; r < rx.reL.length; r++) { const pair = rx.reL[r]; st[pair[0]] -= ext * pair[1]; }
+    for (let r = 0; r < rx.prL.length; r++) { const pair = rx.prL[r]; st[pair[0]] += ext * pair[1]; }
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
     c.atp += ext * (buy ? -e.price : e.atp);
   }
   // what does not fit leaves again
-  for (let i = 0; i < NF; i++) if (st[i] > ph.caps[i]) { if (o.trace) WENT[i] += st[i] - ph.caps[i]; env.give(i, st[i] - ph.caps[i]); st[i] = ph.caps[i]; }
+  for (let j = 0; j < (water ? water.length : NF); j++) {
+    const i = water ? water[j].i : j;
+    if (st[i] > ph.caps[i]) {
+      if (o.trace) WENT[i] += st[i] - ph.caps[i];
+      if (!water) env.give(i, st[i] - ph.caps[i]);
+      st[i] = ph.caps[i];
+    }
+  }
   c.atp -= (ph.keepUp + (o.work || 0)) * dt;
   c.atp = Math.min(c.atp, ph.atpCap);
   let copy = 0, mend = 0;
@@ -443,13 +478,32 @@ export function live(c, env, dt, o = {}) {
 
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
 export const feedingSquares = ph => ph ? Math.max(1, ph.L / 2.5) : 1;
-function pond(ph, at, v, dt) {
+function pond(ph, at, v, dt, assay = false) {
   const food = at.food ?? 1;
   const habitat = adaptation(ph, at);
-  const enzymes = ph.enz.map(e => ({ buy: buys(e), like: fit(e.p, at.T, at.pH) }));
+  const enzymes = ph.enz.map(e => ({
+    buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
+    storage: e.rx.prL.map(([i]) => i).filter(i => ph.keep[i] && (BLOCKS.has(i) || ph.M[i])),
+  }));
   if (!food) return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: () => 0, avail: () => 0, give() {}, settle() {} };
-  const Q = HOLDS.map(h => h * food * feedingSquares(ph)), back = HOLDS.map((_, i) => Math.exp(-waterRate(ph, i, v, food) * dt / Q[i])); // it draws on the world's 2.5 um squares along its body
-  const s = Float64Array.from(at.c); // what is left around it
+  const Q = [], back = [], squares = feedingSquares(ph);
+  for (let i = 0; i < NF; i++) {
+    Q[i] = HOLDS[i] * food * squares;
+    back[i] = Math.exp(-waterRate(ph, i, v, food) * dt / Q[i]);
+  }
+  // For exchange, stores start empty and only reactants, products
+  // and building blocks enter the result. Other independent solutes
+  // cannot affect reactions or growth. Forecast traces still see all.
+  if (assay) {
+    const active = [...new Set([...ph.use, ...ph.makes])], SA = ph.SA * ph.wf;
+    const channels = active.map(i => {
+      const loose = CHEM[i].gas || !ph.keep[i];
+      return { i, loose, q: Q[i], back: back[i], concentration: at.c[i], c: at.c[i],
+        k: (loose ? 1.7 * (CHEM[i].quick || 1) : 0.56) * solid(ph, i) * SA };
+    });
+    return { habitat, enzymes, pond: channels };
+  }
+  const s = Float64Array.from(at.c);
   return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
@@ -541,15 +595,23 @@ export class ReactionSum {
     this.#light[EXTENT] += atp;
   }
   #ordered = []; // preserve insertion order across different ATP yields
-  run(rx, extent, atp = 0) {
-    if (RX[rx.key] !== rx || !(extent >= 0 && Number.isFinite(extent)) || !Number.isFinite(atp)) throw Error('Invalid reaction extent');
-    // The same reaction may run on light in one enzyme and ATP in another.
-    let byATP = this.#rows.get(rx);
-    if (!byATP) this.#rows.set(rx, byATP = new Map());
-    let v = byATP.get(atp);
-    if (!v) { byATP.set(atp, v = vector()); this.#ordered.push(v); }
-    for (const [i, n] of rx.re) v[i] -= n * extent;
-    for (const [i, n] of rx.pr) v[i] += n * extent;
+  #enzymes = [];
+  run(rx, extent, atp = 0, index = 0) {
+    if (!(extent >= 0 && Number.isFinite(extent))) throw Error('Invalid reaction extent');
+    // An assay reuses an enzyme for many ticks. Keep the matching
+    // coefficient row, including its particular ATP yield.
+    let slot = this.#enzymes[index];
+    if (!slot || slot.rx !== rx || slot.atp !== atp) {
+      if (RX[rx.key] !== rx || !Number.isFinite(atp)) throw Error('Invalid reaction extent');
+      let byATP = this.#rows.get(rx);
+      if (!byATP) this.#rows.set(rx, byATP = new Map());
+      let row = byATP.get(atp);
+      if (!row) { byATP.set(atp, row = vector()); this.#ordered.push(row); }
+      slot = this.#enzymes[index] = { rx, atp, row };
+    }
+    const v = slot.row;
+    for (let k = 0; k < rx.re.length; k++) { const pair = rx.re[k]; v[pair[0]] -= pair[1] * extent; }
+    for (let k = 0; k < rx.pr.length; k++) { const pair = rx.pr[k]; v[pair[0]] += pair[1] * extent; }
     v[ATP] += atp * extent;
     v[EXTENT] += extent;
   }
@@ -765,13 +827,14 @@ export function exchange(g, at, recipe) {
 }
 
 export function exchangePhenotype(ph, at, recipe) {
-  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt), c = newCell({ g: ph.g, ph }, 0, 0, () => 0.5);
+  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt, true), c = newCell({ g: ph.g, ph }, 0, 0, () => 0.5);
   // The newborn's gifts of glucose and amino acids are useful locally,
   // but consuming them during an assay can hide a net fixation pathway.
   // Measure only what enters from water or is synthesised here.
   c.st.fill(0);
   const { body, copyATP } = recipe || biomass(ph);
-  const draw = Array.from({ length: NF }, (_, i) => drawRate(ph, i, v, at.food));
+  const draw = new Float64Array(NF);
+  for (let i = 0; i < NF; i++) draw[i] = drawRate(ph, i, v, at.food);
   let t0 = 0, end = 120, whole = false, reactions;
   const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {
@@ -782,7 +845,7 @@ export function exchangePhenotype(ph, at, recipe) {
       if (!reactions && t >= 5) { count(t); whole = true; }
     }
     if (!reactions && t >= 30) { count(t); end = t + 40; }
-    live(c, env, dt, { work, reactions }); env.settle();
+    live(c, env, dt, { work, reactions });
     if (c.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
   }
   const limit = c.intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;

@@ -7,6 +7,18 @@ const ops = {
 const functions = { exp: Math.exp, sqrt: Math.sqrt, log: Math.log, min: Math.min, max: Math.max, tanh: Math.tanh };
 export const isBuiltin = name => Object.hasOwn(functions, name);
 
+// Only fold literal arithmetic and readers explicitly marked constant.
+// Never evaluate arbitrary readers early or cache trial concentrations.
+const constant = value => Object.assign(() => value, { constant: value });
+function unary(fn, a) {
+  return a.constant === undefined ? v => fn(a(v)) : constant(fn(a.constant));
+}
+function binary(fn, a, b) {
+  const x = a.constant, y = b.constant;
+  if (x !== undefined) return y !== undefined ? constant(fn(x, y)) : v => fn(x, b(v));
+  return y !== undefined ? v => fn(a(v), y) : v => fn(a(v), b(v));
+}
+
 export function expression(source, variables, indices = null, helpers = {}) {
   if (typeof source !== 'string' || source.length > 1024) throw Error('Expected a short geology expression');
   const tokens = source.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[a-zA-Z_]\w*|\S/g) || [];
@@ -17,8 +29,8 @@ export function expression(source, variables, indices = null, helpers = {}) {
     const token = tokens[pos++];
     let left;
     if (token === '(') { left = parse(); expect(')'); }
-    else if (token === '-') { const arg = parse(3); left = v => -arg(v); }
-    else if (Number.isFinite(Number(token))) { const n = Number(token); left = () => n; }
+    else if (token === '-') { left = unary(v => -v, parse(3)); }
+    else if (Number.isFinite(Number(token))) { left = constant(Number(token)); }
     else if (Array.isArray(variables) && variables.includes(token)) {
       const key = indices ? indices[token] : token;
       left = v => v[key];
@@ -27,8 +39,8 @@ export function expression(source, variables, indices = null, helpers = {}) {
       const fn = Object.hasOwn(helpers, token) ? helpers[token] : functions[token];
       expect('(');
       const a = parse();
-      if (fn.length === 2) { expect(','); const b = parse(); left = v => fn(a(v), b(v)); }
-      else left = v => fn(a(v));
+      if (fn.length === 2) { expect(','); const b = parse(); left = binary(fn, a, b); }
+      else left = unary(fn, a);
       expect(')');
     } else if (typeof variables === 'function') {
       left = variables(token);
@@ -39,7 +51,7 @@ export function expression(source, variables, indices = null, helpers = {}) {
       if (priority < min) break;
       pos++;
       const a = left, b = parse(priority + (op === '^' ? 0 : 1));
-      left = v => fn(a(v), b(v));
+      left = binary(fn, a, b);
     }
     return left;
   }
