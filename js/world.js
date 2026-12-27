@@ -9,6 +9,7 @@ import { AGENTS, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
+import { WATERS } from './hydrology.js';
 import { Transfer, Grid } from './bulk.js';
 import { bodyColor } from './pigment.js';
 
@@ -403,15 +404,24 @@ export class World {
     if (producer) producerWater(at);
     const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer); s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
+  // Currents can repopulate vacant feeding patches while a few residents
+  // survive. Once there is space for a founding community, the chance
+  // of a dispersing cell reaching vacant water is its unoccupied fraction.
+  disperse(k, l, free) {
+    if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / this.F[0].length) return false;
+    return this.immigrate(k, l, false);
+  }
   // Dispersal into empty patches. Sample established populations by
   // total abundance, screening for growth in the destination water.
   // Populations and biomass are densities, so transfer by area.
-  colonise(k, site) {
+  colonise(k, site, residents) {
     const p = this.planet, area = p.cover[k];
     if (!area) return null;
     const { x, y } = site, at = this.expect(x, y);
     const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
-      s.ex?.active && !s.replacing && p.cover[s.home.k] && Number.isFinite(appraise(s.ex.active, at).t));
+      s.ex?.active && !s.replacing && p.cover[s.home.k] &&
+      (!residents || (WATERS[s.home.k].exchangesPerYear && !residents.some(r => r.name === s.name))) &&
+      Number.isFinite(appraise(s.ex.active, at).t));
     if (!sources.length) return null;
     const a = this.rng.weighted(sources, s => s.pop * p.cover[s.home.k]);
     const b = colony(a, { k, x, y }, at, this.rng);
@@ -433,7 +443,10 @@ export class World {
   }
   immigrate(k, l, visible) {
     const site = visible ? this.sites[k] : this.planet.near[k];
-    const s = this.colonise(k, site) || this.newKind(this.rng, k, l, site);
+    // Only an empty habitat can fall back to a new founding producer.
+    let s = this.colonise(k, site, l.list.length ? l.list : null);
+    if (!s && l.list.length) return null;
+    if (!s) s = this.newKind(this.rng, k, l, site);
     l.list.push(s);
     this.planet.freshen(s);
     if (visible) {

@@ -310,7 +310,13 @@ export class Planet {
       }
     }
     for (const [id, biome] of w.life) {
-      if (biome.list.some(s => s.pop >= 0.5)) continue;
+      if (biome.list.some(s => s.pop >= 0.5)) {
+        if (!this.inView(id) && this.near[id] && WATERS[id].exchangesPerYear) {
+          const used = biome.list.reduce((n, s) => n + s.pop * feedingSquares(s.ex?.ph), 0);
+          if (w.disperse(id, biome, w.F[0].length - used)) yield;
+        }
+        continue;
+      }
       // A lineage may still have individual survivors in the local patch.
       const visible = this.inView(id);
       if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;

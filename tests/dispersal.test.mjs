@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { World, biota } from '../js/world.js';
+import { Rng } from '../js/util.js';
+
+function setup(source = 'open', target = 'shallows') {
+  const w = new World('disperse', 'open'), p = w.planet;
+  const l = w.settlers(source, p.near[source]), a = l.list[0];
+  l.list.length = 1;
+  w.life.set(source, l);
+  p.freshen(a);
+  const habitat = biota();
+  const resident = { pop: 1, name: 'resident', home: { k: target } };
+  habitat.list.push(resident);
+  w.life.set(target, habitat);
+  const site = p.near[target], at = w.expect(site.x, site.y);
+  at.c.fill(1);
+  w.expect = () => at;
+  w.newKind = () => assert.fail('immigration into occupied water needs a donor');
+  w.rng = Object.assign(() => 0, Rng('immigrant'));
+  return { w, p, a, habitat, resident, source, target };
+}
+
+test('a surviving resident can share vacant patches with a migrant paid for by its source', () => {
+  const { w, p, a, habitat, resident, source, target } = setup();
+  const n = a.pop, before = a.mass.slice();
+  const b = w.disperse(target, habitat, w.F[0].length - 1);
+  assert.ok(b && b.ex && b.pop > 0);
+  assert.deepEqual(habitat.list, [resident, b]);
+  assert.equal(resident.pop, 1);
+  assert.ok(Math.abs((n - a.pop) * p.cover[source] - b.pop * p.cover[target]) < 1e-10);
+  for (const [i, amount] of before.entries())
+    assert.ok(Math.abs((amount - a.mass[i]) * p.cover[source] - b.mass[i] * p.cover[target]) < 1e-10);
+  assert.ok(!w.disperse(target, habitat, w.F[0].length - 100));
+  assert.equal(habitat.list.length, 2);
+});
+
+test('vacancies cannot recruit from isolated water or create a new producer', () => {
+  const { w, a, habitat, target } = setup('spring');
+  const n = a.pop;
+  assert.ok(!w.disperse(target, habitat, w.F[0].length - 1));
+  assert.equal(habitat.list.length, 1);
+  assert.equal(a.pop, n);
+});
+
+test('settlement skips crowded patches, isolated water and the visible community', () => {
+  const { w, p, a, habitat, resident, source, target } = setup();
+  const spring = biota();
+  spring.list.push({ pop: 1 });
+  w.life.set('spring', spring);
+  // Only visit the existing habitats during this check.
+  p.near = Object.fromEntries([...w.life.keys()].map(k => [k, p.near[k]]));
+  a.pop = w.F[0].length;
+  w.share = { [target]: 1 };
+  w.rng = () => assert.fail('no dispersal attempts expected');
+  assert.ok(p.settle().next().done);
+  assert.deepEqual(habitat.list, [resident]);
+  assert.equal(w.life.get(source).list.length, 1);
+});
