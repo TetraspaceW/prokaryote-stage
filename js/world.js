@@ -103,6 +103,8 @@ function portions(amount, dissolved = () => 0) {
   kinds.forEach((k, n) => { well[PATCHES.indexOf(FLAKE[k])] -= flake[n]; });
   return { well, flake };
 }
+const initialDebris = (k, c) => portions(i =>
+  CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * BIOME[k].food * GX * GY : 0);
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
 
@@ -273,7 +275,9 @@ export class World {
   // An unseen window contains recent debris. The live window gets only
   // new arrivals. Its cells compete for the same finite patches in F.
   arrivals(k) {
-    const d = this.planet.dead[k], per = PATCH * GX * GY * this.sampleFraction(k);
+    // Convert bulk releases back to the activity of the cells we sample.
+    // A local cell eats and excretes at 1×, whatever the planetary multiplier.
+    const d = this.planet.dead[k], per = PATCH * this.planet.squaresPerFlux * this.sampleFraction(k);
     return portions(i => d[i] * HOLDS[i] * per, i => this.planet.excreted[k][i] * HOLDS[i] * per);
   }
   clumps(x, y, old = false) {
@@ -392,16 +396,11 @@ export class World {
 
   // ---------- who lives here. Each biome has its own species, the same ones wherever on the map it turns up. They evolve apart
   // from everyone else's, with a record of what pays there. pop, on each species: how many cells a window full of its biome holds.
-  // The dissolved fraction is already in F. Start unseen water with
-  // the particulate remainder of that same biome inventory.
-  populate(ring, remains, preview = false) {
-    this.preview = preview;
-    this.ring = ring; this.peopled = true; this.people(); this.settle();
-    if (!preview) this.planet.work(1e9);
-    this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
-      [k, portions(i => CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * BIOME[k].food * GX * GY : 0)]));
-    // Earlier saves kept all nucleotide debris in patches and had no membrane slots.
-    if (remains) for (const [k, stock] of Object.entries(remains)) {
+  restoreDebris(saved, localReleases) {
+    if (!saved) return;
+    const remains = structuredClone(saved);
+    for (const [k, stock] of Object.entries(remains)) {
+      // Earlier saves kept all nucleotide debris in patches and had no membrane slots.
       if (stock.flake.length === 2) {
         const n = PATCHES.indexOf(NUC), dna = stock.well[n] * FLAKED;
         stock.well[n] -= dna;
@@ -410,7 +409,29 @@ export class World {
         stock.well[PATCHES.indexOf(FA)] = fa * (1 - FLAKED);
       }
       while (stock.well.length < PATCHES.length) stock.well.push(0);
+      // Only releases after the start were multiplied by lifeScale. The
+      // original stock decayed independently at the same rates as recycle().
+      if (!localReleases) {
+        const original = initialDebris(k, this.land.from[k]);
+        for (const [kind, age] of [['well', WELL_AGE], ['flake', FLAKE_AGE]]) {
+          const left = Math.exp(-this.planet.t / age);
+          stock[kind] = stock[kind].map((amount, i) => {
+            const start = original[kind][i] * left;
+            return amount > start ? start + (amount - start) / this.planet.lifeScale : amount;
+          });
+        }
+      }
     }
+    return remains;
+  }
+  // The dissolved fraction is already in F. Start unseen water with
+  // the particulate remainder of that same biome inventory.
+  populate(ring, remains, preview = false) {
+    this.preview = preview;
+    this.ring = ring; this.peopled = true; this.people(); this.settle();
+    if (!preview) this.planet.work(1e9);
+    this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
+      [k, initialDebris(k, c)]));
     this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
@@ -1009,6 +1030,9 @@ export class World {
   }
 
   step(dt) {
+    // The first animation frame on resume can have no elapsed time. A
+    // zero-length physiology step would divide every resource rate by zero.
+    if (dt === 0) return;
     this.t += dt; this.fieldT += dt; const eye = this.player || this.eye; if (eye) this.focus(eye.x, eye.y);
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.restRows(); this.fieldT = 0; }
     // The title is a local aquarium. It has no geological history to run.
