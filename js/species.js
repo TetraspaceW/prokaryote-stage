@@ -2,7 +2,7 @@
 import { clamp, speciesName } from './util.js';
 import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt } from './chem.js';
 import { lit } from './biomes.js';
-import { offensive, makePart, WALLS, TYPES, centre, energyOf } from './parts.js';
+import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
@@ -114,6 +114,7 @@ function producerGenome(rng, at, ring) {
   if (route.prL.some(([i]) => i === ACE)) add(RX['ace>glc']);
   else {
     fix.source = 'light';
+    fix.name = enzymeName(fix);
     items.push(spot(rng, randomPart(rng, at, ring, 'antenna', items)));
     add(RX['glc>ace']);
   }
@@ -182,12 +183,14 @@ export function mutate(sp, rng, at, ring, worth, tries = 14) {
       // This proposal already selects a compatible centre. Drawing a
       // second random locus would penalise every unrelated gene in the
       // genome, including the enzymes needed to build a membrane.
-      if (old) old.p = { ...old.p, rx: p.rx, name: p.name };
-      else g.items.push(spot(rng, p));
+      if (old) {
+        old.p = { ...old.p, rx: p.rx };
+        old.p.name = enzymeName(old.p);
+      } else g.items.push(spot(rng, p));
       // Photosynthesis genes travel together, the pigment's beside the reaction centre's, as in purple bacteria's photosynthesis gene
       // cluster: a cell that gains its first reaction centre gains pigment with it
       if (centre(p) && !g.items.some(x => x.p.type === 'antenna')) g.items.push(spot(rng, randomPart(rng, at, ring, 'antenna', g.items)));
-      msg = old ? 'switched to ' + p.name.toLowerCase() : same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
+      msg = old ? 'switched to ' + old.p.name.toLowerCase() : same && same.p === p ? 'grew another ' + p.name.toLowerCase() : 'evolved ' + (/^[aeiou]/i.test(p.name) ? 'an ' : 'a ') + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.68) { // losing one
       const k = rng.int(0, g.items.length - 1), p = g.items[k].p; g.items.splice(k, 1); msg = 'lost a ' + p.name.replace(/^[A-Z](?=[a-z])/, m => m.toLowerCase());
     } else if (roll < 0.9) {

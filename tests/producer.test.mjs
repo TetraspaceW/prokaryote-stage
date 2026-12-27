@@ -62,10 +62,26 @@ test('a compatible donor substitution competes once, and must improve fitness', 
   assert.equal(mutate(s, proposal(), at, 0, () => 1, 1), null);
   assert.equal(s.g, original);
   c[IX.h2s] = 0;
-  assert.ok(mutate(s, proposal(), at, 0, g => exchange(g, at).rate, 1));
+  // In dim light a new enzyme would use ATP. A substitution inherits the
+  // resident light source and must use its photosystem name, even in the news.
+  const dim = { ...at, light: 0.001 };
+  const message = mutate(s, proposal(), dim, 0, g => exchange(g, at).rate, 1);
+  assert.equal(message, 'switched to oxygenic photosystem');
   assert.equal(s.g.items.length, original.items.length);
   assert.equal(centre.rx, 'co2+h2o+h2s>glc+so4');
+  assert.equal(centre.name, 'Purple sulfur photosystem');
   assert.equal(s.g.items[0].p.rx, 'co2+h2o>glc+o2');
+  assert.equal(s.g.items[0].p.name, 'Oxygenic photosystem');
   assert.equal(s.g.items[0].p.rate, centre.rate);
   assert.ok(exchange(s.g, at)[IX.o2] > 0);
+});
+
+test('dim-light founders use the name of the photosystem they actually carry', () => {
+  const c = new Float64Array(NF);
+  for (const key of ['co2', 'h2s', 'nh3', 'pho']) c[IX[key]] = 0.5;
+  const at = { c, T: 28, pH: 7.6, light: 0.001, food: 1 };
+  const s = newSpecies(Rng('dim'), at, 0, {}, () => 1, true);
+  const centre = s.g.items[0].p;
+  assert.equal(centre.source, 'light');
+  assert.equal(centre.name, 'Purple sulfur photosystem');
 });
