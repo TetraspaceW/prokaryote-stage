@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**56 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 43, removes 11 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
+**57 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 44, removes 10 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -57,7 +57,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `h2o+nuc>ace+co2+nh3+pho` | Purine fermentase | **Nucleotide fermentation complex** | Clostridium purinilyticum | **Peptococcus prevotii** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | [Reece et al.](https://pubmed.ncbi.nlm.nih.gov/993787/) measured fermentation of adenosine, adenine and ribose. The game assumes AMP dephosphorylation and represents both acetate and butyrate as acetate. |
 | `h2o+nuc+o2>co2+nh3+pho` | Purine oxidation chain | **Nucleotide oxidase** | Bacillus subtilis | **—** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | Bacillus subtilis uses purines, but complete aerobic mineralization of the modeled nucleotide needs confirmation. |
 | `glc+no3>co2+h2o+n2o` | Truncated denitrification chain | **Truncated glucose denitrification chain** | Agrobacterium | **Agrobacterium fabrum** | [Denitrification](https://en.wikipedia.org/wiki/Denitrification) | Strain C58 illustrates truncated denitrification. The N₂O endpoint depends on the strain. |
-| `fe2+h2o+no3>fe3+n2` | Nitrate-dependent iron oxidase | **Iron nitrate oxidoreductase** | Acidovorax | **—** | [Iron-oxidizing bacteria](https://en.wikipedia.org/wiki/Iron-oxidizing_bacteria) | Acidovorax studies implicate organic cosubstrates and chemical oxidation by nitrite. A direct chain remains uncertain. |
+| `fe2+h2o+no3>fe3+n2` | Nitrate-dependent iron oxidase | **Iron–nitrate respiratory chain** | Acidovorax | **Pseudogulbenkiania sp. strain 2002** | [Iron-oxidizing bacteria](https://en.wikipedia.org/wiki/Iron-oxidizing_bacteria) | [Growing cultures of strain 2002](https://pubmed.ncbi.nlm.nih.gov/16391108/) reduced nitrate to gaseous products. The game uses N₂ as the endpoint and omits N₂O. [Chemical oxidation by nitrite](https://pubmed.ncbi.nlm.nih.gov/29676145/) may contribute to the overall reaction. |
 | `fe3+nh3>fe2+h2o+n2` | Feammox complex | **Ammonia rust oxidoreductase** | Acidimicrobium A6 | **—** | [Iron cycle](https://en.wikipedia.org/wiki/Iron_cycle) | The balance ends in N₂. Strain A6 produces nitrite, so its attribution does not fit here. |
 | `fe3+nh3>fe2+h2o+no2` | Ammonia rust oxidoreductase | **Nitrite-forming Feammox complex** | — | **Acidimicrobiaceae sp. strain A6** | [Iron cycle](https://en.wikipedia.org/wiki/Iron_cycle) | A6 produces nitrite during iron-dependent ammonium oxidation. The evidence is specific to this strain. |
 | `ch4+fe3>co2+fe2+h2o` | Iron-dependent methane oxidase | Iron-dependent methane oxidase | Methanoperedens | **Candidatus Methanoperedens** | [Anaerobic oxidation of methane](https://en.wikipedia.org/wiki/Anaerobic_oxidation_of_methane) | Iron-reducing members of this genus oxidize methane without oxygen. |
@@ -71,7 +71,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 
 ## Constituent reactions behind removed attributions
 
-All 11 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
+All 10 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
 
 ### Routes with independently attributed steps
 
@@ -90,12 +90,11 @@ These pairs reproduce the net balance. A cell or community still needs access to
 | `h2o>h2+o2` | 1 × Oxygenic photosynthetic electron transport chain · `fe3>fe2+h2o+o2` · **added** · Cyanobacteria | 2 × Ferredoxin-dependent hydrogenase · `fe2+h2o>fe3+h2` · **added** · Synechocystis | Four Fe³⁺ and four Fe²⁺ cancel, leaving 2 H₂O → 2 H₂ + O₂. Both steps can take place in one cell. |
 | `h2o+nuc+o2>co2+nh3+pho` | 1 × Nucleotide fermentation complex · `h2o+nuc>ace+co2+nh3+pho` · renamed · Peptococcus prevotii | 15 × Acetate oxidase · `ace+o2>co2+h2o` · existing · Escherichia coli | Fifteen acetates cancel, giving two parent balances. [Aerobic purine catabolism](https://link.springer.com/article/10.1007/s44351-025-00025-7) can instead proceed through urate. |
 
-### Exact sums with unresolved biology
+### Alternative route with unresolved biology
 
 | Parent losing its example | First complex | Second complex | What cancels and why it matters |
 |---|---|---|---|
 | `ch4+so4>co2+h2o+h2s` | 1 × `ch4+h2o>co2+h2` · proxy | 1 × Hydrogen–sulfate respiratory chain · `h2+so4>h2o+h2s` · existing · Desulfovibrio | Four H₂ cancel. The [observed partnership](https://www.nature.com/articles/nature15512) can transfer electrons directly. Do not attribute H₂ release to the archaea. |
-| `fe2+h2o+no3>fe3+n2` | 2 × Iron-dependent nitrate reductase · `fe2+h2o+no3>fe3+no2` · **added** · Pseudogulbenkiania sp. strain 2002 | 1 × `fe2+h2o+no2>fe3+n2` · proxy | Two nitrites cancel. [Washed cells of strain 2002](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) supported only the first step. Evidence for the second remains insufficient. |
 
 ### Gaps requiring chemistry changes
 
@@ -120,6 +119,7 @@ Two other routes need changes to represent the biology directly. Methane oxidati
 
 - [Photosystem II](https://pmc.ncbi.nlm.nih.gov/articles/PMC2614092/) releases electrons and protons. Hydrogen production requires additional machinery.
 - [Thermotoga fermentation](https://www.sciencedirect.com/science/article/pii/S0360319919302563) retains carbon in organic acids.
+- **Iron–nitrate respiratory chain.** Two runs of Iron-dependent nitrate reductase followed by one run of `fe2+h2o+no2>fe3+n2` give the same overall balance. The isolated nitrite-to-N₂ step remains unattributed because the growth experiment tested nitrate as the starting substrate.
 - [Acidovorax experiments](https://pubmed.ncbi.nlm.nih.gov/25612223/) leave a role for cosubstrates and chemical oxidation. [Direct electron transfer](https://www.nature.com/articles/nature15512) can couple methane oxidation to sulfate reduction without a hydrogen intermediate.
 - The [iron–nitrite control](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) and the hydrogen-producing reverse of methanogenesis remain in the analysis above only.
 

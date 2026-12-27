@@ -102,6 +102,7 @@ recordReaction('fe2+h2o+o2>fe3', 'Iron oxidase', 'Gallionella');
 recordReaction('fe3+h2>fe2+h2o', 'Iron-reducing hydrogenase', 'Pyrobaculum islandicum');
 recordReaction('ace+fe3>co2+fe2+h2o', 'Acetate–iron respiratory chain', 'Geobacter');
 recordReaction('fe3+glc>co2+fe2+h2o', 'Glucose–iron respiratory chain', 'Rhodoferax ferrireducens');
+recordReaction('fe2+h2o+no3>fe3+n2', 'Iron–nitrate respiratory chain', 'Pseudogulbenkiania sp. strain 2002');
 recordReaction('fe2+h2o+no3>fe3+no2', 'Iron-dependent nitrate reductase', 'Pseudogulbenkiania sp. strain 2002');
 recordReaction('fe3+nh3>fe2+h2o+no2', 'Nitrite-forming Feammox complex', 'Acidimicrobiaceae sp. strain A6');
 
