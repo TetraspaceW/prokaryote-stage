@@ -219,6 +219,20 @@ test('a larger temporary pulse is reported independently of the qualifying event
   assert.ok(row.midpointMa < 4000);
 });
 
+test('a seed 01 style second oxygenation leaves the first transition in the calibration', () => {
+  const data = fixture(), run = data.runs[0];
+  run.oxygen.fill(0.03 * TODAY, (4200 - 2227) * 2);
+  run.oxygen.fill(0.11 * TODAY, (4200 - 1931) * 2);
+  const row = measure(data, run.seed, data);
+  assert.equal(row.midpointMa, 2272);
+  assert.equal(row.toEndMidpointMa, 2272);
+  assert.equal(row.largestHeldMidpointMa, 1976);
+  assert.equal(row.largestHeldRisePAL, row.largestRisePAL);
+  assert.equal(row.medianPALFromEndpoint, 0.03);
+  assert.equal(row.endpointPAL, 0.03);
+  assert.equal(summarise([row]).medianMa, 2272);
+});
+
 test('the archived map-based calibration retains its original scale and timing statistics', () => {
   const config = options(['--out', '/tmp/test', '--scale', '650']);
   // Only the fields asserted below, from tools/goe-continental.csv at 275b76f.

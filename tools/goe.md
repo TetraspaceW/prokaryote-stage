@@ -9,12 +9,34 @@ fresh set of seeds for validation.
 The clock advances one Myr per simulated second from 4.2 to 1.7 Gya.
 After 27 generations of 90 seconds, the final interval lasts 70 seconds.
 
-[Event selection](goe.mjs) considers every 90 Myr window on the 0.5 Myr
-grid. The endpoint must be equalled or exceeded at every sample over
-the next 90 Myr. Of the eligible increases, the largest in absolute
-units determines the midpoint date, with the earliest winning a tie.
-The target is 2.33 ± 0.10 Gya. Even very small rises can qualify, so the
-[ensemble report](ensemble.mjs) separately quantifies abundance.
+[Event selection](goe.mjs) dates the first substantial, sustained rise in
+each history. It uses the following steps on the 0.5 Myr grid.
+
+1. Consider every 90 Myr increase in O₂. Keep it only if every sample
+   over the next 90 Myr equals or exceeds its endpoint, including the last
+   sample. An incomplete follow-up cannot qualify.
+2. Find the first such increase at least one tenth as large as the largest
+   qualifying gain in that history. This identifies the first major rise
+   while excluding small precursors and disregarding spikes that failed to hold.
+3. Starting with that window, take the largest qualifying gain whose window
+   starts by the end of the first window. This allows a step or ramp to
+   finish without following a chain of overlapping windows to a later rise.
+   Date the midpoint of the selected window. The earliest wins a tie.
+
+One order of magnitude is a modelling choice. A later sustained gain more
+than ten times larger can still displace an earlier one. No fixed oxygen
+concentration, geological age or other world's history enters selection.
+The target of 2.33 ± 0.10 Gya applies only after dating. Even trace gains
+can qualify in an anoxic history, so the [ensemble report](ensemble.mjs)
+separately quantifies abundance.
+
+For example, Hadean seed 01 first accumulated substantial O₂ at 2.309 Ga.
+Its selected 2.317–2.227 Ga window gives a midpoint of **2.272 Ga**.
+The later, larger step centred on 1.976 Ga began at 5.78% PAL. The CSV
+preserves that former selection in `largestHeldMidpointMa` and
+`largestHeldRisePAL`. The `snapshotMa` and `toEndMidpointMa` diagnostics
+apply the same first-rise rule to the coarse record and to gains held
+through the end of the run, respectively.
 
 One present atmospheric level (PAL) is today's atmospheric oxygen.
 The scenario target of **1–10% PAL** corresponds to about 0.21–2.1%
@@ -140,16 +162,23 @@ to 1.7 Ga. Post-event O₂ uses the whole record for oxic starts.
 
 | Start and seeds | Median GOE (Gya) | Early / in window / late | Median post-event O₂ (% PAL) | Final median (% PAL) | Late range (% PAL) |
 |---|---:|---:|---:|---:|---:|
-| Hadean, original | 2.378 | 4 / 12 / 5 | 2.06 | 2.11 | 1.67–2.40 |
-| Neoarchean, original | 2.368 | 3 / 12 / 6 | 5.19 | 3.99 | 3.77–5.21 |
-| Neoarchean, fresh | 2.2975 | 0 / 12 / 9 | 4.64 | 5.53 | 2.65–5.60 |
+| Hadean, original | 2.404 | 8 / 12 / 1 | 2.07 | 2.11 | 1.67–2.40 |
+| Neoarchean, original | 2.399 | 7 / 13 / 1 | 3.75 | 3.99 | 3.77–5.21 |
+| Neoarchean, fresh | 2.3945 | 4 / 17 / 0 | 3.33 | 5.53 | 2.65–5.60 |
 | Paleoproterozoic, original | — | — | 1.97 | 3.40 | 1.011–3.40 |
 | Paleoproterozoic, fresh | — | — | 1.50 | 2.42 | 1.001–2.42 |
 
-Both Neoarchean worlds at the median date met both abundance criteria.
-Only 6 original and 5 fresh Neoarchean worlds met timing and both
-abundance criteria together. The middle half of dates spanned
-2.2045–2.3945 and 1.9445–2.3885 Gya respectively. The Paleoproterozoic
+Reanalysing the same oxygen traces moved 10 Hadean, 10 original
+Neoarchean and 14 fresh Neoarchean dates earlier. The previous medians
+were 2.378, 2.368 and 2.2975 Ga. The middle half of the new dates spans
+2.3615–2.4485, 2.368–2.482 and 2.3815–2.413 Ga respectively. Changing
+the relative cutoff from 10% to either 5% or 20% kept all three medians
+within the target window.
+
+Nine Hadean, seven original Neoarchean and six fresh Neoarchean worlds
+met timing and both abundance criteria together. The median-date world
+did so in each original set. None of the four worlds tied at the fresh
+Neoarchean median met both abundance criteria. The Paleoproterozoic
 median came close to the lower edge at 2.175 Ga in the fresh set.
 Only four worlds in each Paleoproterozoic set stayed within the band
 for the entire record. These outcomes depend on uncertain starting
@@ -198,7 +227,12 @@ around 2.4 Gya. That shift helps set the date by lowering the supply of
 reduced material. After initialization,
 no oxygen level or event is prescribed.
 
-### Results
+### Historical results using the largest held rise
+
+The experiments from here on used the original dating rule unless
+otherwise specified. Their GOE dates describe the largest qualifying
+90 Myr gain anywhere in the history. Use the validation table above for
+the current first-rise analysis.
 
 The baseline at `4661330` already met the timing criterion but ended
 at only 0.142% PAL. On seeds 02, 05, 09, 12, 16 and 19, increasing

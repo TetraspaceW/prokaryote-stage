@@ -18,6 +18,24 @@ test('use absolute gains, never losses or a fixed oxygen threshold', () => {
   assert.equal(event([1, 3, 6, 6], 90).midpointMa, 4065);
 });
 
+test('choose the first substantial held rise even with a much larger later step', () => {
+  // A small precursor, a two-stage transition, then a larger rise in oxic air.
+  const history = [0, 0.01, 0.01, 1, 4, 4, 4, 12, 12];
+  for (const scale of [1, 1e-18, 1e6]) {
+    const o2 = history.map(v => v * scale);
+    assert.deepEqual(event(o2, 90, 2800), { start: 3, rise: 3 * scale, midpointMa: 2485 });
+    assert.deepEqual(eventToEnd(o2, 90, 2800), event(o2, 90, 2800));
+  }
+});
+
+test('use one decade of held gains, excluding failed spikes and incomplete follow-up', () => {
+  const history = [0, 1000, 0, 1, 1, 11, 11, 2000];
+  assert.equal(event(history, 90).start, 2); // exactly a tenth of the largest held gain
+  history[3] = 0.99;
+  assert.equal(event(history, 90).start, 4);
+  assert.equal(event([0, 1, 2, 2, 4, 4], 90).start, 0); // earliest tie, no chaining
+});
+
 test('reject histories with skipped chemistry or missing samples', () => {
   const run = { seed: 'test', rows: [{ t: 2500, climate: { ago: 1700 } }], oxygen: Array(5001).fill(0) };
   assert.throws(() => analyse({ ...run, skipped: 1 }), /Skipped chemistry/);
