@@ -48,6 +48,7 @@ recordReaction('co2+h2>glc+h2o', 'Reverse Krebs complex', 'Chlorobiaceae');
 recordReaction('co2+h2>ace+h2o', 'Wood–Ljungdahl complex', 'Acetobacterium woodii');
 recordReaction('glc>ace', 'Homoacetogenic complex', 'Moorella thermoacetica');
 recordReaction('aa+h2o>ace+nh3', 'Alanine fermentation complex', 'Acetobacterium woodii');
+recordReaction('h2o+nuc>ace+co2+nh3+pho', 'Nucleotide fermentation complex', 'Peptococcus prevotii');
 recordReaction('ace+h2o>co2+h2', 'Reverse Wood–Ljungdahl complex', 'Thermacetogenium phaeum');
 recordReaction('fa+h2o>ace+h2', 'Syntrophic beta-oxidation chain', 'Syntrophomonas');
 

@@ -2,7 +2,7 @@
 
 This audit covers the [default catalog](js/chem.js#L35) on `codex/named-complex-audit` ([PR #38](https://github.com/TetraspaceW/prokaryote-stage/pull/38), based on `codex/clade-audits`).
 
-**55 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 42, removes 12 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
+**56 curated reactions out of 977.** Removing 16 duplicate declarations left 54 distinct entries on the base branch. This change retains 43, removes 11 and adds 13. Two other candidate steps still lack biological examples and remain procedural.
 
 **Choose the machinery players will recognize from the reaction.** Keep a familiar chain or complex name when it captures the whole reaction. Glucose plus oxygen is the textbook case for **Aerobic respiratory chain**. Naming a particular terminal oxidase would imply a choice the equation leaves open. Use a signature enzyme when it identifies the reaction directly, as **Nitrite oxidoreductase** does for nitrite oxidation. Specify a donor when a biologist would not infer it from the name. Only individually attributed reactions receive curated names.
 
@@ -54,7 +54,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 | `ace>co2+fa+h2o` | Acetate lyase | **Acetate-fed fatty acid synthase** | — | **Bacteria** | [Fatty acid synthesis](https://en.wikipedia.org/wiki/Fatty_acid_synthesis) | Most bacteria use type II fatty acid synthesis. Escherichia coli illustrates the acetate supply route. |
 | `glc>co2+fa+h2o` | Glucose lyase | **Glucose-fed fatty acid synthase** | — | **Bacteria** | [Fatty acid synthesis](https://en.wikipedia.org/wiki/Fatty_acid_synthesis) | The same bacterial machinery can use acetyl-CoA derived from sugars. Escherichia coli illustrates the glucose route. |
 | `co2+glc+nh3+pho>h2o+nuc` | Purine synthesis pathway | Purine synthesis pathway | Escherichia coli | **prokaryotes** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | De novo purine synthesis is widespread in both domains. The model uses AMP to represent nucleotides. |
-| `h2o+nuc>ace+co2+nh3+pho` | Purine fermentase | **Nucleotide lyase** | Clostridium purinilyticum | **—** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | The model combines purine fermentation and ribose breakdown. Purine utilization alone does not establish the full AMP balance. |
+| `h2o+nuc>ace+co2+nh3+pho` | Purine fermentase | **Nucleotide fermentation complex** | Clostridium purinilyticum | **Peptococcus prevotii** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | [Reece et al.](https://pubmed.ncbi.nlm.nih.gov/993787/) measured fermentation of adenosine, adenine and ribose. The game assumes AMP dephosphorylation and represents both acetate and butyrate as acetate. |
 | `h2o+nuc+o2>co2+nh3+pho` | Purine oxidation chain | **Nucleotide oxidase** | Bacillus subtilis | **—** | [Purine metabolism](https://en.wikipedia.org/wiki/Purine_metabolism) | Bacillus subtilis uses purines, but complete aerobic mineralization of the modeled nucleotide needs confirmation. |
 | `glc+no3>co2+h2o+n2o` | Truncated denitrification chain | **Truncated glucose denitrification chain** | Agrobacterium | **Agrobacterium fabrum** | [Denitrification](https://en.wikipedia.org/wiki/Denitrification) | Strain C58 illustrates truncated denitrification. The N₂O endpoint depends on the strain. |
 | `fe2+h2o+no3>fe3+n2` | Nitrate-dependent iron oxidase | **Iron nitrate oxidoreductase** | Acidovorax | **—** | [Iron-oxidizing bacteria](https://en.wikipedia.org/wiki/Iron-oxidizing_bacteria) | Acidovorax studies implicate organic cosubstrates and chemical oxidation by nitrite. A direct chain remains uncertain. |
@@ -71,7 +71,7 @@ The 53 rows compare the base branch with this PR. **Bold** marks differences. A 
 
 ## Constituent reactions behind removed attributions
 
-All 12 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
+All 11 removals are covered below. **Added** marks newly curated reactions. A **proxy** is an unattributed, generated reaction. Counts multiply the smallest integer balances, including water.
 
 ### Routes with independently attributed steps
 
@@ -88,6 +88,7 @@ These pairs reproduce the net balance. A cell or community still needs access to
 | `fe3+nh3>fe2+h2o+n2` | 1 × Nitrite-forming Feammox complex · `fe3+nh3>fe2+h2o+no2` · **added** · Acidimicrobiaceae sp. strain A6 | 1 × Anammox complex · `nh3+no2>h2o+n2` · existing · Candidatus Brocadiia | One nitrite cancels. Each step consumes one ammonia. [Coupling is documented](https://www.sciencedirect.com/science/article/abs/pii/S0960852424000361). |
 | `ch4+so4>co2+h2o+h2s` | 1 × Iron-dependent methane oxidase · `ch4+fe3>co2+fe2+h2o` · existing · Candidatus Methanoperedens | 1 × Iron–sulfate respiratory chain · `fe2+h2o+so4>fe3+h2s` · **added** · Candidatus Desulfofervidus | Eight Fe²⁺ and eight Fe³⁺ cancel. These examples illustrate the two game roles. The actual partnership can transfer electrons directly. Both game steps cost ATP at 25 °C. |
 | `h2o>h2+o2` | 1 × Oxygenic photosynthetic electron transport chain · `fe3>fe2+h2o+o2` · **added** · Cyanobacteria | 2 × Ferredoxin-dependent hydrogenase · `fe2+h2o>fe3+h2` · **added** · Synechocystis | Four Fe³⁺ and four Fe²⁺ cancel, leaving 2 H₂O → 2 H₂ + O₂. Both steps can take place in one cell. |
+| `h2o+nuc+o2>co2+nh3+pho` | 1 × Nucleotide fermentation complex · `h2o+nuc>ace+co2+nh3+pho` · renamed · Peptococcus prevotii | 15 × Acetate oxidase · `ace+o2>co2+h2o` · existing · Escherichia coli | Fifteen acetates cancel, giving two parent balances. [Aerobic purine catabolism](https://link.springer.com/article/10.1007/s44351-025-00025-7) can instead proceed through urate. |
 
 ### Exact sums with unresolved biology
 
@@ -95,15 +96,10 @@ These pairs reproduce the net balance. A cell or community still needs access to
 |---|---|---|---|
 | `ch4+so4>co2+h2o+h2s` | 1 × `ch4+h2o>co2+h2` · proxy | 1 × Hydrogen–sulfate respiratory chain · `h2+so4>h2o+h2s` · existing · Desulfovibrio | Four H₂ cancel. The [observed partnership](https://www.nature.com/articles/nature15512) can transfer electrons directly. Do not attribute H₂ release to the archaea. |
 | `fe2+h2o+no3>fe3+n2` | 2 × Iron-dependent nitrate reductase · `fe2+h2o+no3>fe3+no2` · **added** · Pseudogulbenkiania sp. strain 2002 | 1 × `fe2+h2o+no2>fe3+n2` · proxy | Two nitrites cancel. [Washed cells of strain 2002](https://journals.asm.org/doi/10.1128/aem.72.1.686-694.2006) supported only the first step. Evidence for the second remains insufficient. |
-| `h2o+nuc+o2>co2+nh3+pho` | 1 × `h2o+nuc>ace+co2+nh3+pho` · proxy | 15 × Acetate oxidase · `ace+o2>co2+h2o` · existing · Escherichia coli | Fifteen acetates cancel, giving two parent balances. The first step is unresolved. [Aerobic purine catabolism](https://link.springer.com/article/10.1007/s44351-025-00025-7) can instead proceed through urate. |
 
 ### Gaps requiring chemistry changes
 
-These parts cannot yet run independently. The names identify proposed roles. Organisms here illustrate individual steps only.
-
-| Parent losing its example | Proposed steps | Missing chemistry or model change |
-|---|---|---|
-| `h2o+nuc>ace+co2+nh3+pho` | **AMP nucleosidase** → separate **Purine fermentation complex** and **Ribose phosphate catabolic chain** | In [Escherichia coli](https://link.springer.com/article/10.1007/s44351-025-00025-7), AMP cleavage can yield adenine and ribose phosphate. Both are missing. The sugar branch must also account for phosphate. [Purine fermentation](https://journals.asm.org/doi/10.1128/microbiolspec.tbs-0010-2012) can yield formate. The aerobic parent also needs an **Aerobic purine degradation chain** for the base. |
+Splitting nucleotide fermentation into **AMP nucleosidase**, **Purine fermentation complex** and **Ribose phosphate catabolic chain** would require adenine and ribose phosphate. [Escherichia coli](https://link.springer.com/article/10.1007/s44351-025-00025-7) illustrates the cleavage step. The game currently releases phosphate in the overall reaction.
 
 Two other routes need changes to represent the biology directly. Methane oxidation with sulfate needs **Reverse methanogenesis** and **Sulfate reduction** complexes linked by electron transfer. A faithful *Thermotoga* route needs a **Glucose fermentation complex** producing two acetate, two CO₂ and four H₂ per glucose. The unique-balance rule cannot select that ratio.
 
@@ -171,6 +167,6 @@ Purine utilization alone does not establish the fate of ribose. Complete glucose
 
 - All 977 balances and energy values are unchanged. The [catalog](js/chem.js#L36) rejects duplicate keys and missing examples. Unattributed reactions use generated labels, which can repeat.
 - [Discovery](js/parts.js#L43) gives curated reactions 20 times the base weight. [Genome generation](js/species.js#L91) gives them 32 times the weight in one selection step and [restricts the initial power pool](js/species.js#L155) to curated reactions. Catalog membership can change seeded worlds.
-- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and nine constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
+- [Regression tests](tests/named-complexes.test.mjs) check catalog membership and ten constituent balances. Energy modeling remains a separate issue. At 25 °C the nitrogen fixation balance and both installed lipid synthesis routes can still supply energy. Built-in membrane synthesis dissipates the surplus.
 
 </details>
