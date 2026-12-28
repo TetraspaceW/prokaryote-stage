@@ -69,7 +69,6 @@ const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH
 // Reallocate feeding space at least this often during a rapid turnover.
 const COMPETITION_STEP = STEP / 64, OXIC_COMPETITION_STEP = STEP / 512, MIN_RETRY_STEP = STEP / 128;
 const AREA_TOLERANCE = 0.01, OXIC_AREA_TOLERANCE = 0.00025;
-const COMPETITION_FLOOR = false; // EXPERIMENT
 const OXYGEN_TOLERANCE = 0.25, TRACE_OXYGEN = TODAY * 1e-6;
 export const LOW_IRON = 0.02;
 const OXIC = 0.02;
@@ -99,14 +98,6 @@ const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of
 // One geological second spans many seconds of representative activity.
 // scale fits total throughput. Only one cohort is alive at any instant.
 export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
-// How many offspring per resident claim space over a step of h Myr, at net
-// growth rate net. Over a whole step the claim is the uncompounded
-// expectation, net × duration: compounding constant initial rates over
-// that many generations would hand the surface to a transient winner. A
-// shorter step claims the same share of that whole-step growth, compounded,
-// so that N steps of h / N claim what one of h does: competition proceeds
-// at the same pace however finely a step is divided.
-export const claim = (net, h) => h === STEP ? net * (STEP * TURNOVER) : Math.expm1(h / STEP * Math.log1p(net * (STEP * TURNOVER)));
 // Fitted across starting eras with sedimentary sulfate reduction. See tools/goe.md.
 // Modern marine biomass (~6 Gt C [@BarOn2018]) is only a comparison for standing stocks.
 export const LIFE = { scale: 178 };
@@ -602,7 +593,7 @@ export class Planet {
       // producer can reverse the net atmospheric flux.
       const oxic = this.air.c[O2] >= TRACE_OXYGEN || this.t < this.watchOxygenUntil;
       const limit = oxic ? OXIC_COMPETITION_STEP : COMPETITION_STEP;
-      if (COMPETITION_FLOOR && this.t >= STEP && h > limit && displaced > (oxic ? OXIC_AREA_TOLERANCE : AREA_TOLERANCE)) {
+      if (this.t >= STEP && h > limit && displaced > (oxic ? OXIC_AREA_TOLERANCE : AREA_TOLERANCE)) {
         // A long extrapolation can hand the entire surface to a transient
         // winner. Recalculate capacity and viral exposure on the shorter step.
         h = competitionStep = limit;
@@ -707,7 +698,7 @@ export class Planet {
       // Do not compound these initial rates over a geological step.
       const duration = h * TURNOVER, rates = [...life.going()];
       const occupied = here.reduce((n, s) => n + s.pop * feedingSquares(s.ex.ph), 0);
-      const offspring = (s, born, starve) => s.pop * claim(Math.max(0, born - starve), h);
+      const offspring = (s, born, starve) => s.pop * Math.max(0, born - starve) * duration;
       const demand = rates.reduce((n, [s, born, , , starve]) => n + offspring(s, born, starve) * feedingSquares(s.ex.ph), 0);
       const share = Math.min(1, w.F[0].length / (occupied + demand));
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
