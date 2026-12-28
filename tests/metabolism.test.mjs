@@ -529,6 +529,31 @@ test('a fermenter can earn ATP without constructing a genome or reporting a birt
   assert.equal(empty[IX.ch4], 0);
 });
 
+test('continuation through a nutrient tie only books the sharp growth minimum', () => {
+  const p = planet(), life = p.lives.open, pool = life.pool, c = pool.c;
+  c.fill(1);
+  const body = new Float64Array(NF), draw = new Float64Array(NF);
+  for (const i of [IX.aa, IX.nuc]) {
+    body[i] = 1;
+    draw[i] = 0.25 * pool.depth / pool.holds(i);
+  }
+  const q = new ReactionSum().exchange(1, 1, body, 0, 0, 0, { c, draw });
+  const s = { pop: 1, mass: body.slice(), ex: { q, c: c.slice() } };
+  p.living = () => [s];
+  const system = new System([], [pool], [life]), h = 1 / p.turnover;
+  system.step(0);
+  system.residual(h, 0.1);
+  assert.ok(s.ex.scratch.rate < 0.25);
+  assert.ok(!life.unchanged(IX.aa) && !life.unchanged(IX.nuc));
+  assert.ok(system.continueGrowth(h));
+  assert.equal(s.pop, 1);
+  const rate = Math.min(c[IX.aa], c[IX.nuc]) * 0.25;
+  close(s.ex.scratch.rate, rate);
+  life.record(null, h);
+  life.commit();
+  close(s.pop, Math.exp(rate));
+});
+
 test('consumption and growth share one transport budget, with internally made product credited once', () => {
   const sum = new ReactionSum(), body = new Float64Array(NF);
   body[IX.glc] = 2;

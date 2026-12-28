@@ -280,7 +280,7 @@ export class System {
     this.misses = 0; // steps that ended before Newton's method had settled
   }
   // R, and F = c - c0 - h R / holds, at the concentrations as they stand
-  residual(h) {
+  residual(h, smooth = 0) {
     const { order, R, F, c0, H } = this; R.fill(0);
     for (const f of this.flows) {
       if (f.channels && f.proc.flow === Reaction.prototype.flow) {
@@ -293,7 +293,7 @@ export class System {
         continue;
       }
       for (const row of f.rows) row.base.fill(0);
-      f.proc.flow(f.base, false, undefined, h);
+      f.proc.flow(f.base, false, undefined, h, smooth);
       for (const { offset, base } of f.rows) for (const i of f.outputs) R[offset + i] += base[i];
     }
     let worst = 0;
@@ -321,7 +321,7 @@ export class System {
     return true;
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
-  jacobian(h, relative = 1e-7, probe = 1e-200) {
+  jacobian(h, relative = 1e-7, probe = 1e-200, smooth = 0) {
     const { order, J, N, H, original, raised } = this; J.fill(0);
     for (let r = 0; r < N; r++) J[r * N + r] = 1;
     for (let k = 0; k < order.length; k++) {
@@ -359,7 +359,7 @@ export class System {
             }
           } else {
             for (const row of f.rows) row.trial.fill(0);
-            p.flow(f.trial, true, i, h);
+            p.flow(f.trial, true, i, h, smooth);
             for (const { offset, base, trial } of f.rows) for (let r = 0; r < f.outputs.length; r++) {
               const n = f.outputs[r], dv = trial[n] - base[n];
               if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
@@ -485,7 +485,8 @@ export class System {
       // increment scaled by the residual tolerance can reveal a slope
       // hidden by cancellation against a replenishing flux. Only the
       // Jacobian uses this increment, never the acceptance test.
-      settled = this.retry(h, FINE * ABS_TOL) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      settled = (this.refine && this.substeps && this.rejects >= 16 && this.continueGrowth(h))
+        || this.retry(h, FINE * ABS_TOL) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
       // Retain the original relative probe as a fallback when a
       // substrate response is narrower than the usual increment.
       if (!settled && depth === MAX_DEPTH) {
@@ -574,6 +575,23 @@ export class System {
       }
     }
     return true;
+  }
+  // Large cohorts can alternate between two limiting nutrients on
+  // successive Newton iterations. Approach the sharp minimum through
+  // progressively narrower rounded ones. Only the original equations
+  // may accept a step, and only their fluxes reach record().
+  continueGrowth(h) {
+    for (const p of this.order) p.c.set(p.c0);
+    this.h = undefined; // never reuse a regularised factorisation
+    for (const smooth of [0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 0]) {
+      for (let n = 0; n < 9; n++) {
+        if (this.residual(h, smooth) <= 1) break;
+        this.jacobian(h, undefined, undefined, smooth);
+        this.factor();
+        if (!this.correct()) return false;
+      }
+    }
+    return this.residual(h) <= 1;
   }
   // Near depletion a clipped Newton step can alternate between two concentrations.
   // Retry from the original pools with a fresh Jacobian and backtrack until the

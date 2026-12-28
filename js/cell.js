@@ -732,7 +732,7 @@ export class CellBudget {
     return time ? Math.min(capacity, path.demand / time) : 1;
   }
 
-  evaluate(was, available, trialBit = 0) {
+  evaluate(was, available, trialBit = 0, smooth = 0) {
     const { q, paths, terms, net } = this;
     const draw = this.#draw, body = this.#body;
     if (q.died) { this.starve = 1 / q.died; return 0; }
@@ -803,7 +803,14 @@ export class CellBudget {
           mask |= 1 << i;
         } else {
           const supported = Math.max(0, (net[i] + u[i]) / body[i]);
-          if (supported < rate) {
+          // During solver continuation only, round the corner of
+          // min(rate, supported) with a quadratic tangent to both lines.
+          // Both nutrient derivatives matter inside the rounded region.
+          const delta = smooth && smooth * Math.max(supported, rate);
+          if (delta && Math.abs(supported - rate) < delta) {
+            mask |= 1 << i;
+            rate = Math.min(rate, supported) - (delta - Math.abs(supported - rate)) ** 2 / (4 * delta);
+          } else if (supported < rate) {
             if (draw || q.imports[i]) mask |= 1 << i;
             rate = supported;
           }

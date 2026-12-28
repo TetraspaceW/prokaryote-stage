@@ -1164,7 +1164,7 @@ class Life {
   // was limited by that input, all fluxes stay exactly as in the residual.
   // Keep the residual's flags intact throughout all the trials.
   unchanged(i) { return !!this.#pulse || !(this.#limited & (1 << i)); }
-  flow(add, trial, compound, h = 1) {
+  flow(add, trial, compound, h = 1, smooth = 0) {
     if (this.#pulse) {
       const { amount } = this.#pulse;
       for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
@@ -1195,7 +1195,7 @@ class Life {
         for (let i = 0; i < NF; i++) total[i] += ex.base[i];
         continue;
       }
-      const mask = ex.evaluate(s.ex.c, available, trialBit);
+      const mask = ex.evaluate(s.ex.c, available, trialBit, smooth);
       if (!trial) { ex.limited = mask; this.#limited |= mask; }
       const prev = this.#accepted.get(s);
       const { seconds, retired, change } = this.census(s, ex.rate, ex.starve, h, prev, true);
