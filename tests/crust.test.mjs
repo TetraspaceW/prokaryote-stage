@@ -77,7 +77,7 @@ test('weathering requires buried substrate and scales with its inventory', () =>
   for (const { reaction, stock } of p.weathering) {
     p.crustMol[stock] = 0;
     close(reaction.pace(IX.o2), 0);
-    p.crustMol[stock] = MODERN_CRUST[stock];
+    p.crustMol[stock] = MODERN_CRUST[stock.split('.')[0]];
     const full = reaction.pace(IX.o2);
     assert.ok(full < 0);
     p.crustMol[stock] /= 4;
@@ -139,6 +139,56 @@ test('subduction transfers sedimentary carbon once without consuming atmospheric
   restored.load(save);
   assert.equal(restored.inventory.mol.mantle.organic, 0);
   assert.equal(restored.crustMol.organic, p.crustMol.organic);
+});
+
+test('buried organics retain carbon, reducing power and nutrients through subduction and oxidation', () => {
+  const p = planet(), floor = flow(p, 'the sea floor'), unit = 1e19;
+  // One mole each of glucose, acetate, alanine, palmitate and AMP.
+  // Their oxidation uses 6 + 2 + 3 + 23 + 7.5 mol O₂ and yields 37 mol C.
+  for (const key of ['glc', 'ace', 'aa', 'fa', 'nuc']) {
+    const i = IX[key];
+    floor.moved[i] = -unit / mol(i, 1);
+  }
+  p.inventory.settle();
+  floor.moved.fill(0);
+  const rock = p.crustMol, mantle = p.inventory.mol.mantle;
+  close(rock.organic, 37 * unit);
+  const weather = p.weathering.filter(w => w.id.startsWith('carbonWeathering')).map(w => w.reaction);
+  const slab = p.flows.filter(t => t.id?.startsWith('organic carbon subduction'));
+  p.air.c[IX.o2] = TODAY;
+  const before = p.waterMol, carbonCapacity = p.air.holds(IX.co2);
+  const system = new System([], [p.air, p.sea], [...weather, ...slab]);
+  p.updateSources(0.5);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  p.inventory.settle();
+  p.accountWater();
+  const change = (pool, i) => mol(i, (pool.c[i] - pool.c0[i]) * pool.holds(i));
+  const oxidised = mol(IX.co2, (p.air.c[IX.co2] - p.air.c0[IX.co2]) * carbonCapacity) / 37;
+  assert.ok(oxidised > 0);
+  close(change(p.air, IX.o2), -41.5 * oxidised);
+  close(change(p.sea, IX.nh3), 6 * oxidised);
+  close(change(p.sea, IX.pho), oxidised);
+  close(p.waterMol - before, 24 * oxidised);
+  const subducted = unit * (0.5e6 * 1e12 / MODERN_CRUST.organic);
+  close(mantle.organic, 37 * subducted);
+  close(rock.organic + mantle.organic + 37 * oxidised, 37 * unit);
+  for (const [id, carbon] of Object.entries({ organic:8, aa:3, fa:16, nuc:10 })) {
+    close(mantle['organic.' + id], carbon * subducted);
+    close(rock['organic.' + id], carbon * (unit - subducted - oxidised));
+  }
+
+  const restored = planet(), save = p.save();
+  restored.load(save);
+  assert.deepEqual(restored.crustMol, rock);
+  assert.deepEqual(restored.inventory.mol.mantle, mantle);
+  for (const stock of [save.crustMol, save.stocks.mantle]) {
+    for (const key of Object.keys(stock)) if (key.startsWith('organic.')) delete stock[key];
+  }
+  restored.load(save);
+  close(restored.crustMol['organic.organic'], rock.organic);
+  close(restored.inventory.mol.mantle['organic.organic'], mantle.organic);
+  assert.equal(restored.crustMol['organic.fa'], 0);
 });
 
 test('subducted pyrite leaves the weatherable stock and stays in the mantle on reload', () => {

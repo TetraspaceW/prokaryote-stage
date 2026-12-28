@@ -38,12 +38,30 @@ export function validateReservoirs(table, chem) {
         const path = id+'.'+key;
         check(validId(key) && record(s),path);
         const single = 'initialMol' in s;
-        fields(s,path,single ? ['initialMol'] : ['earlyMol','modernMol'],['element','molecule','capacityMol','archeanMol','oxicMol']);
+        fields(s,path,single ? ['initialMol'] : ['earlyMol','modernMol'],['element','molecule','components','capacityMol','archeanMol','oxicMol']);
         const molecule = chem.find(c => c.id === s.molecule);
         if ('molecule' in s) check(molecule,path+'.molecule');
         if ('element' in s) check(typeof s.element === 'string' && /^[A-Z][a-z]?$/.test(s.element) &&
           (molecule ? molecule.a[s.element] : chem.some(c => c.a[s.element])),path+'.element');
         check(molecule || s.element,path+'.composition');
+        if ('components' in s) {
+          // A component and its aliases must carry exactly the same
+          // atoms per stock unit. For example glucose and acetate are
+          // multiples of CH₂O, whereas palmitate is not.
+          const parts = s.components, element = s.element, known = new Set();
+          check(element && molecule && !('capacityMol' in s) &&
+            record(parts) && Object.hasOwn(parts,s.molecule),path+'.components');
+          for (const [part,aliases] of Object.entries(parts)) {
+            const a = chem.find(c => c.id === part)?.a;
+            check(a?.[element] && Array.isArray(aliases),path+'.'+part);
+            for (const k of [part,...aliases]) {
+              const b = chem.find(c => c.id === k)?.a;
+              check(!known.has(k) && b?.[element] && Object.keys({...a,...b}).every(e =>
+                a[e] * b[element] === b[e] * a[element]),path+'.'+part);
+              known.add(k);
+            }
+          }
+        }
         const max = s.capacityMol ?? Infinity;
         if ('capacityMol' in s) check(positive(max),path+'.capacityMol');
         const fits = n => amount(n) && n <= max;
@@ -66,10 +84,16 @@ export function endpoint(table, path, molecule, input, label) {
   check(Object.hasOwn(table,id) && !rest.length,label+' ('+path+')');
   if (key !== undefined) {
     const s = r.stocks?.[key];
-    check(s && Object.hasOwn(r.stocks,key) && (!s.molecule || s.molecule === molecule.id),label+' ('+path+')');
+    check(s && Object.hasOwn(r.stocks,key) && (s.components || !s.molecule || s.molecule === molecule.id),label+' ('+path+')');
     const atoms = s.element ? molecule.a[s.element] : 1;
     check(positive(atoms),label+' ('+path+')');
-    return { id, stock:path, atoms, reference:s.modernMol };
+    let stock = path;
+    if (s.components) {
+      const part = Object.keys(s.components).find(k => k === molecule.id || s.components[k].includes(molecule.id));
+      check(part,label+' ('+path+')');
+      stock += '.'+part;
+    }
+    return { id, stock, atoms, reference:s.modernMol };
   }
   if (r.type === 'boundary') {
     check(!input || !r.escape,label+' ('+path+')');
@@ -92,18 +116,33 @@ export class Inventories {
     this.mol = {};
     this.accounts = {};
     this.claims = [];
+    this.stocks = [];
     for (const [id,r] of Object.entries(table)) if (r.stocks) {
       const values = this.mol[id] = {};
       for (const [key,s] of Object.entries(r.stocks)) {
-        const path = id+'.'+key;
-        this.accounts[path] = { id, path, s, values, key, inputs:[], outputs:[], changes:[],
-          get mol() { return values[key]; } };
+        const add = (key,s) => {
+          const path = id+'.'+key;
+          const a = this.accounts[path] = { id, path, s, values, key, inputs:[], outputs:[], changes:[],
+            get mol() { return values[key]; } };
+          this.stocks.push(a);
+        };
+        if (!s.components) { add(key,s); continue; }
+        // Keep each component in stock units with its own reservation.
+        // The sum is a readout, never an additional spendable balance.
+        // Inherited material and old saves use the reference molecule.
+        const keys = [s.molecule,...Object.keys(s.components).filter(k => k !== s.molecule)].map(k => key+'.'+k);
+        Object.defineProperty(values,key,{ enumerable:true,
+          get() { return keys.reduce((n,k) => n + values[k],0); },
+          set(n) { for (const k of keys) values[k] = k === keys[0] ? n : 0; },
+        });
+        this.accounts[id+'.'+key] = { id,key,get mol() { return values[key]; } };
+        for (const k of keys) add(k,k === keys[0] ? s : { initialMol:0 });
       }
     }
   }
   reset(era, oceanMoles, waterMoles) {
     const volumes = { oceanMoles, waterMoles };
-    for (const { s, values, key } of Object.values(this.accounts))
+    for (const { s, values, key } of this.stocks)
       values[key] = s[era + 'Mol'] ?? volumes[s.initialMol] ?? s.initialMol ?? (era === 'oxic' ? s.modernMol : s.earlyMol);
   }
   bind(path, process, coefficient, change) {
@@ -121,7 +160,7 @@ export class Inventories {
       process.constrained = !!process.maximum;
     }
     if (!h) return;
-    for (const a of Object.values(this.accounts)) {
+    for (const a of this.stocks) {
       if (a.inputs.length) reserve(a.inputs,a.mol / h);
       if (a.outputs.length) reserve(a.outputs,(a.s.capacityMol - a.mol) / h);
     }
@@ -137,7 +176,7 @@ export class Inventories {
     a.values[a.key] = Math.max(0,Math.min(max,next));
   }
   settle() {
-    for (const a of Object.values(this.accounts)) if (a.path !== solvent)
+    for (const a of this.stocks) if (a.path !== solvent)
       this.commit(a, a.changes.reduce((v,f) => v + f(),0));
   }
   settleWater(reactionMol) {

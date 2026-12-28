@@ -296,7 +296,17 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 Dead cells return their full composition to biome water. Other organisms
 can consume the released compounds. In the deep sea, `organicBurial`
-credits carbon to the organic stock. It competes with
+credits carbon to the organic stock. Both crust and mantle retain the
+separate carbon fractions declared in `components`. Each key names a
+representative molecule. Its aliases must have the same atoms per unit
+of the stock element. The stock's `molecule` sets the composition of
+inherited material. A transfer of this molecule between two component
+stocks moves each fraction at the same rate per stock unit. Weathering
+uses `componentReactions` to balance the other fractions separately,
+sharing one reference rate. A mod that only reacts the reference
+molecule can draw on that fraction alone.
+
+Burial competes with
 `sedimentarySulfateReduction`, which consumes the same substrates, sulfate
 and ferric iron to form pyrite and return CO₂. Both use
 `constants.organicBurialYears` as a reference lifetime. To switch off

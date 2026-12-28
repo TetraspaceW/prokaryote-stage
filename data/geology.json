@@ -84,7 +84,7 @@
       "stocks": {
         "organic": {
           "$comment": "Modern sedimentary carbon [@Ozaki2022, §2.5]. Use net organic production [@Hayes2006, fig. 9] as a stock proxy for later starts.",
-          "element": "C",
+          "element": "C", "molecule": "organic", "components": {"organic": ["glc", "ace"], "aa": [], "fa": [], "nuc": []},
           "archeanMol": 3e20, "oxicMol": 6e20,
           "modernMol": 1.25e+21,
           "earlyMol": 0
@@ -123,7 +123,7 @@
     "mantle": {"type": "boundary", "stocks": {
       "organic": {
         "$comment": "Cumulative subducted organic carbon since the start of the simulation.",
-        "molecule": "organic", "initialMol": 0
+        "element": "C", "molecule": "organic", "components": {"organic": ["glc", "ace"], "aa": [], "fa": [], "nuc": []}, "initialMol": 0
       },
       "pyrite": {
         "$comment": "Cumulative subducted FeS₂, separate from surface pyrite available to weather.",
@@ -215,6 +215,11 @@
     "carbonWeathering": {
       "$comment": "68 Mt C/yr [@Zondervan2023] converted to mol C/yr. Global O₂ dependence [@Ozaki2022, eq. 96].",
       "sites": ["air"], "name": "kerogen oxidation", "reaction": "o2+organic>co2+h2o", "basis": "organic", "route": {"organic": "crust.organic", "h2o": "water.h2o"},
+      "componentReactions": {
+        "aa": {"reaction": "aa+o2>co2+h2o+nh3", "route": {"nh3": "sea"}},
+        "fa": {"reaction": "fa+o2>co2+h2o"},
+        "nuc": {"reaction": "h2o+nuc+o2>co2+nh3+pho", "route": {"nh3": "sea", "pho": "sea"}}
+      },
       "rate": {"type": "stockMonod", "molYear": 5666666666666.667, "halfSaturation": 0.334, "reference": 0.15, "driver": "o2"}
     },
     "pyriteWeathering": {

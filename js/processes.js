@@ -47,7 +47,9 @@ export const MODERN_CRUST = Object.freeze(mapValues(geology.reservoirs.crust?.st
 export const globalMol = MOLES_PER_UNIT / AIR;
 // Annual mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
 // game's H2SO4 and Fe(OH)3 conventions. See tools/physical-rates.md.
-const weathering = definitions.filter(d => d.stockDriven);
+// Component rates share a single modern carbon flux. The reference
+// inventory consists entirely of the parent material (CH₂O for kerogen).
+const weathering = definitions.filter(d => d.stockDriven && !d.component);
 const referenceDemand = weathering.reduce((sum,d) => sum + (d.rate.driver === 'o2' ? d.rate.molYear * d.cost : 0), 0);
 const weatheringLifetime = referenceDemand ? TODAY / perSecond(O2, referenceDemand) : 1;
 export const AIR_BUF = { o2: weatheringLifetime, ch4: YEARS(overridden('ch4')?.lifetimeYears ?? 27000) };
@@ -224,6 +226,8 @@ function retained(pal) {
   return x > -1.15 ? 1 : clamp(0.9713 - x * (0.1095 + 0.0737 * x));
 }
 
+const accountKey = path => path.slice(path.indexOf('.') + 1);
+
 function reaction(p, d, pool, env, area, name) {
   const { rx, rate:r, basisTerm:basis } = d;
   const route = {};
@@ -281,7 +285,7 @@ function reaction(p, d, pool, env, area, name) {
         predictVivianite(c,dx,offset,env.vivianiteK() / env.phosphateFraction() ** 2) });
   }
   const proc = routedReaction(p,d,pool,name,rate,options,maximum);
-  if (d.stockDriven) p.weathering.push({ id:d.id, reaction:proc, stock:basis.stock.split('.')[1] });
+  if (d.stockDriven) p.weathering.push({ id:d.id, reaction:proc, stock:accountKey(basis.stock) });
   if (d.report === 'rust') {
     if (pool === p.sea) p.seaRust = proc;
     else p.rusting.push([proc,p.cover[pool.id] || 0]);

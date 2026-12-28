@@ -253,7 +253,37 @@ export function compile(model) {
   // Competing substrates can share a first-order rate law. Each gets its own
   // balanced reaction, solver dependencies and claims on finite inventories.
   const definitions = Object.entries(processes).flatMap(([id,d]) => {
-    if (!record(d) || !('reactions' in d)) return definition(id,d,model,selectors,chem,reactions);
+    const make = (spec,part) => definition(part ? id+'.'+part : id,spec,model,selectors,chem,reactions);
+    if (record(d) && 'componentReactions' in d) {
+      const { componentReactions:variants, ...shared } = d, base = make(shared);
+      const path = d.route?.[d.basis], stock = path && stockAt(reservoirs,path);
+      check(base.stockDriven && stock?.components && stock.molecule === d.basis && record(variants) &&
+        Object.keys(variants).length === Object.keys(stock.components).length - 1,id+'.componentReactions');
+      const { [d.basis]:ignored, ...routes } = d.route;
+      return [base,...Object.entries(variants).map(([basis,v]) => {
+        fields(v,id+'.'+basis,['reaction'],['route']);
+        check(basis !== d.basis && Object.hasOwn(stock.components,basis) &&
+          (!('route' in v) || record(v.route)),id+'.'+basis);
+        const route = { ...routes,...v.route,[basis]:path };
+        return { ...make({...shared,basis,reaction:v.reaction,route,name:(d.name || id)+' '+basis},basis),
+          component:true };
+      })];
+    }
+    if (d?.rate?.type === 'flux' && typeof d.from === 'string' && typeof d.to === 'string') {
+      const from = stockAt(reservoirs,d.from), to = stockAt(reservoirs,d.to);
+      // A transfer between two mixtures subducts each fraction at
+      // the same rate per mole of stock, regardless of molecule size.
+      if (from?.components && to?.components && d.compound === from.molecule) {
+        const base = make(d);
+        return [base,...Object.keys(from.components).filter(k => k !== d.compound).map(compound => {
+          check(Object.hasOwn(to.components,compound),id+'.'+compound);
+          const part = make({...d,compound,name:(d.name || id)+' '+compound},compound);
+          part.rate = {...d.rate,molYear:d.rate.molYear * base.source.atoms / part.source.atoms};
+          return part;
+        })];
+      }
+    }
+    if (!record(d) || !('reactions' in d)) return make(d);
     const { reactions: byBasis, ...shared } = d;
     check(record(byBasis) && Object.keys(byBasis).length && d.rate?.type === 'firstOrder' &&
       !('reaction' in d) && !('basis' in d),id+'.reactions');

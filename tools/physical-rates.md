@@ -490,8 +490,17 @@ The modern flux is a proxy. The timing of early subduction, the survival
 of sedimentary carbon at depth and its eventual return are uncertain.
 The second stock counts carbon exported below the weathering zone.
 The model omits arc recycling of that stock, metamorphism and exhumation
-delays. It counts organic carbon as CH₂O equivalents and omits the carbonate
-and phosphate bound in ferrous minerals.
+delays. It omits the carbonate and phosphate bound in ferrous minerals.
+
+Both organic inventories count mol C. Inherited kerogen and saves without
+composition use CH₂O as the reference material. Deposits retain each
+substrate's formula. Glucose and acetate share the CH₂O fraction because
+they have the same atoms per carbon. Alanine, palmitate and AMP occupy
+separate fractions. Each has the same subduction and weathering rates
+per carbon, an assumption that omits chemical changes during maturation.
+Balanced oxidation of one palmitate molecule uses 23 O₂ for its 16 C.
+Alanine and AMP return nitrogen to the deep ocean as ammonia, and AMP
+also returns phosphate. The solver charges the net water in each reaction.
 
 Pyrite follows the same stock accounting. The modern estimate of
 [0.17 ± 0.07 Tmol S/yr in subducted sediments](https://doi.org/10.2475/10.2021.01)
@@ -619,7 +628,7 @@ CaSiO₃ + CO₂ → CaCO₃ + SiO₂. These are model equivalents. Calcium and
 silicate supply are external, and the model does not track a separate
 inventory for each buried mineral. The finite stocks still track carbon,
 gypsum, pyrite and the two iron pools. Sedimentation moves organic compounds
-intact and counts their carbon. Kerogen oxidation draws on that stock as CH₂O.
+intact. Kerogen oxidation uses each deposited fraction’s composition.
 Settling, adsorption and already dissolved river and vent inputs remain
 transfers. The water budget records solvent changes without changing the
 assumed ocean volume or concentrations.
@@ -651,7 +660,7 @@ assumed ocean volume or concentrations.
   and salinity changes. Vivianite precipitation uses the smaller excess
   above saturation in formula units, so each three Fe removed require two P.
   The rock inventory tracks iron. Phosphorus crosses a geological boundary
-  on burial and weathering, with no finite crustal P stock.
+  on mineral burial and weathering. Organic phosphorus follows buried AMP.
 
 ## Geological inputs and vents
 
