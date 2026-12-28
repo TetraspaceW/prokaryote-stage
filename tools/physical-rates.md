@@ -103,7 +103,7 @@ planetary mass balance. To sample these releases for swimming, multiply
 their concentrations by the storage per square and `squaresPerFlux`
 (the number of squares divided by the biological multiplier). This
 undoes the global scaling once. Otherwise a local population releases
-food at 150× its local feeding rate at the default setting.
+food at 178× its local feeding rate at the default setting.
 
 For glucose, amino acids, lipids and nucleotides, the biome stores `CLUMPS` times
 the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
@@ -480,12 +480,16 @@ The first-order rate relative to intact burial is the product of
   The comparison sets a rate scale. Each reaction pays its own carbon cost.
 * **S/(S + 2.6)** for sulfate S in µM. We use the high-affinity population
   of [Tarpgaard et al. (2011)](https://doi.org/10.1016/j.gca.2011.03.028).
-* **8/(8 + O)** for bottom-water O₂ in µM, borrowing the oxygen inhibition
-  scale of [van de Velde et al. (2021), Table 3](https://doi.org/10.5194/gmd-14-2713-2021).
 * **1 − 0.883 tanh(O)** for pyrite retention, taking O numerically in µM.
   We use [Ozaki et al. (2022), equations 58 and 62–63](https://doi.org/10.5194/gmd-15-7593-2022)
   as a guide. Their anoxic limit is 100% and their fitted modern reference
   efficiency is 11.7%.
+
+The modern sediment flux already includes sulfate reduction below
+oxygenated water. Bottom-water oxygen enters once through retention.
+The [8 µM inhibition scale for water-column respiration](https://gmd.copernicus.org/articles/14/2713/2021/)
+would reduce this rate a further 26-fold at 200 µM O₂. The model does
+not apply it to the anoxic porewater where reduction occurs.
 
 Combining these modern estimates into a single net sink is a scenario
 assumption. The rate does not use geological age, the GOE detector or

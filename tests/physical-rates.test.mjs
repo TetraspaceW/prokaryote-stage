@@ -194,7 +194,7 @@ test('sediment sulfate reduction competes with burial and falls as bottom water 
     c[IX.so4] = 2.6 / unit(IX.so4);
     close(r.pace(i) / floor.pace(i), 1.7 / 2);
     c[IX.o2] = 8 / unit(IX.o2);
-    close(r.pace(i) / floor.pace(i), 1.7 / 4 * (1 - 0.883 * Math.tanh(8)));
+    close(r.pace(i) / floor.pace(i), 1.7 / 2 * (1 - 0.883 * Math.tanh(8)));
   }
 });
 

@@ -49,8 +49,8 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Continental exposure from large igneous provinces — [Liebmann2022](https://doi.org/10.1111/ter.12594)
 - Volcanic degassing — [Kump2007](https://doi.org/10.1038/nature06058), [Gaillard2011](https://doi.org/10.1038/nature10460)
 - Reactive iron and ferruginous environments — [Canfield1989](https://doi.org/10.1016/0016-7037(89)90005-7), [Crowe2008](https://doi.org/10.4319/lo.2008.53.1.0319)
-- Iron sulfide solubility and subduction of pyrite — [Rickard2006](https://doi.org/10.1016/j.gca.2006.02.029), [Stolper2021](https://doi.org/10.2475/10.2021.01)
-- [Sedimentary sulfate reduction](tools/physical-rates.md#sedimentary-sulfate-reduction) — [Bowles2014](https://doi.org/10.1126/science.1249213), [Tarpgaard2011](https://doi.org/10.1016/j.gca.2011.03.028), [VandeVelde2021](https://doi.org/10.5194/gmd-14-2713-2021), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022)
+- Iron sulfide solubility, seawater activity and pyrite subduction — [Rickard2006](https://doi.org/10.1016/j.gca.2006.02.029), [VandeVelde2021](https://doi.org/10.5194/gmd-14-2713-2021), [Stolper2021](https://doi.org/10.2475/10.2021.01)
+- [Sedimentary sulfate reduction](tools/physical-rates.md#sedimentary-sulfate-reduction) — [Bowles2014](https://doi.org/10.1126/science.1249213), [Tarpgaard2011](https://doi.org/10.1016/j.gca.2011.03.028), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022)
 
 ## Climate in [climate.js](js/climate.js)
 

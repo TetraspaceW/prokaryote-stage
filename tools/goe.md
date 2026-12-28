@@ -2,10 +2,9 @@
 
 ## Timing and atmospheric oxygen
 
-The calibration uses two sets of 21 Hadean histories, seeds 01–21 and
-106–126. We examined both sets during development, so the comparison
-measures variation between ensembles. The later starts below also use a
-fresh set of seeds for validation.
+The sulfate and oxygen calibration uses `hadean-01` through `hadean-21`
+for each of the three starting eras. Historical comparisons below also
+include seeds 106–126 and separate validation seeds for later starts.
 The clock advances one Myr per simulated second from 4.2 to 1.7 Gya.
 After 27 generations of 90 seconds, the final interval lasts 70 seconds.
 
@@ -30,7 +29,8 @@ The target of 2.33 ± 0.10 Gya applies only after dating. Even trace gains
 can qualify in an anoxic history, so the [ensemble report](ensemble.mjs)
 separately quantifies abundance.
 
-For example, Hadean seed 01 first accumulated substantial O₂ at 2.309 Ga.
+For example, before the sediment chemistry changes (`bf6b3e8`),
+Hadean seed 01 first accumulated substantial O₂ at 2.309 Ga.
 Its selected 2.317–2.227 Ga window gives a midpoint of **2.272 Ga**.
 The later, larger step centred on 1.976 Ga began at 5.78% PAL. The CSV
 preserves that former selection in `largestHeldMidpointMa` and
@@ -72,14 +72,98 @@ in `archeanSulfate`. The CSV records each prediction in `archeanSulfateUM`.
 checks. Hadean and Neoarchean archives missing the 2.5 Gya measurement
 cannot pass. Sulfate does not enter GOE dating or individual oxygen counts.
 
+### Calibration with sedimentary sulfate reduction
+
+The default for new planets is **178× biological throughput**. This is
+the only fitted parameter. The [sediment reactions and FeS saturation](physical-rates.md#sedimentary-sulfate-reduction)
+use the same physical inputs in all three eras. No age cutoff or oxygen
+target is part of the sulfate sink. The GOE detector, atmospheric band,
+geological forcing and starting reservoirs are unchanged.
+
+The following calibration predates the iron and phosphate changes in
+`b1369af` and the adaptive planetary steps. At 178× all three ensembles
+met their applicable median targets in that earlier model.
+Each uses 21 histories, home `shallows`, the normal 0.5 Myr step and a
+final sample at 1.7 Ga. There were no skipped chemistry steps. The sulfate
+column gives the median at 2.5 Ga and the count below 25 µM. All O₂ columns
+are percentages of present atmospheric oxygen. The last column gives the
+range of the cross-world median from 2.22 Ga through the end. For the
+Paleoproterozoic start, both the post-event and persistence columns cover
+the full 2.2–1.7 Ga history.
+
+| Start | Median GOE (Ga) | Early / in window / late | Sulfate (µM) | Post-event O₂ | Final O₂ | Late O₂ range |
+|---|---:|---:|---:|---:|---:|---:|
+| Hadean | 2.421 | 8 / 11 / 2 | 0.130 (19/21) | 2.27 | 2.07 | 1.542–3.374 |
+| Neoarchean | 2.4235 | 10 / 9 / 2 | 0.976 (14/21) | 6.00 | 7.49 | 4.566–9.070 |
+| Paleoproterozoic | — | — | — | 2.74 | 4.47 | 1.417–4.467 |
+
+The middle half of dates spans 2.3765–2.711 Ga for Hadean starts and
+2.3825–2.4845 Ga for Neoarchean starts. Seven Hadean and three
+Neoarchean worlds met the timing and both O₂ abundance targets together.
+Hadean seed 19 has the median date but ends at 0.663% PAL. Neoarchean
+seed 15 has the median date and ends at 5.93% PAL. Ten Paleoproterozoic
+worlds stay in band throughout.
+
+**Sensitivity to seeds.** Recompute the complete score 21 times, each
+time removing one history. Both Hadean and Paleoproterozoic starts pass
+all 21 checks. The Neoarchean start passes 10. Its median date ranges
+from 2.419 to 2.453 Ga. Oxygen persistence and sulfate pass every such
+check. These overlapping subsets illustrate sensitivity within the sample.
+
+**Other diagnostics.** The Hadean median of per-world median O₂ over
+3.5–2.7 Ga is 9.40 × 10⁻¹² PAL. In the 90 Myr before each selected
+rise the corresponding medians are 1.91 × 10⁻¹¹ PAL for Hadean starts
+and 8.69 × 10⁻⁴ PAL for Neoarchean starts. The latter is high relative
+to the [Archean estimate of less than 10⁻⁶ PAL](https://pmc.ncbi.nlm.nih.gov/articles/PMC7043912/).
+At 2.2 Ga the Hadean and Neoarchean starts reach just 1.10 and 0.93 mM
+median sulfate, respectively, below the 2.5 mM Lomagundi comparison.
+Deep Fe²⁺ is still scarce (0.63 µM at 2.5 Ga in the Hadean runs),
+and nitrate is abundant (7.87 mM). The current criteria do not test these
+reservoirs. The sediment community is implicit and omits competition for
+organic matter by nitrate reducers.
+
+#### Throughput comparison
+
+These are the full Hadean ensembles for the final chemistry. We used the
+same seeds to choose the multiplier and to assess the fit. Only 178×
+met all Hadean checks in this comparison. The nearby results show why
+a change of a few percent cannot be relied on to improve the fit.
+
+| Throughput | Median GOE (Ga) | Early / in window / late | Sulfate (µM) | Post-event O₂ | Final O₂ | Late O₂ range |
+|---|---:|---:|---:|---:|---:|---:|
+| 150× | 2.3905 | 9 / 9 / 3 | 0.116 (21/21) | 1.38 | 1.09 | 0.228–1.850 |
+| 160× | 2.39 | 5 / 13 / 3 | 0.158 (21/21) | 1.26 | 0.59 | 0.227–2.190 |
+| 165× | 2.4325 | 11 / 7 / 3 | 0.129 (19/21) | 0.86 | 0.62 | 0.386–1.433 |
+| 170× | 2.4045 | 10 / 7 / 4 | 0.110 (18/21) | 1.40 | 1.76 | 0.520–2.082 |
+| 175× | 2.419 | 10 / 10 / 1 | 0.122 (18/21) | 0.94 | 1.55 | 0.602–2.208 |
+| 178× | 2.421 | 8 / 11 / 2 | 0.130 (19/21) | 2.27 | 2.07 | 1.542–3.374 |
+| 180× | 2.708 | 11 / 8 / 2 | 0.127 (18/21) | 1.32 | 1.87 | 1.051–2.445 |
+| 182× | 2.4445 | 13 / 7 / 1 | 0.099 (19/21) | 2.02 | 2.34 | 0.971–3.237 |
+| 185× | 2.3945 | 7 / 11 / 3 | 0.118 (19/21) | 1.05 | 1.68 | 0.696–2.892 |
+| 190× | 2.711 | 16 / 5 / 0 | 0.180 (18/21) | 2.60 | 2.75 | 1.673–3.559 |
+
+At 175× the Neoarchean median was 2.482 Ga with 0.291 µM sulfate and
+1.618–5.399% PAL late oxygen. The Paleoproterozoic median ranged from
+1.370 to 5.095% PAL.
+
+Earlier trials also applied a water-column oxygen inhibition term to
+sediment. We removed it because the reference microbial reduction flux
+already includes sediment below oxygenated waters. With that earlier
+term, all six Hadean ensembles at 140×, 150×, 155×, 160×, 165× and
+170× met sulfate but missed at least one oxygen criterion, both with
+ideal Fe²⁺ activities and with the seawater correction. A separate
+150× control retaining the original open-water FeS threshold reached
+0.123 µM sulfate but gave a median GOE of 2.714 Ga. The sediment pathway
+can remove sulfate even with the old water-column kinetics.
+
 ### Later starts
 
 Use independent geological estimates to initialize the planet in
 [geology.json](../data/geology.json). They are also checkpoints for
 continuous Hadean histories. The simulation never overwrites an advancing
 world with a later starting state. A concentration supplied at the start
-can only test subsequent persistence. The common biological multiplier
-remains 150×.
+can only test subsequent persistence. Use the same biological multiplier
+for all starts.
 
 | Reservoir | 2.8 Ga | 2.2 Ga | Interpretation |
 |---|---:|---:|---|
@@ -139,6 +223,7 @@ record. Report the median over the entire history, final oxygen and
 persistence. A subsequent rise cannot count as the GOE.
 
 ```sh
+node tools/ensemble.mjs --era hadean --out /tmp/goe-hadean --jobs 10 > /tmp/goe-hadean.log 2>&1
 node tools/ensemble.mjs --era archean --out /tmp/goe-archean --jobs 10 > /tmp/goe-archean.log 2>&1
 node tools/ensemble.mjs --era oxic --out /tmp/goe-oxic --jobs 10 > /tmp/goe-oxic.log 2>&1
 ```
@@ -150,7 +235,9 @@ The `checkpoints` in each history and summary use exact ages, including
 2.8, 2.5, 2.2 and 1.7 Ga where covered. They report the deep pool itself in
 µM alongside atmospheric PAL and crustal stocks in moles.
 
-#### Validation against continuous histories
+#### Historical validation before sedimentary sulfate reduction
+
+The following results describe the 150× model at `bf6b3e8`.
 
 For the fresh set, use `seeds=$(printf 'validation-%02d\n' {1..21} | paste -sd,)`
 in Bash and add `--seeds "$seeds"` to both commands, using fresh output
@@ -213,7 +300,7 @@ the model builds those reservoirs correctly.
 
 ### Physical assumptions
 
-New worlds use **150× biological throughput**. Loading a world with a saved
+New worlds use **178× biological throughput**. Loading a world with a saved
 multiplier preserves that value. Increasing throughput alone did not reliably
 maintain late oxygen at the desired level in the pilot histories. These
 runs use [finite sedimentary inventories](physical-rates.md#finite-crustal-inventories),
@@ -231,8 +318,8 @@ no oxygen level or event is prescribed.
 
 The experiments from here on used the original dating rule unless
 otherwise specified. Their GOE dates describe the largest qualifying
-90 Myr gain anywhere in the history. Use the validation table above for
-the current first-rise analysis.
+90 Myr gain anywhere in the history. Use the [calibration table](#calibration-with-sedimentary-sulfate-reduction)
+for the current first-rise analysis.
 
 The baseline at `4661330` already met the timing criterion but ended
 at only 0.142% PAL. On seeds 02, 05, 09, 12, 16 and 19, increasing

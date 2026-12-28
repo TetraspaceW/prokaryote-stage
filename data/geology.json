@@ -392,7 +392,7 @@
       "rate": {"type": "climateFlux", "molYear": "floorFraction * referenceCarbon * ((pressure / pressure0)^0.25 * exp((90000 / 8.314) * (1 / (deep0 + 9) - 1 / (deep + 9))))"}
     },
     "sedimentarySulfateReduction": {
-      "$comment": "Net microbial sulfate reduction with local capture by ferric sediment [@Ozaki2022, eqs. 58, 62–63]. Potential C oxidation relative to burial [@Bowles2014, @Hedges1995]. High-affinity sulfate half-saturation 2.6 µM [@Tarpgaard2011], O₂ inhibition 8 µM [@VandeVelde2021, table 3]. See tools/physical-rates.md for assumptions.",
+      "$comment": "Net microbial sulfate reduction with local capture by ferric sediment [@Ozaki2022, eqs. 58, 62–63]. Potential C oxidation relative to burial [@Bowles2014, @Hedges1995]. High-affinity sulfate half-saturation 2.6 µM [@Tarpgaard2011]. Oxygen controls net pyrite retention. See tools/physical-rates.md for assumptions.",
       "sites": ["sea"], "name": "Sedimentary sulfate reduction", "massAction": true,
       "route": {"co2": "carbon", "fe3": "crust.ferric", "pyrite": "crust.pyrite"},
       "reactions": {
@@ -402,7 +402,7 @@
         "aa": "fe3+aa+so4>co2+h2o+pyrite+nh3",
         "nuc": "fe3+nuc+so4>co2+h2o+pyrite+nh3+pho"
       },
-      "rate": {"type": "firstOrder", "perStep": "1.7 * yearsRate(organicBurialYears) * so4 / (so4 + 0.0026 / molPerM3) * 0.008 / (0.008 + o2 * molPerM3) * (1 - 0.883 * tanh(o2 * molPerM3 * 1000))"}
+      "rate": {"type": "firstOrder", "perStep": "1.7 * yearsRate(organicBurialYears) * so4 / (so4 + 0.0026 / molPerM3) * (1 - 0.883 * tanh(o2 * molPerM3 * 1000))"}
     },
     "pyriteSubduction": {
       "$comment": "0.17 Tmol S/yr [@Stolper2021] is 0.085 Tmol FeS₂/yr. Scale with the weatherable inventory as for organic subduction.",
