@@ -4,7 +4,7 @@ import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } fro
 import { BIOME } from '../js/biomes.js';
 import { WATERS } from '../js/hydrology.js';
 import { World, biota } from '../js/world.js';
-import { ReactionSum, COPY_ATP } from '../js/cell.js';
+import { ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Selection, TRAITS } from '../js/selection.js';
 import { HOLDS, IX, NF, RX } from '../js/chem.js';
@@ -64,7 +64,11 @@ test('a rejected oxygen crash spends no stocks, cells, phages or time on either 
   }
   const reference = planet(), local = planet(), live = planet();
   const worker = new World('worker', 'open').planet;
-  live.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
+  live.solver = { async solve(input) {
+    const [, hosts] = input.life.find(([k]) => k === 'open');
+    assert.ok(hosts[0].aggregation > 0);
+    return structuredClone(worker.solveStep(structuredClone(input)));
+  } };
   // Inject a collapse only at the coarse resolution, after real chemistry
   // has already integrated the rest of the pools and the population.
   for (const p of [local, worker]) {
@@ -401,7 +405,9 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
   // 240 hosts together exceed the invasion threshold of 200, but
   // even infecting all of them can provide at most 241 virions.
   p.deaths(0.5);
-  const survivors = l.list.reduce((sum, s) => sum + life.census(s, 0, 0, 0.5).pop, 0);
+  // Test the outbreak in isolation. Unrelated aggregation can keep
+  // reducing density long after all free virions have disappeared.
+  const survivors = l.list.reduce((sum, s) => sum + s.pop * Math.exp(-s.dying * 0.5 * p.turnover), 0);
   assert.equal(v.pop, 0);
   assert.ok(survivors > 240 * Math.exp(-241 / 200) && survivors < 240);
   assert.ok(Math.abs(survivors - 240 * Math.exp(-(241 - survivors) / 200)) < 1e-9);
@@ -526,15 +532,46 @@ test('plankton growth and survival have no extra phosphorus or space ceiling', (
     p.deaths(1 / p.turnover);
     life.record(null, 1 / p.turnover);
     life.commit(l);
-    assert.equal(s.pop, initial * Math.exp(0.1));
-    assert.equal(l.list[1].pop, initial);
+    assert.equal(s.capacity, Infinity);
+    assert.ok(s.pop > initial);
+    assert.ok(Math.abs(l.list[1].pop - initial / (1 + l.list[1].aggregation * initial)) < 1e-9);
     const fed = s.pop;
     life.pool.c[IX.aa] = 0;
     p.deaths(1 / p.turnover);
     life.record(null, 1 / p.turnover);
     life.commit(l);
-    assert.equal(s.pop, fed);
+    assert.ok(Math.abs(s.pop - fed / (1 + s.aggregation * fed)) < 1e-9);
   }
+});
+
+test('only suspended lineages lose cells to Brownian aggregation', () => {
+  for (const k of ['open', 'ice', 'shallows', 'mat', 'alkaline', 'smoker']) {
+    const { w, p, l, s } = setup(k);
+    l.strains = [];
+    s.ex.at = { T: 25 };
+    p.deaths(0.5);
+    if (['open', 'ice', 'shallows'].includes(k)) {
+      const radius = 2;
+      const volume = 4 * Math.PI * (2 * radius) * (2 * brownian(25, radius));
+      const perContact = s.aggregation * w.F[0].length * 1e6 * MIN_COPY_SECONDS / (volume * 43200);
+      assert.ok(perContact > 0 && perContact <= 1);
+    } else assert.equal(s.aggregation, 0);
+  }
+});
+
+test('aggregation can preclude a phage equilibrium even if the host grows when rare', () => {
+  const { p, l, s } = setup();
+  const v = l.strains[0];
+  l.list = [s];
+  l.strains = [v];
+  const sum = new ReactionSum();
+  sum.run(RX['ace>ch4+co2'], 1, 10);
+  s.ex.q = sum.exchange(1, 1e-7, s.ex.q.body, 0);
+  s.ex.meets = new Map([[v, { beta: 1e-5, b: 2 }]]);
+  p.deaths(0.5);
+  assert.ok(!s.phageLimit);
+  assert.equal(s.capacity, Infinity);
+  assert.ok(s.dying > 0);
 });
 
 test('phage-limited hosts keep turning over while an uninfected lineage grows', () => {
@@ -559,8 +596,11 @@ test('phage-limited hosts keep turning over while an uninfected lineage grows', 
     life.commit(l);
     assert.ok(v.pop > 0);
     assert.ok(Math.abs(s.pop - equilibrium) < 1e-6);
-    assert.equal(other.pop, previous * Math.exp(0.1));
-    assert.ok(l.did.get(s).lysed > before);
+    assert.ok(other.pop > previous);
+    // One second at equilibrium. The first step also loses the hosts
+    // that started above it. Aggregation removes part of each cohort.
+    const lysed = (n ? 0 : 120 - equilibrium) + equilibrium * (0.1 - s.aggregation * equilibrium);
+    assert.ok(Math.abs(l.did.get(s).lysed - before - lysed) < 1e-9);
     assert.equal(l.did.get(s).displaced, undefined);
   }
   assert.equal(l.did.get(other).displaced, undefined);

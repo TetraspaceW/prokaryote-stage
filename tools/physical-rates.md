@@ -158,14 +158,34 @@ when any required substrate or ATP runs short. Plankton have no additional
 standing-stock ceiling. Incoming cells can arrive in dense waters too.
 Surface communities still compete for attachment space.
 
-Newton trials in unconstrained water can propose millions of doublings.
-Beyond one e-fold the solver uses a finite tangent to search for a solution.
-Any trial still in that regime is subdivided before its budgets are accepted.
-For small changes, `expm1` preserves nutrient uptake even when the difference
-between the two rounded population counts would be zero.
+Each suspended lineage loses cells through aggregation. For equal spheres
+of radius `a` and diffusivity `D`, the Brownian encounter volume per second
+is `4π(2a)(2D)`. Stokes–Einstein makes `aD` independent of radius at a given
+temperature. Divide by the sampled patch volume and convert from physical
+to assay seconds. Each unordered pair contributes one encounter, and a
+successful encounter removes both cells. Their bodies return to the local
+detritus budget once, as with other mortality. This assumes recycling
+within the habitat before any subsequent transport to the deep sea.
+
+The effective removal probability per encounter is provisionally 0.1.
+[Modern picocyanobacteria aggregate under some culture conditions](https://doi.org/10.3389/fmicb.2019.01864),
+including interactions with other species. [Experiments with diatoms](https://doi.org/10.3354/meps159075)
+illustrate how much sticking depends on species and conditions. The model
+assumes a common efficiency and only counts encounters within a lineage.
+The survival of aggregated cells, fragmentation, mixed aggregates and
+differences among ancient habitats are unresolved.
+
+With `k` the effective encounter coefficient, population `N` follows
+`dN/dt = rN − kN²`, where `r` is per-cell growth net of starvation and
+transient infection. During each chemistry substep the solver integrates
+both population and cell-time analytically. At zero net growth,
+`N(t) = N(0)/(1 + k N(0) t)`. For positive growth the unconstrained
+equilibrium is `r/k`. A persistent phage can hold a lower density
+only if the hosts replace the aggregation losses there. Once that density
+is reached, lysis takes the remaining surplus.
 
 For each strain and susceptible lineage the coexistence density is
-`decay / (encounter × (burst − 1))` when burst exceeds one and net host
+`(decay + washout) / (encounter × (burst − 1))` when burst exceeds one and net host
 growth is positive. On surfaces allocate space proportionally, fixing
 each host that reaches this density and dividing the remaining budget
 among the others. Lysis of surplus hosts still recycles their biomass.

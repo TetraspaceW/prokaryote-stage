@@ -44,7 +44,7 @@ import { clamp, Rng } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { CellBudget, MIN_COPY_SECONDS, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
+import { brownian, CellBudget, MIN_COPY_SECONDS, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, System, Transfer } from './bulk.js';
@@ -105,6 +105,14 @@ const STOCK = MOLES_PER_BODY_UNIT / M3_PER_SQUARE * (ocean.area * ocean.mixedMet
 // --scale can still override the clock for controlled experiments.
 const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
 export const LIFE = { scale: STOCK * TURNOVER };
+// Equal spheres of radius a and diffusivity D meet at a rate 4π(2a)(2D).
+// Stokes–Einstein makes aD independent of radius. Convert µm³/s to m³
+// per assay second (one full copy in 12 h). Each encounter removes both
+// cells into detritus with this effective probability, cancelling the 1/2
+// for unordered pairs. A scenario assumption for like cells in suspension,
+// informed by aggregation studies [@Cruz2019, @Hansen1997].
+const STICKING = 0.1;
+const aggregation = T => 16 * Math.PI * brownian(T, 1) * 1e-18 * (43200 / MIN_COPY_SECONDS) * STICKING;
 const plankton = k => k === 'open' || k === 'ice' || k === 'shallows';
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
@@ -560,7 +568,7 @@ export class Planet {
       climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
       pools: this.bulk.order.map(pool => pool.c),
       life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
-        pop: s.pop, mass: s.mass, capacity: s.capacity, dying: s.dying,
+        pop: s.pop, mass: s.mass, capacity: s.capacity, dying: s.dying, aggregation: s.aggregation,
         replacing: s.replacing && { old: s.replacing.old, left: s.replacing.left },
         ex: s.ex && { q: s.ex.q, c: s.ex.c },
       }))]),
@@ -787,8 +795,12 @@ export class Planet {
         });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         const potential = s.pop * (1 + Math.max(0, born - starve) * duration);
-        const fraction = m && born > starve ? n / potential : Infinity;
-        claims.push({ s, born, starve, fits, j, m, n, potential, fraction });
+        // Solve the same loss law in the worker and on the main thread.
+        // A phage can hold n hosts only if they replace aggregation losses.
+        s.aggregation = volume ? aggregation(e.at?.T ?? at.T) / volume : 0;
+        const growth = m ? born - starve - n * s.aggregation : 0;
+        const fraction = growth > 0 ? n / potential : Infinity;
+        claims.push({ s, growth, fits, j, m, n, potential, fraction });
       }
       // Only surface residents compete for attachment space. Reserve
       // space for phage-limited hosts before sharing out the rest.
@@ -803,7 +815,7 @@ export class Planet {
         }
       }
       let share;
-      for (const { s, born, starve, fits, j, m, n, potential, fraction, demand, unit } of claims) {
+      for (const { s, growth, fits, j, m, n, potential, fraction, demand, unit } of claims) {
         // Reserve the physical attachment area rather than the number
         // of births predicted before the chemistry step. Solutes can
         // recover and yield faster growth during the accepted solve.
@@ -818,7 +830,7 @@ export class Planet {
           s.phageLimit = true;
           if (!volume) remaining = Math.max(0, remaining - n * unit);
           share = undefined;
-          held.set(j, Math.max(held.get(j) || 0, (born - starve) / m.beta));
+          held.set(j, Math.max(held.get(j) || 0, growth / m.beta));
         } else {
           if (s.pop > s.capacity)
             displaced += this.cover[k] * (s.pop - s.capacity) * unit / budget;
@@ -972,13 +984,14 @@ class Life {
   // is seeded and shared by the two copies.
   opening() {
     return { water: this.water, rows: this.P.living(this.k).map(s => ({
-      pop: s.pop, capacity: s.capacity, dying: s.dying, accepted: this.#accepted.get(s),
+      pop: s.pop, capacity: s.capacity, dying: s.dying, aggregation: s.aggregation, accepted: this.#accepted.get(s),
     })) };
   }
   matches({ rows }) {
     const living = this.P.living(this.k);
     return rows.length === living.length && living.every((s, i) =>
-      s.pop === rows[i].pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying);
+      s.pop === rows[i].pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying &&
+      s.aggregation === rows[i].aggregation);
   }
   acceptOpening({ water, rows }) {
     this.record(null, 0, false);
@@ -1023,7 +1036,40 @@ class Life {
     const one = this.oneCell;
     const initial = start < one ? 0 : Math.min(start, limit);
     let pop = initial, seconds = initial * duration, change = initial - start;
-    if (initial && net) {
+    let excess = 0;
+    if (initial && s.aggregation) {
+      // dN/dt = net N − k N². Its integral gives the same cell-time
+      // to food consumption, respiration, births and deaths. Only phages
+      // can impose an additional finite limit on a suspended population.
+      const k = s.aggregation, b = k * initial;
+      const fill = net > k * limit
+        ? Math.log1p((limit - initial) * net / (initial * (net - k * limit))) / net
+        : Infinity;
+      const t = Math.min(duration, fill), z = net * t;
+      if (z > 40) {
+        // A rare founder may still be far below equilibrium after 40
+        // e-foldings. Evaluate log(1 + b expm1(z)/net) without overflow.
+        const r = Math.log(b / net) + z + Math.log1p(-Math.exp(-z));
+        const log = Math.max(0, r) + Math.log1p(Math.exp(-Math.abs(r)));
+        seconds = log / k;
+        pop = (net / k) * (-Math.expm1(-log)) / (-Math.expm1(-z));
+        change += pop - initial;
+      } else {
+        const f = z ? Math.expm1(z) / net : t;
+        seconds = Math.log1p(b * f) / k;
+        pop = initial * Math.exp(z) / (1 + b * f);
+        // Preserve trace uptake when the inventories are nearly equal.
+        change += initial * ((net - b) * f / (1 + b * f));
+      }
+      if (t === fill) {
+        pop = limit;
+        change = limit - start;
+        const held = (duration - t) * limit;
+        seconds += held;
+        excess = held * (net - k * limit);
+      }
+      excess += start - initial;
+    } else if (initial && net) {
       // Adjacent populations can have the same rounded logarithm.
       // Subtracting rounded logs then gives zero time to reach capacity,
       // and dividing the apparent gain by a tiny net rate invents cell-time.
@@ -1059,7 +1105,8 @@ class Life {
     const born = rate * seconds, dead = Math.max(0, born - change);
     const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
     const left = Math.min(pop, Math.max(0, old - dead));
-    return { pop, seconds, born, dead, change, retired: old - left, left };
+    const intrinsic = s.aggregation ? Math.max(0, dead - excess) : (starve + (s.dying ?? 0)) * seconds;
+    return { pop, seconds, born, dead, intrinsic, change, retired: old - left, left };
   }
   // A newly settled lake can exhaust its standing food in a tiny part
   // of a step. Resolve that pulse locally, using the same census and
@@ -1150,7 +1197,7 @@ class Life {
       // A remnant from an older save returns its mass without feeding.
       if ((this.#accepted.get(s)?.pop ?? s.pop) < this.oneCell) continue;
       const ex = s.ex.scratch, { supplyATP, rate } = ex;
-      if ((s.capacity ?? Infinity) === Infinity && (rate - ex.starve - (s.dying ?? 0)) * (h * this.P.turnover) > 1) return true;
+      if (!s.aggregation && (s.capacity ?? Infinity) === Infinity && (rate - ex.starve - (s.dying ?? 0)) * (h * this.P.turnover) > 1) return true;
       ex.evaluate(s.ex.c, before);
       // At short times, use a per-cell absolute tolerance in units
       // of a single copy. This handles very fast startup transients
@@ -1246,7 +1293,7 @@ class Life {
       a.dead += step.dead;
       // Count direct mortality here. At commit, separate surplus deaths
       // at a phage equilibrium from resource or space displacement.
-      a.intrinsic = (a.intrinsic || 0) + (starve + (s.dying ?? 0)) * step.seconds;
+      a.intrinsic = (a.intrinsic || 0) + step.intrinsic;
       this.water += step.seconds * water / this.P.squaresPerPopulation;
     }
   }

@@ -189,7 +189,7 @@ test('a trace concentration cannot amplify rounding noise into a skipped step', 
   assert.ok(Math.abs(pool.c[1] - integrated) < 1e-8);
 });
 
-test('uncapped growth draws down whichever building block runs out first', () => {
+test('growth reaches an aggregation balance on the scarcest building block', () => {
   for (const limited of [IX.aa, IX.nuc]) {
     const p = headlessPlanet(), life = p.lives.open, w = life.pool;
     const body = new Float64Array(NF), size = p.world.F[0].length;
@@ -208,7 +208,11 @@ test('uncapped growth draws down whichever building block runs out first', () =>
     system.step(0.5);
     assert.ok(!system.skipped);
     life.commit();
-    assert.ok(Math.abs(s.pop / size - 3) < 1e-5);
+    // At equilibrium the scarcer import funds just enough births
+    // to replace aggregation. Neither limit can create biomass.
+    const uptake = 0.01 * (w.c[limited] / initial[limited]) * w.holds(limited) / w.depth;
+    assert.ok(s.pop > size && s.pop < 3 * size);
+    assert.ok(Math.abs(1 - uptake / (s.aggregation * s.pop)) < 1e-6);
     for (const i of [IX.aa, IX.nuc]) {
       assert.ok(w.c[i] >= 0);
       const consumed = (initial[i] - w.c[i]) * stock(i);
@@ -224,4 +228,22 @@ test('trace growth still costs material when the increment is below population p
   assert.equal(step.pop, s.pop);
   assert.ok(Math.abs(step.change - 1e-9) < 1e-22);
   assert.equal(step.dead, 0);
+});
+
+test('aggregation integrates cell-time for rare founders, stalled cells and saturated blooms', () => {
+  const p = headlessPlanet(), life = p.lives.open;
+  const duration = 0.5 * p.turnover;
+  const k = 3e-8;
+  for (const [pop, z] of [[1e-22, 41], [120, 0], [120, -10], [1e-22, 1e6]]) {
+    const net = z / duration;
+    const step = life.census({ pop, aggregation: k }, Math.max(0, net), Math.max(0, -net), 0.5);
+    const f = z ? Math.expm1(z) / net : duration;
+    const end = z > 700 ? net / k : pop * Math.exp(z) / (1 + k * pop * f);
+    // Integrated per-cell growth gives log(N(t)/N(0)) = z − k ∫ N dt.
+    const log = z > 700 ? z - Math.log(end / pop) : Math.log1p(k * pop * f);
+    assert.ok(Math.abs(step.pop / end - 1) < 1e-12);
+    assert.ok(Math.abs(step.seconds * k / log - 1) < 1e-12);
+    assert.equal(step.intrinsic, step.dead);
+    assert.ok(Math.abs((step.born - step.dead) - step.change) < 1e-12 * (pop + step.born));
+  }
 });
