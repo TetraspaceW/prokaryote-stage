@@ -16,7 +16,7 @@
 // enough CO₂ to compensate for the faint Sun. This sets initial conditions only.
 import { climateModel as model, luminosity } from './geology.js';
 import { clamp } from './util.js';
-import { BIOMES } from './biomes.js';
+import { BIOMES } from './habitats.js';
 import { HOLDS, IX } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
@@ -122,7 +122,7 @@ const temperature0 = mean(bands0);
 export const climateReference = Object.freeze({
   pressure0: P0, temperature0, deep0: deep(temperature0), free0: 1 - iced(bands0) || 1,
 });
-const acidityShift = ratio => clamp(-Math.log10(Math.max(ratio, 1e-9)), -1.5, 1.5);
+const { acidityShift } = model;
 
 export class Climate {
   constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, air: 1 }])); this.reset(era, t); }

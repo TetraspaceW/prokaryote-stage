@@ -1,8 +1,9 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM, IX } from './chem.js';
-import { AGENTS, TYPES, WALLS } from './parts.js';
+import { AGENTS, TYPES } from './parts.js';
 import { flakeRadius } from './cell.js';
+import { FLAKE } from './world.js';
 import { REGION } from './biomes.js';
 
 import { spriteContext, bodySprite, draftSprite, drawTails, shade, virionR, drawVirion } from './draw.js';
@@ -93,11 +94,11 @@ export class Scene {
   }
 
   paintFlake(c, f, r) {
-    const g = Rng(Math.floor(f.seed * 1000));
+    const g = Rng(Math.floor(f.seed * 1000)), col = CHEM[FLAKE[f.k]].col;
     c.lineJoin = c.lineCap = 'round';
     if (f.k === 'membrane') {
       // Follow both sides of the curled strip, spacing heads by arc length.
-      const lip = '#f3e3b0', bend = g.range(0.46, 0.7), skew = g.range(-0.24, 0.24);
+      const bend = g.range(0.46, 0.7), skew = g.range(-0.24, 0.24);
       const offset = (t, side) => {
         const x = 0.82 * t, y = bend * (t * t - 0.55) + skew * Math.sin(3 * t);
         const slope = (2 * bend * t + 3 * skew * Math.cos(3 * t)) / 0.82;
@@ -106,9 +107,9 @@ export class Scene {
       };
       c.beginPath();
       for (let j = -32; j <= 32; j++) c.lineTo(...offset(j / 32, 0));
-      c.strokeStyle = '#23454d'; c.lineWidth = 0.51 * r; c.stroke();
-      c.strokeStyle = shade(lip, -0.36); c.lineWidth = 0.39 * r; c.stroke();
-      c.fillStyle = lip; c.beginPath();
+      c.strokeStyle = shade(col, -0.8); c.lineWidth = 0.51 * r; c.stroke();
+      c.strokeStyle = shade(col, -0.36); c.lineWidth = 0.39 * r; c.stroke();
+      c.fillStyle = col; c.beginPath();
       for (const side of [-1, 1]) {
         let last = null;
         for (let j = -64 + (side === 1 ? 4 : 0); j <= 64; j++) {
@@ -129,11 +130,11 @@ export class Scene {
         const y = 0.25 * Math.sin(t * TAU + phase) + (0.43 + 0.19 * Math.cos(1.7 * a)) * Math.cos(a);
         c.lineTo(x * r, y * r);
       }
-      c.lineWidth = 0.21 * r; c.strokeStyle = '#49381e'; c.stroke();
-      c.lineWidth = 0.115 * r; c.strokeStyle = '#ffd84a'; c.stroke();
+      c.lineWidth = 0.21 * r; c.strokeStyle = shade(col, -0.8); c.stroke();
+      c.lineWidth = 0.115 * r; c.strokeStyle = col; c.stroke();
     } else if (f.k === 'sugar') {
       // Short side chains grow from different residues along the backbone.
-      const col = WALLS.polysaccharide.col, phase = g() * TAU, beads = [];
+      const phase = g() * TAU, beads = [];
       for (let j = 0; j < 7; j++) {
         const x = (j - 3) * 0.3, y = 0.17 * Math.sin(1.3 * j + phase);
         beads.push([x, y]);
@@ -152,7 +153,6 @@ export class Scene {
         c.fill();
       }
     } else {
-      const col = '#c9a5ee';
       c.scale(r, r); r = 1;
       const L = Array.from({ length: 9 }, () => { const a = g() * TAU, d = Math.sqrt(g()) * r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r * g.range(0.22, 0.38)]; }); for (const [cl, e] of [[shade(col, -0.68), 0.08], [col, 0]]) { c.fillStyle = cl; c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x + q + e, y); c.arc(x, y, q + e, 0, TAU); } c.fill(); } c.fillStyle = shade(col, 0.4); c.beginPath(); for (const [x, y, q] of L) { c.moveTo(x, y - q * 0.3); c.arc(x, y - q * 0.3, q * 0.36, 0, TAU); } c.fill();
     }

@@ -1,6 +1,8 @@
 // CIELAB uses the CSS lab() white point, D50. RGB is linear sRGB in 0..1.
 // The matrices combine sRGB ↔ XYZ, Bradford adaptation and normalisation
 // by the D50 white, following https://www.w3.org/TR/css-color-4/#color-conversion-code
+import { clamp } from './util.js';
+
 const delta = 6 / 29;
 const f = t => t > delta ** 3 ? Math.cbrt(t) : t / (3 * delta ** 2) + 4 / 29;
 const inv = t => t > delta ? t ** 3 : 3 * delta ** 2 * (t - 4 / 29);
@@ -8,6 +10,11 @@ export const linearRGB = hex => [1, 3, 5].map(i => {
   const v = parseInt(hex.slice(i, i + 2), 16) / 255;
   return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 });
+export const rgbToHex = rgb => '#' + rgb.map(channel => {
+  const v = clamp(channel);
+  const encoded = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+  return Math.round(255 * encoded).toString(16).padStart(2, '0');
+}).join('');
 export function rgbToLab([r, g, b]) {
   const [x, y, z] = [
     0.4522116582424807 * r + 0.39941225394293395 * g + 0.14837608781458556 * b,

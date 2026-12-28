@@ -1,7 +1,7 @@
 // Evaluate physical habitat areas and exchange rates once per model.
 // Areas are fractions of the ocean surface, independent of the swimming map.
 import { model, check, fields, record } from './data.js';
-import { BIOME } from './biomes.js';
+import { BIOME } from './habitats.js';
 import { expression, isBuiltin } from './expression.js';
 
 // Use the same restricted expression language as process rates. Resolve
@@ -36,15 +36,15 @@ function calculator(ocean, variables) {
   return evaluate;
 }
 
-export function compileHydrology({ ocean, hydrology }) {
-  fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','ventKgYear','gasMetresDay','ferrousStart','sulfateStart']);
+export function compileHydrology({ ocean, hydrology }, habitatsById = BIOME) {
+  fields(ocean,'ocean',['m3','area','mixedMetres','deepPH','upwellingMetresYear','ventKgYear','referenceOxygen','gasMetresDay','ferrousStart','sulfateStart']);
   for (const [k,v] of Object.entries(ocean))
     check(Number.isFinite(v) && (k === 'ferrousStart' || k === 'sulfateStart' ? v >= 0 : v > 0),'ocean.'+k);
   check(ocean.m3 > ocean.area * ocean.mixedMetres,'ocean depth');
   fields(hydrology,'hydrology',['variables','renewalYears','habitats']);
   const { variables, habitats } = hydrology;
   check(record(variables),'hydrology.variables');
-  fields(habitats,'hydrology.habitats',Object.keys(BIOME));
+  fields(habitats,'hydrology.habitats',Object.keys(habitatsById));
   const evaluate = calculator(ocean,variables);
   const renewalYears = evaluate(hydrology.renewalYears,'hydrology.renewalYears');
   check(renewalYears > 0,'hydrology.renewalYears');

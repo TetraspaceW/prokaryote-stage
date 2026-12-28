@@ -1,13 +1,14 @@
 // Bind data-defined processes to the existing bulk solver. All unit
 // conversions and reservoir lookups are shared across process definitions.
 import { AtomBalance, CHEM, IX, NF, HOLDS } from './chem.js';
-import { BIOMES, BIOME, sunlit } from './biomes.js';
+import { BIOMES, BIOME, sunlit } from './habitats.js';
 import { MIX, GEO, NA, perSecond, deep, climateReference } from './climate.js';
 import { System, Transfer, Reaction, tolerance } from './bulk.js';
 import { clamp } from './util.js';
 import { HYDROLOGY, INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
 import { solvent } from './reservoirs.js';
-import { geology, definitions, chem } from './geology.js';
+import { destination } from './geology-model.js';
+import { geology, skyLaws, definitions, plan, chem } from './geology.js';
 
 const { ocean, constants } = geology;
 const { fe2: FE2, o2: O2, h2s: H2S, co2: CO2, pho: PHO } = IX;
@@ -30,7 +31,7 @@ const mixed = OCEAN.area * OCEAN.mixedMetres;
 export const OCEAN_MOLES = OCEAN.m3 * 1000 / 0.01801528; // water at 1000 kg/m³
 export const WATER_MOLES = OCEAN_MOLES + INLAND_M3 * 1000 / 0.01801528;
 export const MOLES_PER_UNIT = NA * MIX(IX.o2) / HOLDS[IX.o2];
-const molPerM3 = 1e5 / (8.314462618 * 298.15) * CHEM[IX.o2].sol[0] * 0.21 / BIOME.open.c[IX.o2];
+const molPerM3 = 1e5 / (8.314462618 * 298.15) * CHEM[IX.o2].sol[0] * 0.21 / ocean.referenceOxygen;
 export const AIR = NA * MIX(IX.o2) / (molPerM3 * mixed);
 export const DEEP_DEPTH = (OCEAN.m3 - mixed) / mixed;
 // Ferrous concentration in deep water at the start, independent of the size
@@ -60,12 +61,17 @@ export const scaleWeathering = (v, driver) => driver === 'o2' ? v * erosion * we
 // One air inventory counts both sides of 3 O₂ ⇌ 2 O₃ in O₂ equivalents.
 // 300 Dobson units today, 2.69e20 molecules/m² per DU [@NASADobson].
 // Spread the column over the whole planet, including land.
-const MODERN_DU = 300;
+const MODERN_DU = geology.photochemistry.modernDU;
 const molPerDU = 2.69e20 * 5.1e14 / 6.02214076e23;
 const ozoneCost = 1.5 * MODERN_DU * molPerDU / (TODAY * NA * MIX(O2));
 const freeToday = 1 - ozoneCost;
-const { ozoneHalfPAL, oxidationHalfPAL, modernUV } = constants;
-const opticalDepth = -Math.log(modernUV);
+if (!(freeToday > 0)) throw Error('Invalid geology: modernDU exceeds the oxygen inventory');
+const { ozoneHalfPAL, modernUV } = constants;
+const skyInputs = {
+  ...mapValues({ ...constants, freeToday }, value => Object.assign(() => value, { constant:value })),
+  incidentUV:s => s.incident, ozone:s => s.ozone, freeOxygen:s => s.free,
+};
+const lightLaw = skyLaws.uv.bind(skyInputs), oxygenLaw = skyLaws.oxygenAvailability.bind(skyInputs);
 
 // Fast photostationary balance. Formation needs incident UV and free O₂
 // and saturates as the available photons are absorbed. Loss is first order
@@ -80,8 +86,9 @@ export function photochemistry(total, incident = 1) {
   const root = Math.sqrt(b * b + 4 * ozoneHalfPAL * x);
   const free = b >= 0 ? 2 * ozoneHalfPAL * x / (root + b) : (root - b) / 2;
   const z = production * free / (free + ozoneHalfPAL);
-  const uv = incident * Math.exp(-opticalDepth * z);
-  const oxygenAvailability = (1 + oxidationHalfPAL / freeToday) * free / (free + oxidationHalfPAL);
+  const state = { incident, ozone:z, free };
+  const uv = nonnegative(lightLaw(state),'uv');
+  const oxygenAvailability = nonnegative(oxygenLaw(state),'oxygenAvailability');
   return Object.freeze({ total, incident, o2:free * TODAY, ozoneDU:z * MODERN_DU, uv, oxygenAvailability });
 }
 
@@ -109,8 +116,8 @@ for (const d of definitions) if (d.type === 'flux') {
 export const ROCK_MOL_YR = Object.freeze(localBudgets);
 export const ABIOTIC = Object.freeze(Object.fromEntries(definitions.filter(d => d.type === 'yield').map(d => [d.reaction,d.rate.molKg])));
 // Adjust the gas solubility at 25 °C [@Sander2015] to water temperature T.
-// Scale so today's air equilibrates with the open-water O₂ in biomes.js.
-const SOL = BIOME.open.c[O2] / TODAY / CHEM[O2].sol[0];
+// Scale so today's air equilibrates with the fixed open-water O₂ reference.
+const SOL = ocean.referenceOxygen / TODAY / CHEM[O2].sol[0];
 export const solubility = (i, T) => { const [s, k] = CHEM[i].sol; return SOL * s * Math.exp(k * (1 / (T + 273.15) - 1 / 298.15)); };
 // How many times as much of gas i water at pH holds as the gas itself, with its ion (pKa in data/molecules.json). Only the gas itself crosses to the
 // air, so water holds that many times more against the air, and trades with it that many times more slowly.
@@ -137,7 +144,7 @@ const helpers = {
   ironRate: n => perSecond(FE2, n), nitrogenRate: n => perSecond(IX.n2, n),
 };
 const fixed = mapValues({
-  ...constants, ...climateReference, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed, openOxygen: BIOME.open.c[O2],
+  ...constants, ...climateReference, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed, openOxygen: ocean.referenceOxygen,
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
@@ -252,7 +259,8 @@ function reaction(p, d, pool, env, area, name) {
   const { rx, rate:r, basisTerm:basis } = d;
   const route = {};
   for (const t of d.terms) if (t.bulk && t.id !== 'site') {
-    const dest = t.id === 'carbon' ? (pool === p.sea ? p.air : pool) : p.reservoirs[t.id];
+    const id = destination(t,pool.id);
+    const dest = id === pool.id ? pool : p.reservoirs[id];
     route[t.i] = dest;
     if (dest !== pool) env[t.compound] = () => dest.c[t.i];
   }
@@ -506,49 +514,35 @@ function batchTransfers(p,items,b,name,env) {
   p.flows.push(t);
 }
 
-export function install(p,Life) {
+export function install(p,biology) {
+  for (const d of definitions) if (d.type === 'biology') {
+    const key = d.rate.call;
+    if (!Object.hasOwn(biology,key) || typeof biology[key] !== 'function')
+      throw Error('Missing biology callback '+key+' for '+d.id);
+  }
   for (const k of ['flows','burns','weathering','sourceRates','sinks','escapes','rusting','trades','carbonTrades','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
     sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),
     d.sites.filter(id => !BIOME[id]).length) : 1]));
-  // Expand local processes in map order, then global processes in declaration order.
-  for (const b of [...BIOMES,null]) {
-    const schedule = [], batches = [];
-    for (const d of definitions) {
-      const sites = b ? (d.sites.includes(b.id) ? [b.id] : []) :
-        d.sites.length ? d.sites.filter(k => !BIOME[k]) : [null];
-      // Preserve empty site slots for a distributed flux batch.
-      const empty = b && d.batch && d.type === 'flux' && d.to === 'site' && !sites.length;
-      if (empty) sites.push(b.id);
-      for (const site of sites) {
-        const pool = b ? p.water[b.id] : p.reservoirs[site || d.from];
-        const name = (d.batch || d.name || d.id).replaceAll('{site}',site);
-        const item = { d,pool,name,area:empty ? null : area.get(d) };
-        if (!d.batch) { schedule.push([item]); continue; }
-        const indices = d.type === 'flux' ? [d.i] : d.of;
-        let group = batches.find(g => g.name === name && g.from === d.from && g.to === d.to &&
-          g.type === d.type && !indices.some(i => g.used.has(i)));
-        if (!group) {
-          if (batches.some(g => g.name === name)) item.name += ' ' + d.id;
-          group = { name,from:d.from,to:d.to,type:d.type,used:new Set(),items:[] };
-          batches.push(group);
-          schedule.push(group.items);
-        }
-        if (!empty) for (const i of indices) group.used.add(i);
-        group.items.push(item);
-      }
-    }
-    for (const items of schedule) {
-      const { d,pool,name,area:total } = items[0], env = readers(p,pool);
-      if (d.type === 'climateFlux') carbonProcess(p,d,name);
-      else if (d.rx) {
-        if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total,b && d.rx.abiotic ? b.id + "'s " + name : name);
-      } else if (d.type === 'flux' && !d.sink.bulk) p.flows.push(new StockTransfer(p,d,name));
-      else if (d.type === 'biology') p.flows.push(p.lives[b.id] = new Life(p,b.id));
-      else if (d.type === 'exchange') exchange(p,d,b,name);
-      else batchTransfers(p,items,b,name,env);
-    }
+  for (const { habitat:b, items:group } of plan) {
+    const items = group.map(({ d,site,name,empty }) => ({
+      d, name, pool:b ? p.water[site] : p.reservoirs[site], area:empty ? null : area.get(d),
+    }));
+    const { d,pool,name,area:total } = items[0], env = readers(p,pool);
+    if (d.type === 'climateFlux') carbonProcess(p,d,name);
+    else if (d.rx) {
+      if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total,b && d.rx.abiotic ? b.id + "'s " + name : name);
+    } else if (d.type === 'flux' && !d.sink.bulk) p.flows.push(new StockTransfer(p,d,name));
+    else if (d.type === 'biology') {
+      const life = biology[d.rate.call](p,b.id);
+      const methods = ['flow','record','balance','commit','refine','subcycle','going','opening','matches','acceptOpening'];
+      if (life?.k !== b.id || life.pool !== pool || !Number.isFinite(life.water) ||
+        !methods.every(k => typeof life[k] === 'function'))
+        throw TypeError('Invalid biology binding '+d.rate.call+' for '+b.id);
+      p.flows.push(p.lives[b.id] = life);
+    } else if (d.type === 'exchange') exchange(p,d,b,name);
+    else batchTransfers(p,items,b,name,env);
   }
   const ordered = [...p.flows, ...p.burns];
   p.burns = ordered.filter(t => t instanceof Reaction);

@@ -2,25 +2,27 @@
 // global moles, held fixed until we can commit the accepted extents.
 // A bare boundary is external, even when it also has named finite stocks.
 import { check, fields, record } from './data.js';
-import { BIOME } from './biomes.js';
-import { IX, NF } from './chem.js';
+import { BIOME } from './habitats.js';
+import { IX, NF } from './molecules.js';
 
 const amount = x => Number.isFinite(x) && x >= 0;
 const positive = x => amount(x) && x > 0;
 const validId = k => /^[a-zA-Z][\w-]*$/.test(k) && !Object.hasOwn(Object.prototype,k);
 export const solvent = 'water.h2o';
 
-export function validateReservoirs(table, chem) {
+export function validateReservoirs(table, chem, habitatsById = BIOME) {
   const solute = k => Object.hasOwn(IX,k) && IX[k] < NF;
   check(table.site?.type === 'biomes' && table.air?.type === 'pool' && table.sea?.type === 'pool','climate reservoirs');
   for (const [id,r] of Object.entries(table)) {
-    check(record(r) && id !== 'carbon' && !Object.hasOwn(BIOME,id),id);
+    check(record(r) && id !== 'carbon' && !Object.hasOwn(habitatsById,id),id);
     if (id === 'site') {
       fields(r,id,['type','depth','clumps','capacity']);
       check(positive(r.depth) && positive(r.capacity) && r.capacity >= 1 && Array.isArray(r.clumps) &&
         r.clumps.length && r.clumps.every(solute) && new Set(r.clumps).size === r.clumps.length,id);
     } else if (r.type === 'pool') {
-      fields(r,id,['type','depth'],['pH','initial','archean','oxic','capacity']);
+      fields(r,id,['type','depth'],['pH','initialFrom','initial','archean','oxic','capacity']);
+      if ('initialFrom' in r) check(id !== 'air' && typeof r.initialFrom === 'string' &&
+        Object.hasOwn(habitatsById,r.initialFrom),id+'.initialFrom');
       check(positive(r.depth) || ['deepDepth','airDepth'].includes(r.depth),id+'.depth');
       if ('pH' in r) check(amount(r.pH) || r.pH === 'deepPH',id+'.pH');
       for (const key of ['initial','archean','oxic','capacity']) if (key in r)

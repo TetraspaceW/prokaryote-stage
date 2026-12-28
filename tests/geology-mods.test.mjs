@@ -570,3 +570,24 @@ test('climate, life and viral encounters use one patched set of inputs', t => {
     assert.equal(decay({T:20,Tw:1,pH:7,pHw:1},20,7,1,1),2*Math.LN2/100);
   `);
 });
+
+test('habitat reference water, plume chemistry and sky expressions reach the live engine', t => {
+  fixture(t,{
+    habitats:{smoker:{T:67,vent:{p:1,enrichment:{fe2:0.4}}},spring:{early:{n2:0.39}}},
+    reservoirs:{sea:{initialFrom:'spring'}},
+    photochemistry:{uv:'incidentUV * 0.5',oxygenAvailability:'freeOxygen'},
+    climate:{acidityShift:'ratio * 0'},
+  },`
+    const { BIOME } = await import('./js/habitats.js');
+    const { Rng } = await import('./js/util.js');
+    const { photochemistry, TODAY } = await import('./js/processes.js');
+    const { vents } = p.land.rocks(BIOME.smoker,Rng('plume'),0,0);
+    assert.equal(BIOME.smoker.T,67);
+    assert.equal(new Map(vents[0].enrichment).get(IX.fe2),0.4);
+    assert.ok(Math.abs(p.sea.c[IX.n2]-0.39)<1e-12);
+    const sky = photochemistry(TODAY,0.8);
+    assert.equal(sky.uv,0.4);
+    assert.equal(sky.oxygenAvailability,sky.o2/TODAY);
+    assert.equal(p.climate.dpH,0);
+  `);
+});
