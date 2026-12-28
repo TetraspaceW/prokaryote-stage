@@ -1,7 +1,7 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
-import { wallOf, TYPES, rxOf, energyOf, centre } from './parts.js';
+import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
+import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
@@ -32,8 +32,7 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
-export const byLight = (p, T = p.T) => p.source === 'light' && !neutralAt(rxOf(p), p.T) &&
-  (T === p.T || !neutralAt(rxOf(p), T));
+export { byLight, payment } from './parts.js';
 
 // Keep the genome's nominal yield for the catalogue. The pond assay,
 // swimming cell and selection forecast use the same price in this water.
@@ -52,7 +51,6 @@ export function enzymeAt(e, T = e.p.T) {
 export function cyclicATP(e, capacity, extent) {
   return e.cyclic ? Math.max(0, capacity - extent) * e.price : 0;
 }
-export const payment = p => (byLight(p) ? 'light' : 'ATP');
 // Reaction centres (complexes paid with light, centre in parts.js) share what the cell's pigment catches: their own small cores and its
 // antennae. Each gets the same share of what it could use, so none runs faster than its own rate. In water at (its T and pH; without
 // it, as each complex likes best), cold slows reaction centres and so cuts what they can use (fit), but catching light is not chemistry:
@@ -76,7 +74,7 @@ export const share = (ph, light, at, extra, priced) => {
 export const drive = (p, light, ph, at) => {
   const T = at?.T ?? p.T;
   if (!byLight(p, T)) return 1;
-  return ph ? share(ph, light, at, p) : lit(rxOf(p), light, energyOf(p, T)) * CORE;
+  return ph ? share(ph, light, at, p) : coreShare(rxOf(p), light, energyOf(p, T));
 };
 export const driven = (p, T = p.T) => p.type === 'enzyme' && energyOf(p, T) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not

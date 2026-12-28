@@ -139,6 +139,15 @@ export const rxOf = p => RX[p.rx];
 export function energyOf(p, T = p.T, nominal = energyAt(rxOf(p), p.T)) {
   return T === p.T ? nominal : Math.max(nominal, energyAt(rxOf(p), T));
 }
+// The same enzyme can switch to ATP in water where the reaction
+// is too close to neutral to use light.
+export const byLight = (p, T = p.T) => p.source === 'light' && !neutralAt(rxOf(p), p.T) &&
+  (T === p.T || !neutralAt(rxOf(p), T));
+export function payment(p, T = p.T, E) {
+  if (p.type !== 'enzyme' || (E ?? energyOf(p, T)) <= 0) return '';
+  return byLight(p, T) ? 'light' : 'ATP';
+}
+export const coreShare = (r, light, E) => clamp(caught(light, CORE) * r.norm / E);
 function namingOf(p) {
   const r = rxOf(p);
   return r.ligase && p.source === 'atp' && energyOf(p) > 0 ? r.ligase : r;
@@ -158,20 +167,21 @@ export const placeCost = p => Math.round(5 + p.size * 4);
 // rest (share, cell.js)
 export const centre = p => p.type === 'enzyme' && p.source === 'light';
 
-export function facts(p, html = false) {
+export function facts(p, html = false, T = p.T) {
   const f = [];
   if (p.type === 'movement') f.push(['Force', p.force.toFixed(2) + ' pN']);
   if (p.type === 'secretion') f.push(['Agent', AGENTS[p.agent].name], ['Potency', '×' + p.power.toFixed(2)]);
   if (p.type === 'attachment') f.push(['Reach', p.reach.toFixed(1) + ' µm'], ['Grip', p.grip.toFixed(2)]);
   if (p.type === 'enzyme') {
     const r = rxOf(p);
-    const E = energyOf(p), at = ' at ' + p.T + ' °C', own = ownEnergyAt(r, p.T);
+    const E = energyOf(p, T), at = ' at ' + (+T.toFixed(1)) + ' °C', own = ownEnergyAt(r, T);
+    const source = payment(p, T, E);
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
-    if (neutralAt(r, p.T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
-    else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
+    if (neutralAt(r, T) && E === energyAt(r, T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
+    else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
     const rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     const pg = pigmentOf(p);
-    if (centre(p)) f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + Math.round(CORE * 100) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s of light it can use']);
+    if (source === 'light') f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + Math.round(100 * coreShare(r, SUN, E)) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s needed at full rate in full sun']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);

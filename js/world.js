@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
-import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, byLight, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
+import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
@@ -1010,10 +1010,10 @@ export class World {
     if (c.senseAt > this.t) { if (c.grazing) c.thrust = 0; return; }
     c.grazing = false;
     c.senseAt = this.t + 0.5;
-    const photo = ph.enz.some(e => byLight(e.p));
     const quality = (x, y) => {
-      let v = 2.6 * comfort(ph, this.T(x, y), this.pH(x, y));
-      if (photo) v += 1.6 * this.light(x, y);
+      const T = this.T(x, y);
+      let v = 2.6 * comfort(ph, T, this.pH(x, y));
+      if (ph.enz.some(e => e.p.source === 'light' && payment(e.p, T) === 'light')) v += 1.6 * this.light(x, y);
       for (const i of ph.use) {
         const q = this.conc(i, x, y);
         v += 1.5 * (1 - c.st[i] / ph.caps[i]) * q / (q + 0.18);

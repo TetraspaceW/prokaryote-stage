@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF, RX, energyAt, ATP_PER_MJ } from '../js/chem.js';
-import { express, exchange, cyclicATP, CellBudget, share, newCell, live } from '../js/cell.js';
-import { energyOf } from '../js/parts.js';
+import { express, exchange, cyclicATP, CellBudget, share, newCell, live, drive } from '../js/cell.js';
+import { energyOf, facts } from '../js/parts.js';
 import { appraise } from '../js/species.js';
 import { SUN } from '../js/biomes.js';
+import { processes, samePayments } from '../js/metabolism.js';
 import { enzymeGenome } from './fixtures/cells.mjs';
 
 const genome = rx => enzymeGenome(rx, { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
@@ -74,4 +75,26 @@ test('forecast and pond assay charge the same light budget at the water temperat
   assert.ok(power > 0);
   assert.ok(Math.abs(b.atp - power) < 1e-10);
   assert.ok(Math.abs(appraise(g, at).atp + ph.keepUp - power) < 1e-10);
+});
+
+test('the HUD merges light and ATP rows when a reaction becomes near-neutral in hot water', () => {
+  const rx = 'aa+h2o>co2+h2+nh3', g = genome(rx), p = g.items[0].p;
+  g.items.push(...enzymeGenome(rx, { source: 'atp' }).items);
+  const ph = express(g), cold = processes(ph, 25), hot = processes(ph, 65);
+  assert.deepEqual(cold.map(g => g.source), ['light', 'ATP']);
+  assert.ok(samePayments(cold, ph, 25));
+  assert.ok(!samePayments(cold, ph, 65));
+  assert.deepEqual(hot.map(g => g.source), ['ATP']);
+  assert.ok(!samePayments(hot, ph, 25));
+  const card = Object.fromEntries(facts(p, false, 65));
+  assert.ok(card.Costs && !card.Pigment);
+});
+
+test('the editor shows how much of each reaction its bare core can power in full sun', () => {
+  for (const rx of ['aa+h2o>co2+h2+nh3', 'co2+h2o>glc+o2']) {
+    const g = genome(rx), p = g.items[0].p, ph = express(g);
+    const ratio = share(ph, SUN, { T: p.T, pH: p.pH });
+    assert.ok(Math.abs(drive(p, SUN) - ratio) < 1e-12);
+    assert.ok(Object.fromEntries(facts(p)).Pigment.includes(Math.round(ratio * 100) + '%'));
+  }
 });

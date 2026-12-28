@@ -2,7 +2,7 @@
 import { clamp } from './util.js';
 import { CHEM, symbol } from './chem.js';
 import { drawBlob } from './draw.js';
-import { payment, share } from './cell.js';
+import { enzymeAt, payment, share } from './cell.js';
 import { SUN, sunlit } from './biomes.js';
 
 export function equation(rx, source, brief = false) {
@@ -11,15 +11,20 @@ export function equation(rx, source, brief = false) {
 }
 
 // Enzymes doing the same thing share a row. Energy comes first, then building; the order holds while you swim.
-export function processes(ph) {
+export function processes(ph, T) {
   const by = new Map();
-  ph.enz.forEach((e, j) => {
-    const source = e.E > 0 ? payment(e.p) : '', k = e.rx.key + source; let g = by.get(k);
+  ph.enz.forEach((nominal, j) => {
+    const e = enzymeAt(nominal, T);
+    const source = payment(e.p, T, e.E), k = e.rx.key + source; let g = by.get(k);
     if (!g) by.set(k, g = { rx: e.rx, p: e.p, source, enz: [], items: new Set(), rate: 0, pow: 0 });
     g.enz.push(j); g.items.add(e.i); g.rate += e.rate; g.pow += e.atp * e.rate / e.rx.norm;
   });
   return [...by.values()].sort((a, b) => b.pow - a.pow);
 }
+
+// Keep row order and DOM stable until an enzyme actually switches source.
+export const samePayments = (rows, ph, T) =>
+  rows.every(g => g.enz.every(j => payment(ph.enz[j].p, T) === g.source));
 
 const blobs = new Map(); // drawn once each: the editor rebuilds its list often
 const blob = p => { let b = blobs.get(p.seed); if (!b) { if (blobs.size > 200) blobs.clear(); drawBlob(b = document.createElement('canvas'), p, 60); blobs.set(p.seed, b); } return b; };
@@ -31,7 +36,7 @@ export function listInto(el, procs, tip) {
 }
 
 function because(k, g, ph, at) {
-  if (k === 'push') return g.source !== 'light' ? 'Saving ATP' : share(ph, SUN) < sunlit(at.light) ? 'Short of pigment' : 'Too dark'; // what the cell's pigment would catch in full sun, against the dark
+  if (k === 'push') return g.source !== 'light' ? 'Saving ATP' : share(ph, SUN, at) < sunlit(at.light) ? 'Short of pigment' : 'Too dark'; // what the cell's pigment would catch in full sun, against the dark
   if (k === 'atp') return 'Enough ATP for now';
   if (k === 'want') return 'Nothing uses what it makes';
   if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
