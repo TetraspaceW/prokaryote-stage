@@ -8,6 +8,8 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 
 - Onset, rapid transition and permanent oxygenation — [Gumsley2017](https://doi.org/10.1073/pnas.1608824114), [Luo2016](https://doi.org/10.1126/sciadv.1600134), [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7)
 - Modern biomass comparison — [BarOn2018](https://doi.org/10.1073/pnas.1711842115)
+- Surface cell counts and picocyanobacterial phosphorus quotas — [Orcutt2011](https://doi.org/10.1128/MMBR.00039-10), [Bertilsson2003](https://doi.org/10.4319/lo.2003.48.5.1721)
+- Plankton encounters by diffusion and swimming — [Slomka2023](https://doi.org/10.1098/rsfs.2022.0059)
 - Cyclic photophosphorylation in anoxygenic phototrophs — [Klamt2008](https://doi.org/10.1038/msb4100191)
 - Evolution of photosynthetic reaction centres — [Cardona2019](https://doi.org/10.1098/rsob.180246)
 - Host nutrients and cyanophage infection — [Wilson1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
@@ -28,9 +30,11 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Photolysis, rainout and lightning — [Kuhn1979](https://doi.org/10.1016/0019-1035(79)90126-x), [NESCAUM2002](https://www.nescaum.org/documents/memo3-traject.pdf), [Pickering2026](https://doi.org/10.1029/2026jd046484)
 - Dissolved sulfide and limitations on uncatalysed reactions — [Wong2025](https://publications.gc.ca/collections/collection_2026/mpo-dfo/fs70-5/Fs70-5-2025-016-eng.pdf), [Sato2023](https://doi.org/10.1038/s42004-022-00803-3), [Carbol2005](https://www.skb.se/publikation/977598/TR-05-09.pdf)
 - Iron settling, photochemistry and mineral formation — [GonzalezSantana2020](https://doi.org/10.3389/fmars.2020.00568), [Kim2013](https://doi.org/10.1073/pnas.1308958110), [Rickard1997](https://doi.org/10.1016/s0016-7037(96)00321-3), [Jensen2002](https://doi.org/10.1016/s0883-2927(01)00118-4), [Emerson1978](https://doi.org/10.1016/0016-7037(78)90035-2)
+- Marine organic matter recycling and oxygen limitation — [Lonborg2012](https://doi.org/10.1029/2012GB004353), [VandeVelde2021](https://doi.org/10.5194/gmd-14-2713-2021)
 - Organic carbon preservation and phosphorus burial — [Hansell2021](https://doi.org/10.3390/gels7030128), [Hedges1995](https://doi.org/10.1016/0304-4203(95)00008-f), [Zhao2024](https://doi.org/10.1038/s43017-024-00603-4), [Zhao2020](https://doi.org/10.1038/s41467-020-15673-3)
-- Sediment delivery and ammonium adsorption — [Li2024](https://doi.org/10.1029/2024gb008155), [Abdulgawad2024](https://doi.org/10.54552/v84i1.209)
+- Marine ammonium burial — [Stueken2016](https://doi.org/10.1089/ast.2016.1478). Earlier estimates of sediment delivery and estuarine adsorption used [Li2024](https://doi.org/10.1029/2024gb008155) and [Abdulgawad2024](https://doi.org/10.54552/v84i1.209).
 - Riverine iron and geological gas inputs — [Fantle2004](https://doi.org/10.1016/j.epsl.2004.10.013), [Claire2014](https://doi.org/10.1016/j.gca.2014.06.032), [Aiuppa2025](https://doi.org/10.5802/crgeos.235), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Thompson2022](https://doi.org/10.1073/pnas.2117933119), [Stueken2025](https://doi.org/10.7185/geochemlet.2517)
+- Vent-fluid phosphate, basalt dissolution and smoker CO₂ — [Feely1994](https://doi.org/10.1029/93JB02509), [Syverson2021](https://doi.org/10.1029/2021GL094442), [Truchot1998](https://www.vliz.be/imisdocs/publications/287723.pdf)
 - Hydrothermal circulation and vent chemistry — [Baker1996](https://doi.org/10.1016/0012-821x(96)00097-0), [Lang2010](https://doi.org/10.1016/j.gca.2009.10.045), [Kasting2003](https://doi.org/10.1146/annurev.astro.41.071601.170049), [Nishizawa2014](https://doi.org/10.1016/j.gca.2014.04.021), [Fuchida2014](https://doi.org/10.1016/j.orggeochem.2013.11.008)
 
 ## Reservoirs and reactions in [geology.json](data/geology.json), [molecules.json](data/molecules.json) and [processes.js](js/processes.js)
@@ -55,7 +59,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 ## Climate in [climate.js](js/climate.js)
 
 - Solar evolution, insolation and scattering — [Gough1981](https://doi.org/10.1007/978-94-010-9633-1_4), [North1975](https://doi.org/10.1175/1520-0469(1975)032%3C2033:toebcm%3E2.0.co;2), [Pierrehumbert2010](https://doi.org/10.1017/cbo9780511780783)
-- Infrared cooling and greenhouse forcing — [Williams1997](https://doi.org/10.1006/icar.1997.5759), [Byrne2014](https://doi.org/10.1002/2013gl058456), [Byrne2015](https://doi.org/10.5194/cp-11-559-2015), [Myhre1998](https://doi.org/10.1029/98gl01908)
+- Infrared cooling and greenhouse forcing — [Williams1997](https://doi.org/10.1006/icar.1997.5759), [Byrne2014](https://doi.org/10.1002/2013gl058456), [Byrne2015](https://doi.org/10.5194/cp-11-559-2015), [Myhre1998](https://doi.org/10.1029/98gl01908), [NISTStefanBoltzmann](https://physics.nist.gov/cgi-bin/cuu/Value?sigma)
 - Volcanic carbon, weathering and initial methane — [Gerlach2011](https://doi.org/10.1029/2011eo240001), [Walker1981](https://doi.org/10.1029/jc086ic10p09776), [Berner2001](https://doi.org/10.2475/ajs.301.2.182), [KrissansenTotton2018](https://doi.org/10.1073/pnas.1721296115), [Kasting2005](https://doi.org/10.1016/j.precamres.2005.03.002)
 
 ## Cells, ecology and colour
@@ -63,6 +67,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Early life in [biomes.js](js/biomes.js) and [climate.js](js/climate.js) — [Weiss2016](https://doi.org/10.1038/nmicrobiol.2016.116), [Moody2024](https://doi.org/10.1038/s41559-024-02461-1)
 - Size, growth, motility and maintenance in [cell.js](js/cell.js) — [Gray2019](https://doi.org/10.1016/j.cell.2019.05.017), [Lynch2015](https://doi.org/10.1073/pnas.1514974112), [Schavemaker2022](https://doi.org/10.7554/elife.77266), [Pirt1965](https://doi.org/10.1098/rspb.1965.0069)
 - Population regulation in [planet.js](js/planet.js) and resource limits in [cell.js](js/cell.js) — [Thingstad2000](https://doi.org/10.4319/lo.2000.45.6.1320), [Kooijman2010](https://doi.org/10.1017/cbo9780511805400)
+- Plankton aggregation in [planet.js](js/planet.js) — [Cruz2019](https://doi.org/10.3389/fmicb.2019.01864), [Hansen1997](https://doi.org/10.3354/meps159075)
 - Spectral rendering in [pigment.js](js/pigment.js) — [Wyman2013](https://www.jcgt.org/published/0002/02/01/)
 
 ## Named metabolic complexes in [chem.js](js/chem.js)

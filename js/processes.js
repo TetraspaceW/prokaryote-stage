@@ -47,7 +47,9 @@ export const MODERN_CRUST = Object.freeze(mapValues(geology.reservoirs.crust?.st
 export const globalMol = MOLES_PER_UNIT / AIR;
 // Annual mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
 // game's H2SO4 and Fe(OH)3 conventions. See tools/physical-rates.md.
-const weathering = definitions.filter(d => d.stockDriven);
+// Component rates share a single modern carbon flux. The reference
+// inventory consists entirely of the parent material (CH₂O for kerogen).
+const weathering = definitions.filter(d => d.stockDriven && !d.component);
 const referenceDemand = weathering.reduce((sum,d) => sum + (d.rate.driver === 'o2' ? d.rate.molYear * d.cost : 0), 0);
 const weatheringLifetime = referenceDemand ? TODAY / perSecond(O2, referenceDemand) : 1;
 export const AIR_BUF = { o2: weatheringLifetime, ch4: YEARS(overridden('ch4')?.lifetimeYears ?? 27000) };
@@ -109,7 +111,7 @@ const helpers = {
   ironRate: n => perSecond(FE2, n), nitrogenRate: n => perSecond(IX.n2, n),
 };
 const fixed = mapValues({
-  ...constants, openOxygen: BIOME.open.c[O2],
+  ...constants, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed, openOxygen: BIOME.open.c[O2],
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
@@ -226,6 +228,8 @@ function retained(pal) {
   return x > -1.15 ? 1 : clamp(0.9713 - x * (0.1095 + 0.0737 * x));
 }
 
+const accountKey = path => path.slice(path.indexOf('.') + 1);
+
 function reaction(p, d, pool, env, area, name) {
   const { rx, rate:r, basisTerm:basis } = d;
   const route = {};
@@ -283,7 +287,7 @@ function reaction(p, d, pool, env, area, name) {
         predictVivianite(c,dx,offset,env.vivianiteK() / env.phosphateFraction() ** 2) });
   }
   const proc = routedReaction(p,d,pool,name,rate,options,maximum);
-  if (d.stockDriven) p.weathering.push({ id:d.id, reaction:proc, stock:basis.stock.split('.')[1] });
+  if (d.stockDriven) p.weathering.push({ id:d.id, reaction:proc, stock:accountKey(basis.stock) });
   if (d.report === 'rust') {
     if (pool === p.sea) p.seaRust = proc;
     else p.rusting.push([proc,p.cover[pool.id] || 0]);
@@ -336,22 +340,26 @@ function exchange(p,d,b,name) {
   p.flows.push(t);
 }
 
-// Both the step limiter and the actual buffered transfers consume this list.
+// All carbon fluxes participate in the same implicit solve as gas exchange
+// and metabolism. Weathering sees the trial CO₂ pressure. Temperature
+// and ice are held at their opening values, as for the other processes.
 function carbonProcess(p,d,name) {
   const c = p.climate, incoming = d.to === 'air';
   const rate = d.k.bind({
     ...fixed, temperature: () => c.Tm, temperature0: () => c.ref.Tm, ice: () => c.ice,
-    pressure: () => c.p, pressure0: () => c.ref.p, free0: () => c.ref.free,
+    pressure: () => p.air.c[CO2] * MIX(CO2), pressure0: () => c.ref.p, free0: () => c.ref.free,
     deep: () => deep(c.Tm), deep0: () => c.ref.Td,
   });
   const annual = () => (incoming ? 1 : -1) * nonnegative(rate(),d.id);
   const flux = () => perSecond(CO2,annual()) * AIR;
+  // The default pressure laws vanish with CO₂. A pressure-independent
+  // weathering mod needs the ordinary substrate guard when the air empties.
   const t = d.rx ? routedReaction(p,d,p.air,name,() => -flux() * HOLDS[CO2],
-    { perPatch:true, units:d.units, massAction:true }) :
-    new Transfer(name,p.air,p.reservoirs[incoming ? d.from : d.to],null,{ of:[CO2], flux });
+    { perPatch:true, units:d.units, massAction:d.k.used.includes('pressure'), modifiers:[CO2] }) :
+    new Transfer(name,p.air,p.reservoirs[incoming ? d.from : d.to],null,{ of:[CO2], flux, independent:true });
   t.id = name;
   t.annual = d.rx ? () => Math.max(annual(),-t.limit * globalMol * YEARS(1)) : annual;
-  p.carbonFlows.push(t);
+  p.flows.push(t);
 }
 
 const saturatedPhosphate = (iron, k) => Math.sqrt(k / Math.max(1e-30, iron ** 3));
@@ -469,7 +477,7 @@ function batchTransfers(p,items,b,name,env) {
 }
 
 export function install(p,Life) {
-  for (const k of ['flows','burns','escapedMol','weathering','sourceRates','sinks','escapes','rusting','trades','carbonFlows','predictions']) p[k] = [];
+  for (const k of ['flows','burns','escapedMol','weathering','sourceRates','sinks','escapes','rusting','trades','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
     sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),

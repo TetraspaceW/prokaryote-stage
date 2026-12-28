@@ -176,6 +176,19 @@ stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
 ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
+At a new start, deep and surface waters use the same scenario phosphate.
+Marine habitats with direct air exchange start with dissolved gases in
+equilibrium with the initial atmosphere at each site's temperature and pH.
+CO₂ follows the carbonate buffer. Marine surface fixed N initially
+equilibrates with atmospheric ammonia.
+At an oxic start the local biome's nitrogen proportions divide this budget
+among ammonia, nitrate and nitrite. The deep sea has its own overrides.
+Marine food in [biomes.js](../js/biomes.js) describes the finite organic
+stock in a swimming patch, measured in cell units. The same conversion as
+living biomass (10 amol per unit in 1 nL per square) gives the starting
+bulk concentrations. Founders draw their bodies from this stock. Later
+chemistry and ecology determine what's left.
+
 `ocean.ferrousStart` sets Hadean deep-water Fe²⁺. Later starts override
 it in `reservoirs.sea.archean.fe2` and `reservoirs.sea.oxic.fe2`.
 `ocean.sulfateStart` sets initial deep-water sulfate for oxic starts. Both
@@ -296,7 +309,17 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 Dead cells return their full composition to biome water. Other organisms
 can consume the released compounds. In the deep sea, `organicBurial`
-credits carbon to the organic stock. It competes with
+credits carbon to the organic stock. Both crust and mantle retain the
+separate carbon fractions declared in `components`. Each key names a
+representative molecule. Its aliases must have the same atoms per unit
+of the stock element. The stock's `molecule` sets the composition of
+inherited material. A transfer of this molecule between two component
+stocks moves each fraction at the same rate per stock unit. Weathering
+uses `componentReactions` to balance the other fractions separately,
+sharing one reference rate. A mod that only reacts the reference
+molecule can draw on that fraction alone.
+
+Burial competes with
 `sedimentarySulfateReduction`, which consumes the same substrates, sulfate
 and ferric iron to form pyrite and return CO₂. Both use
 `constants.organicBurialYears` as a reference lifetime. To switch off
@@ -369,7 +392,7 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `stockMonod` | Uses the same stock, driver, reference and budget units as `stockPower`. Set `halfSaturation` to a positive fraction or multiple of the reference concentration. For relative concentration x and half-saturation K the rate factor is (1 + K)x/(x + K), reaching one at the reference and tending to 1 + K at high concentrations. |
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
-| `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
+| `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The bulk solver uses trial CO₂ pressure and the temperature and ice cover at the start of the step. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
 
 For all three stock laws with `o2` as driver, the modern budget scales

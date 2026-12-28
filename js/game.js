@@ -26,7 +26,10 @@ export class Game {
     this.spent = 0; this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.undoStack = []; this.phase = 'swim'; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     this.g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
-    this.world = new World(o.seed + s.id, s.biome, o.at?.[0], o.at?.[1], o.bare ? undefined : s.era);
+    this.world = new World(o.seed + s.id, s.biome, o.at?.[0], o.at?.[1], o.bare ? o.era : s.era, !o.bare);
+    // Compare map changes against the initialized water, including the
+    // starting atmosphere and the conversion from patch units.
+    this.initialWater = Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, c.slice()]));
     // The player's kind lives all over the biome it began in, of which what the window shows is a sample (World.settle, furnish,
     // trade): to begin with, as many to a window full of it as the first cell and the relatives beside it (spawn)
     const home = this.world.land.site(0, 0);
@@ -179,7 +182,7 @@ export class Game {
     };
     const at = d.p ? [d.p.x, d.p.y] : null;
     const startTiles = d.startTiles ?? (d.start === 'phototroph' ? 4 : undefined);
-    const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, at }), w = m.world;
+    const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, era: d.planet.climate.era, at }), w = m.world;
     w.planet.load(d.planet);
     Object.assign(m, { gen: d.gen, mp: d.mp, won: d.won, deaths: d.deaths, kills: d.kills, time: d.time, spent: d.spent, history: d.history, told: d.told, news: d.news, gained: d.gained, been: new Set(d.been) });
     m.web.unlocked = Object.fromEntries(d.un.map(k => [k, 1])); m.web.done = d.won;

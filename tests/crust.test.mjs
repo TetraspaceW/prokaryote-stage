@@ -7,18 +7,73 @@ import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, MIX, NA, buffered } from '../js/climate.js';
 import { geology } from '../js/geology.js';
 import { TODAY } from '../js/processes.js';
-import { AIR, AIR_BUF, TURNOVER, MODERN_CRUST } from '../js/planet.js';
+import { AIR, AIR_BUF, MODERN_CRUST } from '../js/planet.js';
 
 const mol = (i, amount) => amount * NA * MIX(i) / AIR;
 const mineral = (p, name) => p.burns.find(r => r.id === name);
 const flow = (p, name) => p.flows.find(t => t.id === name);
 const close = (v, expected) => assert.ok(Math.abs(v - expected) <= Math.abs(expected) * 1e-8, v + ' vs ' + expected);
+const carbonFlows = p => p.bulk.procs.filter(t => t.annual);
+function cycle(p, h) {
+  const carbon = new System([], [p.air], carbonFlows(p));
+  carbon.step(h);
+  assert.ok(!carbon.skipped);
+  p.carbon();
+}
 
-test('balanced volcanic and weathering fluxes leave buffered CO₂ unchanged', () => {
-  const p = planet(), before = p.air.c[IX.co2];
-  assert.equal(p.carbonFlows.reduce((sum, t) => sum + t.annual(), 0), 0);
-  p.carbon(0.5);
-  close(p.air.c[IX.co2], before);
+test('at the reference climate, net atmospheric weathering balances the volcanic carbon routed to smokers', () => {
+  const p = planet(), i = IX.co2, before = p.air.c[i], capacity = p.air.holds(i);
+  const vent = p.water.smoker, source = flow(p, 'smoker volcanic CO2');
+  const injected = source.pace(i) * p.cover.smoker;
+  assert.ok(injected > 0);
+  const netWeathering = () => -carbonFlows(p).reduce((sum, t) => sum + t.annual(), 0);
+  close(netWeathering(), mol(i, injected) / (GEO.myr * 1e6));
+  const system = new System([vent], [p.air], [...carbonFlows(p), source]);
+  const start = vent.c[i];
+  system.step(0.5);
+  assert.ok(!system.skipped && vent.c[i] > start);
+  close((vent.c[i] - start) * vent.holds(i) * p.cover.smoker, injected * 0.5);
+  // Atmospheric weathering responds to the new pressure during the solve.
+  assert.ok(p.air.c[i] < before && netWeathering() > 0);
+  close(mol(i, p.air.c[i] * capacity), mol(i, before * capacity) - netWeathering() * 0.5 * GEO.myr * 1e6);
+});
+
+test('volcanic carbon can reach vents in the same step and is counted once', () => {
+  const h = 0.5, i = IX.co2, p = planet('oxic'), vent = p.water.alkaline;
+  const source = carbonFlows(p).find(t => t.annual() > 0);
+  const transport = p.trades.find(([id]) => id === vent.id)[1];
+  p.air.c[i] = vent.c[i] = 0;
+  const capacity = p.air.holds(i);
+  const system = new System([vent], [p.air], [source, transport]);
+  system.step(h);
+  assert.ok(!system.skipped && vent.c[i] > 0);
+  const after = p.air.c[i];
+  close(mol(i, after * capacity + vent.c[i] * vent.holds(i) * transport.share), source.annual() * h * 1e6);
+  p.carbon(h);
+  assert.equal(p.air.c[i], after);
+});
+
+test('depleted CO₂ leaves all climate bands above absolute zero without adding carbon', () => {
+  for (const pressure of [0, 9.14e-11]) {
+    const p = planet('oxic');
+    p.air.c[IX.co2] = pressure / MIX(IX.co2);
+    p.carbon();
+    assert.ok(p.climate.T.every(T => T > 0 && Number.isFinite(T)));
+    assert.equal(p.air.c[IX.co2], pressure / MIX(IX.co2));
+  }
+});
+
+test('a large nitrous oxide pulse leaves finite climate and weathering without consuming gas', () => {
+  const p = planet('hadean');
+  p.t = 13;
+  const before = p.climate.Tm;
+  p.air.c[IX.n2o] = 0.002 / MIX(IX.n2o);
+  for (let i = 0; i < 4; i++) {
+    p.carbon();
+    assert.ok(p.climate.Tm > before);
+    assert.ok(carbonFlows(p).every(t => Number.isFinite(t.annual())));
+    assert.equal(p.air.c[IX.n2o], 0.002 / MIX(IX.n2o));
+  }
 });
 
 test('nearly balanced carbon flows keep late-Earth climate finite', () => {
@@ -30,7 +85,7 @@ test('nearly balanced carbon flows keep late-Earth climate finite', () => {
   p.air.c[IX.ch4] = 2.33e-10 / MIX(IX.ch4);
   p.air.c[IX.n2o] = 0;
   p.climate.settle(p.t - 0.5, 101e-6, p.methane(), p.nitrous());
-  p.carbon(0.5);
+  cycle(p, 0.5);
   assert.ok(p.climate.T.every(Number.isFinite));
   assert.ok(p.climate.p > 0);
   close(p.air.holds(IX.co2), AIR * buffered(p.climate.p));
@@ -45,7 +100,7 @@ test('weathering requires buried substrate and scales with its inventory', () =>
   for (const { reaction, stock } of p.weathering) {
     p.crustMol[stock] = 0;
     close(reaction.pace(IX.o2), 0);
-    p.crustMol[stock] = MODERN_CRUST[stock];
+    p.crustMol[stock] = MODERN_CRUST[stock.split('.')[0]];
     const full = reaction.pace(IX.o2);
     assert.ok(full < 0);
     p.crustMol[stock] /= 4;
@@ -107,6 +162,56 @@ test('subduction transfers sedimentary carbon once without consuming atmospheric
   restored.load(save);
   assert.equal(restored.inventory.mol.mantle.organic, 0);
   assert.equal(restored.crustMol.organic, p.crustMol.organic);
+});
+
+test('buried organics retain carbon, reducing power and nutrients through subduction and oxidation', () => {
+  const p = planet(), floor = flow(p, 'the sea floor'), unit = 1e19;
+  // One mole each of glucose, acetate, alanine, palmitate and AMP.
+  // Their oxidation uses 6 + 2 + 3 + 23 + 7.5 mol O₂ and yields 37 mol C.
+  for (const key of ['glc', 'ace', 'aa', 'fa', 'nuc']) {
+    const i = IX[key];
+    floor.moved[i] = -unit / mol(i, 1);
+  }
+  p.inventory.settle();
+  floor.moved.fill(0);
+  const rock = p.crustMol, mantle = p.inventory.mol.mantle;
+  close(rock.organic, 37 * unit);
+  const weather = p.weathering.filter(w => w.id.startsWith('carbonWeathering')).map(w => w.reaction);
+  const slab = p.flows.filter(t => t.id?.startsWith('organic carbon subduction'));
+  p.air.c[IX.o2] = TODAY;
+  const before = p.waterMol, carbonCapacity = p.air.holds(IX.co2);
+  const system = new System([], [p.air, p.sea], [...weather, ...slab]);
+  p.updateSources(0.5);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  p.inventory.settle();
+  p.accountWater();
+  const change = (pool, i) => mol(i, (pool.c[i] - pool.c0[i]) * pool.holds(i));
+  const oxidised = mol(IX.co2, (p.air.c[IX.co2] - p.air.c0[IX.co2]) * carbonCapacity) / 37;
+  assert.ok(oxidised > 0);
+  close(change(p.air, IX.o2), -41.5 * oxidised);
+  close(change(p.sea, IX.nh3), 6 * oxidised);
+  close(change(p.sea, IX.pho), oxidised);
+  close(p.waterMol - before, 24 * oxidised);
+  const subducted = unit * (0.5e6 * 1e12 / MODERN_CRUST.organic);
+  close(mantle.organic, 37 * subducted);
+  close(rock.organic + mantle.organic + 37 * oxidised, 37 * unit);
+  for (const [id, carbon] of Object.entries({ organic:8, aa:3, fa:16, nuc:10 })) {
+    close(mantle['organic.' + id], carbon * subducted);
+    close(rock['organic.' + id], carbon * (unit - subducted - oxidised));
+  }
+
+  const restored = planet(), save = p.save();
+  restored.load(save);
+  assert.deepEqual(restored.crustMol, rock);
+  assert.deepEqual(restored.inventory.mol.mantle, mantle);
+  for (const stock of [save.crustMol, save.stocks.mantle]) {
+    for (const key of Object.keys(stock)) if (key.startsWith('organic.')) delete stock[key];
+  }
+  restored.load(save);
+  close(restored.crustMol['organic.organic'], rock.organic);
+  close(restored.inventory.mol.mantle['organic.organic'], mantle.organic);
+  assert.equal(restored.crustMol['organic.fa'], 0);
 });
 
 test('subducted pyrite leaves the weatherable stock and stays in the mantle on reload', () => {
@@ -218,7 +323,7 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   p.living = () => [s];
   const inventory = (w, i) => w.c[i] * w.holds(i);
   const released = i => inventory(pool, i) * HOLDS[i] * p.squaresPerPopulation;
-  const h = -Math.log(0.75) / TURNOVER; // two intervals at hazard 0.5 kill one quarter
+  const h = -Math.log(0.75) / p.turnover; // two intervals at hazard 0.5 kill one quarter
   for (const more of [false, true]) {
     life.flow((w, i, v) => w.add(i, h * v), false, undefined, h);
     life.record(null, h, more);

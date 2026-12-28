@@ -1,7 +1,7 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
-import { wallOf, TYPES, rxOf, energyOf, centre } from './parts.js';
+import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
+import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
 import { replicate } from './virus.js';
 
@@ -32,37 +32,53 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
-export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
+export { byLight, payment } from './parts.js';
+
+// Keep the genome's nominal yield for the catalogue. The pond assay,
+// swimming cell and selection forecast use the same price in this water.
+export function enzymeAt(e, T = e.p.T) {
+  const { p, rx, rate, i, wanted } = e;
+  const E = energyOf(p, T, e.E);
+  const light = E > 0 && byLight(p, T);
+  if (e.E === E && e.light === light) return e;
+  const cyclic = light && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
+  return { p, rx, i, rate, wanted, E, light, cyclic,
+    atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
+}
 // Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
 // Here a complete photosystem shares pigment and reaction centre capacity
 // between carbon fixation and ATP production. Water splitting alone cannot cycle.
 export function cyclicATP(e, capacity, extent) {
   return e.cyclic ? Math.max(0, capacity - extent) * e.price : 0;
 }
-export const payment = p => (byLight(p) ? 'light' : 'ATP');
 // Reaction centres (complexes paid with light, centre in parts.js) share what the cell's pigment catches: their own small cores and its
 // antennae. Each gets the same share of what it could use, so none runs faster than its own rate. In water at (its T and pH; without
 // it, as each complex likes best), cold slows reaction centres and so cuts what they can use (fit), but catching light is not chemistry:
 // only heat and pH, unfolding the pigment's proteins, cut what it catches (intact). extra: a reaction centre not in the cell, shared out
 // as though one were added.
-export const share = (ph, light, at, extra) => {
+export const share = (ph, light, at, extra, priced) => {
   const like = p => (at ? fit(p, at.T, at.pH) : 1), whole = p => (at ? intact(p, at.T, at.pH) : 1);
   let need = 0, ant = 0;
   const add = (p, rate, E, norm) => { need += rate * like(p) * E / norm; ant += CORE * rate * whole(p); };
-  for (const e of ph.enz) if (e.E > 0 && byLight(e.p)) add(e.p, e.rate, e.E, e.rx.norm);
-  if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) add(extra, extra.rate * ph.boost, energyOf(extra), rxOf(extra).norm);
+  for (const e of priced || (at ? ph.enz.map(e => enzymeAt(e, at.T)) : ph.enz))
+    if (e.light) add(e.p, e.rate, e.E, e.rx.norm);
+  if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) {
+    const rx = rxOf(extra), T = at?.T ?? extra.T, E = energyOf(extra, T);
+    if (E > 0 && byLight(extra, T)) add(extra, extra.rate * ph.boost, E, rx.norm);
+  }
   for (const a of ph.ants) ant += a.ant * whole(a.p);
   return need > 0 ? clamp(caught(light, ant) / need) : 1;
 };
-// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf).
+// Use the same water temperature when estimating the cost of adding a complex.
 // ph: the cell, whose pigment a reaction centre shares, in water at as for share; without it, a reaction centre has only its own core.
 export const drive = (p, light, ph, at) => {
-  if (!byLight(p)) return 1;
-  return ph ? share(ph, light, at, p) : lit(rxOf(p), light, energyOf(p)) * CORE;
+  const T = at?.T ?? p.T;
+  if (!byLight(p, T)) return 1;
+  return ph ? share(ph, light, at, p) : coreShare(rxOf(p), light, energyOf(p, T));
 };
-export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
+export const driven = (p, T = p.T) => p.type === 'enzyme' && energyOf(p, T) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
-export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light, ph, at) : 1);
+export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p, at.T) ? drive(p, at.light, ph, at) : 1);
 // How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
 // dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
 export const pigmented = (p, at) => Math.min(fit(p, at.T, at.pH), sunlit(at.light) * intact(p, at.T, at.pH));
@@ -201,9 +217,8 @@ export function express(g) {
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
     if (p.type === 'enzyme') {
-      const rx = rxOf(p), E = energyOf(p);
-      const cyclic = E > 0 && byLight(p) && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
-      ph.enz.push({ p, rx, cyclic, rate: p.rate * boost, i, E, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ });
+      const rx = rxOf(p);
+      ph.enz.push(enzymeAt({ p, rx, rate: p.rate * boost, i }));
       rx.reL.forEach(x => use.add(x[0])); rx.prL.forEach(x => makes.add(x[0]));
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
@@ -324,7 +339,7 @@ export const MIN_COPY_SECONDS = 45;
 // they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
 // building blocks it has no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
-const buys = e => e.E > 0 && !byLight(e.p);
+const buys = e => e.E > 0 && !e.light;
 // What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
 // takes in is used as fast as it arrives, and its level then shows nothing of either
 const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
@@ -340,7 +355,7 @@ function watch(c, e, j, q, short, thrift, ext, cycle, a, dt) {
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle + ext * (buys(e) ? -e.price : e.atp)) / dt }, r = run.enz[j];
-  if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
+  if (!r || ('want' in r) !== ('want' in q)) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
 function adaptation(ph, env) {
@@ -348,7 +363,8 @@ function adaptation(ph, env) {
   // can sit in cold water as long as what still works there keeps it fed.
   let cf = 0, ci = 0, cw = 0;
   for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
-  return { comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env) };
+  const enzymes = ph.enz.map(e => enzymeAt(e, env.T));
+  return { enzymes, comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env, null, enzymes) };
 }
 
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
@@ -389,7 +405,7 @@ export function live(c, env, dt, o = {}) {
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   const pool = habitat.pool, throttle = 1 - Math.pow(atpFull, 5) * 0.96;
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, cached = env.enzymes?.[j];
+    const e = habitat.enzymes[j], rx = e.rx, cached = env.enzymes?.[j];
     const buy = cached ? cached.buy : buys(e), like = cached ? cached.like : fit(e.p, env.T, env.pH);
     const push = e.E <= 0 ? 1 : buy ? spare : pool;
     const k = e.rate * like * push;
@@ -479,7 +495,7 @@ export function live(c, env, dt, o = {}) {
 export const feedingSquares = ph => ph ? Math.max(1, ph.L / 2.5) : 1;
 export function pond(ph, at, v, dt, assay = false) {
   const habitat = adaptation(ph, at);
-  const enzymes = ph.enz.map(e => ({
+  const enzymes = habitat.enzymes.map(e => ({
     buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
     storage: e.rx.prL.map(([i]) => i).filter(i => ph.keep[i] && (BLOCKS.has(i) || ph.M[i])),
   }));
@@ -540,7 +556,16 @@ const vector = () => new Float64Array(EXTENT + 1);
 // the larger one is still independent. After matching a column, every
 // remaining nonzero entry in it has the same sign, so later additions
 // cannot reintroduce an internal demand. No matching across solvent.
-function pathways(rows) {
+function pathways(rows, upkeep) {
+  // An energy-yielding reaction can still run when a consumer of its
+  // product stalls. Track its fraction in each matched row. Only use
+  // reactions fed entirely from outside, so no internal intermediate
+  // or transport capacity can be spent twice.
+  const donors = !upkeep || rows.length < 2 ? [] : rows.filter(v => v[ATP] > 0 &&
+    v.some((n, i) => i < NF && n > 0 && rows.some(w => w[i] < 0)) &&
+    !v.some((n, i) => i < NF && n < 0 && rows.some(w => w[i] > 0)));
+  if (donors.length) rows = rows.map(v => Float64Array.of(...v, ...donors.map(d => +(v === d))));
+
   for (let i = 0; i <= ATP; i++) {
     if (i === IX.h2o) continue;
     for (;;) {
@@ -555,9 +580,7 @@ function pathways(rows) {
       a[i] = 0;
     }
   }
-  // Any remaining ATP debit has no matching energy source. Starting
-  // reserves can pay for it locally but cannot power a recurring flux.
-  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => {
+  function path(v, sources = []) {
     const inputs = [], flux = [];
     let demand = 0;
     for (let i = 0; i < NF; i++) {
@@ -566,9 +589,17 @@ function pathways(rows) {
       flux.push(term);
       if (v[i] < 0) { inputs.push(term); demand -= v[i]; }
     }
+    const spare = [];
+    for (let j = 0; j < sources.length; j++) {
+      const fraction = v[EXTENT + 1 + j];
+      if (fraction) spare.push(path(sources[j].map(n => fraction * n)));
+    }
     return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
-      water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT] });
-  }));
+      water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT], spare: Object.freeze(spare) });
+  }
+  // Any remaining ATP debit has no matching energy source. Starting
+  // reserves can pay for it locally but cannot power a recurring flux.
+  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => path(v, donors)));
 }
 
 // Only balanced reactions can add to the net chemical change. Include solvent
@@ -616,7 +647,7 @@ export class ReactionSum {
         !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
         body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
     const rows = this.#ordered.map(v => v.map(n => n / span));
-    const paths = pathways(rows);
+    const paths = pathways(rows, upkeep);
     const demand = new Float64Array(NF), imports = new Float64Array(NF);
     for (const path of paths) {
       for (const [i, n] of path.inputs) demand[i] -= n;
@@ -682,21 +713,47 @@ export class CellBudget {
       for (const [i, n] of list) terms.push(i, n);
       return terms.length;
     };
-    const paths = q.paths.map(p => ({
-      fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
+    const packPath = p => ({
+      start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
       atp: p.atp, limited: 0, baseRate: 0, activity: 0,
+      spare: p.spare.map(packPath),
       shared: p.inputs.some(([i]) => q.body[i] > 0),
-    }));
-    this.paths = paths;
+    });
+    this.paths = q.paths.map(packPath);
     this.terms = terms;
   }
 
-  evaluate(was, available, trialBit = 0) {
+  #activity(path, was, available, trialBit) {
+    const terms = this.terms, draw = this.#draw, { start, fluxStart } = path;
+    // Add collection times weighted by each input's stoichiometry, following
+    // the synthesizing unit approximation [@Kooijman2010]. Transport also caps activity.
+    let time = 0, limited = 0, capacity = 1;
+    for (let k = start; k < fluxStart; k += 2) {
+      const i = terms[k], n = terms[k + 1];
+      // Compare with the actual assay, even for trace substrates.
+      // A required external input cannot be supplied by an empty pool.
+      const have = available[i];
+      if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
+      if (draw) {
+        const supplied = have * draw[i] / this.#demand[i];
+        if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
+      }
+      if (have >= was[i]) time -= n;
+      else {
+        limited |= 1 << i;
+        time -= n / (have / was[i]);
+      }
+    }
+    if (!trialBit) path.limited = limited;
+    return time ? Math.min(capacity, path.demand / time) : 1;
+  }
+
+  evaluate(was, available, trialBit = 0, smooth = 0) {
     const { q, paths, terms, net } = this;
     const draw = this.#draw, body = this.#body;
     if (q.died) { this.starve = 1 / q.died; return 0; }
     net.fill(0);
-    let mask = 0, start = 0;
+    let mask = 0;
     let water = 0, atp = 0;
     for (const path of paths) {
       // A Jacobian trial raises one concentration. Even for a species
@@ -705,37 +762,35 @@ export class CellBudget {
       const { fluxStart, end } = path;
       if (!available) x = 1;
       else if (!trialBit || (path.limited & trialBit)) {
-        // Add collection times weighted by each input's stoichiometry, following
-        // the synthesizing unit approximation [@Kooijman2010]. Transport also caps activity.
-        let time = 0, limited = 0, capacity = 1;
-        for (let k = start; k < fluxStart; k += 2) {
-          const i = terms[k], n = terms[k + 1];
-          // Compare with the actual assay, even for trace substrates.
-          // A required external input cannot be supplied by an empty pool.
-          const have = available[i];
-          if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
-          if (draw) {
-            const supplied = have * draw[i] / this.#demand[i];
-            if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
-          }
-          if (have >= was[i]) time -= n;
-          else {
-            limited |= 1 << i;
-            time -= n / (have / was[i]);
-          }
-        }
-        x = time ? Math.min(capacity, path.demand / time) : 1;
+        x = this.#activity(path, was, available, trialBit);
         if (!trialBit) {
           path.baseRate = x;
-          path.limited = limited;
-          mask |= limited;
+          mask |= path.limited;
         }
       }
       path.activity = x;
       for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
-      start = end;
       water += x * path.water;
       atp += x * path.atp;
+    }
+    // An idle respiratory branch can cover maintenance, e.g. nitrate
+    // reduction need not stop when glucose for amino acids runs out.
+    // Book only the unused fraction. Each reaction retains its share
+    // of the transport budget in the complete measured pathway.
+    if (atp < q.upkeep && available) for (const p of paths) {
+      if (p.activity === 1) continue;
+      for (const branch of p.spare) {
+        const unused = this.#activity(branch, was, available, trialBit) - p.activity;
+        mask |= branch.limited;
+        if (unused <= 0) continue;
+        const required = (q.upkeep - atp) / branch.atp;
+        const x = Math.min(unused, required);
+        for (let k = branch.fluxStart; k < branch.end; k += 2) net[terms[k]] += x * terms[k + 1];
+        water += x * branch.water;
+        atp = x === required ? q.upkeep : atp + x * branch.atp;
+        if (atp >= q.upkeep) break;
+      }
+      if (atp >= q.upkeep) break;
     }
     // Deduct maintenance before growth [@Pirt1965]. We convert any remaining
     // deficit into starvation using the ATP cost of a copy. Unpaired ATP-consuming
@@ -764,7 +819,14 @@ export class CellBudget {
           mask |= 1 << i;
         } else {
           const supported = Math.max(0, (net[i] + u[i]) / body[i]);
-          if (supported < rate) {
+          // During solver continuation only, round the corner of
+          // min(rate, supported) with a quadratic tangent to both lines.
+          // Both nutrient derivatives matter inside the rounded region.
+          const delta = smooth && smooth * Math.max(supported, rate);
+          if (delta && Math.abs(supported - rate) < delta) {
+            mask |= 1 << i;
+            rate = Math.min(rate, supported) - (delta - Math.abs(supported - rate)) ** 2 / (4 * delta);
+          } else if (supported < rate) {
             if (draw || q.imports[i]) mask |= 1 << i;
             rate = supported;
           }
@@ -852,7 +914,8 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
     ci[j] = ch.i; loose[j] = ch.loose ? 1 : 0; ck[j] = ch.k; cq[j] = ch.q;
     back[j] = ch.back; rest[j] = ch.concentration; conc[j] = ch.c;
   });
-  const enzymes = ph.enz.map((e, j) => {
+  // live() prices each complex at the pond's temperature (enzymeAt).
+  const enzymes = env.habitat.enzymes.map((e, j) => {
     const cached = env.enzymes[j], buy = cached.buy;
     return {
       e, rx: e.rx, norm: e.rx.norm, rate: e.rate, like: cached.like, E: e.E, buy, wanted: e.wanted,

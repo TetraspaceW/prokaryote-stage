@@ -151,10 +151,13 @@ test('removing or replacing processes changes the solver, including buffered car
     assert.equal(p.burns.some(r => r.key === 'fe2+h2o>fe3+h2'),false);
     import { definitions, geology } from './js/geology.js';
     const configured = definitions.filter(d => d.type === 'climateFlux').map(d => d.name || d.id);
-    assert.deepEqual(p.carbonFlows.map(t => t.id).sort(), configured.sort());
-    assert.equal(p.carbonFlows.find(t => t.id === 'extraCarbon').annual(), 2 * geology.constants.referenceCarbon);
+    import { System } from './js/bulk.js';
+    const climate = p.bulk.procs.filter(t => t.annual);
+    assert.deepEqual(climate.map(t => t.id).sort(), configured.sort());
+    assert.equal(climate.find(t => t.id === 'extraCarbon').annual(), 2 * geology.constants.referenceCarbon);
     const before = p.air.c[IX.co2];
-    p.carbon(0.1);
+    new System([], [p.air], climate).step(0.1);
+    p.carbon();
     assert.ok(p.air.c[IX.co2] > before);
     p.sea.c[IX.so4] = 0.01;
     assert.ok(Math.abs(p.burns.find(t => t.id === 'gypsum precipitation').pace(IX.so4) + 1000) < 1e-9);
@@ -318,14 +321,34 @@ test('custom pools, external sources, subduction and stock balances survive save
   `);
 });
 
+test('pressure-independent weathering cannot spend absent carbon', t => {
+  fixture(t,{processes:{
+    volcanicCarbon:null, basaltWeathering:null, landWeathering:{rate:{molYear:'referenceCarbon'}},
+  }},`
+    import { System } from './js/bulk.js';
+    const weathering = p.burns.find(t => t.annual);
+    assert.ok(weathering.extent(0.5) > 0);
+    p.air.c[IX.co2] = 0;
+    const carbon = new System([], [p.air], [weathering]);
+    carbon.step(0.5);
+    assert.ok(!carbon.skipped);
+    assert.equal(weathering.ran, 0);
+    assert.equal(p.air.c[IX.co2], 0);
+  `);
+});
+
 test('a finite silicate supply limits buffered climate weathering and both solid products', t => {
   const route = {silicate:'bed.rock',calcite:'bed.chalk',silica:'bed.sand'};
   fixture(t,{reservoirs:{bed:{type:'inventory',stocks:{
     rock:{molecule:'silicate',initialMol:1e15},
     chalk:{molecule:'calcite',initialMol:0},sand:{molecule:'silica',initialMol:0},
   }}},processes:{landWeathering:{route},basaltWeathering:{route}}},`
+    import { System } from './js/bulk.js';
     p.updateSources(0.5);
-    p.carbon(0.5);
+    const carbon = new System([], [p.air], p.bulk.procs.filter(t => t.annual));
+    carbon.step(0.5);
+    assert.ok(!carbon.skipped);
+    p.carbon();
     p.inventory.settle();
     const bed = p.inventory.mol.bed;
     assert.ok(bed.rock < 10);
@@ -397,6 +420,11 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
     import { WATERS, VENT_FLOW } from './js/hydrology.js';
     import { globalMol, YEARS } from './js/processes.js';
     assert.equal(VENT_FLOW,9e12);
+    import { HOLDS } from './js/chem.js';
+    const carbon = p.flows.find(t => t.id === 'smoker volcanic CO2');
+    const ocean = carbon.pace(IX.co2) * p.cover.smoker * globalMol * HOLDS[IX.co2] * YEARS(1);
+    assert.ok(Math.abs(ocean / 4.5e10 - 1) < 1e-10);
+    assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 15e12 - 4.5e10);
     assert.equal(WATERS.open.exchangesPerYear,0.04);
     const water = p.water.alkaline;
     const plume = p.flows.find(t => t.a === water && t.b === p.sea);
@@ -409,6 +437,14 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
       yieldMolYear += r.rate(r.pool.c) * r.area * globalMol * YEARS(1);
     }
     assert.ok(Math.abs(yieldMolYear / (VENT_FLOW * 0.0002) - 1) < 1e-10);
+  `);
+});
+
+test('reducing volcanic input cannot turn atmospheric outgassing into a sink', t => {
+  fixture(t,{constants:{referenceCarbon:1e10}},`
+    import { definitions } from './js/geology.js';
+    assert.equal(definitions.find(d => d.id === 'ventCarbon').rate.molYear, 1e10);
+    assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 0);
   `);
 });
 

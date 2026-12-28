@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Pool, System, Transfer } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { RX, IX, HOLDS, NF } from '../js/chem.js';
-import { TURNOVER } from '../js/planet.js';
 import { headlessPlanet } from './fixtures/planet.mjs';
 
 test('a requested split rolls back all pools and records only accepted time', () => {
@@ -50,7 +49,7 @@ function transient(tolerance) {
   const methane = (pool.c[IX.ch4] - 1) * HOLDS[IX.ch4];
   assert.ok(methane > 0 && Math.abs(consumed - methane) < 1e-8);
   const halfLife = Math.log(2) / (100 + 1 / (p.squaresPerFlux * HOLDS[IX.ace]));
-  return Math.abs((l.did.get(s).t * 60 / TURNOVER) / halfLife - 1);
+  return Math.abs((l.did.get(s).t * 60 / p.turnover) / halfLife - 1);
 }
 
 test('an initially fed population lives until substrate depletion within one geological step', () => {
@@ -94,20 +93,21 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
 });
 
 test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
-  const life = headlessPlanet().lives.spring;
+  const p = headlessPlanet(), life = p.lives.spring;
   const s = { pop: 246.4802187412357, capacity: 246.48021874123572 };
   for (const [h, expected] of [[0.5, s.capacity], [0.5 / 2 ** 40, s.pop]]) {
-    const step = life.census(s, 8.63e-27, 0, h);
-    assert.ok(Math.abs(step.seconds / (s.pop * h * TURNOVER) - 1) < 1e-14);
+    const step = life.census(s, 3e-16 / p.turnover, 0, h);
+    assert.ok(Math.abs(step.seconds / (s.pop * h * p.turnover) - 1) < 1e-14);
     assert.equal(step.pop, expected);
   }
 });
 
-test('regrowth from a tiny remnant keeps population and cell time finite', () => {
-  const life = headlessPlanet().lives.open;
-  const s = { pop: Math.exp(-715), capacity: 100 };
-  const step = life.census(s, 1, 0, 715 / TURNOVER);
-  assert.ok(Math.abs(step.pop - 1) < 1e-10);
+test('regrowth from a single cell stays finite even when the growth factor overflows', () => {
+  const p = headlessPlanet(), life = p.lives.open;
+  const s = { pop: life.oneCell, capacity: Infinity };
+  const step = life.census(s, 1, 0, 715 / p.turnover);
+  assert.ok(Number.isFinite(step.pop));
+  assert.ok(Math.abs(Math.log(step.pop) - Math.log(s.pop) - 715) < 1e-10);
   assert.equal(step.seconds, step.pop);
   assert.equal(step.born, step.pop);
   assert.equal(step.dead, 0);
@@ -217,4 +217,63 @@ test('a trace concentration cannot amplify rounding noise into a skipped step', 
   assert.equal(elapsed, 0.5);
   assert.equal(pool.c[0], 0.5);
   assert.ok(Math.abs(pool.c[1] - integrated) < 1e-8);
+});
+
+test('growth reaches an aggregation balance on the scarcest building block', () => {
+  for (const limited of [IX.aa, IX.nuc]) {
+    const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+    const body = new Float64Array(NF), size = p.world.F[0].length;
+    body[IX.aa] = 3;
+    body[IX.nuc] = 1;
+    const stock = i => w.holds(i) * HOLDS[i] * p.squaresPerPopulation;
+    for (const i of [IX.aa, IX.nuc])
+      w.c[i] = size * body[i] * (i === limited ? 2 : 5) / stock(i);
+    const initial = w.c.slice();
+    const q = new ReactionSum().exchange(1, 0.01, body, 0);
+    const s = { pop: size, mass: body.map(x => x * size), ex: { q, c: initial } };
+    p.world.life.set('open', { list: [s], strains: [] });
+    p.deaths(0.5);
+    const system = new System([], [w], [life]);
+    system.refine = p.bulk.refine;
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    life.commit();
+    // At equilibrium the scarcer import funds just enough births
+    // to replace aggregation. Neither limit can create biomass.
+    const uptake = 0.01 * (w.c[limited] / initial[limited]) * w.holds(limited) / w.depth;
+    assert.ok(s.pop > size && s.pop < 3 * size);
+    assert.ok(Math.abs(1 - uptake / (s.aggregation * s.pop)) < 1e-6);
+    for (const i of [IX.aa, IX.nuc]) {
+      assert.ok(w.c[i] >= 0);
+      const consumed = (initial[i] - w.c[i]) * stock(i);
+      assert.ok(Math.abs((s.mass[i] - size * body[i]) / consumed - 1) < 1e-6);
+    }
+  }
+});
+
+test('trace growth still costs material when the increment is below population precision', () => {
+  const p = headlessPlanet(), life = p.lives.open;
+  const s = { pop: 1e9, capacity: Infinity };
+  const step = life.census(s, 1e-18, 0, 1 / p.turnover);
+  assert.equal(step.pop, s.pop);
+  assert.ok(Math.abs(step.change - 1e-9) < 1e-22);
+  assert.equal(step.dead, 0);
+});
+
+test('aggregation integrates cell-time for rare founders, stalled cells and saturated blooms', () => {
+  const p = headlessPlanet(), life = p.lives.open;
+  const duration = 0.5 * p.turnover;
+  const k = 3e-8;
+  for (const [pop, z] of [[1e-22, 41], [120, 0], [120, -10], [1e-22, 1e6]]) {
+    const net = z / duration;
+    const step = life.census({ pop, aggregation: k }, Math.max(0, net), Math.max(0, -net), 0.5);
+    const f = z ? Math.expm1(z) / net : duration;
+    const end = z > 700 ? net / k : pop * Math.exp(z) / (1 + k * pop * f);
+    // Integrated per-cell growth gives log(N(t)/N(0)) = z − k ∫ N dt.
+    const log = z > 700 ? z - Math.log(end / pop) : Math.log1p(k * pop * f);
+    assert.ok(Math.abs(step.pop / end - 1) < 1e-12);
+    assert.ok(Math.abs(step.seconds * k / log - 1) < 1e-12);
+    assert.equal(step.intrinsic, step.dead);
+    assert.ok(Math.abs((step.born - step.dead) - step.change) < 1e-12 * (pop + step.born));
+  }
 });

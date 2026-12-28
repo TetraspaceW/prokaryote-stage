@@ -96,6 +96,8 @@
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "element":{"$ref":"#/$defs/element"},"molecule":{"$ref":"#/$defs/id"},
+        "components":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+          "additionalProperties":{"type":"array","items":{"$ref":"#/$defs/id"},"uniqueItems":true}},
         "archeanMol":{"$ref":"#/$defs/number"},"oxicMol":{"$ref":"#/$defs/number"},
         "earlyMol":{"$ref":"#/$defs/number"},"modernMol":{"$ref":"#/$defs/number"},
         "initialMol":{"oneOf":[{"$ref":"#/$defs/number"},{"enum":["oceanMoles","waterMoles"]}]},
@@ -138,6 +140,9 @@
         "exclude":{"$ref":"#/$defs/list"}, "batch":{"$ref":"#/$defs/text"},
         "reaction":{"$ref":"#/$defs/text"}, "massAction":{"type":"boolean"}, "report":{"const":"rust"},
         "reactions":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"$ref":"#/$defs/text"}},
+        "componentReactions":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+          "additionalProperties":{"type":"object","required":["reaction"],"additionalProperties":false,
+            "properties":{"reaction":{"$ref":"#/$defs/text"},"route":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}}}}},
         "basis":{"$ref":"#/$defs/text"},
         "route":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},
         "predict":{"const":"vivianite"}, "rate":{"$ref":"#/$defs/rate"}
@@ -150,7 +155,7 @@
     "rate":{
       "type":"object","required":["type"],"unevaluatedProperties":false,
       "oneOf":[
-        {"properties":{"type":{"const":"flux"},"molYear":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/expression"},"inputs":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},"override":{"const":"volc"}},"required":["molYear"]},
+        {"properties":{"type":{"const":"flux"},"molYear":{"oneOf":[{"$ref":"#/$defs/number"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/expression"},"inputs":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},"override":{"const":"volc"}},"required":["molYear"]},
         {"properties":{"type":{"const":"exchange"},"equilibrium":{"enum":["equal","solubility","carbonate"]},"perStep":{"$ref":"#/$defs/value"},"overrides":{"type":"object","additionalProperties":{"$ref":"#/$defs/channel"}}},"required":["equilibrium","perStep"]},
         {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
         {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},

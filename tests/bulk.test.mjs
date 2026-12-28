@@ -254,3 +254,112 @@ test('discarding a failed reaction trial never books NaN solvent', () => {
   r.record(null, 0, false);
   assert.equal(r.ran, 0);
 });
+
+test('an empty pool can balance a stiff sink against supply without exhausting the split budget', () => {
+  const pool = new Pool('trace'), steps = [];
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, 1 - 1e60 * pool.c[0]); },
+    record(_, h) { steps.push(h); },
+  }]);
+  system.step(1);
+  assert.deepEqual(steps, [1]);
+  assert.ok(Math.abs(pool.c[0] * 1e60 - 1) < 1e-10);
+});
+
+test('a coupled residual can be smaller than one input ulp while exceeding its own', () => {
+  const water = new Pool('water'), air = new Pool('air');
+  const system = new System([], [water, air], []);
+  air.c[IX.o2] = 1;
+  system.step(0);
+  system.rejects = 32;
+  system.continuing = true;
+  const row = IX.aa, col = air.c.length + IX.o2;
+  system.F[row] = 5e-14;
+  assert.equal(system.atPrecision(), false);
+  system.J[row * system.N + col] = 1e3;
+  assert.equal(system.atPrecision(), true);
+  system.F[row] = 5e-13;
+  assert.equal(system.atPrecision(), false);
+});
+
+test('a predicted substep is a guess only, and never carries into a new interval', () => {
+  const pool = new Pool('water'), guesses = [], recorded = [];
+  pool.c[0] = 1;
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) {
+      guesses[recorded.length] ??= pool.c[0];
+      add(pool, 0, recorded.length === 1 ? 0.5 : 1);
+    },
+    record(into, h) { recorded.push(into[0] * h); },
+  }]);
+  system.maxStep = 0.125;
+  system.rejects = 32;
+  system.continuing = true;
+  system.substeps = 0;
+  system.step(0.25, false, 1);
+  system.step(0.125);
+  assert.deepEqual(guesses, [1, 1.25, 1.1875]);
+  assert.deepEqual(recorded, [0.125, 0.0625, 0.125]);
+  assert.equal(pool.c[0], 1.3125);
+});
+
+test('backtracking can resolve a response narrower than a thousandth of a correction', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const flux = x => 1 - 1e12 * (x - 1) ** 2;
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, flux(pool.c[0])); },
+    record() {},
+  }]);
+  system.step(0);
+  assert.ok(system.retry(1, 1e-25, true));
+  assert.ok(pool.c[0] > 1);
+  assert.ok(Math.abs(pool.c[0] - 1 - flux(pool.c[0])) < 1e-8);
+});
+
+test('a recurring local stall remembers the shorter successful step', () => {
+  const pool = new Pool('water'), accepted = [];
+  pool.c[0] = 1;
+  const system = new System([pool], [], [{
+    pool, reads: [pool],
+    flow(add) {
+      const x = pool.c[0];
+      add(pool, 0, -2.5 * x * x / (0.01 + x * x));
+    },
+    record(into, h) { accepted.push([h, into[0] * h]); },
+  }]);
+  system.refine = () => false;
+  system.maxStep = Infinity;
+  system.substeps = 1;
+  system.rejects = 32;
+  system.continuing = true;
+  system.retry = () => assert.fail('ran the full rescue sequence again');
+  system.step(0.5, true, 1);
+  assert.ok(system.maxStep < 0.5);
+  assert.equal(accepted.reduce((t, [h]) => t + h, 0), 0.5);
+  assert.ok(Math.abs(accepted.reduce((x, [, m]) => x + m, 1) - pool.c[0]) < 1e-8);
+});
+
+test('a stalled planetary leaf can backtrack across a steep response before splitting time again', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const sink = x => 2.5 * x * x / (0.01 + x * x);
+  let spent = 0;
+  const system = new System([pool], [], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -sink(pool.c[0])); },
+    record(into, h) { spent -= into[0] * h; },
+  }]);
+  system.ptc = system.continuing = true;
+  system.refine = () => false;
+  system.maxStep = Infinity;
+  system.substeps = 1;
+  system.rejects = 32;
+  system.step(0.5, true, 1);
+  assert.ok(!system.skipped && spent > 0);
+  assert.ok(Math.abs(pool.c[0] + spent - 1) < 1e-8);
+  assert.ok(Math.abs(spent - 0.5 * sink(pool.c[0])) < 1e-8);
+});

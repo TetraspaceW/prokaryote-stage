@@ -42,8 +42,8 @@ test('vacancies cannot recruit from isolated water or create a new producer', ()
   assert.equal(a.pop, n);
 });
 
-test('settlement skips crowded patches, isolated water and the visible community', () => {
-  const { w, p, a, habitat, resident, source, target } = setup();
+test('settlement skips occupied surfaces, isolated water and the visible community', () => {
+  const { w, p, a, habitat, resident, source, target } = setup('mat');
   const spring = biota();
   spring.list.push({ pop: 1 });
   w.life.set('spring', spring);
@@ -55,4 +55,15 @@ test('settlement skips crowded patches, isolated water and the visible community
   assert.ok(p.settle().next().done);
   assert.deepEqual(habitat.list, [resident]);
   assert.equal(w.life.get(source).list.length, 1);
+});
+
+test('currents can carry migrants into dense plankton with depleted deep water', () => {
+  const { w, p, habitat, resident, source, target } = setup();
+  p.near = { [target]: p.near[target] };
+  w.share = { [source]: 1 };
+  resident.pop = 2 * w.F[0].length;
+  p.sea.c.fill(0);
+  assert.equal(p.settle().next().done, false);
+  assert.equal(habitat.list.length, 2);
+  assert.equal(resident.pop, 2 * w.F[0].length);
 });

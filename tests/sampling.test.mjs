@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { World, biota, W, H, GX, GY } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
-import { CLUMPED, CLUMPS, TURNOVER } from '../js/planet.js';
+import { WATERS } from '../js/hydrology.js';
+import { CLUMPED, CLUMPS } from '../js/planet.js';
 import { BARE_WALL, makePart, placeCost } from '../js/parts.js';
 import { neighbours, unlockCost } from '../js/web.js';
 import { Rng } from '../js/util.js';
@@ -40,8 +41,9 @@ test('initial debris accounts for the particulate share of each planetary water 
   for (const [k, pool] of Object.entries(w.planet.water)) {
     const stock = w.remains[k];
     const actual = [...stock.well, ...stock.flake].reduce((a, b) => a + b, 0);
+    const squares = WATERS[k].marine ? w.planet.squaresPerPopulation : GX * GY;
     const expected = CLUMPED.reduce((a, i) =>
-      a + pool.c[i] * (pool.holds(i) / pool.depth - 1) * HOLDS[i] * GX * GY, 0);
+      a + pool.c[i] * (pool.holds(i) / pool.depth - 1) * HOLDS[i] * squares, 0);
     assert.ok(Math.abs(actual - expected) < 1e-8, k);
   }
 });
@@ -66,6 +68,28 @@ test('sampling a dense biome preserves species ratios, area shares and sparse ne
   assert.equal(w.sampleFraction('mud'), 1);
   b.pop = 12; a.pop = 8;
   assert.equal(w.localCount(a), 6);
+});
+
+test('vent windows show a full 300-cell community and subsample blooms without changing the census', () => {
+  const w = new World('vent-sample', 'alkaline');
+  for (const k of ['alkaline', 'smoker']) {
+    const a = fermenter(w, k, -1), b = fermenter(w, k, -2);
+    w.life.set(k, biota({ list: [a, b] }));
+    w.share = { [k]: 1 };
+    w.gather();
+    w.spotFor = () => [w.ox + 3, w.oy + 3];
+    a.pop = 75; b.pop = 225;
+    w.cells = [];
+    w.settle();
+    assert.deepEqual(w.census(), { [a.id]: 75, [b.id]: 225 });
+    a.pop *= 100; b.pop *= 100;
+    const sample = w.localCount(a) + w.localCount(b);
+    assert.ok(sample >= 300 && sample < 400);
+    assert.equal(w.localCount(b), 3 * w.localCount(a));
+    assert.equal(a.pop + b.pop, 30000);
+    w.share[k] = 0.5;
+    assert.equal(w.localCount(a) + w.localCount(b), sample / 2);
+  }
 });
 
 test('settlement, newly visible water and edge traffic draw the same local sample', () => {
@@ -137,7 +161,7 @@ test('local patches sample cell activity once, regardless of the planetary multi
   for (const scale of [1, 150, 350000]) {
     p.lifeScale = scale;
     p.dead.alkaline.fill(0);
-    p.recordDebris('alkaline', body, 2 * TURNOVER);
+    p.recordDebris('alkaline', body, 2 * p.turnover);
     for (const i of [IX.glc, IX.fa, IX.ace]) p.excreted.alkaline[i] = 5 / (p.squaresPerFlux * HOLDS[i]);
     const releases = p.excreted.alkaline.slice(), stock = w.arrivals('alkaline');
     const patch = 1 - 1 / CLUMPS;
@@ -203,6 +227,22 @@ test('player and other cells can compete for the same finite amino acid patch', 
   }
   assert.ok(competitor.st[i] > p.st[i] && p.st[i] > 0);
   assert.ok(Math.abs(before - dissolved(w, i) - p.st[i] - competitor.st[i]) < 1e-5);
+});
+
+test('the first grid reflects funded founders and map comparisons survive an editor save', () => {
+  const game = new Game({ seed: 'water', start: 'heterotroph', name: 'test', webSeed });
+  const w = game.world, firstRow = () => w.B.map(grid => grid.slice(0, GX));
+  const before = firstRow();
+  w.rest(0);
+  assert.deepEqual(firstRow(), before);
+
+  game.openEditor();
+  const save = game.save(), oxygen = game.initialWater.open[IX.o2];
+  delete save.parts; // Older saves kept only the parts placed on the cell.
+  save.chem.open[IX.o2] += 0.1;
+  const restored = Game.load(save);
+  assert.equal(restored.initialWater.open[IX.o2], oxygen);
+  assert.equal(restored.world.land.chem.open[IX.o2], save.chem.open[IX.o2]);
 });
 
 test('saves retain the recent debris stock independently of later play', () => {
@@ -415,4 +455,30 @@ test('flakes drift and rotate in still water, with stronger kicks for smaller pi
   Math.random.mock.mockImplementation(() => 0.5);
   w.step(0.02);
   assert.ok(small.bx > 0 && small.bx < speed);
+});
+
+test('vent settlement fills the aggregate wild deficit once, even on an opening reload', () => {
+  const game = new Game({ start: 'acetogen', seed: 'play0', name: 'Test', webSeed });
+  const w = Game.load(JSON.parse(JSON.stringify(game.save()))).world;
+  const before = w.cells.slice(), wild = w.wild();
+  assert.ok(w.planet.firstInterval && wild.length > 1);
+  // A completed census may have a new dominant species. Existing
+  // individuals of other species still occupy the shared sample.
+  const kin = w.cells.filter(c => c.sp.kin);
+  const count = before.length - kin.length;
+  for (const s of wild) s.pop = 0;
+  wild[0].pop = count + 50;
+  w.planet.work = () => {};
+  w.planet.step = () => { w.planet.t += 0.25; };
+  w.step(0.001);
+  assert.equal(w.cells.length, before.length);
+  w.step(0.001);
+  const fresh = w.cells.filter(c => !before.includes(c));
+  assert.equal(fresh.length, Math.round(w.localCount(wild[0])) - count);
+  assert.ok(fresh.length > 0 && fresh.every(c => c.sp === wild[0]));
+  assert.ok(fresh.every(c => Math.hypot(c.x - w.player.x, c.y - w.player.y) > 47));
+  assert.ok(before.every(c => w.cells.includes(c)));
+  wild[0].pop *= 2;
+  w.step(0.001);
+  assert.equal(w.cells.length, before.length + fresh.length);
 });

@@ -3,7 +3,7 @@ import { Rng, clamp, lerp, speciesName, angDiff } from './util.js';
 import { CHEM, IX, RESOURCES, formula } from './chem.js';
 import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
 import { World, flakeEnzyme } from './world.js';
-import { AA, GLC, BUILD, fit, shape, byLight } from './cell.js';
+import { AA, GLC, BUILD, fit, shape, enzymeAt } from './cell.js';
 import { Game } from './game.js';
 import { prepareOpening, discardOpening, backgroundSolver } from './opening.js';
 import { mutate } from './species.js';
@@ -14,7 +14,7 @@ import { GEO } from './climate.js';
 import { Scene, paintMap } from './scene.js';
 import { configureSprites, newFrame, unfinished, forgetSprites } from './draw.js';
 import { Editor, esc, portrait } from './editor.js';
-import { processes, listInto, reading, ledger, signed } from './metabolism.js';
+import { processes, samePayments, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
 
 import { modName, definitions } from './geology.js';
@@ -161,20 +161,23 @@ function band(el, lo, hi, f) { const st = []; for (let i = 0; i <= 24; i++) st.p
 function buildHud() {
   const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; $('spGen').textContent = 'Generation ' + m.gen;
   const avg = f => { let s = 0, w = 0; for (const i of it) { s += f(i.p) * i.p.size; w += i.p.size; } return w ? s / w : 1; };
-  band($('gT'), ...GT, T => avg(p => fit(p, T, p.pH))); band($('gP'), ...GP, q => avg(p => fit(p, p.T, q))); $('gL').style.background = ph.enz.some(e => byLight(e.p)) ? 'linear-gradient(90deg,#0a1d25,#7fdc9a)' : '';
+  band($('gT'), ...GT, T => avg(p => fit(p, T, p.pH))); band($('gP'), ...GP, q => avg(p => fit(p, p.T, q)));
   const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => !CHEM[i].unlimited);
   const sensed = i => (m.sensed && m.sensed[i] !== undefined ? m.sensed[i] : ph.use.includes(i) && i !== IX.co2 && (i === GLC || i === AA || !ph.makes.includes(i))); app.water.show = RESOURCES.map((_, i) => sensed(i)); app.water.refresh();
   $('stores').innerHTML = list.map(i => `<button data-i="${i}" aria-pressed="${sensed(i)}" style="--c:${CHEM[i].col}" title="${CHEM[i].name} (${CHEM[i].short}). Click to show or hide it in the water."><s></s><u>${CHEM[i].name}</u><i><b></b></i><em></em><small></small></button>`).join('');
-  rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); buildMetab(ph);
+  rows = [...$('stores').children].map(b => ({ i: +b.dataset.i, bar: b.querySelector('b'), n: b.querySelector('em'), d: b.querySelector('small') })); buildMetab(ph, m.world.T(m.world.player.x, m.world.player.y));
   $('aSecrete').hidden = !ph.sec.length; $('aSwap').hidden = ph.sec.length < 2; $('aAttach').hidden = !ph.reach; $('aEngulf').hidden = !m.won; hud();
 }
 // The metabolism card: rows of what each reaction is doing, from metabolism.js
 const ui = (() => { try { return JSON.parse(localStorage.getItem(KEY + '-ui')) || {}; } catch { return {}; } })();
-let procs = [], picked = null, over = null;
-function buildMetab(ph) {
-  const old = picked; procs = processes(ph); picked = over = null;
+let procs = [], picked = null, pickedPart = null, over = null;
+function buildMetab(ph, T) {
+  procs = processes(ph, T); over = null;
+  $('gL').style.background = procs.some(g => g.source === 'light') ? 'linear-gradient(90deg,#0a1d25,#7fdc9a)' : '';
   if (procs.length) listInto($('mRows'), procs, g => `Point out ${g.enz.length > 1 ? 'these complexes' : 'this complex'} on your cell`); else $('mRows').innerHTML = '<p>This cell has no enzymes, so it makes no ATP.</p>';
-  if (old) picked = procs.find(g => g.rx === old.rx && g.source === old.source) || null;
+  // A change of temperature can merge rows and split them again.
+  picked = pickedPart && procs.find(g => g.enz.some(j => ph.enz[j].p === pickedPart));
+  if (!picked) pickedPart = null;
   $('mSwim').hidden = $('mSwim').previousSibling.hidden = !ph.F; mark(); fold();
 }
 function mark() { for (const g of procs) g.el.b.setAttribute('aria-pressed', g === picked); const g = over || picked; app.mark = g ? g.items : null; app.stale = true; more(); }
@@ -189,6 +192,7 @@ function place() {
 }
 function more() { const r = $('mRows'); r.classList.toggle('more', r.scrollTop + r.clientHeight < r.scrollHeight - 4); } // fade the last row when others follow
 function metab(p, T, pH, light) {
+  if (!samePayments(procs, p.sp.ph, T)) buildMetab(p.sp.ph, T);
   const at = { T, pH, light }, l = ledger(p);
   for (const g of procs) {
     const r = reading(p, g, at), w = Math.round(r.f * 100) + '%'; put(g.el.em, signed(r.made)); put(g.el.say, r.text);
@@ -230,11 +234,11 @@ function hint(t, s = 6) { $('hint').textContent = t; $('hint').classList.add('on
 function hints() {
   const m = app.m, p = m.world.player, ph = p.sp.ph, w = m.world, once = (id, ok, t, s = 7) => { if (!ok || !t || m.told[id]) return false; m.told[id] = 1; hint(t, s); return true; };
   if (app.t > hintEnd) $('hint').classList.remove('on'); if (app.t < hintEnd - 0.4) return;
-  const power = ph.enz.slice().sort((a, b) => b.atp / b.rx.norm - a.atp / a.rx.norm)[0], row = power && procs.find(g => g.rx === power.rx), why = row && p.run ? reading(p, row, { T: w.T(p.x, p.y), pH: w.pH(p.x, p.y), light: w.light(p.x, p.y) }) : null;
+  const T = w.T(p.x, p.y), power = ph.enz.map(e => enzymeAt(e, T)).sort((a, b) => b.atp / b.rx.norm - a.atp / a.rx.norm)[0], row = power && procs.find(g => g.items.has(power.i)), why = row && p.run ? reading(p, row, { T, pH: w.pH(p.x, p.y), light: w.light(p.x, p.y) }) : null;
   // Heat and pH unfold complexes. Cold only slows them, which matters once that leaves the cell too short of energy to grow
   const cold = p.comfort < 0.3 && p.atp < ph.atpCap * 0.3;
   if ((p.intact < 0.3 || cold) && app.t - (app.w1 || -99) > 14) {
-    app.w1 = app.t; const T = w.T(p.x, p.y), q = w.pH(p.x, p.y); let heat = 0, acid = 0;
+    app.w1 = app.t; const q = w.pH(p.x, p.y); let heat = 0, acid = 0;
     for (const { p: k } of ph.g.items) { heat += Math.max(0, T - k.T) / k.Tw * k.size; acid += Math.abs(q - k.pH) / k.pHw * k.size; }
     return hint(p.intact >= 0.3 ? HINTS.cold : heat > acid ? HINTS.hot : 'The pH here is wrong for your complexes. Watch the green band.', 5);
   }
@@ -265,7 +269,7 @@ function guide() {
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Feeding on flakes</h3><p>Protease turns purple protein flakes into amino acids. Glycosidase turns yellow sugar flakes into glucose. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
 <h3>Metabolism</h3><p>The metabolism panel has a row for each reaction your enzymes run: what goes in, what comes out, and the ATP it earns each second. The bar shows how hard the enzymes are working. The words beside it name what holds them back most, such as a missing reactant, the heat, or a cell that already has enough.</p>
-<h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must be paid: by light, or with ATP. Light is a budget, so a reaction that needs twice the energy runs half as fast in the same light. A complex paid with light is a reaction centre. Its own pigment catches only a little of the light it could use; pigment antennae catch the rest, pooled for all the cell's reaction centres to share. ATP pays at the rate the cell banks it, so a pair of reactions that undo each other gains nothing. If negative, the cell banks it as ATP. A complex banks or is paid at least a quarter ATP for each molecule of its busiest compound, so a reaction that releases or needs less than that can neither bank anything nor go by itself: the cell pays a quarter ATP for each to drive it. A complex's energy is taken at the temperature it likes best: one whose reaction makes more molecules than it uses gains energy the hotter it likes it, and one that uses more than it makes loses it. Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${esc(c.name)}${c.as ? ' (as ' + esc(c.as) + ')' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
+<h3>Resources</h3><p>Energies are bond energies. What a reaction needs is the sum of its reactants minus the sum of its products. If that is positive, the enzyme must be paid: by light, or with ATP. Light is a budget, so a reaction that needs twice the energy runs half as fast in the same light. A complex paid with light is a reaction centre. Its own pigment catches only a little of the light it could use; pigment antennae catch the rest, pooled for all the cell's reaction centres to share. ATP pays at the rate the cell banks it, so a pair of reactions that undo each other gains nothing. If negative, the cell banks it as ATP. A complex banks or is paid at least a quarter ATP for each molecule of its busiest compound, so a reaction that releases or needs less than that can neither bank anything nor go by itself: the cell pays a quarter ATP for each to drive it. Each complex has a cost or yield at its preferred temperature. The surrounding water can raise that cost or lower that yield. All complexes in the same cell share this limit. Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust.</p><table><tr><th>Chemical</th><th>Formula</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${esc(c.name)}${c.as ? ' (as ' + esc(c.as) + ')' : ''}</td><td>${c.short}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
 <h3>Nitrogen cycle</h3><p>Ammonia oxidizers release nitrite (HNO₂). Nitrite oxidizers use oxygen to turn it into nitrate (HNO₃). Complete nitrification does both jobs. Anammox instead combines nitrite with ammonia to release nitrogen gas.</p>
 ${mineralGuide()}
 <h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. While attached to another cell, Space delivers the agent directly to it. Slime slows the held cell instead of forming a capsule. Dead cells leave nutrient patches and drifting flakes. An enzyme cloud dissolves every matching flake it touches. Any nearby cell can absorb the released food. Use protease for protein, glycosidase for sugar, lipase for membrane fragments or nuclease for DNA. Bacteriocin harms everyone, less so behind a thick wall.</p>
@@ -388,7 +392,7 @@ const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.pa
 $('mHead').onclick = toggleMetab; $('mRows').addEventListener('scroll', more, { passive: true });
 const sides = new ResizeObserver(place); sides.observe($('who')); sides.observe($('topright')); // their text and fonts arrive after the panel does
 const rowOf = e => { const b = e.target.closest && e.target.closest('[data-k]'); return b ? procs[b.dataset.k] : null; };
-$('mRows').addEventListener('click', e => { const g = rowOf(e); if (!g) return; picked = picked === g ? null : g; if (e.detail) { over = null; g.el.b.blur(); } sound.play('tick'); mark(); });
+$('mRows').addEventListener('click', e => { const g = rowOf(e); if (!g) return; picked = picked === g ? null : g; pickedPart = picked?.p; if (e.detail) { over = null; g.el.b.blur(); } sound.play('tick'); mark(); });
 $('mRows').addEventListener('pointerover', e => { const g = e.pointerType === 'mouse' ? rowOf(e) : null; if (g !== over) { over = g; mark(); } }); $('mRows').addEventListener('pointerleave', () => { if (over) { over = null; mark(); } });
 $('bPause').onclick = pause; $('bSpeed').onclick = faster; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
 $('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); app.stale = true; b.blur(); });

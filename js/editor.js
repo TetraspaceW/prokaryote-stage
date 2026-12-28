@@ -1,8 +1,8 @@
 // The evolution editor: place complexes on the cell, open tiles on the web, look over the map and pick where to live.
 import { TAU, clamp } from './util.js';
-import { CHEM, neutralAt } from './chem.js';
+import { CHEM } from './chem.js';
 import { REGION, richIn, shifted, sunlit } from './biomes.js';
-import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName, centre } from './parts.js';
+import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName, payment } from './parts.js';
 import { infects } from './virus.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
 import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited, pigmented } from './cell.js';
@@ -63,9 +63,9 @@ export class Editor {
   get there() { return this.plan ? 'in ' + this.plan.b.name.toLowerCase() : ''; }
   works(p) { return works(p, this.water().at, this.sp.ph); } // a reaction centre shares the draft cell's pigment
   // A reaction centre could do better with more pigment: how well, with pigment enough for full sun (pigmented). null for other complexes
-  better(p) { return centre(p) && driven(p) ? Math.max(this.works(p), pigmented(p, this.water().at)) : null; }
+  better(p) { const { at } = this.water(); return payment(p, at.T) === 'light' ? Math.max(this.works(p), pigmented(p, at)) : null; }
   lacks(p) { // when the light is what holds it back most: for want of pigment, or of sun
-    const { at } = this.water(), d = driven(p) ? drive(p, at.light, this.sp.ph, at) : 1, b = this.better(p);
+    const { at } = this.water(), d = driven(p, at.T) ? drive(p, at.light, this.sp.ph, at) : 1, b = this.better(p);
     return d < 0.6 && d < fit(p, at.T, at.pH) ? (b !== null && b > this.works(p) + 0.05 ? ', short of pigment' : ', too dark') : '';
   }
   choose(s) { this.plan = s && s !== this.m.world.land.regionAt(this.m.world.player.x, this.m.world.player.y) ? s : null; this.base = null; this.touch(); this.panel(); this.drawMap(); }
@@ -105,7 +105,7 @@ export class Editor {
   }
   // What the draft cell would do in the water it is judged in
   reactions() {
-    const { made } = this.cast, el = $('edRows'), l = processes(this.sp.ph); this.procs = l;
+    const { made } = this.cast, el = $('edRows'), l = processes(this.sp.ph, this.water().at.T); this.procs = l;
     if (!l.length) { el.innerHTML = '<p class="note">No enzymes, so the cell makes no ATP.</p>'; return; }
     listInto(el, l, () => 'Point these out on the cell'); el.insertAdjacentHTML('beforeend', '<p class="note">ATP per second each could make in this water, with food around.</p>');
     for (const g of l) { g.el.em.textContent = signed(g.enz.reduce((s, j) => s + made[j], 0)); g.el.b.setAttribute('aria-pressed', this.proc === g.rx.key + g.source); }
@@ -117,14 +117,15 @@ export class Editor {
   }
   head(p) { return `<div class="tilehead"><canvas data-icon="${esc(p.id)}"></canvas><div><h2>${esc(p.name)}</h2><span class="tag">${p.type === 'phago' ? 'The end of this stage' : TYPES[p.type].name}</span></div></div>`; }
   factsHtml(p) {
-    let h = ''; if (p.type === 'enzyme') { const r = rxOf(p); h += `<div class="rx">${formula(r, true)}</div><p class="note">${r.who ? 'Seen in ' + (r.who === 'prokaryotes' ? r.who : `<i>${esc(r.who)}</i>`) + '.' : 'No example recorded.'}${neutralAt(r, p.T) ? ' Nearly neutral, so driven by ATP.' : p.source ? ` Driven by ${p.source}.` : ''}</p>`; }
+    const { T } = this.water().at;
+    let h = ''; if (p.type === 'enzyme') { const r = rxOf(p), source = payment(p, T); h += `<div class="rx">${formula(r, true)}</div><p class="note">${r.who ? 'Seen in ' + (r.who === 'prokaryotes' ? r.who : `<i>${esc(r.who)}</i>`) + '.' : 'No example recorded.'}${source ? ` Driven by ${source}.` : ''}</p>`; }
     if (p.type === 'secretion') h += `<p class="note">${AGENTS[p.agent].does}</p>`;
     if (p.type === 'attachment') h += `<p class="note">${p.kind === 'pilus' ? 'Long reach. Grab rocks to hold against the current, or another species to receive its plasmid.' : 'Short bristles with a firm grip on rocks and neighbours.'}</p>`;
     if (p.type === 'micro') h += `<p class="note">A protein shell that keeps this resource from leaking away.</p>`;
     if (p.type === 'antenna') h += `<p class="note">Pigment held in proteins, catching light for the cell's reaction centres. What every antenna catches is pooled and shared among them, and none runs faster than it can. One can light about two reaction centres its size.</p>`;
     if (p.type === 'plasmid') h += `<p class="note">A small ring of DNA, copied along with the nucleoid. The genes it carries still have to be in every copy, so it saves no DNA, but it speeds up evolution. Each further plasmid adds a little less.</p>`;
     const f = this.works(p), b = this.better(p);
-    return h + `<dl class="facts">${facts(p, true).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}${b !== null && Math.round(b * 100) > Math.round(f * 100) ? ` (${Math.round(b * 100)}% with enough pigment)` : ''}</dd></dl>`;
+    return h + `<dl class="facts">${facts(p, true, T).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}<dt>${this.plan ? 'I' + esc(this.there).slice(1) : 'In this water'}</dt><dd class="${f > 0.6 ? 'good' : f < 0.3 ? 'poor' : ''}">works at ${Math.round(f * 100)}%${this.lacks(p)}${b !== null && Math.round(b * 100) > Math.round(f * 100) ? ` (${Math.round(b * 100)}% with enough pigment)` : ''}</dd></dl>`;
   }
   tilePanel() {
     const m = this.m, id = this.tile || (this.tile = Object.keys(m.web.unlocked)[0]), unknown = `<h2>Unknown complex</h2><p class="note">Too far from anything your lineage can make.</p>`; if (this.sight(id) > 2) return unknown;
@@ -138,7 +139,7 @@ export class Editor {
   }
   // The picked region, or the one the cell is in: what it is like and how the draft would do there
   placeHtml() {
-    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), now = w.land.now(s.b), rich = richIn(now), { less, more } = shifted(w.land.from[s.b.id], now.c), names = l => l.map(i => CHEM[i].name.toLowerCase()).join(', '), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), now = w.land.now(s.b), rich = richIn(now), { less, more } = shifted(m.initialWater[s.b.id], now.c), names = l => l.map(i => CHEM[i].name.toLowerCase()).join(', '), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;

@@ -15,7 +15,7 @@ const number = x => Number.isFinite(x) && x >= 0;
 const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
 const forcing = ['crust','ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
-const climate = ['temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
+const climate = ['ventFlow','temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
 const kinetic = ['pH','depth','sunlight','airOxygen','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
   'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
@@ -169,7 +169,7 @@ function definition(id, d, model, groups, chem, reactions) {
         rate(['lifetimeYears'],['factor','override']);
         if (typeof r.lifetimeYears === 'number') check(positive(r.lifetimeYears),id);
         if ('override' in r) check(r.override === 'ch4' && positive(r.lifetimeYears),id);
-        result.lifetime = formula(r.lifetimeYears,[...constants,'oceanVolume'],id);
+        result.lifetime = formula(r.lifetimeYears,[...constants,'oceanVolume','deepVolume','ventFlow'],id);
         result.k = kineticRate(r.factor ?? '1');
       } else {
         rate(['perStep']);
@@ -243,7 +243,7 @@ export function compile(model) {
   check(number(constants.erosionPgYear),'erosionPgYear');
   for (const k of ['modernErosionPgYear','settlingMetresDay','hydrogenMolM3','pyriteConstant','sideritePK','vivianitePK','rustPartitionPerUM']) check(positive(constants[k]),k);
   for (const [k,v] of Object.entries(constants))
-    check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,...Object.keys(IX)].includes(k),k);
+    check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,'deepVolume',...Object.keys(IX)].includes(k),k);
   const biomes = Object.keys(BIOME);
   const { waters } = hydrology;
   const selectors = { ...groups, biomes, marine:biomes.filter(k => waters[k].marine),
@@ -253,7 +253,45 @@ export function compile(model) {
   // Competing substrates can share a first-order rate law. Each gets its own
   // balanced reaction, solver dependencies and claims on finite inventories.
   const definitions = Object.entries(processes).flatMap(([id,d]) => {
-    if (!record(d) || !('reactions' in d)) return definition(id,d,model,selectors,chem,reactions);
+    // Resolve physical fluxes once, after applying mods and before
+    // splitting them among sites or components. Time-dependent multipliers
+    // still belong in factor and are evaluated by Planet.updateSources.
+    if (d?.rate?.type === 'flux' && text(d.rate.molYear)) {
+      const values = { ...constants, ventFlow:model.ocean.ventKgYear };
+      const molYear = expression(d.rate.molYear,Object.keys(values))(values);
+      d = { ...d, rate:{...d.rate,molYear} };
+    }
+    const make = (spec,part) => definition(part ? id+'.'+part : id,spec,model,selectors,chem,reactions);
+    if (record(d) && 'componentReactions' in d) {
+      const { componentReactions:variants, ...shared } = d, base = make(shared);
+      const path = d.route?.[d.basis], stock = path && stockAt(reservoirs,path);
+      check(base.stockDriven && stock?.components && stock.molecule === d.basis && record(variants) &&
+        Object.keys(variants).length === Object.keys(stock.components).length - 1,id+'.componentReactions');
+      const { [d.basis]:ignored, ...routes } = d.route;
+      return [base,...Object.entries(variants).map(([basis,v]) => {
+        fields(v,id+'.'+basis,['reaction'],['route']);
+        check(basis !== d.basis && Object.hasOwn(stock.components,basis) &&
+          (!('route' in v) || record(v.route)),id+'.'+basis);
+        const route = { ...routes,...v.route,[basis]:path };
+        return { ...make({...shared,basis,reaction:v.reaction,route,name:(d.name || id)+' '+basis},basis),
+          component:true };
+      })];
+    }
+    if (d?.rate?.type === 'flux' && typeof d.from === 'string' && typeof d.to === 'string') {
+      const from = stockAt(reservoirs,d.from), to = stockAt(reservoirs,d.to);
+      // A transfer between two mixtures subducts each fraction at
+      // the same rate per mole of stock, regardless of molecule size.
+      if (from?.components && to?.components && d.compound === from.molecule) {
+        const base = make(d);
+        return [base,...Object.keys(from.components).filter(k => k !== d.compound).map(compound => {
+          check(Object.hasOwn(to.components,compound),id+'.'+compound);
+          const part = make({...d,compound,name:(d.name || id)+' '+compound},compound);
+          part.rate = {...d.rate,molYear:d.rate.molYear * base.source.atoms / part.source.atoms};
+          return part;
+        })];
+      }
+    }
+    if (!record(d) || !('reactions' in d)) return make(d);
     const { reactions: byBasis, ...shared } = d;
     check(record(byBasis) && Object.keys(byBasis).length && d.rate?.type === 'firstOrder' &&
       !('reaction' in d) && !('basis' in d),id+'.reactions');

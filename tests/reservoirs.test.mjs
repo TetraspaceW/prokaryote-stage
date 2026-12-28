@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
-import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
+import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility, ions } from '../js/planet.js';
 import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
 import { BIOMES } from '../js/biomes.js';
 import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
@@ -86,7 +86,8 @@ test('iron changes only its starting concentration, and scale leaves pool sizes 
     close(q.sea.depth, p.sea.depth);
     close(q.air.depth, p.air.depth);
     close(q.red, p.red / 2);
-    close(q.squaresPerPopulation, p.squaresPerPopulation / 3);
+    close(q.squaresPerPopulation, p.squaresPerPopulation);
+    close(q.turnover, 3 * p.turnover);
   } finally { IRON.start = start; LIFE.scale = scale; }
 });
 
@@ -112,7 +113,7 @@ test('founding and extinction convert the same body mass at every scale', () => 
     const p = planet(), pool = p.water.open, i = IX.fe2, before = pool.c[i];
     p.lifeScale = scale;
     const body = Float64Array.from(pool.c, () => 0);
-    body[i] = 0.01 * TURNOVER;
+    body[i] = 0.01 * p.squaresPerPopulation;
     const s = { home: { k: 'open' }, ex: { q: { body } }, pop: 20 };
     p.found(s);
     close(before - pool.c[i], s.pop * body[i] / (p.squaresPerPopulation * HOLDS[i]));
@@ -166,7 +167,7 @@ test('one 0.5 Myr step respects both limits of fast iron oxidation', () => {
   }
 });
 
-test('biology scales bulk exchanges and the debris from accepted mortality once', () => {
+test('activity scales living fluxes while extinction returns the same stock', () => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const mass = new Float64Array(c.length), sum = new ReactionSum();
   mass[IX.glc] = 2;
@@ -189,8 +190,32 @@ test('biology scales bulk exchanges and the debris from accepted mortality once'
   };
   const a = measure(1), b = measure(10);
   assert.ok(a.f[IX.o2] > 0 && a.f[IX.co2] < 0 && a.f[IX.glc] > 0 && a.glc > 0);
-  for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], 10 * a.f[i]);
-  close(b.glc, 10 * a.glc);
+  for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], a.f[i]);
+  close(b.glc, a.glc);
+});
+
+test('the default clock allows two full-speed copies per day at the physical body quota', () => {
+  const p = planet();
+  const days = GEO.myr * 1e6 * 365.25;
+  close(p.turnover / MIN_COPY_SECONDS, 2 * days);
+  close(p.squaresPerPopulation / p.squaresPerFlux, p.turnover);
+});
+
+test('loading a slow-clock save restores physical time without paying for the same cells twice', () => {
+  const a = planet(), b = planet();
+  a.lifeScale = 178;
+  const save = a.save();
+  delete save.stock;
+  b.load(save);
+  const mass = new Float64Array(b.water.open.c.length);
+  mass[IX.nuc] = 17;
+  const s = { mass, home: { k: 'open' }, pop: 4 };
+  b.everyone = () => [s];
+  const before = b.water.open.c.slice();
+  b.restoreBiomass(save.turnover);
+  close(b.lifeScale, LIFE.scale);
+  assert.equal(s.mass, mass);
+  assert.deepEqual(b.water.open.c, before);
 });
 
 test('save and restore the population multiplier, including old saves', () => {
@@ -220,7 +245,7 @@ test('shorter chemistry steps accumulate flux on the same planet clock', () => {
 test('a limited founder can only metabolise with the cells it can build', () => {
   const p = planet(), life = p.lives.open, pool = life.pool;
   p.lifeScale = 350000;
-  close(p.squaresPerPopulation / p.squaresPerFlux, GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS);
+  close(p.squaresPerPopulation / p.squaresPerFlux, p.turnover);
   const body = new Float64Array(pool.c.length), sum = new ReactionSum();
   body[IX.fe2] = 4;
   sum.run(RX['h2o>h2+o2'], 1);
@@ -299,8 +324,8 @@ test('gross production replaces standing biomass once across accepted substeps',
   mass[IX.fe2] = 2;
   mass[IX.glc] = 4;
   pool.c.fill(1);
-  const q = new ReactionSum().exchange(1, 3 / TURNOVER, body, 0);
-  const s = { pop: 2, mass, dying: 3 / TURNOVER, ex: { q, c: pool.c.slice() } };
+  const q = new ReactionSum().exchange(1, 3 / p.turnover, body, 0);
+  const s = { pop: 2, mass, dying: 3 / p.turnover, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
   const flux = body.map(() => 0);
   const h = 0.25;
@@ -347,11 +372,11 @@ test('a mutation uses parental metabolism until production replaces the last old
   advance(0);
   assert.deepEqual(s.mass, mass);
   assert.equal(s.ex.active, g);
-  advance(0.25 / TURNOVER);
+  advance(0.25 / p.turnover);
   close(s.replacing.left * s.pop, 0.75 * pop);
   assert.equal(s.ex.active, g);
   close(s.mass[IX.aa], mass[IX.aa] * 0.75 + (s.pop - 0.75 * pop) * body[IX.aa]);
-  advance(1 / TURNOVER);
+  advance(1 / p.turnover);
   assert.equal(s.replacing, null);
   assert.equal(s.ex.active, s.g);
   close(s.mass[IX.aa], s.pop * body[IX.aa]);
@@ -383,13 +408,13 @@ test('production, turnover and death conserve each element across biomass and wa
   body[IX.nuc] = 2;
   body[IX.fa] = 1;
   body[IX.fe2] = 0.25;
-  sum.run(RX['co2+h2o>glc+o2'], 1 / TURNOVER);
-  sum.run(RX['ace>ch4+co2'], 1 / TURNOVER, 4);
-  const q = sum.exchange(1, 1 / TURNOVER, body, 1 / TURNOVER, 0, 3);
+  sum.run(RX['co2+h2o>glc+o2'], 1 / p.turnover);
+  sum.run(RX['ace>ch4+co2'], 1 / p.turnover, 4);
+  const q = sum.exchange(1, 1 / p.turnover, body, 1 / p.turnover, 0, 3);
   const initial = body.map(n => 2 * n);
   initial[IX.aa] += 1;
   initial[IX.fe3] = 1;
-  const s = { pop: 2, mass: initial.slice(), dying: 0.2 / TURNOVER, ex: { q, c: life.pool.c.slice() } };
+  const s = { pop: 2, mass: initial.slice(), dying: 0.2 / p.turnover, ex: { q, c: life.pool.c.slice() } };
   p.living = () => [s];
   const change = new Float64Array(CHEM.length);
   for (const more of [false, true]) {
@@ -417,4 +442,69 @@ test('ordinary saves preserve fractional populations, body inventory and trace s
   assert.equal(loaded.sp.pop, game.sp.pop);
   assert.deepEqual(loaded.sp.mass, game.sp.mass);
   assert.equal(loaded.world.land.chem[k][IX.nuc], 1.23e-23);
+});
+
+test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', () => {
+  const p = planet(), pool = p.water.open, i = IX.nuc;
+  const body = new Float64Array(pool.c.length);
+  body[i] = 3.48;
+  pool.c[i] = 0.001; // Enough nucleotide P to fund all test cells.
+  const before = pool.c[i], n = p.world.F[0].length;
+  const s = { pop: n, home: { k: 'open' }, ex: { q: { body } } };
+  p.found(s);
+  assert.equal(s.pop, n);
+  const mol = (before - pool.c[i]) * pool.holds(i) * HOLDS[i] * NA * MIX(IX.o2) / (AIR * HOLDS[IX.o2]);
+  close(mol * 1e6 / (OCEAN.area * OCEAN.mixedMetres), 34.8, 1e-8);
+  p.lifeScale *= 2;
+  p.lose(s);
+  close(pool.c[i], before);
+});
+
+test('marine gas concentrations start at local equilibrium only where exposed to air', () => {
+  for (const era of ['hadean', 'archean', 'oxic']) {
+    const p = planet(era);
+    for (const b of BIOMES) {
+      const k = b.id, { marine, sky } = WATERS[k], at = p.climate.at[k];
+      const T = Math.max(-1.8, b.T + at.dT);
+      for (const i of [IX.o2, IX.h2, IX.h2s, IX.ch4, IX.n2, IX.n2o]) {
+        const equilibrium = solubility(i, T) * ions(i, b.pH + at.dpH) * p.air.c[i];
+        close(p.water[k].c[i], marine && sky ? equilibrium : p.land.from[k][i]);
+      }
+      close(p.water[k].c[IX.co2], p.land.from[k][IX.co2]);
+    }
+    assert.equal(p.sea.c[IX.o2], 0);
+  }
+});
+
+test('both marine layers inherit the phosphate scenario without loading the deep sea with surface food', () => {
+  for (const era of ['hadean', 'archean', 'oxic']) {
+    const p = planet(era), sea = p.sea.c;
+    for (const i of [IX.glc, IX.aa, IX.nuc, IX.ace, IX.fa, IX.no2, IX.no3]) assert.equal(sea[i], 0);
+    for (const [k, pool] of Object.entries(p.water)) if (WATERS[k].marine) {
+      assert.equal(pool.c[IX.pho], sea[IX.pho]);
+      const n = pool.c[IX.nh3] + pool.c[IX.no2] + pool.c[IX.no3];
+      close(n, p.air.c[IX.nh3] * p.even(IX.nh3));
+      if (era !== 'oxic') assert.equal(pool.c[IX.no2] + pool.c[IX.no3], 0);
+    }
+    if (era === 'oxic') assert.ok(p.water.mat.c[IX.no3] > 0);
+  }
+});
+
+test('a marine patch pays for wild founders from a finite initial inventory in cellular units', () => {
+  const w = new World('marine-start', 'alkaline'), p = w.planet;
+  p.begin('hadean');
+  const k = 'alkaline', pool = p.water[k], opening = pool.c.slice();
+  const roster = w.settlers(k, p.near[k]).list;
+  for (const s of roster) {
+    const requested = s.pop;
+    p.freshen(s);
+    assert.equal(s.pop, requested);
+  }
+  for (const i of [IX.glc, IX.aa, IX.nuc, IX.fa]) {
+    const cells = roster.reduce((sum, s) => sum + s.mass[i], 0);
+    const m = pool.holds(i) * HOLDS[i] * p.squaresPerPopulation;
+    close(opening[i] * m, p.land.from[k][i] * pool.holds(i) * HOLDS[i] * w.F[0].length);
+    close(pool.c[i] * m + cells, opening[i] * m);
+    assert.ok(cells > 0 && pool.c[i] > 0);
+  }
 });

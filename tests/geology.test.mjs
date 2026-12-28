@@ -93,10 +93,10 @@ test('geological equations conserve each element and keep rocks out of the cell 
 
 test('the solver binds each configured reaction once per site, including buffered carbon', () => {
   const p = planet();
-  const installed = [...p.bulk.procs, ...p.carbonFlows].filter(r => r instanceof Reaction);
+  const installed = p.bulk.procs.filter(r => r instanceof Reaction);
   const expected = definitions.filter(d => d.rx).flatMap(d => d.sites.map(site => [site, d.rx.key]));
   assert.deepEqual(installed.map(r => [r.pool.id, r.key]).sort(), expected.sort());
-  assert.deepEqual(p.carbonFlows.filter(r => r.rx).map(r => r.key).sort(),
+  assert.deepEqual(installed.filter(r => r.annual).map(r => r.key).sort(),
     definitions.filter(d => d.type === 'climateFlux' && d.rx).map(d => d.rx.key).sort());
   assert.deepEqual(Object.keys(p.lives).sort(), Object.keys(p.water).sort());
   for (const flow of p.flows) assert.equal(p.bulk.procs.filter(r => r === flow).length, 1);
@@ -193,6 +193,10 @@ test('bad endpoints, capacities and stock inputs are rejected before binding', (
     {reservoirs:{pond:{type:'pool',depth:2,initial:{organic:1}}}},
     {reservoirs:{crust:{stocks:{pyrite:{capacityMol:1}}}}},
     {reservoirs:{crust:{stocks:{pyrite:{element:'P'}}}}},
+    {reservoirs:{crust:{stocks:{organic:{components:{organic:['fa'],fa:null}}}}}},
+    {reservoirs:{crust:{stocks:{organic:{components:{organic:['glc','glc']}}}}}},
+    {processes:{carbonWeathering:{componentReactions:{fa:null}}}},
+    {processes:{carbonWeathering:{componentReactions:{aa:{reaction:'fa+o2>co2+h2o'}}}}},
     {processes:{gypsum:{route:{calcium:null}}}},
     {processes:{gypsum:{route:{gypsum:'sea'}}}},
     {processes:{pyrite:{route:{pyrite:'crust.missing'}}}},

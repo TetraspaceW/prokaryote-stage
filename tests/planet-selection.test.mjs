@@ -1,25 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decay, LASTS, poweredBurst } from '../js/virus.js';
+import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } from '../js/virus.js';
 import { BIOME } from '../js/biomes.js';
-import { TURNOVER } from '../js/planet.js';
+import { WATERS } from '../js/hydrology.js';
 import { World, biota } from '../js/world.js';
-import { ReactionSum, COPY_ATP } from '../js/cell.js';
+import { ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Selection, TRAITS } from '../js/selection.js';
-import { IX, NF, RX } from '../js/chem.js';
+import { HOLDS, IX, NF, RX } from '../js/chem.js';
 import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
+
+test('a returning trace substrate can restart an inactive metabolic pathway', () => {
+  const w = new World('trace', 'open'), p = w.planet, s = fermenter(w, 'open');
+  const at = richWater();
+  w.expect = () => ({ ...at, c: at.c.slice() });
+  at.c[IX.glc] = 0;
+  p.freshen(s);
+  assert.equal(s.ex.q.rate, 0);
+  at.c[IX.glc] = 1e-14;
+  at.c[IX.fe2] = 0; // unrelated to fermentation or cell construction
+  assert.equal(p.freshen(s), false);
+  at.c[IX.glc] = 0.007;
+  assert.equal(p.freshen(s), true);
+  assert.ok(s.ex.q.rate > 0);
+  assert.ok(s.ex.q[IX.glc] < 0);
+  at.c[IX.glc] *= 1.1;
+  assert.equal(p.freshen(s), false);
+  at.c[IX.glc] = 0;
+  assert.equal(p.freshen(s), true);
+  assert.equal(s.ex.q.rate, 0);
+});
 
 function changingPopulation() {
   const w = new World('replacement', 'open'), p = w.planet;
   p.t = 90;
-  const s = fermenter(w, 'open'), parent = s.g;
-  w.life.set('open', biota({ list: [s] }));
+  // Supply more than a patchful of biomass to isolate replacement timing.
+  for (const i of [IX.glc, IX.aa, IX.nuc, IX.fa]) p.water.mat.c[i] = 0.01;
+  const s = fermenter(w, 'mat'), parent = s.g;
+  w.life.set('mat', biota({ list: [s] }));
   p.freshen(s);
   s.g = enzymeGenome('glc+o2>co2+h2o');
   p.transition(s, parent);
   p.freshen(s);
-  // Guarantee that the first accepted interval retires the whole parental
+  // Use finite attachment space so the first interval retires the parental
   // cohort, irrespective of which resources limit the new metabolism.
   s.ex.q = new ReactionSum().exchange(1, 0.1, s.ex.q.body, 0);
   return { p, s, parent };
@@ -49,7 +72,10 @@ test('a new metabolism takes effect inside the planetary step, then the normal c
   assert.deepEqual(calls.map(([h]) => h), [0.5]);
 });
 
-test('a rejected oxygen crash spends no stocks, cells, phages or time on either solver', async () => {
+for (const [cause, h, interrupt] of [
+  ['an oxygen crash', 0.5, p => { p.air.c[IX.o2] = 0; }],
+  ['an incomplete short solve', 0.5 / 512, p => { p.bulk.skipped = 1; }],
+]) test(cause + ' spends no stocks, cells, phages or time on either solver', async () => {
   function planet() {
     const w = new World('oxygen-retry', 'open'), p = w.planet;
     p.begin('oxic');
@@ -62,17 +88,26 @@ test('a rejected oxygen crash spends no stocks, cells, phages or time on either 
   }
   const reference = planet(), local = planet(), live = planet();
   const worker = new World('worker', 'open').planet;
-  live.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
-  // Inject a collapse only at the coarse resolution, after real chemistry
-  // has already integrated the rest of the pools and the population.
+  live.solver = { async solve(input) {
+    const [, hosts] = input.life.find(([k]) => k === 'open');
+    assert.ok(hosts[0].aggregation > 0);
+    return structuredClone(worker.solveStep(structuredClone(input)));
+  } };
+  // Interrupt the first trial after real chemistry has changed the pools
+  // and recorded provisional population changes.
+  local.stepLimit = live.stepLimit = h;
   for (const p of [local, worker]) {
     const solve = p.bulk.step.bind(p.bulk);
-    p.bulk.step = (h, ...args) => {
-      solve(h, ...args);
-      if (h === 0.5) p.air.c[IX.o2] = 0;
+    p.bulk.step = (...args) => {
+      const result = solve(...args);
+      if (!args[2]) {
+        p.bulk.step = solve;
+        interrupt(p);
+      }
+      return result;
     };
   }
-  reference.stepLimit = 0.125;
+  reference.stepLimit = h / 4;
   reference.step(0.5);
   local.step(0.5);
   live.step(0.5);
@@ -80,13 +115,14 @@ test('a rejected oxygen crash spends no stocks, cells, phages or time on either 
   live.step(0);
   assert.equal(live.t, 90);
   assert.equal(live.due, 0.5);
-  assert.equal(live.pendingStep.h, 0.125);
+  assert.equal(live.pendingStep.h, h / 4);
   assert.equal(live.world.life.get('open').strains[0].pop, 1);
   for (let i = 0; live.pendingStep && i < 256; i++) {
     await Promise.resolve();
     live.step(0);
   }
   assert.ok(!live.pendingStep);
+  assert.ok(!local.bulk.skipped && !worker.bulk.skipped);
   const state = p => [p.t, p.due, p.bulk.order.map(pool => pool.c), p.inventory.mol, p.dead, p.excreted,
     p.everyone().map(s => [s.pop, s.mass]), p.world.life.get('open').strains.map(v => v.pop)];
   assert.ok(reference.oxygen() > 0);
@@ -119,16 +155,16 @@ test('worker and synchronous transitions commit identical budgets and preserve u
   assert.deepEqual(b.everyone().map(s => [s.pop, s.mass]), a.everyone().map(s => [s.pop, s.mass]));
 });
 
-function setup() {
+function setup(k = 'open') {
   const w = new World('selection', 'shallows'), p = w.planet;
   w.expect = richWater;
-  const l = biota({ list: [fermenter(w, 'open', -1), fermenter(w, 'open', -2)] });
-  w.life.set('open', l);
-  const life = p.lives.open;
+  const l = biota({ list: [fermenter(w, k, -1), fermenter(w, k, -2)] });
+  w.life.set(k, l);
+  const life = p.lives[k];
   for (const s of l.list) {
     const receptor = s.g.items[0].p;
     const virus = makePart('virus', { ...s.home, on: receptor.rx, fit: receptor.seed }, w.rng);
-    l.strains.push({ p: virus, k: 'open', pop: 1 });
+    l.strains.push({ p: virus, k, pop: 1 });
     const body = new Float64Array(NF);
     body[IX.fe2] = 1;
     s.pop = 120;
@@ -145,9 +181,9 @@ test('offscreen selection receives committed copies, deaths and cell-minutes onc
   p.lifeScale = 350000;
   life.record(); // initial clumps
   life.flow(() => {}); // solver trial
-  life.record(null, 0.25 / TURNOVER);
+  life.record(null, 0.25 / p.turnover);
   life.pool.c[IX.fe2] = 0.5;
-  life.record(null, 0.25 / TURNOVER, true);
+  life.record(null, 0.25 / p.turnover, true);
   assert.equal(l.did.size, 0);
   p.births();
   p.births(); // no new accepted chemistry
@@ -173,7 +209,7 @@ test('headless biomes learn from extinct and surviving species before mutation',
   assert.equal(l.did.get(s).dead, 120);
   // One cell-minute before extinction, plus the entire surviving cohort.
   assert.equal(l.did.get(s).t, 1);
-  assert.equal(l.did.get(l.list[1]).t, 120 * 0.5 * TURNOVER / 60);
+  assert.equal(l.did.get(l.list[1]).t, 120 * 0.5 * p.turnover / 60);
   const committed = structuredClone([...l.did.values()]);
   const learn = t.mock.method(l.sel, 'learn');
   const catchUp = w.catchUp.bind(w);
@@ -200,7 +236,7 @@ test('visible biomes retain only their local cell observations', () => {
   w.share = { open: 0.2 };
   const local = { t: 2, up: 1, dead: 1 };
   l.did.set(s, { ...local });
-  life.record(null, 0.5 / TURNOVER);
+  life.record(null, 0.5 / p.turnover);
   p.births();
   assert.equal(s.pop, 120 * Math.exp(0.025));
   assert.equal(l.did.size, 1);
@@ -252,7 +288,7 @@ test('a vacated local patch receives new cells during swimming', () => {
 });
 
 test('biological reproduction fills finite habitat and continues replacing cells', () => {
-  const { life, s, l } = setup();
+  const { p, life, s, l } = setup();
   s.capacity = 240;
   s.dying = 0;
   life.record(null, 0.5);
@@ -261,7 +297,7 @@ test('biological reproduction fills finite habitat and continues replacing cells
   assert.equal(s.pop, 240);
   assert.equal(s.mass[IX.fe2], 240);
   // After one doubling, every additional birth displaces a resident.
-  const replacements = 240 * 0.1 * (0.5 * TURNOVER - Math.log(2) / 0.1);
+  const replacements = 240 * 0.1 * (0.5 * p.turnover - Math.log(2) / 0.1);
   assert.ok(Math.abs(d.dead / replacements - 1) < 1e-12);
   assert.equal(d.up - d.dead, 120);
   assert.ok(Math.abs(d.up / d.t - 6) < 1e-12);
@@ -285,6 +321,44 @@ test('an extinct cohort cannot resume feeding in a later chemistry substep', () 
   life.commit(l);
   assert.equal(s.pop, 0);
   assert.deepEqual(l.did.get(s), { t: 2, up: 0, dead: 120 });
+});
+
+test('only a whole-biome extinction retires a sparse population between steps', () => {
+  const { p, life, s, l } = setup();
+  l.list = [s];
+  assert.ok(life.oneCell < 1e-20 && life.oneCell > 0);
+  assert.ok(p.lives.smoker.oneCell > life.oneCell);
+  const count = 2 * life.oneCell;
+  s.pop = count;
+  s.mass = Float64Array.from(s.ex.q.body, n => count * n);
+  s.dying = 0;
+  s.ex.q = new ReactionSum().exchange(1, 0, s.ex.q.body, 0, 1);
+  const dt = 0.5 / p.turnover;
+  life.record(null, dt);
+  life.commit(l);
+  assert.equal(s.pop, count * Math.exp(-0.5));
+  let iron = 0;
+  life.flow((_, i, v) => { if (i === IX.fe2) iron += v; }, false, undefined, dt);
+  assert.ok(Math.abs(iron * dt * p.squaresPerPopulation * HOLDS[IX.fe2] / s.mass[IX.fe2] - 1) < 1e-12);
+  life.record(null, dt);
+  life.commit(l);
+  assert.equal(s.pop, 0);
+  assert.ok(Math.abs(l.did.get(s).dead / count - 1) <= Number.EPSILON);
+  assert.ok(s.mass.every(n => n === 0));
+});
+
+test('a subnormal saved population cannot seed growth or split a chemistry step', () => {
+  const { p, life, s, l } = setup();
+  l.list = [s];
+  s.pop = 1e-310;
+  s.mass = Float64Array.from(s.ex.q.body, n => s.pop * n);
+  s.dying = 0;
+  life.flow(() => {}, false, undefined, 0.5);
+  assert.equal(life.refine(0.5, p.activityTolerance, life.pool.c), false);
+  life.record(null, 0.5);
+  life.commit(l);
+  assert.equal(s.pop, 0);
+  assert.equal(l.did.get(s).up, 0);
 });
 
 test('density replacement counts as deaths without teaching selection that birth is lethal', () => {
@@ -322,7 +396,7 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
   v.pop = 1;
   l.strains = [v];
   const site = p.near.open, at = w.climate(site.x, site.y);
-  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS;
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
   const beta = fade / 200;
   for (const s of l.list) {
     const rx = new ReactionSum();
@@ -334,7 +408,9 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
   // 240 hosts together exceed the invasion threshold of 200, but
   // even infecting all of them can provide at most 241 virions.
   p.deaths(0.5);
-  const survivors = l.list.reduce((sum, s) => sum + life.census(s, 0, 0, 0.5).pop, 0);
+  // Test the outbreak in isolation. Unrelated aggregation can keep
+  // reducing density long after all free virions have disappeared.
+  const survivors = l.list.reduce((sum, s) => sum + s.pop * Math.exp(-s.dying * 0.5 * p.turnover), 0);
   assert.equal(v.pop, 0);
   assert.ok(survivors > 240 * Math.exp(-241 / 200) && survivors < 240);
   assert.ok(Math.abs(survivors - 240 * Math.exp(-(241 - survivors) / 200)) < 1e-9);
@@ -362,13 +438,35 @@ test('an ATP-rich host still needs capsid material and nucleotides for each phag
   assert.equal(poweredBurst(p, b, 8, ph), 1);
 });
 
-test('in a full patch successful reproduction can displace a stagnant resident', () => {
-  const { w, p, l, s } = setup(), other = l.list[1];
+test('attached populations can grow into vacant sites as water replenishes a limiting substrate', () => {
+  for (const k of ['mat', 'alkaline', 'smoker']) {
+    const { p, l, life, s } = setup(k), other = l.list[1];
+    l.strains = [];
+    const h = 1 / p.turnover;
+    life.pool.c[IX.fe2] = 0;
+    p.deaths(h);
+    // No growth at the start. A site reservation is not a new birth.
+    assert.ok(Math.abs(s.capacity + other.capacity - p.sites(k)) < 1e-9);
+    assert.ok(s.capacity > s.pop);
+    const start = s.pop;
+    life.record(null, h);
+    life.commit(l);
+    assert.equal(s.pop, start);
+    // The replenished water supports growth within the same reservation.
+    life.pool.c[IX.fe2] = 1;
+    life.record(null, h);
+    life.commit(l);
+    assert.equal(s.pop, start * Math.exp(0.1));
+  }
+});
+
+test('on a full surface successful reproduction can displace a stagnant resident', () => {
+  const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   const squares = w.F[0].length;
   s.pop = other.pop = squares / 2;
   other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
-  p.deaths(1 / TURNOVER);
+  p.deaths(1 / p.turnover);
   assert.ok(s.capacity > s.pop);
   assert.ok(other.capacity < other.pop);
   assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
@@ -379,7 +477,7 @@ test('competition proceeds at the same pace however finely a step is divided', (
   // every step. The faster grower must gain the same ground over one
   // planetary interval whether it is taken whole or in many short steps.
   const share = steps => {
-    const { w, p, l, s } = setup(), other = l.list[1];
+    const { w, p, l, s } = setup('mat'), other = l.list[1];
     l.strains = [];
     s.pop = other.pop = w.F[0].length / 2;
     other.ex.q = new ReactionSum().exchange(1, 0.05, other.ex.q.body, 0);
@@ -392,5 +490,179 @@ test('competition proceeds at the same pace however finely a step is divided', (
   const whole = share(1);
   assert.ok(whole > 0.5 && whole < 1);
   for (const steps of [8, 512]) assert.ok(Math.abs(share(steps) - whole) < 1e-9, `${steps} steps`);
+});
+
+test('a subdivided interval reassesses pathways once it ends, while substrate limits stay live', async t => {
+  const { w, p, l, s } = setup('mat'), other = l.list[1];
+  l.strains = [];
+  s.pop = other.pop = w.F[0].length / 2;
+  other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
+  p.t = 90;
+  p.air.c[IX.o2] = 0.001;
+  const worker = new World('worker', 'open').planet;
+  p.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
+  for (const resident of l.list) {
+    resident.ex.g = resident.g;
+    resident.ex.ph = resident.ph;
+  }
+  const checks = t.mock.method(p, 'freshen');
+  // A rejected trial or a change of genome can subdivide an interval into
+  // many short solves. Refitting the pathways on each of them would let
+  // changing uptake flip the winner from one subdivision to the next.
+  p.stepLimit = 0.5 / 64;
+  p.step(0.5);
+  assert.equal(p.pendingStep.h, 0.5 / 64);
+  for (let i = 0; p.pendingStep && i < 64; i++) {
+    await Promise.resolve();
+    p.step(0);
+    if (p.t < 90.5) assert.equal(checks.mock.callCount(), 0);
+  }
+  assert.equal(p.t, 90.5);
+  assert.equal(checks.mock.callCount(), p.everyone().length);
+});
+
+test('plankton growth and survival have no extra phosphorus or space ceiling', () => {
+  for (const k of ['open', 'ice', 'shallows']) {
+    const { w, p, l, life, s } = setup(k);
+    l.strains = [];
+    p.sea.c[IX.nuc] = p.sea.c[IX.pho] = 0;
+    const body = new Float64Array(NF);
+    body[IX.nuc] = body[IX.aa] = 1;
+    for (const [i, host] of l.list.entries()) {
+      host.pop = 2 * w.F[0].length;
+      host.mass = body.map(v => v * host.pop);
+      host.ex.q = new ReactionSum().exchange(1, i ? 0 : 0.1, body, 0);
+    }
+    const initial = s.pop;
+    p.deaths(1 / p.turnover);
+    life.record(null, 1 / p.turnover);
+    life.commit(l);
+    assert.equal(s.capacity, Infinity);
+    assert.ok(s.pop > initial);
+    assert.ok(Math.abs(l.list[1].pop - initial / (1 + l.list[1].aggregation * initial)) < 1e-9);
+    const fed = s.pop;
+    life.pool.c[IX.aa] = 0;
+    p.deaths(1 / p.turnover);
+    life.record(null, 1 / p.turnover);
+    life.commit(l);
+    assert.ok(Math.abs(s.pop - fed / (1 + s.aggregation * fed)) < 1e-9);
+  }
+});
+
+test('only suspended lineages lose cells to Brownian aggregation', () => {
+  for (const k of ['open', 'ice', 'shallows', 'mat', 'alkaline', 'smoker']) {
+    const { w, p, l, s } = setup(k);
+    l.strains = [];
+    s.ex.at = { T: 25 };
+    p.deaths(0.5);
+    if (['open', 'ice', 'shallows'].includes(k)) {
+      const radius = 2;
+      const volume = 4 * Math.PI * (2 * radius) * (2 * brownian(25, radius));
+      const perContact = s.aggregation * w.F[0].length * 1e6 * MIN_COPY_SECONDS / (volume * 43200);
+      assert.ok(perContact > 0 && perContact <= 1);
+    } else assert.equal(s.aggregation, 0);
+  }
+});
+
+test('aggregation can preclude a phage equilibrium even if the host grows when rare', () => {
+  const { p, l, s } = setup();
+  const v = l.strains[0];
+  l.list = [s];
+  l.strains = [v];
+  const sum = new ReactionSum();
+  sum.run(RX['ace>ch4+co2'], 1, 10);
+  s.ex.q = sum.exchange(1, 1e-7, s.ex.q.body, 0);
+  s.ex.meets = new Map([[v, { beta: 1e-5, b: 2 }]]);
+  p.deaths(0.5);
+  assert.ok(!s.phageLimit);
+  assert.equal(s.capacity, Infinity);
+  assert.ok(s.dying > 0);
+});
+
+test('phage-limited hosts keep turning over while an uninfected lineage grows', () => {
+  const { w, p, l, life, s } = setup();
+  const other = l.list[1], v = l.strains[0];
+  l.strains = [v];
+  const site = p.near.open, at = w.climate(site.x, site.y);
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
+  const sum = new ReactionSum();
+  sum.run(RX['ace>ch4+co2'], 1, 10);
+  const equilibrium = 60;
+  s.ex.meets = new Map([[v, { beta: fade / equilibrium, b: 2 }]]);
+  other.ex.meets = new Map([[v, { beta: 0, b: 2 }]]);
+  for (const host of l.list) host.ex.q = sum.exchange(1, 0.1, host.ex.q.body, 0);
+  other.pop = w.F[0].length;
+  other.mass = Float64Array.from(other.ex.q.body, x => x * other.pop);
+  for (let n = 0; n < 4; n++) {
+    const previous = other.pop;
+    const before = l.did.get(s)?.lysed ?? 0;
+    p.deaths(1 / p.turnover);
+    life.record(null, 1 / p.turnover);
+    life.commit(l);
+    assert.ok(v.pop > 0);
+    assert.ok(Math.abs(s.pop - equilibrium) < 1e-6);
+    assert.ok(other.pop > previous);
+    // One second at equilibrium. The first step also loses the hosts
+    // that started above it. Aggregation removes part of each cohort.
+    const lysed = (n ? 0 : 120 - equilibrium) + equilibrium * (0.1 - s.aggregation * equilibrium);
+    assert.ok(Math.abs(l.did.get(s).lysed - before - lysed) < 1e-9);
+    assert.equal(l.did.get(s).displaced, undefined);
+  }
+  assert.equal(l.did.get(other).displaced, undefined);
+});
+
+test('a growing cohort can divert copying protein but cannot spend it twice or bypass ATP', () => {
+  const virus = { hold: 40, size: 0.5 }, ph = { cost: { aa: 12, nuc: 1 } };
+  const b = { q: { upkeep: 1, draw: [] }, rate: 0, atp: 4,
+    chemistry: new Float64Array(NF), supply: new Float64Array(NF) };
+  assert.equal(poweredBurst(virus, b, 10, ph), 1);
+  b.rate = 0.01;
+  assert.equal(poweredBurst(virus, b, 10, ph), 3);
+  assert.equal(ph.cost.aa, 12);
+  assert.equal(b.chemistry[IX.aa], 0);
+  b.atp = b.q.upkeep;
+  assert.equal(poweredBurst(virus, b, 10, ph), 1);
+});
+
+test('a replacement receptor can acquire its own strain without retargeting or multiplying the parent', () => {
+  const { w, l, s } = setup();
+  const v = l.strains[0], other = l.list[1];
+  s.ex.active = s.g;
+  other.ex.active = structuredClone(s.g);
+  other.ex.active.items[0].p.seed++;
+  l.strains = [v];
+  const total = v.pop;
+  assert.ok(infects(v.p, s.g));
+  coloniseViruses(w.rng, l, 'open');
+  assert.equal(l.strains.length, 2);
+  const child = l.strains[1];
+  assert.ok(!infects(v.p, other.ex.active));
+  assert.ok(infects(child.p, other.ex.active));
+  assert.ok(!infects(child.p, s.g));
+  assert.ok(child.pop > 0);
+  assert.equal(v.pop + child.pop, total);
+  coloniseViruses(w.rng, l, 'open');
+  assert.equal(l.strains.length, 2);
+});
+
+test('bulk encounters use a three-dimensional swept volume for a planktonic host', () => {
+  const { l, s } = setup();
+  const at = richWater();
+  const volume = sweptVolume(l.strains[0].p, s.ph, at);
+  assert.ok(volume > 0 && Number.isFinite(volume));
+  const wider = { ...s.ph, radius: s.ph.radius * 2 };
+  assert.ok(sweptVolume(l.strains[0].p, wider, at) > volume);
+});
+
+test('plume exchange washes out free viruses on the water renewal timescale', () => {
+  const { w, p, l } = setup('alkaline');
+  const v = l.strains[0], site = p.near.alkaline;
+  const at = w.climate(site.x, site.y, null);
+  const decayRate = decay(v.p, at.T, at.pH, at.light, BIOME.alkaline.silt) / LASTS;
+  const h = 1e-6 / WATERS.alkaline.exchangesPerYear;
+  l.list.length = 0;
+  const start = v.pop;
+  p.deaths(h);
+  assert.ok(Math.abs(v.pop / start - Math.exp(-1 - decayRate * h * p.turnover)) < 1e-12);
 });
 

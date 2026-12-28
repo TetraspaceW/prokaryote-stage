@@ -2,8 +2,8 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
-import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, byLight, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
-import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
+import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
+import { newSpecies, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
@@ -103,8 +103,8 @@ function portions(amount, dissolved = () => 0) {
   kinds.forEach((k, n) => { well[PATCHES.indexOf(FLAKE[k])] -= flake[n]; });
   return { well, flake };
 }
-const particulate = (c, i) => CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * GX * GY : 0;
-const initialDebris = c => portions(i => particulate(c, i));
+const particulate = (c, i, squares = GX * GY) => CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * squares : 0;
+const initialDebris = (c, squares) => portions(i => particulate(c, i, squares));
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
 
@@ -131,7 +131,7 @@ function between(a, b) {
 }
 
 export class World {
-  constructor(seed, home, x, y, era) {
+  constructor(seed, home, x, y, era, deferWater = false) {
     this.seed = seed;
     this.rng = Rng(hashStr(seed + '/world'));
     this.land = new Land(seed, home);
@@ -147,7 +147,8 @@ export class World {
     this.life = new Map(); // what lives in each biome: those the window has been to, and those the planet has settled since (planet.js)
     this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
-    // Set the era before filling the local grid, so we only sample it once.
+    // A fresh game can fund its founders before filling the grid.
+    this.deferWater = deferWater;
     if (era) this.planet.begin(era);
     const s = this.land.site(0, 0); this.ox = this.oy = NaN; this.focus(x === undefined ? s.x : x, y === undefined ? s.y : y);
   }
@@ -157,7 +158,7 @@ export class World {
     if (Math.abs(x - this.ox - W / 2) <= 30 && Math.abs(y - this.oy - H / 2) <= 20) return;
     const nx = Math.round((x - W / 2) / SLIDE) * SLIDE, ny = Math.round((y - H / 2) / SLIDE) * SLIDE, dx = nx - this.ox, dy = ny - this.oy, jump = !(Math.abs(dx) < W && Math.abs(dy) < H);
     this.ox = nx; this.oy = ny; this.moves++; // drawing code watches this
-    this.layRocks(); this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
+    this.layRocks(); if (!this.deferWater) this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
     const inn = (o, m) => this.inside(o.x, o.y, m);
     this.wells = this.wells.filter(o => inn(o, 0)); this.flakes = this.flakes.filter(o => inn(o, 2)); this.puffs = this.puffs.filter(o => inn(o, 4)); this.virions = this.virions.filter(o => inn(o, 0)); this.cull();
     // Whatever was already living and drifting in the water that has just come into reach
@@ -228,9 +229,11 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y) { const o = this.land.waterAt(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
-  // What to expect of a place that may be out of sight: its water as life and rock have left it, with the food in its clumps
-  expect(x, y) { const at = this.climate(x, y); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
+  // waterAt caches what stays the same about each spot (biomes.js).
+  climate(x, y, vents = this.vents) { const o = this.land.waterAt(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  // A planetary assay sees the habitat's bulk vent supply. Individual plumes
+  // are local features, loaded and unloaded as the camera moves.
+  expect(x, y) { const at = this.climate(x, y, null); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
@@ -401,7 +404,8 @@ export class World {
   // ---------- who lives here. Each biome has its own species, the same ones wherever on the map it turns up. They evolve apart
   // from everyone else's, with a record of what pays there. pop, on each species: how many cells a window full of its biome holds.
   restoreDebris(saved, localReleases) {
-    if (!saved) return;
+    // Old saves without a debris ledger used local concentration units.
+    if (!saved) return Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) => [k, initialDebris(c)]));
     const remains = structuredClone(saved);
     for (const [k, stock] of Object.entries(remains)) {
       // Earlier saves kept all nucleotide debris in patches and had no membrane slots.
@@ -428,7 +432,7 @@ export class World {
             // Lipids reconstructed from saved chemistry above are already local.
             if (missingLipids && (kind === 'well' ? PATCHES[i] : FLAKE[kinds[i]]) === FA) return amount;
             const start = original[kind][i] * volume * left;
-            return amount > start ? start + (amount - start) / this.planet.lifeScale : amount;
+            return amount > start ? start + (amount - start) / (this.planet.savedScale ?? this.planet.lifeScale) : amount;
           });
         }
       }
@@ -439,7 +443,7 @@ export class World {
   // the particulate remainder of that same biome inventory.
   populate(ring, remains, preview = false) {
     this.preview = preview;
-    this.ring = ring; this.peopled = true; this.people(); this.settle();
+    this.ring = ring; this.peopled = true; this.people();
     if (!preview) {
       const p = this.planet;
       p.work(1e9);
@@ -449,21 +453,51 @@ export class World {
       if (p.oxicStart && !p.t && !this.life.has('open') && p.near.open)
         p.settling = p.settle('open');
     }
+    // Use the post-founding dissolved concentrations before placing cells.
+    if (this.deferWater) { this.slide(GX, GY); this.deferWater = false; }
+    this.settle();
+    // Marine organic reserves were booked as physical patch inventories.
+    // Convert just the particulate remainder after paying the founders.
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
-      [k, initialDebris(c)]));
+      [k, initialDebris(c, WATERS[k].marine ? this.planet.squaresPerPopulation : GX * GY)]));
     this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
   presence(s) { return this.share[s.home.k] || 0; }
-  // A full biome can reach thousands of cells. Sample its cells, virions and
-  // debris together at up to the densest starting community per window.
-  // Geographic coverage and the underlying populations stay independent.
+  // Keep a full vent community of roughly 300 cells in the swimming
+  // window. In denser water sample cells, virions and debris together.
+  // These rendering and simulation budgets do not constrain founders,
+  // local births or the planetary population.
   sampleFraction(k) {
     const total = this.planet.living(k).reduce((n, s) => n + s.pop, 0);
-    return total > KINDS * MAX_FOUNDERS ? KINDS * MAX_FOUNDERS / total : 1;
+    const budget = BIOME[k]?.vent ? 320 : 128;
+    return total > budget ? budget / total : 1;
   }
   localCount(s) { return s.pop * this.presence(s) * this.sampleFraction(s.home.k); }
+  // The first accepted census replaces the provisional founder counts.
+  // Sample the missing wild cells once, outside the player's view. Keep
+  // existing individuals, including those of lineages that lost ground.
+  completeOpening() {
+    for (const k of Object.keys(this.share)) if (BIOME[k].vent) {
+      const counts = this.census();
+      const residents = this.wild().filter(s => s.home.k === k);
+      let deficit = 0, missing = 0;
+      const want = residents.map(s => {
+        const gap = this.localCount(s) - (counts[s.id] || 0);
+        deficit += gap;
+        missing += Math.max(0, gap);
+        return Math.max(0, gap);
+      });
+      let left = Math.round(deficit);
+      for (let j = 0; left > 0 && j < residents.length; j++) if (want[j]) {
+        const n = Math.round(left * want[j] / missing);
+        for (let i = 0; i < n; i++) this.addCell(residents[j]);
+        left -= n;
+        missing -= want[j];
+      }
+    }
+  }
   people() {
     if (!this.peopled) return; const was = this.share, share = this.share = {}, sites = this.sites = {}, L = this.land;
     for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].b.id; sites[q] = L.hood[k]; share[q] = (share[q] || 0) + L.W[k] / 9; } }
@@ -492,15 +526,18 @@ export class World {
     // water at 2.8 Ga and two at 2.2 Ga (tools/goe.md). Give the opening
     // community those opportunities. Later immigrants use the usual pool.
     const established = openingEra === 'archean' || openingEra === 'oxic';
-    const producer = !l.list.length || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
+    const routes = BIOME[k].vent ? ventPower(at, l.list) : [];
+    const producer = routes.length > 0 || !l.list.length || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
     if (producer) producerWater(at);
-    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer, established); s.pop = r.int(11, MAX_FOUNDERS); return s;
+    const worth = routes.length ? g => exchange(g, at).rate : this.worth(l, at, null);
+    const s = newSpecies(r, at, l.ring, { k, x, y }, worth, producer, established, routes);
+    s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
   // Currents can repopulate vacant feeding patches while a few residents
   // survive. Once there is space for a founding community, the chance
   // of a dispersing cell reaching vacant water is its unoccupied fraction.
-  disperse(k, l, free) {
-    if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / this.F[0].length) return false;
+  disperse(k, l, free, sites = this.F[0].length) {
+    if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / sites) return false;
     return this.immigrate(k, l, false);
   }
   // Dispersal into empty patches. Sample established populations by
@@ -513,7 +550,9 @@ export class World {
     const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
       s.ex?.active && !s.replacing && p.cover[s.home.k] &&
       (!residents || (WATERS[s.home.k].exchangesPerYear && !residents.some(r => r.name === s.name))) &&
-      Number.isFinite(appraise(s.ex.active, at).t));
+      // Steady-state appraisal can predict growth for an immigrant that
+      // dies from the heat before copying. Check survival before moving it.
+      (BIOME[k].vent ? exchange(s.ex.active, at).rate > 0 : Number.isFinite(appraise(s.ex.active, at).t)));
     if (!sources.length) return null;
     const a = this.rng.weighted(sources, s => s.pop * p.cover[s.home.k]);
     const b = colony(a, { k, x, y }, at, this.rng);
@@ -539,8 +578,10 @@ export class World {
     let s = this.colonise(k, site, l.list.length ? l.list : null);
     if (!s && l.list.length) return null;
     if (!s) s = this.newKind(this.rng, k, l, site);
+    const requested = !s.mass && BIOME[k].vent ? s.pop : 0;
     l.list.push(s);
     this.planet.freshen(s);
+    if (requested) this.planet.establish(s, requested);
     if (visible) {
       this.gather();
       for (let i = Math.round(this.localCount(s)); i > 0; i--) this.addCell(s);
@@ -974,10 +1015,10 @@ export class World {
     if (c.senseAt > this.t) { if (c.grazing) c.thrust = 0; return; }
     c.grazing = false;
     c.senseAt = this.t + 0.5;
-    const photo = ph.enz.some(e => byLight(e.p));
     const quality = (x, y) => {
-      let v = 2.6 * comfort(ph, this.T(x, y), this.pH(x, y));
-      if (photo) v += 1.6 * this.light(x, y);
+      const T = this.T(x, y);
+      let v = 2.6 * comfort(ph, T, this.pH(x, y));
+      if (ph.enz.some(e => e.p.source === 'light' && payment(e.p, T) === 'light')) v += 1.6 * this.light(x, y);
       for (const i of ph.use) {
         const q = this.conc(i, x, y);
         v += 1.5 * (1 - c.st[i] / ph.caps[i]) * q / (q + 0.18);
@@ -1070,8 +1111,9 @@ export class World {
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.restRows(); this.fieldT = 0; }
     // The title is a local aquarium. It has no geological history to run.
     if (!this.preview) {
-      const before = this.planet.t;
+      const before = this.planet.t, opening = this.planet.firstInterval;
       this.planet.step(dt);
+      if (opening && !this.planet.firstInterval) this.completeOpening();
       if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
       this.slow = (this.slow || 0) + dt;
       if (!this.planet.pendingStep && (this.slow > 0.1 || this.planet.settling)) {

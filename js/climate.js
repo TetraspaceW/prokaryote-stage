@@ -3,7 +3,7 @@
 //   the Sun, cooled by infrared, and sharing heat with its neighbours by diffusion; ice reflects sunlight, so a planet that cools
 //   far enough can freeze over and stay frozen until it warms well past where it froze. The Sun shone fainter in the past
 //   [@Gough1981]. Infrared cooling includes water vapour [@Williams1997]. CO2 and methane forcings use line-by-line
-//   calculations [@Byrne2014, @Byrne2015], including sunlight absorbed by methane. Nitrous oxide follows [@Myhre1998].
+//   calculations [@Byrne2014, @Byrne2015], including sunlight absorbed by methane. Nitrous oxide follows [@Myhre1998, @Byrne2014].
 //   Carbon: volcanoes breathe out CO2; rain weathers silicate rock, faster the warmer and wetter it is and the more CO2 there is,
 //   and the rivers carry it to the sea, where it settles as limestone; seawater reacting with the hot rock of the sea floor takes
 //   up a little more. So the planet keeps its own temperature [@Walker1981]. Too cold and CO2 builds up, too warm
@@ -24,6 +24,7 @@ import { HOLDS } from './chem.js';
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
 export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
 const S0 = 1361, START = 283.15; // sunlight today, W m-2; how warm each era starts out, K
+const SIGMA = 5.670374419e-8; // Stefan–Boltzmann constant, W m⁻² K⁻⁴ [@NISTStefanBoltzmann]
 
 // Infrared to space for a surface temperature T (K) under pCO2 p (bar), with water vapour, from [@Williams1997, eq. A18].
 const WK = [9.468980, -7.714727e-5, -2.794778, -3.244753e-3, -3.547406e-4, 2.212108e-2, 2.229142e-3, 3.088497e-5, -2.789815e-5, -3.442973e-3,
@@ -45,8 +46,16 @@ const ch4Forcing = m => {
   const l = Math.log10(m); for (let i = 1; i < CH4F.length; i++) if (l <= CH4F[i][0]) { const [a, fa] = CH4F[i - 1], [b, fb] = CH4F[i]; return fa + (fb - fa) * (l - a) / (b - a); }
   return CH4F[CH4F.length - 1][1];
 };
-// Nitrous oxide forcing in W/m² follows the square root of concentration in ppb [@Myhre1998].
-const n2oForcing = n => 0.12 * Math.sqrt(Math.max(0, n) * 1e9);
+// At trace concentrations use the square-root law [@Myhre1998]. It
+// overestimates forcing as bands saturate. Join the high-concentration
+// increment [@Byrne2014, table 2] continuously at 2.5 ppm. As for CH₄,
+// hold forcing at the upper end of the published fit (100 ppm) outside
+// its range. This approximation leaves the gas inventory untouched.
+const n2oForcing = n => {
+  if (n <= 2.5e-6) return 0.12 * Math.sqrt(Math.max(0, n) * 1e9);
+  const u = Math.log(Math.min(n, 1e-4) / 2.5e-6);
+  return 0.12 * Math.sqrt(2500) + 3 * u + 0.5469 * u * u;
+};
 
 // The energy balance model: N bands of equal area, from the equator (x = sin latitude = 0) to the pole; the hemispheres alike.
 const N = 18, X = Float64Array.from({ length: N }, (_, i) => (i + 0.5) / N), P2 = x => (3 * x * x - 1) / 2;
@@ -69,7 +78,10 @@ function settle(T, L, p, m, most = 400, n = 0) {
   const Q = S0 * L / 4, k = 0.3, F = co2Forcing(p) + ch4Forcing(m) + n2oForcing(n) - OFFSET;
   for (let it = 0; it < most; it++) {
     for (let i = 0; i < N; i++) {
-      const R = Q * SUNX[i] * (1 - albedo(i, T[i], p)) - (wk(T[i], P0) - F);
+      // At vanishing CO₂ the logarithmic fit diverges. Assuming no temperature
+      // inversion, a transparent atmosphere gives the most cooling possible.
+      const cooling = Math.min(wk(T[i], P0) - F, SIGMA * T[i] ** 4);
+      const R = Q * SUNX[i] * (1 - albedo(i, T[i], p)) - cooling;
       TA[i] = -k * E[i]; TC[i] = -k * E[i + 1]; TB[i] = 1 + k * (E[i] + E[i + 1]); TR[i] = T[i] + k * R;
     }
     for (let i = 1; i < N; i++) { const w = TA[i] / TB[i - 1]; TB[i] -= w * TC[i - 1]; TR[i] -= w * TR[i - 1]; }

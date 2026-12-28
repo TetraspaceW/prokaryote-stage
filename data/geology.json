@@ -61,15 +61,14 @@
   "reservoirs": {
     "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc", "fa"], "capacity": 2.5},
     "sea": {
-      "$comment": "Deep water scenario in model concentration units. 80 µM Fe²⁺ [@Catling2020] and 0.063 µM phosphate [@Rego2023] extrapolated to the ferruginous deep sea at 2.2 Ga. Sulfate starts at 1 µM [@Crowe2014] and 3 mM (ocean.sulfateStart, [@Planavsky2012]). No assumed deep inventory of labile food or fixed N.",
+      "$comment": "Deep water scenario in model concentration units. 80 µM Fe²⁺ [@Catling2020] in later ferruginous water. Apply the Archean 0.063 µM phosphate [@Rego2023] to both marine layers, extrapolating to 4.2 and 2.2 Ga. Sulfate starts at 1 µM [@Crowe2014] and 3 mM (ocean.sulfateStart, [@Planavsky2012]). No assumed deep inventory of labile food or NOₓ. Initial surface ammonia and Hadean deep ammonia come from gas equilibration.",
       "type": "pool", "depth": "deepDepth", "pH": "deepPH",
+      "initial": {"pho": 0.00002806, "no3": 0, "no2": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0},
       "archean": {
-        "fe2": 0.03564, "fe3": 0, "so4": 0.0004455, "pho": 0.00002806,
-        "no3": 0, "no2": 0, "nh3": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0
+        "fe2": 0.03564, "fe3": 0, "so4": 0.0004455, "nh3": 0
       },
       "oxic": {
-        "fe2": 0.03564, "fe3": 0, "o2": 0, "pho": 0.00002806,
-        "no3": 0, "no2": 0, "nh3": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0
+        "fe2": 0.03564, "fe3": 0, "o2": 0, "nh3": 0
       }
     },
     "air": {
@@ -84,7 +83,7 @@
       "stocks": {
         "organic": {
           "$comment": "Modern sedimentary carbon [@Ozaki2022, §2.5]. Use net organic production [@Hayes2006, fig. 9] as a stock proxy for later starts.",
-          "element": "C",
+          "element": "C", "molecule": "organic", "components": {"organic": ["glc", "ace"], "aa": [], "fa": [], "nuc": []},
           "archeanMol": 3e20, "oxicMol": 6e20,
           "modernMol": 1.25e+21,
           "earlyMol": 0
@@ -117,13 +116,17 @@
           "archeanMol": 4.78e21, "oxicMol": 5.28e21,
           "modernMol": 7.099650819231802e+21,
           "earlyMol": 7.099650819231802e+21
+        },
+        "ammonium": {
+          "$comment": "Cumulative nitrogen buried in mud since the start, in the same NH₃ equivalents as the water.",
+          "molecule": "nh3", "initialMol": 0
         }
       }
     },
     "mantle": {"type": "boundary", "stocks": {
       "organic": {
         "$comment": "Cumulative subducted organic carbon since the start of the simulation.",
-        "molecule": "organic", "initialMol": 0
+        "element": "C", "molecule": "organic", "components": {"organic": ["glc", "ace"], "aa": [], "fa": [], "nuc": []}, "initialMol": 0
       },
       "pyrite": {
         "$comment": "Cumulative subducted FeS₂, separate from surface pyrite available to weather.",
@@ -137,6 +140,8 @@
     "erosionPgYear": 6.1,
     "modernErosionPgYear": 19,
     "referenceCarbon": 15e12,
+    "smokerCarbonMolKg": 0.01,
+    "ventPhosphateMolKg": 5e-7,
     "organicBurialYears": 4125,
     "floorFraction": 0.25,
     "settlingMetresDay": 5,
@@ -145,7 +150,11 @@
     "rustPartitionPerUM": 0.042,
     "clayMolPYear": 6e10,
     "pyriteConstant": 0.000103,
-    "hydrogenMolM3": 10
+    "hydrogenMolM3": 10,
+    "mudKgYear": 5e12,
+    "ammoniumExchangeMolKg": 0.96,
+    "ammoniumActivity": 0.57,
+    "ammoniumAdsorptionLMol": 5.1
   },
   "processes": {
     "upwelling": {
@@ -157,6 +166,16 @@
       "$comment": "Modern dissolved river phosphorus [@Zhao2024] scaled to exposed ice-free land, as for the clay supply.",
       "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 28e9, "factor": "exposedLand"}
+    },
+    "ventRecharge": {
+      "$comment": "Hydrothermal circulation takes phosphate with the deep seawater entering the crust. The return flow below is gross effluent. Plume entrainment is a separate exchange.",
+      "from": "sea", "to": "crust", "compound": "pho", "name": "hydrothermal recharge",
+      "rate": {"type": "firstOrder", "lifetimeYears": "1000 * deepVolume / ventFlow"}
+    },
+    "ventPhosphate": {
+      "$comment": "Approximate the 0.5 μmol/L North Cleft fluid end member [@Feely1994, fig. 3] as 0.5 μmol/kg at both vents. Net basalt release in anoxic water is plausible [@Syverson2021]. Applying this modern outlet concentration to early vents is a scenario assumption.",
+      "from": "crust", "to": "site", "compound": "pho", "sites": ["@vents"], "batch": "{site}'s rock",
+      "rate": {"type": "flux", "molYear": "ventFlow * ventPhosphateMolKg"}
     },
     "riverIron": {
       "$comment": "Export the Fe(II) left after terrestrial oxidation. The anoxic limit is consistent with [@Thompson2019, p. 4].",
@@ -215,6 +234,11 @@
     "carbonWeathering": {
       "$comment": "68 Mt C/yr [@Zondervan2023] converted to mol C/yr. Global O₂ dependence [@Ozaki2022, eq. 96].",
       "sites": ["air"], "name": "kerogen oxidation", "reaction": "o2+organic>co2+h2o", "basis": "organic", "route": {"organic": "crust.organic", "h2o": "water.h2o"},
+      "componentReactions": {
+        "aa": {"reaction": "aa+o2>co2+h2o+nh3", "route": {"nh3": "sea"}},
+        "fa": {"reaction": "fa+o2>co2+h2o"},
+        "nuc": {"reaction": "h2o+nuc+o2>co2+nh3+pho", "route": {"nh3": "sea", "pho": "sea"}}
+      },
       "rate": {"type": "stockMonod", "molYear": 5666666666666.667, "halfSaturation": 0.334, "reference": 0.15, "driver": "o2"}
     },
     "pyriteWeathering": {
@@ -278,9 +302,13 @@
       "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * (0.25 + (1 - 0.25) * clamp01(o2 / oxygenEquilibrium / 0.02))"}
     },
     "clay": {
-      "$comment": "15 Gt sediment/yr [@Li2024] × 10 mL/g [@Abdulgawad2024]. Assume adsorbed ammonium stays buried.",
-      "from": "sea", "to": "crust", "compounds": ["nh3"], "batch": "the sea floor",
-      "rate": {"type": "firstOrder", "lifetimeYears": "oceanVolume / (1.5e13 * 0.01)"}
+      "$comment": "NH₄⁺ exchange on new marine mud [@Stueken2016, pp. 732–733]. Convert total ammonia to mol/L and partition at the deep pH. Scale mud delivery with ice-free land and assume all adsorbed N is retained.",
+      "from": "sea", "to": "crust.ammonium", "compounds": ["nh3"], "batch": "the sea floor",
+      "rate": {
+        "type": "firstOrder",
+        "lifetimeYears": "deepVolume / (mudKgYear * ammoniumExchangeMolKg * ammoniumActivity * ammoniumAdsorptionLMol / 1000)",
+        "factor": "exposedLand / (1 + 10^(pH - 9.25) + ammoniumAdsorptionLMol * ammoniumActivity * nh3 * molPerM3 / 1000)"
+      }
     },
     "organicSubduction": {
       "$comment": "Modern sediment subduction ~60 Mt C/yr, ~20% organic [@Clift2017]. Scale with the weatherable organic inventory.",
@@ -376,10 +404,15 @@
       "sites": ["@vents"], "reaction": "h2+n2>nh3",
       "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "nh3", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
+    "ventCarbon": {
+      "$comment": "Snake Pit smoker fluids contained 10.63 mmol/L total CO₂ [@Truchot1998]. Assume 10 mmol/kg of volcanic input through the smokers and half the total vent flow. Count this against volcanicCarbon. The alkaline fluid is a separate environment.",
+      "from": "mantle", "to": "site", "compound": "co2", "sites": ["smoker"], "name": "smoker volcanic CO2",
+      "rate": {"type": "flux", "molYear": "min(referenceCarbon, ventFlow * smokerCarbonMolKg / 2)"}
+    },
     "volcanicCarbon": {
       "$comment": "Assume twice the modern volcanic CO₂ flux of 7.5 Tmol/yr [@Gerlach2011].",
       "from": "mantle", "to": "air", "name": "volcanic CO2", "compound": "co2",
-      "rate": {"type": "climateFlux", "molYear": "referenceCarbon"}
+      "rate": {"type": "climateFlux", "molYear": "max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2)"}
     },
     "landWeathering": {
       "$comment": "Temperature and runoff terms [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",
@@ -408,6 +441,19 @@
       "$comment": "0.17 Tmol S/yr [@Stolper2021] is 0.085 Tmol FeS₂/yr. Scale with the weatherable inventory as for organic subduction.",
       "from": "crust.pyrite", "to": "mantle.pyrite", "name": "pyrite subduction", "compound": "pyrite",
       "rate": {"type": "flux", "molYear": 8.5e10}
+    },
+    "aerobic": {
+      "$comment": "Unresolved marine decomposers. Use the median decay rate of bioavailable coastal DOC at 15 °C [@Lonborg2012, fig. 7] and an 8 µM oxygen half-saturation [@VandeVelde2021, table 3]. Extrapolate to both layers and all five substrates.",
+      "sites": ["@marine", "sea"], "name": "Dissolved organic carbon oxidation", "massAction": true,
+      "route": {"co2": "carbon", "h2o": "water.h2o"},
+      "reactions": {
+        "glc": "glc+o2>co2+h2o",
+        "aa": "aa+o2>co2+h2o+nh3",
+        "nuc": "h2o+nuc+o2>co2+nh3+pho",
+        "ace": "ace+o2>co2+h2o",
+        "fa": "fa+o2>co2+h2o"
+      },
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(1) * 365.25 * 0.045 * o2 / (o2 + 0.008 / molPerM3)"}
     }
   }
 }

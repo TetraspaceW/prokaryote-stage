@@ -3,7 +3,7 @@ import { clamp, speciesName } from './util.js';
 import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt } from './chem.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -12,8 +12,9 @@ export function appraise(g, at) {
   const ph = express(g), drawn = v => RESOURCES.map((c, i) => at.c[i] * drawRate(ph, i, v) * (c.gas ? 0.6 : 1));
   // A producer can feed downstream pathways before any food has accumulated.
   const stage = e => e.rx.key === 'co2+h2>ace+h2o' ? 0 : e.rx.prL.some(([i]) => i === GLC) ? 1 : 2;
-  const order = ph.enz.slice().sort((a, b) => stage(a) - stage(b));
-  const buys = e => e.E > 0 && !byLight(e.p), pool = share(ph, at.light, at);
+  const priced = ph.enz.map(e => enzymeAt(e, at.T));
+  const order = priced.slice().sort((a, b) => stage(a) - stage(b));
+  const buys = e => e.E > 0 && !e.light, pool = share(ph, at.light, at, null, priced);
   // The same temperature and pH apply to every swimming and ATP pace.
   const base = order.map(e => e.rate * fit(e.p, at.T, at.pH) / e.rx.norm);
   const suitability = comfort(ph, at.T, at.pH);
@@ -40,7 +41,7 @@ export function appraise(g, at) {
   // pays, and its paid complexes settle where what they make and the ATP it builds with run out together. Judged flat out
   // regardless, either once sank any cell that could not afford it. Of every such way to live, the one that copies it soonest.
   const ways = ph.F ? [[cruise(ph, at), cruiseCost(ph, at)], [0, 0]] : [[cruise(ph, at), 0]];
-  const paces = ph.enz.some(e => buys(e) && e.wanted) ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => k / 8) : [0];
+  const paces = order.some(e => buys(e) && e.wanted) ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => k / 8) : [0];
   let best = null;
   for (const [v, work] of ways) { const drew = drawn(v); for (const f of paces) { const r = run(drew, f, work); if (!best || r.t < best.t || (r.t === best.t && r.atp > best.atp)) best = r; } }
   return best;
@@ -63,8 +64,8 @@ function substrates(items, at) {
     let changed = false;
     for (const { p } of items) {
       if (p.type !== 'enzyme') continue;
-      const r = RX[p.rx], E = energyOf(p);
-      const power = E < 0 ? 1 : byLight(p) ? lit(r, at.light, E) : BOUGHT;
+      const r = RX[p.rx], E = energyOf(p, at.T);
+      const power = E < 0 ? 1 : byLight(p, at.T) ? lit(r, at.light, E) : BOUGHT;
       const available = usable(r, supply, power * fit(p, at.T, at.pH));
       for (const [i] of r.prL) if (available > supply[i]) {
         supply[i] = available;
@@ -100,9 +101,18 @@ const BEFORE_OXYGEN = REACTIONS.filter(q => !q.prL.some(([i]) => i === IX.o2));
 const FIXATION = ['co2+h2>ace+h2o', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc'].map(key => RX[key]);
 const ESTABLISHED = [...FIXATION, RX['co2+h2o>glc+o2']];
 const PHOTOSYSTEMS = ESTABLISHED.slice(1);
-function producerGenome(rng, at, ring, established) {
+// Hydrogen can pay for growth separately from its role in fixing carbon.
+// Offer each available electron acceptor a niche in the founding community.
+// The ordinary enzymes still have to compete for the same supply of H₂.
+const HYDROGEN_POWER = ['co2+h2>ch4+h2o', 'h2+o2>h2o', 'h2+so4>h2o+h2s', 'h2+no3>h2o+nh3'].map(key => RX[key]);
+export function ventPower(at, residents) {
+  return HYDROGEN_POWER.filter(r => usable(r, at.c, 1) > 0 && energyAt(r, at.T) < 0 &&
+    !residents.some(s => s.ph.enz.some(e => e.rx === r)));
+}
+
+function producerGenome(rng, at, ring, established, respiration) {
   const items = [];
-  const route = rng.weighted(established ? ESTABLISHED : FIXATION, r => {
+  const route = respiration ? RX['co2+h2>ace+h2o'] : rng.weighted(established ? ESTABLISHED : FIXATION, r => {
     const energy = energyAt(r, at.T);
     return usable(r, at.c, energy < 0 ? 1 : lit(r, at.light, energy));
   });
@@ -122,6 +132,7 @@ function producerGenome(rng, at, ring, established) {
   if (!at.c[IX.fa]) add(RX['ace>co2+fa+h2o']);
   add(RX['glc+nh3>aa+h2o']);
   add(RX['co2+glc+nh3+pho>h2o+nuc']);
+  if (respiration) add(respiration);
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
 }
 
@@ -148,7 +159,7 @@ export function dress(sp, rng) {
 }
 
 // worth(g): how well a genome should do, as learned from the pool
-export function newSpecies(rng, at, ring, home, worth, producer = false, established = false) {
+export function newSpecies(rng, at, ring, home, worth, producer = false, established = false, respiration = []) {
   let best = null, bs = -Infinity;
   // All candidate cells are sampled in the same water.
   const power = [];
@@ -160,7 +171,9 @@ export function newSpecies(rng, at, ring, home, worth, producer = false, establi
     if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
   }
   for (let i = 0; i < 26; i++) {
-    const g = producer ? producerGenome(rng, at, ring, established) : simpleGenome(rng, at, ring, power), s = worth(g);
+    // Give even trace acceptors a trial. Growth in this water decides which wins.
+    const route = respiration.length ? respiration[i % respiration.length] : null;
+    const g = producer ? producerGenome(rng, at, ring, established, route) : simpleGenome(rng, at, ring, power), s = worth(g);
     if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);

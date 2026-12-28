@@ -5,8 +5,8 @@ background reading on possible changes to oxidative weathering separately.
 
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
-inventory and area. The biological multiplier comes from the
-[GOE calibration](goe.md).
+inventory and area. The biological flux conversion follows the
+[physical copy time and cell mass](goe.md#standing-biomass-and-geological-turnover).
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 
@@ -89,12 +89,11 @@ compare the inventories and populations with synchronous play.
 
 ## Background population clock
 
-The fastest copy in a cell assay takes 45 seconds. The model assigns two
-such copies per physical day. One million years therefore spans
-32,872,500,000 assay seconds. This conversion is independent of the
-biological multiplier, which scales the total amount of living material
-and its fluxes. Individual cells in the playable window still run at
-game speed.
+The [census conversion](goe.md#standing-biomass-and-geological-turnover)
+assigns each unit of cellular material a fixed amount in moles. The
+default clock converts 45 seconds of assay time to 12 hours, allowing
+at most two copies per day before nutrient or energy limitations.
+The player runs at game speed.
 
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
@@ -111,12 +110,12 @@ the [planet](../js/planet.js) advances population, chemistry and climate
 together. A change of genome starts with a short step so that cells can
 replace their inherited machinery before the next assay.
 
-Competition sets no step length of its own. Lineages share feeding space
-by claims that grow at the same pace however an interval is divided (see
-[competition and infection](#competition-and-infection)), so a run of
-short steps neither hastens nor slows a takeover. Growth rates are
-re-evaluated at every step, so changing food supplies can still reverse a
-competitive advantage from one step to the next.
+Competition sets no step length of its own. Surface lineages share
+attachment space by claims that grow at the same pace however an interval
+is divided (see [competition and infection](#competition-and-infection)),
+so a run of short steps neither hastens nor slows a takeover. Growth rates
+are re-evaluated at every step, so changing food supplies can still
+reverse a competitive advantage from one step to the next.
 
 If a trial longer than 3,906.25 years changes atmospheric oxygen by
 more than 25% of the larger endpoint, the solver retries with a quarter
@@ -143,8 +142,7 @@ substeps. Dead biomass and excretions are already included in the
 planetary mass balance. To sample these releases for swimming, multiply
 their concentrations by the storage per square and `squaresPerFlux`
 (the number of squares divided by the biological multiplier). This
-undoes the global scaling once. Otherwise a local population releases
-food at 178× its local feeding rate at the default setting.
+undoes the global scaling once. This returns the local release rate per swimming second.
 
 For glucose, amino acids, lipids and nucleotides, the biome stores `CLUMPS` times
 the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
@@ -167,31 +165,80 @@ The solver estimates the number of competitors in a step as the residents
 plus the net offspring they could supply at their starting rates. Over a
 whole 0.5 Myr interval each lineage's additional claim is `population × g`,
 with `g = max(0, births − starvation) × duration` and rates per cell per
-biological second. A shorter step of `h` claims `population × ((1 + g)^(h /
+active second. A shorter step of `h` claims `population × ((1 + g)^(h /
 0.5 Myr) − 1)`: the same share of the whole-interval growth, compounded.
 Dividing an interval into N steps then claims exactly what one step does,
 so competition proceeds at the same pace however finely it is resolved.
 Even the shortest step spans many generations, so without this the claim
 would reallocate the whole habitat once per step whatever its length, and
-short steps would speed takeovers up in proportion. The claims use the
-same feeding footprint as the single-cell assay. When the total exceeds
-the grid, all claims shrink in the same proportion. This allows lineages
-to gain space in a full habitat. A claim only sets a ceiling. The actual
-chemistry still has to fund each birth, and the mass of displaced cells
-returns to the water. This approximation ignores changes
-in relative growth during a step and can leave some space unused.
+short steps would speed takeovers up in proportion.
 
-Phages can lower that ceiling. The well-fed burst is bounded by the host's
-ATP after upkeep and the protein and nucleotide supplies it can divert
-from copying during infection. As in the swimming simulation, the genome
-can supply nucleotides. The bulk calculation assumes no further reserve
-of partly built material. A single replacement virion gives zero net
-amplification. Without a replenishing host population the estimated
-outbreak uses each susceptible host at most once per strain. Several
-simultaneous strains can still compete for the same host. The rule is a
-model approximation. [Wilson et al. (1996)](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
-provide evidence for nutrient-dependent infection in one marine system.
-They do not determine the game's burst sizes or encounter rates.
+In open water, the ice biome and the shallows, cells draw from the same
+water. The coupled chemistry solve pays for every copy and slows growth
+when any required substrate or ATP runs short. Plankton have no additional
+standing-stock ceiling. Incoming cells can arrive in dense waters too.
+Surface communities still compete for attachment space.
+
+Each suspended lineage loses cells through aggregation. For equal spheres
+of radius `a` and diffusivity `D`, the Brownian encounter volume per second
+is `4π(2a)(2D)`. Stokes–Einstein makes `aD` independent of radius at a given
+temperature. Divide by the sampled patch volume and convert from physical
+to assay seconds. Each unordered pair contributes one encounter, and a
+successful encounter removes both cells. Their bodies return to the local
+detritus budget once, as with other mortality. This assumes recycling
+within the habitat before any subsequent transport to the deep sea.
+
+The effective removal probability per encounter is provisionally 0.1.
+[Modern picocyanobacteria aggregate under some culture conditions](https://doi.org/10.3389/fmicb.2019.01864),
+including interactions with other species. [Experiments with diatoms](https://doi.org/10.3354/meps159075)
+illustrate how much sticking depends on species and conditions. The model
+assumes a common efficiency and only counts encounters within a lineage.
+The survival of aggregated cells, fragmentation, mixed aggregates and
+differences among ancient habitats are unresolved.
+
+With `k` the effective encounter coefficient, population `N` follows
+`dN/dt = rN − kN²`, where `r` is per-cell growth net of starvation and
+transient infection. During each chemistry substep the solver integrates
+both population and cell-time analytically. At zero net growth,
+`N(t) = N(0)/(1 + k N(0) t)`. For positive growth the unconstrained
+equilibrium is `r/k`. A persistent phage can hold a lower density
+only if the hosts replace the aggregation losses there. Once that density
+is reached, lysis takes the remaining surplus.
+
+For each strain and susceptible lineage the coexistence density is
+`(decay + washout) / (encounter × (burst − 1))` when burst exceeds one and net host
+growth is positive. On surfaces allocate space proportionally, fixing
+each host that reaches this density and dividing the remaining budget
+among the others. Lysis of surplus hosts still recycles their biomass.
+The solver counts this mortality separately from competitive displacement.
+When no growing host can sustain a strain, a finite outbreak and decay
+replace the equilibrium approximation.
+
+In plankton, estimate an encounter volume from the larger of the
+diffusive and straight-swimming kernels
+([Slomka et al. 2023](https://doi.org/10.1098/rsfs.2022.0059)).
+Surface encounters still use a swept area. Both use the dispersed
+fraction sampled in the swimming window, wall protection, receptor
+compatibility and environmental fit. Rates use the water at the start
+of a step. Shared hosts and multiple simultaneous outbreaks are approximate.
+
+An infection can access protein already committed to division. Under
+uniform copy progress x from zero to one, linear assembly gives an average
+accessible fraction `mean(x/(1+x)) = 1 − ln 2` of existing protein.
+Only growing hosts have this reserve. They still have to supply ATP and
+nucleotides. Phage particles are a population proxy. On the geological
+clock lysis and eventual particle decay return a single booked body.
+[Wilson et al. 1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
+provide evidence for nutrient-dependent infection. The protein allocation,
+burst sizes and dispersed fraction are game assumptions.
+
+After each accepted 0.5 Myr interval, each off-screen biome samples one
+uncovered host by abundance, if any exist. A strain on a related receptor
+can split off a variant targeting that host. Otherwise a strain can arrive
+from the background population. A variant inherits a share of its parent's
+density. It must establish through the same infection dynamics. This
+opportunity is independent of solver retries. In view, individual infections
+and mutations still happen through play.
 
 ### Wild evolution
 
@@ -233,9 +280,10 @@ after settlement may count a lineage that dies in the next chemistry step.
 
 At the same settlement checks, an occupied marine biome outside the
 swimming window can receive immigrants while residents survive. Both
-habitats must exchange water with the ocean. When there is room for
-a founding community (8 × 16 feeding squares), the probability of an
-attempt is the unoccupied fraction of the feeding area. We sample by
+habitats must exchange water with the ocean. When the unused fraction
+of the habitat budget is at least that of a founding community
+(128 out of 10,752 squares), the probability of an attempt equals
+that unused fraction. We sample by
 total abundance among viable donors whose species name is absent at
 the destination. Transfer conserves area-weighted cell counts, biomass
 and associated phages. These are game approximations to dispersal.
@@ -483,8 +531,17 @@ The modern flux is a proxy. The timing of early subduction, the survival
 of sedimentary carbon at depth and its eventual return are uncertain.
 The second stock counts carbon exported below the weathering zone.
 The model omits arc recycling of that stock, metamorphism and exhumation
-delays. It counts organic carbon as CH₂O equivalents and omits the carbonate
-and phosphate bound in ferrous minerals.
+delays. It omits the carbonate and phosphate bound in ferrous minerals.
+
+Both organic inventories count mol C. Inherited kerogen and saves without
+composition use CH₂O as the reference material. Deposits retain each
+substrate's formula. Glucose and acetate share the CH₂O fraction because
+they have the same atoms per carbon. Alanine, palmitate and AMP occupy
+separate fractions. Each has the same subduction and weathering rates
+per carbon, an assumption that omits chemical changes during maturation.
+Balanced oxidation of one palmitate molecule uses 23 O₂ for its 16 C.
+Alanine and AMP return nitrogen to the deep ocean as ammonia, and AMP
+also returns phosphate. The solver charges the net water in each reaction.
 
 Pyrite follows the same stock accounting. The modern estimate of
 [0.17 ± 0.07 Tmol S/yr in subducted sediments](https://doi.org/10.2475/10.2021.01)
@@ -594,8 +651,28 @@ one calculated with the old map weights.
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
 | Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
 | Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |
-| Ammonium adsorption | [15 Gt sediment/yr](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2024GB008155) times a [10 mL/g partition coefficient](https://www.iemjournal.com.my/index.php/iem/article/view/209) gives 1.5 × 10¹¹ m³/yr equivalent removal. Applying a local adsorption measurement to global burial assumes retained adsorbate. |
+| Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. No desorption or later return is assumed. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
+
+### Aerobic recycling of marine food
+
+The five edible organic solutes represent fresh detritus and exudates.
+Decomposers outside the simulated lineages consume the dissolved fraction
+at a rate of `0.045 per day × [O₂] / ([O₂] + 8 µM)`. The rate comes from the
+[median of 127 coastal estimates at 15 °C](https://doi.org/10.1029/2012GB004353).
+The oxygen response uses [the bulk limit in cGENIE, table 3](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14).
+Using one rate for all five substrates, depths, temperatures and ages is a
+model assumption. It can overestimate respiration where the simulated
+community already contains many decomposers.
+
+With abundant oxygen the dissolved lifetime is about 22 days. Clumps
+increase total storage for sugar, amino acids, nucleotides and lipids
+by a factor of 2.5 in surface habitats. This gives about 56 days for
+those stocks. Deep water and acetate lack that extra storage.
+Each reaction consumes the same finite oxygen and food available to
+the simulated cells. It returns carbon dioxide, water, ammonia and
+phosphate according to the molecule consumed. Burial and sulfate
+reduction compete for the remaining material in the deep ocean.
 
 ### Mineral and solvent accounting
 
@@ -612,7 +689,7 @@ CaSiO₃ + CO₂ → CaCO₃ + SiO₂. These are model equivalents. Calcium and
 silicate supply are external, and the model does not track a separate
 inventory for each buried mineral. The finite stocks still track carbon,
 gypsum, pyrite and the two iron pools. Sedimentation moves organic compounds
-intact and counts their carbon. Kerogen oxidation draws on that stock as CH₂O.
+intact. Kerogen oxidation uses each deposited fraction’s composition.
 Settling, adsorption and already dissolved river and vent inputs remain
 transfers. The water budget records solvent changes without changing the
 assumed ocean volume or concentrations.
@@ -644,7 +721,7 @@ assumed ocean volume or concentrations.
   and salinity changes. Vivianite precipitation uses the smaller excess
   above saturation in formula units, so each three Fe removed require two P.
   The rock inventory tracks iron. Phosphorus crosses a geological boundary
-  on burial and weathering, with no finite crustal P stock.
+  on mineral burial and weathering. Organic phosphorus follows buried AMP.
 
 ## Geological inputs and vents
 
@@ -664,6 +741,22 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | [Gypsum weathering](#finite-crustal-inventories) at the modern inventory | 1.5 × 10¹² |
 | [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
 | [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
+
+The vents circulate deep water through rock. The model uses [0.5 µmol/L
+of phosphate leaving North Cleft](https://doi.org/10.1029/93JB02509)
+as a proxy for both outlets, approximating one litre as one kilogram.
+At the reference flow this releases 9 million mol P/yr. The intake removes
+phosphate at the deep concentration, so a deep ocean above 0.5 µM loses P
+to the crust. These transfers cross the same geological boundary as river P.
+[Anoxic basalt alteration](https://doi.org/10.1029/2021GL094442) can supply
+phosphorus. The early vent concentrations are uncertain.
+
+The [Snake Pit smoker fluid](https://www.vliz.be/imisdocs/publications/287723.pdf)
+contained 10.63 mmol/L total CO₂. Using 10 mmol/kg as a proxy for volcanic
+delivery through half the vent flow sends 90 billion mol/yr to the smokers.
+The atmosphere receives the remaining 14.91 trillion mol/yr. The split is
+an assumption, since some dissolved carbon can arrive with the source water.
+The reference volcanic budget limits total delivery even in a low-flux mod.
 
 Vent synthesis uses a [fluid throughput of 1.8 × 10¹³ kg/yr](https://www.sciencedirect.com/science/article/pii/0012821X96000970)
 shared over vent area. Nominal product ceilings per kg of processed water are
