@@ -37,22 +37,21 @@ test('atmospheric lifetimes include ozone, and oxidation stops without oxygen', 
     assert.equal(rates(reaction(p, p.air, gas))[IX.o2], 0);
 });
 
-test('oxidative weathering couples modern fluxes to atmospheric O2 and routes products once', () => {
+test('organic and pyrite weathering couple modern fluxes to atmospheric O2 and route products once', () => {
   const p = planet('oxic');
   Object.assign(p.crustMol, MODERN_CRUST);
   p.updateSources(0);
-  close(AIR_BUF.o2, 0.15 * NA * MIX(IX.o2) / ((68e12 / 12 + 0.65e12 * 3.75 + 1e12) * years));
+  close(AIR_BUF.o2, 0.15 * NA * MIX(IX.o2) / ((68e12 / 12 + 0.65e12 * 3.75 + 1.25e12) * years));
   assert.equal(flow(p, 'oxygen weathering rock'), undefined);
   assert.equal(flow(p, 'weathered pyrite'), undefined);
   for (const [name, demand, response, products] of [
     ['kerogen oxidation', 68e12 / 12, x => 1.334 * x / (x + 0.334), [[p.air, IX.co2, 1]]],
     ['pyrite oxidation', 1.3e12 * 15 / 8, x => 1.017 * x / (x + 0.017), [[p.sea, IX.so4, 8 / 15], [p.sea, IX.fe3, 4 / 15]]],
-    ['ferrous mineral oxidation', 1e12, x => Math.min(1, x), [[p.sea, IX.fe3, 4]]],
   ]) {
     const t = mineral(p, name);
     for (const pal of [0, 1e-8, 0.01, 0.017, 0.1, 0.334, 1, 2]) {
       p.air.c[IX.o2] = pal * 0.15;
-      const expected = demand * response(pal);
+      const expected = demand * response(pal) * geology.constants.erosionPgYear / geology.constants.modernErosionPgYear;
       const changes = [];
       t.flow((pool, i, amount) => {
         if (!pool.endless) changes.push([pool, i, annual(i, amount)]);
@@ -82,7 +81,8 @@ test('weathering accounts for solvent from accepted extents across substeps', ()
   const iron = oxygen('ferrous mineral oxidation') * 4;
   assert.ok(c > 0 && pyrite > 0 && iron > 0);
   close(before - p.waterMol, 3.5 * pyrite + 1.5 * iron - c);
-  close((0.15 - p.air.c[IX.o2]) * NA * MIX(IX.o2), c + 3.75 * pyrite + 0.25 * iron);
+  // The implicit solver bounds the residual relative to the whole pool.
+  close(p.air.c[IX.o2] * NA * MIX(IX.o2) + c + 3.75 * pyrite + 0.25 * iron, 0.15 * NA * MIX(IX.o2));
 });
 
 test('precipitation accounts for hydration and solvent on accepted balances, weighted by area', () => {
@@ -95,14 +95,15 @@ test('precipitation accounts for hydration and solvent on accepted balances, wei
   close(p.waterMol - before, perPatch * (2 + 6 + 1 - 2 + 0 + 9 + p.cover.open * 2 * 6));
 });
 
-test('trace oxygen limits all three weathering pathways together', () => {
+test('trace oxygen limits weathering and leaves dissolved iron for export', () => {
   const p = planet('oxic'), start = 0.15e-10;
   p.air.c[IX.o2] = start;
   const reactions = p.weathering.map(w => w.reaction);
   const system = new System([], [p.air, p.sea], reactions);
   system.step(0.5);
   assert.ok(!system.skipped && p.air.c[IX.o2] >= 0);
-  assert.ok(reactions.every(r => r.ran > 0));
+  assert.ok(mineral(p, 'kerogen oxidation').ran > 0 && mineral(p, 'pyrite oxidation').ran > 0);
+  assert.equal(mineral(p, 'ferrous mineral oxidation').ran, 0);
   close(p.air.c[IX.o2] - reactions.reduce((sum, r) => sum + r.ran * r.of(IX.o2), 0) / (AIR * HOLDS[IX.o2]), start);
 });
 
@@ -132,6 +133,7 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     // submarine fraction. The Paleoproterozoic has different stocks.
     const p = planet('hadean', id);
     Object.assign(p.crustMol, MODERN_CRUST);
+    p.k.exposedLand = 1;
     p.updateSources(0);
     const rock = k => flow(p, k + "'s rock");
     for (const k of ['soda', 'spring', 'acid'])

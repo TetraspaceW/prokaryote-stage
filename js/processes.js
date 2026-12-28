@@ -34,7 +34,7 @@ const molPerM3 = 1e5 / (8.314462618 * 298.15) * CHEM[IX.o2].sol[0] * 0.21 / BIOM
 export const AIR = NA * MIX(IX.o2) / (molPerM3 * mixed);
 export const DEEP_DEPTH = (OCEAN.m3 - mixed) / mixed;
 // Ferrous concentration in deep water at the start, independent of the size
-// of the ocean. Supply starts at 7e11 mol/year [@Kump2005] and declines
+// of the ocean. High-temperature supply [@JohnsonMolnar2019] declines
 // with submarine volcanism (LAND).
 const overridden = key => definitions.find(d => d.rate.override === key)?.rate;
 export const IRON = { start: ocean.ferrousStart, volc: perSecond(FE2, overridden('volc')?.molYear ?? 0) / 4 };
@@ -51,7 +51,10 @@ const weathering = definitions.filter(d => d.stockDriven);
 const referenceDemand = weathering.reduce((sum,d) => sum + (d.rate.driver === 'o2' ? d.rate.molYear * d.cost : 0), 0);
 const weatheringLifetime = referenceDemand ? TODAY / perSecond(O2, referenceDemand) : 1;
 export const AIR_BUF = { o2: weatheringLifetime, ch4: YEARS(overridden('ch4')?.lifetimeYears ?? 27000) };
-export const scaleWeathering = (v, driver) => driver === 'o2' ? v * weatheringLifetime / AIR_BUF.o2 : v;
+// Terrestrial exposure scales with erosion [@Ozaki2019Fe, eqs. S44–S45].
+// AIR_BUF remains the modern reference, independent of the scenario.
+const erosion = constants.erosionPgYear / constants.modernErosionPgYear;
+export const scaleWeathering = (v, driver) => driver === 'o2' ? v * erosion * weatheringLifetime / AIR_BUF.o2 : v;
 // Approximate the ozone column from photochemical models [@Kasting1980, @Segura2003].
 // At 0.001 and 0.01 present-day O₂, take about 20% and 50% of today's ozone.
 // Assume the modern column transmits one thousandth of the incident UV.
@@ -74,7 +77,7 @@ export function burnsMethane(o2) {
 export const BURN = { air: 1 };
 const localBudgets = {};
 for (const d of definitions) if (d.type === 'flux' && d.to === 'site')
-  localBudgets[d.compound] = (localBudgets[d.compound] || 0) + d.rate.molYear;
+  localBudgets[d.compound] = (localBudgets[d.compound] || 0) + (d.retention ? erosion * d.retention.rate.molYear : d.rate.molYear);
 export const ROCK_MOL_YR = Object.freeze(localBudgets);
 export const ABIOTIC = Object.freeze(Object.fromEntries(definitions.filter(d => d.type === 'yield').map(d => [d.reaction,d.rate.molKg])));
 // Adjust the gas solubility at 25 °C [@Sander2015] to water temperature T.
@@ -84,16 +87,21 @@ export const solubility = (i, T) => { const [s, k] = CHEM[i].sol; return SOL * s
 // How many times as much of gas i water at pH holds as the gas itself, with its ion (pKa in data/molecules.json). Only the gas itself crosses to the
 // air, so water holds that many times more against the air, and trades with it that many times more slowly.
 export const ions = (i, pH) => { const p = CHEM[i].pKa; return p ? 1 + 10 ** (p[1] * (p[0] - pH)) : 1; };
-const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH)), phosphate = pH => 1 / (1 + 10 ** (12.35 - pH) + 10 ** (19.55 - 2 * pH) + 10 ** (21.7 - 3 * pH));
-// Keep the ferruginous sea reference at pH 7.5 independent of changes to
-// initial sulfate or iron. Lake Matano [@Crowe2008] is a modern analogue.
-const S0 = BIOME.open.start, refFe = constants.mineralReferenceFe2;
-const FECO3 = refFe * S0[CO2] * carbonate(7.5);
+const carbonate = pH => 1 / (1 + 10 ** (10.33 - pH) + 10 ** (16.68 - 2 * pH));
+// Siderite equilibrium for seeded growth [@Jiang2022]. One divalent
+// carbonate ion per Fe²⁺. Convert the molar activity product only once.
+const FECO3 = 10 ** -constants.sideritePK / (molPerM3 / 1000) ** 2;
 // FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S, log K = 3.5 [@Rickard2006]. Express the
 // Fe²⁺ × HS⁻ threshold at pH 7.5 in model units, before the seawater correction.
 // Mods without HS⁻ speciation retain their zero bisulfide threshold.
 const FES = CHEM[H2S].pKa ? 10 ** (3.5 - CHEM[H2S].pKa[0] - 7.5) / (molPerM3 / 1000) ** 2 : 0;
-const VIV = refFe ** 3 * (S0[PHO] * phosphate(7.5)) ** 2;
+// Vivianite equilibrium at 25 °C [@Brady2022]. Express Ksp in model
+// concentration units using three Fe²⁺ and two orthophosphate activities.
+// Approximate the dominant HPO₄²⁻ ion with the same divalent correction
+// as Fe²⁺. We omit ion pairs and changes in salinity.
+const VIV = 10 ** -constants.vivianitePK / (molPerM3 / 1000) ** 5;
+const phosphate = (pH, gamma) => 1 / (1 + 10 ** (12.35 - pH) / gamma
+  + 10 ** (19.55 - 2 * pH) + 10 ** (21.7 - 3 * pH));
 
 const UNIT = HOLDS[FE2];
 const helpers = {
@@ -101,7 +109,7 @@ const helpers = {
   ironRate: n => perSecond(FE2, n), nitrogenRate: n => perSecond(IX.n2, n),
 };
 const fixed = mapValues({
-  ...constants, FeCO3: FECO3, vivianiteK: VIV, openOxygen: BIOME.open.c[O2],
+  ...constants, openOxygen: BIOME.open.c[O2],
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
@@ -131,13 +139,16 @@ function readers(p, pool) {
   const pH = b ? () => b.pH + c.at[b.id].dpH : pool === p.sea || pool === p.air ? () => p.acidity() : () => pool.pH;
   // A seawater Fe²⁺ activity coefficient [@VandeVelde2021, table 3].
   // Approximate inland solutions and molecular H₂S as ideal.
-  const feS = pool === p.sea || WATERS[pool.id]?.marine ? FES / 0.23 : FES;
+  const gamma = pool === p.sea || WATERS[pool.id]?.marine ? 0.23 : 1;
+  const vivianiteK = VIV / gamma ** 3;
   return {
-    ...fixed, ...concentrations, FeS: () => feS, pH, depth: () => pool.depth, oxidationScale: () => BURN.air,
+    ...fixed, ...concentrations, FeS: () => FES / gamma, pH, depth: () => pool.depth, oxidationScale: () => BURN.air,
+    exposedLand: () => p.k.exposedLand, FeCO3: () => FECO3 / gamma ** 2, vivianiteK: () => vivianiteK,
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
     dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : q => q[CO2],
-    sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate), phosphateFraction: atPH(pH, phosphate),
+    sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
+    phosphateFraction: atPH(pH, x => phosphate(x,gamma)),
   };
 }
 
@@ -156,7 +167,12 @@ function dependencies(p, pool, k) {
   return { reads, modifiers };
 }
 
-function kinetic(d, env) {
+function kinetic(d, env, area) {
+  if (d.k.used.includes('receivingVolume')) {
+    if (!area) return () => 0;
+    const depth = env.depth;
+    env = { ...env, receivingVolume: () => area * mixed * depth() };
+  }
   const f = d.k.bind(env,helpers);
   if (!d.lifetime) {
     if (!d.k.used.every(key => Object.hasOwn(fixed,key))) return f;
@@ -200,6 +216,14 @@ function routedReaction(p,d,pool,name,rate,options,maximum) {
   return proc;
 }
 
+// Fraction of dissolved rock iron retained as terrestrial Fe(III)
+// [@Ozaki2019Fe, eq. S46]. Bound the fit outside the paleosol data.
+function retained(pal) {
+  if (pal <= 0) return 0;
+  const x = Math.log10(pal);
+  return x > -1.15 ? 1 : clamp(0.9713 - x * (0.1095 + 0.0737 * x));
+}
+
 function reaction(p, d, pool, env, area, name) {
   const { rx, rate:r, basisTerm:basis } = d;
   const route = {};
@@ -215,7 +239,7 @@ function reaction(p, d, pool, env, area, name) {
     const account = p.inventory.accounts[basis.stock];
     Object.assign(options, { perPatch:true, units:d.units * basis.atoms, modifiers:[i],
       massAction:d.terms.every(t => t.n > 0 || !t.bulk || t.i === i) });
-    // Normalise both laws to the measured flux at the reference concentration.
+    // Normalise the laws to the measured flux at the reference concentration.
     // The Monod curve reaches half its asymptote at K times the reference
     // [@Ozaki2022, eqs. 96–97]. Reserve its full asymptote in the stock budget.
     const K = r.halfSaturation;
@@ -223,6 +247,7 @@ function reaction(p, d, pool, env, area, name) {
     maximum = () => scaleWeathering(limit * account.mol / basis.reference, r.driver);
     rate = q => {
       const x = Math.max(0, (route[i]?.c ?? q)[i] / r.reference);
+      if (d.type === 'stockRetention') return Math.min(maximum(), proc.limit) * retained(x);
       if (K !== undefined) return maximum() * (x / (x + K));
       // Extrapolate the power law linearly below the floor for a finite slope at zero.
       const capped = Math.min(x, 1);
@@ -234,7 +259,7 @@ function reaction(p, d, pool, env, area, name) {
     options.perPatch = true;
     maximum = rate = () => base * factor.value;
   } else {
-    const k = kinetic(d,env);
+    const k = kinetic(d,env,area);
     Object.assign(options,dependencies(p,pool,d.k));
     if (d.type === 'firstOrder' && basis.stock) {
       const account = p.inventory.accounts[basis.stock];
@@ -252,10 +277,11 @@ function reaction(p, d, pool, env, area, name) {
     } else rate = q => nonnegative(k(q),d.id) * UNIT;
     // A mod may replace the rate law while inheriting the solver hint.
     if (d.predict === 'vivianite' && ['fe2','pho','vivianiteK','phosphateFraction'].every(k => d.k.used.includes(k)))
-      p.predictions.push({ pool, pH: env.pH, predict: predictVivianite });
+      p.predictions.push({ pool, predict: (c,dx,offset) =>
+        predictVivianite(c,dx,offset,env.vivianiteK() / env.phosphateFraction() ** 2) });
   }
   const proc = routedReaction(p,d,pool,name,rate,options,maximum);
-  if (d.stockDriven) p.weathering.push({ reaction:proc, stock:basis.stock.split('.')[1] });
+  if (d.stockDriven) p.weathering.push({ id:d.id, reaction:proc, stock:basis.stock.split('.')[1] });
   if (d.report === 'rust') {
     if (pool === p.sea) p.seaRust = proc;
     else p.rusting.push([proc,p.cover[pool.id] || 0]);
@@ -322,20 +348,20 @@ function carbonProcess(p,d,name) {
   p.carbonFlows.push(t);
 }
 
-const saturatedPhosphate = (iron, fraction) => Math.sqrt(VIV / Math.max(1e-30, iron ** 3)) / fraction;
+const saturatedPhosphate = (iron, k) => Math.sqrt(k / Math.max(1e-30, iron ** 3));
 // Vivianite switches on at P = K Fe^(-3/2). A full Newton correction
 // from below saturation can jump far into precipitation. In the other
 // direction its tangent can still predict precipitation even after the
 // proposed point has crossed back below saturation. In either case try
 // the active side of the boundary, then solve the original equations.
-function predictVivianite(c, pH, dx, offset) {
+function predictVivianite(c, dx, offset, k) {
   const iron = c[FE2], next = iron + dx[offset + FE2], p = c[PHO] + dx[offset + PHO];
   if (!(next > 0 && p > 0)) return;
-  const fraction = phosphate(pH), limit = saturatedPhosphate(iron, fraction);
+  const limit = saturatedPhosphate(iron, k);
   const active = c[PHO] > limit;
-  if (active === (p > saturatedPhosphate(next, fraction))) return;
+  if (active === (p > saturatedPhosphate(next, k))) return;
   if (active && p <= limit * (1 - 1.5 * dx[offset + FE2] / iron)) return;
-  const atBoundary = Math.cbrt(VIV / (p * fraction) ** 2);
+  const atBoundary = Math.cbrt(k / p ** 2);
   dx[offset + FE2] = atBoundary * (1 + 8 * Number.EPSILON) - iron;
 }
 
@@ -347,6 +373,16 @@ function forcing(p,d,b) {
 }
 
 function supply(p,d,b,area) {
+  if (d.retention) {
+    // The soil reaction and the river see the same trial O₂ and share
+    // its single finite-stock reservation. The global process binds last.
+    let rock;
+    const units = area * HOLDS[d.i] * d.source.atoms;
+    return () => {
+      rock ??= p.weathering.find(w => w.id === d.retention.id).reaction;
+      return units ? (Math.min(rock.maximum(), rock.limit) - rock.rate(p.air.c)) / units : 0;
+    };
+  }
   const f = forcing(p,d,b);
   const base = area ? AIR * perSecond(d.i,d.rate.molYear) / area : 0;
   if (d.rate.override) return () => 4 * IRON.volc * AIR / area * f.value;
@@ -384,8 +420,12 @@ function batchTransfers(p,items,b,name,env) {
   for (const { d,area } of items) {
     const indices = source ? [d.i] : d.of;
     if (source && area === null) continue;
-    const k = source ? supply(p,d,b,area) : kinetic(d,env);
-    if (!source) {
+    const k = source ? supply(p,d,b,area) : kinetic(d,env,area);
+    if (d.retention) {
+      reads.add(p.air);
+      depends.add(O2);
+      independent = false;
+    } else if (!source) {
       const deps = dependencies(p,from,d.k);
       for (const v of deps.reads) reads.add(v);
       for (const i of deps.modifiers) depends.add(i);
@@ -400,7 +440,8 @@ function batchTransfers(p,items,b,name,env) {
         const mol = shareOf(p,a) * globalMol * HOLDS[i] * endpoint.atoms;
         const channel = { limit:Infinity, maximum:source ? k : null };
         const change = () => -t.moved[i] * mol;
-        p.inventory.bind(endpoint.stock,channel,source ? -mol : mol,change);
+        // Unretained export debits the stock but its maximum was already reserved.
+        p.inventory.bind(endpoint.stock,channel,d.retention ? 0 : source ? -mol : mol,change);
         if (source) rate = () => Math.min(channel.limit,k());
         else rate = () => {
           const loss = nonnegative(k(from.c),d.id);

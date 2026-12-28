@@ -14,11 +14,12 @@ const compound = id => typeof id === 'string' && Object.hasOwn(IX, id) && IX[id]
 const number = x => Number.isFinite(x) && x >= 0;
 const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
-const forcing = ['crust','ventActivity','sea','ageMa','temperature','ice','o2','co2','sulfate'];
+const forcing = ['crust','ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
 const climate = ['temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
 const kinetic = ['pH','depth','sunlight','airOxygen','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
-  'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea'];
+  'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
+  'exposedLand','receivingVolume'];
 const exchange = ['renewal','mixing','sky','gasVelocity','exposure','iceExposure','dissolved'];
 const unary = ['yearsRate','nitrogenRate','ironRate','clamp01','shade','oxidation'];
 
@@ -76,13 +77,13 @@ function definition(id, d, model, groups, chem, reactions) {
   if ('name' in d) check(text(d.name),id+'.name');
   if ('batch' in d) check(text(d.batch),id+'.batch');
   if (reaction) {
-    check(text(reaction) && reaction.length <= 1024 && ['firstOrder','extent','yield','stockPower','stockMonod','climateFlux','flux'].includes(type),id+'.reaction');
+    check(text(reaction) && reaction.length <= 1024 && ['firstOrder','extent','yield','stockRetention','stockPower','stockMonod','climateFlux','flux'].includes(type),id+'.reaction');
     const rx = reactions[reaction] ??= (Object.hasOwn(RX,reaction) ? RX[reaction] : abioticReaction(reaction,chem));
     check(rx,id+'.reaction ('+reaction+')');
     result.rx = rx;
     const options = {
       firstOrder:['basis','massAction','report'], extent:['basis','massAction','predict'],
-      yield:['massAction'], stockPower:['basis'], stockMonod:['basis'], climateFlux:['basis'], flux:['basis'],
+      yield:['massAction'], stockRetention:['basis'], stockPower:['basis'], stockMonod:['basis'], climateFlux:['basis'], flux:['basis'],
     };
     def(['reaction','sites'],['route',...options[type]]);
     if ('massAction' in d) check(typeof d.massAction === 'boolean',id+'.massAction');
@@ -100,7 +101,7 @@ function definition(id, d, model, groups, chem, reactions) {
     const basis = result.basisTerm = terms.find(t => t.compound === d.basis);
     if ('basis' in d) check(basis,id+'.basis');
     if (type === 'firstOrder') check((basis?.bulk || basis?.stock) && basis.n < 0,id+'.basis');
-    if (type === 'stockPower' || type === 'stockMonod') check(basis?.stock && basis.n < 0 && positive(basis.reference),id+'.basis');
+    if (type === 'stockRetention' || type === 'stockPower' || type === 'stockMonod') check(basis?.stock && basis.n < 0 && positive(basis.reference),id+'.basis');
     result.units = basis ? Math.abs(basis.n) : 1;
   }
   function equilibrium(spec) {
@@ -113,8 +114,13 @@ function definition(id, d, model, groups, chem, reactions) {
       check(sites.length === Object.keys(BIOME).length && sites.every(local),id);
       break;
     case 'flux': {
-      rate(['molYear'],['factor','override','inputs']);
-      check(number(r.molYear),id+'.molYear');
+      if ('unretained' in r) {
+        rate(['unretained']);
+        check(!reaction && d.to === 'site' && text(r.unretained),id+'.unretained');
+      } else {
+        rate(['molYear'],['factor','override','inputs']);
+        check(number(r.molYear),id+'.molYear');
+      }
       if (!reaction) {
         def(['from','to','compound'],['batch']);
         const c = chem.find(c => c.id === d.compound);
@@ -170,10 +176,15 @@ function definition(id, d, model, groups, chem, reactions) {
         result.k = kineticRate(r.perStep);
       }
       break;
+    case 'stockRetention':
     case 'stockMonod':
     case 'stockPower':
       result.stockDriven = true;
-      if (type === 'stockMonod') {
+      if (type === 'stockRetention') {
+        rate(['driver','molYear','reference']);
+        check(r.driver === 'o2' && sites[0] === 'air' && !d.route?.o2 &&
+          result.terms.every(t => !t.bulk || t.n > 0 || t.compound === r.driver), id+'.retention');
+      } else if (type === 'stockMonod') {
         rate(['driver','molYear','reference','halfSaturation']);
         check(positive(r.halfSaturation),id+'.halfSaturation');
       } else {
@@ -229,7 +240,8 @@ export function compile(model) {
     for (const id of Object.keys(table)) check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id),id);
   }
   for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
-  for (const k of ['settlingMetresDay','hydrogenMolM3','pyriteConstant','mineralReferenceFe2']) check(positive(constants[k]),k);
+  check(number(constants.erosionPgYear),'erosionPgYear');
+  for (const k of ['modernErosionPgYear','settlingMetresDay','hydrogenMolM3','pyriteConstant','sideritePK','vivianitePK','rustPartitionPerUM']) check(positive(constants[k]),k);
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,...Object.keys(IX)].includes(k),k);
   const biomes = Object.keys(BIOME);
@@ -250,6 +262,15 @@ export function compile(model) {
       return definition(id+'.'+basis,{...shared,basis,reaction},model,selectors,chem,reactions);
     });
   });
+  // Only one river distribution may draw the remainder of a weathering budget.
+  const exported = new Set();
+  for (const d of definitions) if (d.rate.unretained) {
+    const rock = definitions.find(x => x.id === d.rate.unretained);
+    check(rock?.type === 'stockRetention' && d.source.stock === rock.basisTerm.stock &&
+      !exported.has(rock), d.id+'.unretained');
+    d.retention = rock;
+    exported.add(rock);
+  }
   check(definitions.filter(d => d.type === 'biology').length === 1,'population binding');
   const land = expression(history.land,['ageMa']), sun = expression(history.luminosity,['ageMa']);
   return { hydrology, definitions, chem, reactions,

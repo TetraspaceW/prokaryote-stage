@@ -161,7 +161,7 @@ export class Planet {
     this.bulk = new System(BIOMES.map(b => this.water[b.id]), this.core, ordered); // all at once, each step
     this.bulk.ptc = true; // same fallback as the calibration ensemble
     if (predictions.length) this.bulk.predict = dx => {
-      for (const { pool, pH, predict } of predictions) predict(pool.c, pH(), dx, this.bulk.at.get(pool) * NF);
+      for (const { pool, predict } of predictions) predict(pool.c, dx, this.bulk.at.get(pool) * NF);
     };
     this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
     const populations = Object.values(lives);
@@ -391,7 +391,11 @@ export class Planet {
   // fraction, so the same geological date has the same vent activity.
   forcing() {
     this.k.crust = clamp(this.store / STORE());
-    this.k.sea = (1 - LAND(this.climate.ago(this.t))) / (1 - LAND(GEO.hadean));
+    const land = LAND(this.climate.ago(this.t));
+    this.k.sea = (1 - land) / (1 - LAND(GEO.hadean));
+    // Subaerial volcanism is our proxy for emergence [@Liebmann2022].
+    // Only ice-free land contributes dissolved phosphorus and detrital clay.
+    this.k.exposedLand = land / (LAND(0) || 1) * (1 - this.climate.ice);
   }
   advanceSources(h) {
     this.t += h;

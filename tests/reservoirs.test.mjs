@@ -28,7 +28,7 @@ test('the marine surface and deep sea hold one ocean, with inland water counted 
   close(MIX(IX.o2) * 0.15 * NA, 3.717e19);
   const oceanO2 = solubility(IX.o2, 25) * 0.15 * (surface + p.sea.depth) / AIR * MIX(IX.o2) * NA;
   close(oceanO2, 0.21 * 1e5 / (8.314462618 * 298.15) * 0.0318 * OCEAN.m3);
-  close(IRON.volc * 4 * MIX(IX.fe2) * NA / (GEO.myr * 1e6), 7e11);
+  close(IRON.volc * 4 * MIX(IX.fe2) * NA / (GEO.myr * 1e6), 3e13 * 0.080);
 });
 
 test('map seeds and home regions determine where to swim, independently of planetary area', () => {

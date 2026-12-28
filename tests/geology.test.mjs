@@ -148,7 +148,12 @@ test('expressions have arithmetic precedence and only expose declared inputs', (
 test('invalid mod references and conflicting sites fail before simulation', () => {
   for (const change of [
     {processes:{vivianite:{predict:"unknown"}}},
-    {ocean:{mixedMetres:-1}}, {ocean:{sulfateStart:-1}}, {constants:{mineralReferenceFe2:0}},
+    {processes:{riverIron:{rate:{unretained:'pyriteWeathering'}}}},
+    {processes:{riverIron:{from:'crust.ferric'}}},
+    {processes:{duplicate:{...geology.processes.riverIron}}},
+    {ocean:{mixedMetres:-1}}, {ocean:{sulfateStart:-1}}, {constants:{sideritePK:0}},
+    {constants:{modernErosionPgYear:0}}, {constants:{erosionPgYear:-1}},
+    {constants:{vivianitePK:0}}, {constants:{rustPartitionPerUM:0}},
     {history:{crustFraction:{archean:1.2}}}, {history:{crustFraction:{oxic:-1}}},
     {reservoirs:{sea:{archean:{o2:-1}}}}, {reservoirs:{sea:{archean:{unknown:1}}}},
     {reservoirs:{crust:{stocks:{organic:{oxicMol:-1}}}}},

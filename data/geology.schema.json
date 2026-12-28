@@ -40,8 +40,18 @@
       }
     },
     "constants": {
-      "type":"object","required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","mineralReferenceFe2"],
-      "properties":{"mineralReferenceFe2":{"$ref":"#/$defs/positive"},"pyriteConstant":{"$ref":"#/$defs/positive"},"settlingMetresDay":{"$ref":"#/$defs/positive"},"hydrogenMolM3":{"$ref":"#/$defs/positive"}},
+      "type":"object",
+      "required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","sideritePK","vivianitePK","rustPartitionPerUM","erosionPgYear","modernErosionPgYear"],
+      "properties":{
+        "$comment":{"type":"string"},
+        "settlingMetresDay":{"$ref":"#/$defs/positive"},
+        "hydrogenMolM3":{"$ref":"#/$defs/positive"},
+        "pyriteConstant":{"$ref":"#/$defs/positive"},
+        "sideritePK":{"$ref":"#/$defs/positive"},
+        "vivianitePK":{"$ref":"#/$defs/positive"},
+        "rustPartitionPerUM":{"$ref":"#/$defs/positive"},
+        "modernErosionPgYear":{"$ref":"#/$defs/positive"}
+      },
       "additionalProperties":{"$ref":"#/$defs/number"}
     },
     "reservoirs": {
@@ -145,6 +155,8 @@
         {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
         {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},
         {"properties":{"type":{"const":"stockMonod"},"molYear":{"$ref":"#/$defs/number"},"halfSaturation":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","halfSaturation","driver","reference"]},
+        {"properties":{"type":{"const":"stockRetention"},"molYear":{"$ref":"#/$defs/number"},"driver":{"const":"o2"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","driver","reference"]},
+        {"properties":{"type":{"const":"flux"},"unretained":{"$ref":"#/$defs/text"}},"required":["unretained"]},
         {"properties":{"type":{"const":"stockPower"},"molYear":{"$ref":"#/$defs/number"},"order":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"},"floor":{"$ref":"#/$defs/positive","maximum":1}},"required":["molYear","order","driver","reference","floor"]},
         {"properties":{"type":{"const":"yield"},"kgYear":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"ventFlow"}]},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},
         {"properties":{"type":{"const":"climateFlux"},"molYear":{"$ref":"#/$defs/value"}},"required":["molYear"]},

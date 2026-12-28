@@ -180,8 +180,8 @@ totals take precedence. Changing the stock does not resize the water layers.
 it in `reservoirs.sea.archean.fe2` and `reservoirs.sea.oxic.fe2`.
 `ocean.sulfateStart` sets initial deep-water sulfate for oxic starts. Both
 can be zero. Neither changes mineral solubility. Siderite and vivianite
-use `constants.mineralReferenceFe2` to calculate their reference saturation
-products. Iron sulfide uses the dissolution constant and sulfide speciation.
+use `constants.sideritePK` and `constants.vivianitePK` (−log₁₀ Ksp for molar
+activities). Iron sulfide uses the dissolution constant and sulfide speciation.
 Changing `reservoirs.crust.stocks.gypsum` controls the supply of sulfate
 from existing evaporites.
 
@@ -365,11 +365,17 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `firstOrder` | Multiply the transfer source or the reaction's dissolved or finite-stock `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
 | `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
 | `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
+| `stockRetention` | Use the [terrestrial Fe retention curve](../tools/physical-rates.md#oxidative-weathering) for atmospheric `o2`. The total `molYear` scales with the weatherable stock. A single `flux` from that stock to sites may specify `"unretained": "ferrousWeathering"` in place of its rate parameters to distribute the unoxidised balance. |
 | `stockMonod` | Uses the same stock, driver, reference and budget units as `stockPower`. Set `halfSaturation` to a positive fraction or multiple of the reference concentration. For relative concentration x and half-saturation K the rate factor is (1 + K)x/(x + K), reaching one at the reference and tending to 1 + K at high concentrations. |
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
 | `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
+
+For all three stock laws with `o2` as driver, the modern budget scales
+with `constants.erosionPgYear / constants.modernErosionPgYear`. Set these
+equal for modern erosion. The shared iron budget applies this factor once,
+before oxidation and export.
 
 The optional mineral field `"predict": "vivianite"` helps the solver
 choose a trial point near the iron–phosphate saturation boundary. The
@@ -398,8 +404,12 @@ and climate rates.
   with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
   and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
-  fraction relative to the era start `sea`, and `ventActivity` (that ratio
+  fraction relative to the Hadean start `sea`, and `ventActivity` (that ratio
   at a vent and one elsewhere).
+* Supply factors and local reaction and transfer rates can use `exposedLand`,
+  the subaerial share relative to the present times the ice-free fraction.
+  `receivingVolume` in a kinetic expression gives the volume in m³ covered
+  by the process at the local layer depth.
 * Exchange reads the site's deep-water exchange rate `mixing` per simulation
   second and its sky visibility `sky` (0 or 1). Other inputs are the open
   ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`

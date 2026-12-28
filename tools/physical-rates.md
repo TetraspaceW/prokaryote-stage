@@ -330,9 +330,19 @@ produces one O₂ per two H₂.
 
 ## Oxidative weathering
 
+We use the [erosion scaling in Ozaki et al., supplement p. 18](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/ozaki_geobiology_2018_si.pdf#page=18).
+All three weathering budgets scale by 6.1 Pg/yr divided by 19 Pg/yr,
+the Phanerozoic mean relative to the midpoint of the modern 18–20 Pg/yr
+range. This is a proxy for terrestrial rock exposure throughout the
+simulation. Its extrapolation to the Archean and Hadean is uncertain.
+The paper explores a range of erosion histories for the mid-Proterozoic.
+The reference rates in the table below are modern. At modern ferrous stock
+the proxy gives 1.61 Tmol Fe/yr before partition between land and water.
+
 Each rock oxidation entry in [geology.json](../data/geology.json) runs a balanced
 reaction. Oxidation removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends
-sulfate and ferric particles to the deep ocean. Water follows the accepted
+pyrite-derived sulfate and ferric particles to the deep ocean. Oxidised
+ferrous minerals stay on land. Water follows the accepted
 reaction extent. The formulas use the game's representations of sulfate
 and rust. FeO stands for the ferrous component of minerals.
 
@@ -340,7 +350,7 @@ and rust. FeO stands for the ferrous component of minerals.
 |---|---|---:|---|
 | CH₂O + O₂ → CO₂ + H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Half-saturation at 0.334 PAL |
 | FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Half-saturation at 0.017 PAL |
-| FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Catling2014](https://doi.org/10.1016/b978-0-08-095975-7.01307-3) gives 1 Tmol O₂/yr, equivalent to 4 Tmol Fe/yr | 1.00 | Linear as a model assumption |
+| FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Ozaki et al.](https://doi.org/10.1111/gbi.12317) use 5 Tmol Fe/yr | 1.25 | Paleosol retention curve |
 
 For kerogen and pyrite, `stockMonod` uses the global weathering curves in
 [Ozaki2022, equations 96–97](https://doi.org/10.5194/gmd-15-7593-2022).
@@ -350,12 +360,21 @@ kerogen rate and 37.7% of the modern pyrite rate at reference inventories.
 Both reach the modern flux at one PAL. Their high-oxygen limits are
 (1 + K) times that flux. The stock budget reserves this upper bound.
 The earlier model applied the same square-root dependence to both materials.
-Ferrous mineral oxidation still uses `stockPower` and saturates at one PAL.
-The model assumes all ferric particles reach the sea.
+
+Ferrous minerals have **one** weathering budget. Following
+[Ozaki et al., equations S45–S46](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/ozaki_geobiology_2018_si.pdf#page=14),
+let x = log₁₀(O₂ in PAL). The fraction retained as terrestrial ferric iron
+is 0.9713 − 0.1095x − 0.0737x², bounded below by zero and set to one above
+x = −1.15. Anoxia gives zero retention. The eroded material scales with the
+weatherable ferrous inventory relative to modern. This replaces the
+previous dependence of river iron on hydrogen escape. At 1% PAL, 89.55%
+of released iron oxidises on land, consuming one O₂ per four Fe. The other
+10.45% enters coastal waters as dissolved Fe²⁺. Both routes use the same
+trial oxygen and stock reservation. Oxidation in water consumes local O₂.
 
 The modern atmospheric O₂ inventory divided by reference demand gives
-4.083 Myr. The optional `--air-o2` override sets that ratio in simulated
-seconds and rescales all three rates together.
+3.974 Myr. The optional `--air-o2` override sets that modern ratio in
+simulated seconds and rescales all three rates before applying erosion.
 
 ### Finite crustal inventories
 
@@ -368,7 +387,7 @@ still describes the effect of hydrogen escape on reducing gas supply.
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation and sedimentary sulfate reduction | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
-| `ferric` | 7.10 × 10²¹ mol Fe | Rust settling from biomes and the deep sea | Pyrite formation in sediment |
+| `ferric` | 7.10 × 10²¹ mol Fe | Terrestrial iron oxidation and rust settling from waters | Pyrite formation in sediment |
 
 [Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
 provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
@@ -384,12 +403,13 @@ or gypsum and puts the corresponding iron in ferrous minerals. The
 Saved stocks take precedence. Continuous histories carry their stocks
 across eras. All three use the same reference fluxes and inventories.
 
-Each oxidative weathering rate equals its reference flux times the current-to-reference
-inventory ratio times the oxygen factor. Riverine Fe²⁺ also scales with
+Each oxidative weathering rate multiplies its reference flux by the erosion
+ratio, inventory ratio and oxygen factor. Riverine Fe²⁺ also scales with
 ferrous inventory. The joint demand cannot exceed the material present at
 the start of the step. The model credits accepted burial after the solve,
-weighted by biome area. Weathered iron enters the water before it can settle
-back into the ferric inventory. Hydrothermal iron remains an external input.
+weighted by biome area. Only the unretained share of ferrous iron enters the water.
+Terrestrial oxidation credits the ferric inventory directly. This single stock
+pools marine and continental deposits. Hydrothermal iron remains an external input.
 
 Gypsum precipitation and dissolution are opposite reactions. Calcium
 hydroxide represents the external calcium supply. Each mole of gypsum
@@ -516,7 +536,7 @@ one calculated with the old map weights.
 |---|---|
 | Dissolved H₂S | [26-hour half-life](https://publications.gc.ca/collections/collection_2026/mpo-dfo/fs70-5/Fs70-5-2025-016-eng.pdf#page=9) at the reference open-water oxygen concentration. The rate is proportional to both reactants. Sulfur oxidation intermediates are combined into sulfate. |
 | Dissolved CH₄ and H₂ | Assume negligible direct cold-water oxidation by molecular oxygen without catalysts. [Methane](https://www.nature.com/articles/s42004-022-00803-3) and [hydrogen](https://www.skb.se/publikation/977598/TR-05-09.pdf#page=67) have kinetic barriers. Microbial pathways and atmospheric oxidation still operate. |
-| Ferric particles | Use [5 m/day](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2020.00568/full) as a representative aggregate speed. Divide each layer depth by that speed. Both layers retain the model's direct export to crust. Phosphate scavenging uses the actual settling rate and the existing partition coefficient. |
+| Ferric particles | Use [5 m/day](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2020.00568/full) as a representative aggregate speed. Divide each layer depth by that speed. Both layers retain the model's direct export to crust. Settling carries [adsorbed phosphate](#iron-and-phosphate-burial). |
 | Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
 | Water-column pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. For Fe²⁺ we use [mackinawite dissolution at 23 °C](https://doi.org/10.1016/j.gca.2006.02.029), log K = 3.5 for FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S. For marine habitats and the deep ocean, use the [seawater Fe²⁺ activity coefficient of 0.23](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14). Assume unit activity coefficients for inland Fe²⁺ and molecular H₂S. We omit aqueous FeS complexes and changes in salinity over time. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
@@ -545,6 +565,35 @@ Settling, adsorption and already dissolved river and vent inputs remain
 transfers. The water budget records solvent changes without changing the
 assumed ocean volume or concentrations.
 
+## Iron and phosphate burial
+
+* **Settling rust.** [Rego et al., table 1](https://doi.org/10.1093/pnasnexus/pgad025)
+  use a partition coefficient of 0.042 per µM phosphate at 0.67 mM silica.
+  For dissolved phosphate P in µM, let a = 0.042 P. Each mole of settling
+  ferric iron carries a/(1 + a) mol P. The one-to-one saturation limit is
+  an assumption to bound the extrapolation at high P. Surface and deep
+  waters use their own concentrations and settling times.
+* **River clay.** Both dissolved phosphorus delivery and clay supply scale
+  with ice-free exposed land, estimated from the model’s subaerial volcanism
+  fraction relative to today. For the additional Fe²⁺-enhanced adsorption
+  in [Cui et al., figs. 1 and 3 and eq. 2](https://doi.org/10.1038/s41467-026-69293-4),
+  use 5 × 10¹⁵ g/yr of detritus, an assumed 15 m²/g and 0.8 µmol P/m².
+  This gives 60 Gmol P/yr shared across the three receiving habitats.
+  Scale linearly up to the 32.3 µM batch concentration and multiply by
+  Fe²⁺/(Fe²⁺ + 5 µM), an approximation reaching 80% at 20 µM Fe²⁺.
+  Dissolved Fe modifies adsorption. This term tracks only net P burial,
+  omitting reversible sorption, clay-bound Fe and subsequent desorption.
+* **Minerals.** For seeded siderite growth use
+  [pKsp 10.24](https://doi.org/10.1016/j.gca.2022.01.029) for Fe²⁺ × CO₃²⁻.
+  For vivianite use [pKsp 35.79](https://doi.org/10.1038/s41467-022-32815-x)
+  for (Fe²⁺)³ × (PO₄³⁻)². Convert concentrations to molar activities,
+  approximate marine divalent ions with an activity coefficient of 0.23
+  and inland waters as ideal. This omits ion pairs, temperature corrections
+  and salinity changes. Vivianite precipitation uses the smaller excess
+  above saturation in formula units, so each three Fe removed require two P.
+  The rock inventory tracks iron. Phosphorus crosses a geological boundary
+  on burial and weathering, with no finite crustal P stock.
+
 ## Geological inputs and vents
 
 Global starting budgets are distributed over eligible marine area. Sulfate
@@ -556,8 +605,8 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | Input | Reference mol/yr |
 |---|---:|
 | [Riverine dissolved phosphate](https://www.nature.com/articles/s43017-024-00603-4) | 2.8 × 10¹⁰ |
-| [Riverine dissolved Fe, low estimate](https://digital.library.unt.edu/ark%3A/67531/metadc785734/m2/1/high_res_d/842552.pdf#page=16) | 3 × 10⁹ |
-| Existing deep hydrothermal Fe supply, counted once | 7 × 10¹¹ |
+| [River Fe²⁺ under anoxia](https://doi.org/10.1126/sciadv.aav2869), the unretained share of [rock weathering](#oxidative-weathering) | 5 × 10¹² |
+| [Archean high-temperature fluids](https://doi.org/10.1029/2019GL081970), 3 × 10¹³ kg/yr × 80 mmol Fe²⁺/kg, scaled by submarine volcanism | 2.4 × 10¹² |
 | [Early Earth H₂ outgassing scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5) | 3 × 10¹² |
 | [Volcanic H₂S](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.235.pdf#page=19) | 5 × 10¹⁰ |
 | [Gypsum weathering](#finite-crustal-inventories) at the modern inventory | 1.5 × 10¹² |
