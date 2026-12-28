@@ -847,6 +847,7 @@ class Life {
   #pulse;
   #flux = new Float64Array(NF);
   #available = new Float64Array(NF);
+  #before = new Float64Array(NF); // the substep's start, for refine()
   #per = new Float64Array(NF); // flux scale for each compound, this evaluation
   // One bit per compound (NF = 18). For larger sets a bit collision
   // only triggers an extra evaluation, never skipping a needed one.
@@ -1006,10 +1007,12 @@ class Life {
       return false;
     }
     if (!this.#active.length) return false;
-    const before = this.#available, w = this.pool, one = 1 / (h * TURNOVER);
+    const before = this.#before, w = this.pool, one = 1 / (h * TURNOVER);
     for (let i = 0; i < NF; i++) before[i] = compare[i] * w.holds(i) / w.depth;
     for (const s of this.#active) {
-      const ex = s.ex.scratch, { supplyATP, rate } = ex;
+      // Evaluate the start in a budget of its own: the residual's rates
+      // and flags stay as the Jacobian trials that may follow need them.
+      const { supplyATP, rate } = s.ex.scratch, ex = this.#starting(s.ex);
       ex.evaluate(s.ex.c, before);
       // At short times, use a per-cell absolute tolerance in units
       // of a single copy. This handles very fast startup transients
@@ -1018,6 +1021,10 @@ class Life {
           || Math.abs(rate - ex.rate) > tol * Math.max(ex.q.limit, one)) return true;
     }
     return false;
+  }
+  #starting(assay) {
+    if (assay.start?.q !== assay.q) assay.start = new CellBudget(assay.q);
+    return assay.start;
   }
   // Jacobian trials only increase a single concentration. If no pathway
   // was limited by that input, all fluxes stay exactly as in the residual.

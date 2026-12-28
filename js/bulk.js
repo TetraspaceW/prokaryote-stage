@@ -384,7 +384,7 @@ export class System {
     this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
     this.coreRhs = new Float64Array(nc);
     this.dx = new Float64Array(N);
-    this.refine = null; // optional accuracy check after convergence, before committing any flow
+    this.refine = null; // optional accuracy check after convergence, before committing any flow; it must not change any process
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
     this.carry = Infinity; // the substep limit at the end of the last whole step (step)
@@ -595,14 +595,15 @@ export class System {
       }
       // Once subdivision is necessary, the first Newton prediction can
       // already show that activity changes too much for one interval.
-      // Use that prediction only to request smaller steps. Recompute
-      // the base fluxes if continuing, since refine may use scratch data.
-      if (depth && depth < MAX_DEPTH && n === 1 && !this.substeps && this.refine) {
+      // Use that prediction only to request smaller steps, at every
+      // substep: a binary subdivision tries each larger interval before
+      // the ones it accepts. refine only reads the processes, so the
+      // base fluxes stay valid if continuing.
+      if (depth && depth < MAX_DEPTH && n === 1 && this.refine) {
         if (this.refine(h)) {
           for (const p of order) p.c.set(p.c0);
           return this.split(h, more, depth);
         }
-        this.residual(h);
       }
       // Once a transient is underway a stalled local site can often
       // settle in two shorter steps. Limit speculative splits and keep

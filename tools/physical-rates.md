@@ -49,7 +49,12 @@ starvation and alter later evolution.
 
 After subdivision starts, the first Newton prediction can show that
 the interval is still too long to resolve the change in activity. The
-solver can then halve it immediately. Later in the transient it can
+solver can then halve it immediately. It makes this check at every
+substep, because halving tries each longer interval before the shorter
+ones it accepts. The check evaluates the cells at the start of the
+substep in budgets of their own. The fluxes that the next Jacobian
+starts from are left as they were, so continuing needs no second
+residual. Later in the transient it can
 also split a stalled site before trying more expensive methods. It
 retains the full fallback for a coupled failure, deep recursion or
 repeated stalls. After a rejection, ordinary Newton iterations need
@@ -72,6 +77,9 @@ interval ending at 1,149 Myr in `hadean-20` it cut the count from 969 to
 188. The two calculations differed in atmospheric oxygen by about
 3 × 10⁻⁹ relative. Starting all habitats simultaneously in the ensemble
 can still require over a thousand factorizations in the first step.
+Checking at every substep cut the first 0.6 Myr of the oxic
+`hadean-05` opening from 2,097 residuals and 804 factorizations to
+1,526 and 607, with 230 accepted substeps instead of 228.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
