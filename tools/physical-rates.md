@@ -89,6 +89,12 @@ resources.
 
 ### Food in swimming water
 
+At concentration `c[i]`, one grid square contains `c[i] × HOLDS[i]`
+dissolved units of compound `i` in every biome. The same conversion
+applies to uptake, spills, and the water sampled in growth and evolution
+calculations. Starting concentrations still vary by habitat. Chemistry,
+circulation, uptake and recycling change them as the world evolves.
+
 The dissolved concentration describes what remains after uptake. Cells
 in the live window can also intercept fresh debris. Each accepted
 population step records the mass of the dead across all chemistry

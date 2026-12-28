@@ -110,10 +110,10 @@ test('iron oxidation still requires ferrous iron and produces rust', () => {
   assert.equal(appraise(g, at).t, Infinity);
 });
 
-test('forecast requires every unfinished component and respects zero food', () => {
+test('forecast requires every unfinished component and cannot grow in solute-free water', () => {
   const { g, at } = setup('acetogen');
   assert.ok(Number.isFinite(forecast(g, at).t));
-  assert.equal(forecast(g, { ...at, food: 0 }).t, Infinity);
+  assert.equal(forecast(g, { ...at, c: new Float64Array(NF) }).t, Infinity);
   at.c[IX.nuc] = 0;
   const stalled = forecast(g, at);
   assert.equal(stalled.t, Infinity);

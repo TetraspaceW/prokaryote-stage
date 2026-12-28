@@ -25,7 +25,7 @@ for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85],
   test('mineral growth with ' + donor + ' pays for membrane synthesis and conserves material', () => {
     const c = new Float64Array(NF);
     for (const key of ['co2', donor, 'nh3', 'pho', 'fe3']) c[IX[key]] = 0.5;
-    const at = { c, T, pH, light, food: 1 };
+    const at = { c, T, pH, light };
     const s = newSpecies(Rng('founder' + donor), at, 0, { k: 'open' }, g => exchange(g, at).rate, true);
     const q = exchange(s.g, at);
     assert.ok(q.rate > 0 && q[IX.fa] >= -1e-12 && q.body[IX.fa] > 0);
@@ -45,7 +45,7 @@ for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85],
 test('a compatible donor substitution competes once, and must improve fitness', () => {
   const c = new Float64Array(NF);
   for (const key of ['co2', 'h2s', 'nh3', 'pho', 'fe3']) c[IX[key]] = 0.5;
-  const at = { c, T: 28, pH: 7.6, light: 0.85, food: 1 };
+  const at = { c, T: 28, pH: 7.6, light: 0.85 };
   const s = newSpecies(Rng('founderh2s'), at, 0, {}, g => -appraise(g, at).t, true);
   const original = s.g, centre = original.items[0].p;
   assert.equal(centre.rx, 'co2+h2o+h2s>glc+so4');
@@ -79,7 +79,7 @@ test('a compatible donor substitution competes once, and must improve fitness', 
 test('dim-light founders use the name of the photosystem they actually carry', () => {
   const c = new Float64Array(NF);
   for (const key of ['co2', 'h2s', 'nh3', 'pho']) c[IX[key]] = 0.5;
-  const at = { c, T: 28, pH: 7.6, light: 0.001, food: 1 };
+  const at = { c, T: 28, pH: 7.6, light: 0.001 };
   const s = newSpecies(Rng('dim'), at, 0, {}, () => 1, true);
   const centre = s.g.items[0].p;
   assert.equal(centre.source, 'light');

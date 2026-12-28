@@ -26,7 +26,7 @@ let task = 0, next = Atomics.add(workerData, 0, 1);
 // could be: the one that would copy itself soonest there
 for (const b of BIOMES) for (const [then, c] of [['', b.c], ['/archean', b.start]]) for (let k = 0; k < 30; k++) {
   if (task++ !== next) continue;
-  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(c), food: b.food }, worth = g => -appraise(g, at).t, s = newSpecies(Rng(b.id + then + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
+  const at = { T: b.T, pH: b.pH, light: b.light, c: Array.from(c) }, worth = g => -appraise(g, at).t, s = newSpecies(Rng(b.id + then + '/palette/' + k), at, 2 + (k % 4), { x: 0, y: 0 }, worth);
   for (let g = 0; g < 4; g++) mutate(s, Rng(b.id + then + '/palette/' + k + '/' + g), at, 3, worth);
   cells.push(seen(s.g.items.map(it => it.p)));
   next = Atomics.add(workerData, 0, 1);

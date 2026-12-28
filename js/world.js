@@ -78,10 +78,10 @@ class Spill extends Transfer {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (s.r * s.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    if (sum) for (const [k, g] of ks) w.F[s.i][k] = level(s.i, w.F[s.i][k] + amt * g / sum / HOLDS[s.i] / w.Hg[k], 1.3);
+    if (sum) for (const [k, g] of ks) w.F[s.i][k] = level(s.i, w.F[s.i][k] + amt * g / sum / HOLDS[s.i], 1.3);
   }
   // into the one square at x, y
-  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = level(i, w.F[i][k] + amt / HOLDS[i] / w.Hg[k], 2.5); }
+  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = level(i, w.F[i][k] + amt / HOLDS[i], 2.5); }
 }
 // CLUMPS is total / dissolved. Split the particulate share between
 // patches and flakes as for a local death (lyse). Ages are residence
@@ -103,8 +103,8 @@ function portions(amount, dissolved = () => 0) {
   kinds.forEach((k, n) => { well[PATCHES.indexOf(FLAKE[k])] -= flake[n]; });
   return { well, flake };
 }
-const initialDebris = (k, c) => portions(i =>
-  CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * BIOME[k].food * GX * GY : 0);
+const particulate = (c, i) => CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * GX * GY : 0;
+const initialDebris = c => portions(i => particulate(c, i));
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
 
@@ -140,7 +140,7 @@ export class World {
     const grid = () => new Float32Array(GX * GY);
     this.F = RESOURCES.map(grid); this.B = RESOURCES.map(grid); this.tmp = grid();
     this.field = new Grid('the window', this.F); this.spread = new Spread(this); this.drift = new Drift(this); this.spill = new Spill(this);
-    this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid(); this.Hg = grid().fill(1);
+    this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid();
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.species = []; this.fx = [];
@@ -190,11 +190,11 @@ export class World {
   slide(di, dj) {
     const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
     for (const l of [this.F, this.B]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
-    for (const k of ['Tg', 'Pg', 'Lg', 'Sg', 'Hg']) this[k] = move(this[k]);
+    for (const k of ['Tg', 'Pg', 'Lg', 'Sg']) this[k] = move(this[k]);
     for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
       if (i + di >= 0 && i + di < GX && j + dj >= 0 && j + dj < GY) { i = Math.min(GX, GX - di) - 1; continue; } // this whole run came along
       const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
-      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; this.Hg[k] = o.food; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
+      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
     }
   }
   layRocks() {
@@ -228,13 +228,13 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, food: o.food, c: Array.from(o.c) }; }
+  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   // What to expect of a place that may be out of sight: its water as life and rock have left it, with the food in its clumps
   expect(x, y) { const at = this.climate(x, y); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), food: avg((x, y) => this.sample(this.Hg, x, y)), c: RESOURCES.map((_, i) => avg((x, y) => this.conc(i, x, y))) };
+    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), c: RESOURCES.map((_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {
@@ -258,15 +258,16 @@ export class World {
       const t = n > 1 ? h * (2 * (j + 0.5) / n - 1) : 0, px = x + cs * t, py = y + sn * t, k = this.cellIx(px, py);
       pts.push(n > 1 ? spot(px, py) : mid); share.set(k, (share.get(k) || 0) + 1 / n);
     }
-    let thin = Infinity; for (const [k, f] of share) thin = Math.min(thin, w.Hg[k] / f); // a square holds HOLDS times its biome's food at concentration 1
+    // The square under the largest fraction of the cell is depleted first.
+    let largest = 0; for (const f of share.values()) largest = Math.max(largest, f);
     const fed = i => { let s = 0; for (const [k, f] of share) s += f * w.F[i][k]; return s; };
     return {
       T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
       conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
-      avail: i => fed(i) * HOLDS[i] * thin, // half of this, taken by richness, leaves every square at least half what it held
+      avail: i => fed(i) * HOLDS[i] / largest, // half of this, taken by richness, leaves every square at least half what it held
       give: (i, a) => {
         const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
-        for (const [k, f] of share) F[k] = level(i, F[k] + a / (HOLDS[i] * w.Hg[k]) * f * (a < 0 ? F[k] / s : 1), 2.5);
+        for (const [k, f] of share) F[k] = level(i, F[k] + a / HOLDS[i] * f * (a < 0 ? F[k] / s : 1), 2.5);
       },
     };
   }
@@ -401,10 +402,11 @@ export class World {
     const remains = structuredClone(saved);
     for (const [k, stock] of Object.entries(remains)) {
       // Earlier saves kept all nucleotide debris in patches and had no membrane slots.
-      if (stock.flake.length === 2) {
+      const missingLipids = stock.flake.length === 2;
+      if (missingLipids) {
         const n = PATCHES.indexOf(NUC), dna = stock.well[n] * FLAKED;
         stock.well[n] -= dna;
-        const fa = CLUMPED.includes(FA) ? this.land.chem[k][FA] * (CLUMPS - 1) * HOLDS[FA] * BIOME[k].food * GX * GY : 0;
+        const fa = particulate(this.land.chem[k], FA);
         stock.flake.push(fa * FLAKED, dna);
         stock.well[PATCHES.indexOf(FA)] = fa * (1 - FLAKED);
       }
@@ -412,11 +414,17 @@ export class World {
       // Only releases after the start were multiplied by lifeScale. The
       // original stock decayed independently at the same rates as recycle().
       if (!localReleases) {
-        const original = initialDebris(k, this.land.from[k]);
+        // Only this obsolete save format needs its original water volumes
+        // to distinguish the initial stock from scaled releases.
+        const volume = { shallows: 0.3, open: 0.45, mud: 0.38, mat: 0.4, seep: 0.45, ice: 0.3,
+          alkaline: 0.5, smoker: 0.6, spring: 0.25, acid: 0.28, soda: 0.25 }[k] ?? 1;
+        const original = initialDebris(this.land.from[k]);
         for (const [kind, age] of [['well', WELL_AGE], ['flake', FLAKE_AGE]]) {
           const left = Math.exp(-this.planet.t / age);
           stock[kind] = stock[kind].map((amount, i) => {
-            const start = original[kind][i] * left;
+            // Lipids reconstructed from saved chemistry above are already local.
+            if (missingLipids && (kind === 'well' ? PATCHES[i] : FLAKE[kinds[i]]) === FA) return amount;
+            const start = original[kind][i] * volume * left;
             return amount > start ? start + (amount - start) / this.planet.lifeScale : amount;
           });
         }
@@ -439,7 +447,7 @@ export class World {
         p.settling = p.settle('open');
     }
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
-      [k, initialDebris(k, c)]));
+      [k, initialDebris(c)]));
     this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }

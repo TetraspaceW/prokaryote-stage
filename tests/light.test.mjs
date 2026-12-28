@@ -13,7 +13,7 @@ test('carbon fixation and cyclic flow cannot both spend the same light', () => {
     assert.equal(cyclicATP(e, 2, 2), 0);
     assert.equal(cyclicATP(e, 2, 1), e.price);
     for (const light of [0, SUN / 2, SUN]) {
-      const at = { T: 25, pH: 8, light, food: 1, c: new Float64Array(NF) };
+      const at = { T: 25, pH: 8, light, c: new Float64Array(NF) };
       const q = exchange(g, at), b = new CellBudget(q);
       b.evaluate(at.c, at.c);
       const power = share(ph, light, at) * e.rate * e.price / e.rx.norm;

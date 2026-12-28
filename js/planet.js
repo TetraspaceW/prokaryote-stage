@@ -254,7 +254,7 @@ export class Planet {
       r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, express(s.g));
     }
     const q = exchangePhenotype(ph, at, r?.recipe);
-    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light, food: at.food }, ph, q, meets: new Map() };
+    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new Map() };
     if (!s.mass) this.found(s);
     return true;
   }

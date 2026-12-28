@@ -273,13 +273,12 @@ export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 export const LAG = 0.15;
 // How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
 // on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
-// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide. food: how much the
-// biome's water carries (World.Hg)
-export const waterRate = (ph, i, v = 0, food = 1) => { const c = CHEM[i]; return HOLDS[i] * food * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
+// with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide.
+export const waterRate = (ph, i, v = 0) => { const c = CHEM[i]; return HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
 // How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
 // around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
-export function drawRate(ph, i, v = 0, food = 1) {
-  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56 * solid(ph, i)) * ph.SA * ph.wf, W = waterRate(ph, i, v, food);
+export function drawRate(ph, i, v = 0) {
+  const T = (CHEM[i].gas ? 1.7 * (CHEM[i].quick || 1) : 0.56 * solid(ph, i)) * ph.SA * ph.wf, W = waterRate(ph, i, v);
   return T * W / (T + W);
 }
 // What a cell's motors push with in some water (T, pH), pN. They run worse in water that does not suit them
@@ -479,17 +478,15 @@ export function live(c, env, dt, o = {}) {
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
 export const feedingSquares = ph => ph ? Math.max(1, ph.L / 2.5) : 1;
 function pond(ph, at, v, dt, assay = false) {
-  const food = at.food ?? 1;
   const habitat = adaptation(ph, at);
   const enzymes = ph.enz.map(e => ({
     buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
     storage: e.rx.prL.map(([i]) => i).filter(i => ph.keep[i] && (BLOCKS.has(i) || ph.M[i])),
   }));
-  if (!food) return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: () => 0, avail: () => 0, give() {}, settle() {} };
   const Q = [], back = [], squares = feedingSquares(ph);
   for (let i = 0; i < NF; i++) {
-    Q[i] = HOLDS[i] * food * squares;
-    back[i] = Math.exp(-waterRate(ph, i, v, food) * dt / Q[i]);
+    Q[i] = HOLDS[i] * squares;
+    back[i] = Math.exp(-waterRate(ph, i, v) * dt / Q[i]);
   }
   // For exchange, stores start empty and only reactants, products
   // and building blocks enter the result. Other independent solutes
@@ -507,8 +504,7 @@ function pond(ph, at, v, dt, assay = false) {
   return { habitat, enzymes, T: at.T, pH: at.pH, light: at.light, conc: i => s[i], avail: i => s[i] * Q[i], give(i, a) { if (a < 0) s[i] = Math.max(0, s[i] + a / Q[i]); }, settle() { for (let i = 0; i < NF; i++) s[i] = at.c[i] + (s[i] - at.c[i]) * back[i]; } };
 }
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
-// down the water around it as it feeds. at: T, pH, light, concentrations c and food, how much the water carries
-// (World.expect or World.around).
+// down the water around it as it feeds. at supplies T, pH, light and concentrations c (World.expect or World.around).
 // Returns what each enzyme could earn there, the ATP left over, and the time to copy.
 export function forecast(g, at) {
   const sp = { g, ph: express(g) }, { ph } = sp, dt = 0.2, v = cruise(ph, at), water = () => pond(ph, at, v, dt);
@@ -834,7 +830,7 @@ export function exchangePhenotype(ph, at, recipe) {
   c.st.fill(0);
   const { body, copyATP } = recipe || biomass(ph);
   const draw = new Float64Array(NF);
-  for (let i = 0; i < NF; i++) draw[i] = drawRate(ph, i, v, at.food);
+  for (let i = 0; i < NF; i++) draw[i] = drawRate(ph, i, v);
   let t0 = 0, end = 120, whole = false, reactions;
   const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {

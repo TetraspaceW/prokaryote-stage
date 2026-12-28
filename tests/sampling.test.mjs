@@ -5,7 +5,43 @@ import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { CLUMPED, CLUMPS, TURNOVER } from '../js/planet.js';
 import { STARTS, makePart } from '../js/parts.js';
-import { newCell, live, express, BUILD, contents, ReactionSum } from '../js/cell.js';
+import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '../js/cell.js';
+
+const dissolved = (w, i) => w.F[i].reduce((n, v) => n + v * HOLDS[i], 0);
+
+test('equal concentrations give the same inventory and uptake across biomes', () => {
+  const game = new Game({ seed: 'volume', start: 'phototroph', bare: true });
+  const w = game.world;
+  const reference = { T: 26, pH: 7.6, light: 0.8, c: new Float64Array(NF).fill(0.125) };
+  const draw = exchange(game.g, reference).draw;
+  for (const [k, { x, y }] of Object.entries(w.planet.near)) {
+    w.focus(x, y);
+    const env = w.envAt(x, y);
+    for (const i of [IX.aa, IX.o2, IX.h2]) {
+      w.F[i].fill(0.125);
+      const amount = HOLDS[i] * 0.125;
+      assert.equal(env.avail(i), amount, k);
+      env.give(i, -amount);
+      assert.equal(env.avail(i), 0, k);
+      w.add(i, x, y, amount);
+      assert.equal(env.avail(i), amount, k);
+    }
+    const at = { ...w.expect(x, y), ...reference };
+    assert.deepEqual(exchange(game.g, at).draw, draw, k);
+  }
+});
+
+test('initial debris accounts for the particulate share of each planetary water inventory', () => {
+  const w = new World('inventory', 'spring');
+  w.populate(0);
+  for (const [k, pool] of Object.entries(w.planet.water)) {
+    const stock = w.remains[k];
+    const actual = [...stock.well, ...stock.flake].reduce((a, b) => a + b, 0);
+    const expected = CLUMPED.reduce((a, i) =>
+      a + pool.c[i] * (pool.holds(i) / pool.depth - 1) * HOLDS[i] * GX * GY, 0);
+    assert.ok(Math.abs(actual - expected) < 1e-8, k);
+  }
+});
 
 test('sampling a dense biome preserves species ratios, area shares and sparse neighbours', () => {
   const w = new World('sampling', 'open');
@@ -142,15 +178,14 @@ test('player and other cells can compete for the same finite amino acid patch', 
   w.pour({ i, x: p.x, y: p.y, r: 3 }, 24);
   const competitor = newCell(p.sp, p.x, p.y, w.rng);
   competitor.dir = p.dir;
-  const amount = () => w.F[i].reduce((n, v, j) => n + v * HOLDS[i] * w.Hg[j], 0);
-  const before = amount();
+  const before = dissolved(w, i);
   assert.ok(Math.abs(before - 36 - 4.4 * w.wells.length) < 1e-5);
   for (const cell of [competitor, p]) {
     cell.st[i] = 0;
     live(cell, w.envAt(cell.x, cell.y, cell), 0.1, { growth: 0 });
   }
   assert.ok(competitor.st[i] > p.st[i] && p.st[i] > 0);
-  assert.ok(Math.abs(before - amount() - p.st[i] - competitor.st[i]) < 1e-5);
+  assert.ok(Math.abs(before - dissolved(w, i) - p.st[i] - competitor.st[i]) < 1e-5);
 });
 
 test('saves retain the recent debris stock independently of later play', () => {
@@ -173,13 +208,14 @@ test('an older vent save converts only the releases added after its initial stoc
   delete saved.localReleases;
   for (const kind of ['well', 'flake']) {
     for (let j = 0; j < stock[kind].length; j++) {
-      stock[kind][j] = local[kind][j] + w.planet.lifeScale * (j + 3);
+      // In this format an alkaline vent held half the current starting stock.
+      stock[kind][j] = local[kind][j] / 2 + w.planet.lifeScale * (j + 3);
     }
   }
   const result = Game.load(saved).world.remains.alkaline;
   // The original water predates a small withdrawal to fund the founders.
   for (const kind of ['well', 'flake']) local[kind].forEach((v, j) =>
-    assert.ok(Math.abs(result[kind][j] - v - (j + 3)) < 1e-6));
+    assert.ok(Math.abs(result[kind][j] - v / 2 - (j + 3)) < 1e-6));
 });
 
 test('missing copy progress on load cannot poison the next resource update', () => {
@@ -218,8 +254,6 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
   assert.ok(Number.isFinite(p.grow));
   for (const entry of p.run.enz) assert.ok(Number.isFinite(entry.made));
 });
-
-const dissolved = (w, i) => w.F[i].reduce((n, v, j) => n + v * HOLDS[i] * w.Hg[j], 0);
 
 test('lysis splits structure but leaves stores dissolved, including partial copies', () => {
   const w = new World('fragments', 'open'), start = STARTS.find(s => s.id === 'heterotroph');
@@ -314,6 +348,7 @@ test('biological acetate exports make patch material only after commit, even wit
 
 test('old saves divide nucleotide patches and retain the total fatty acid inventory', () => {
   const saved = new Game({ seed: 'earlier', start: 'fermenter', name: 'test' }).save();
+  delete saved.localReleases;
   for (const k of Object.keys(saved.remains)) {
     saved.remains[k] = { well: [1, 2, 6], flake: [3, 4] };
     saved.chem[k][IX.fa] = 0.01;
@@ -326,6 +361,8 @@ test('old saves divide nucleotide patches and retain the total fatty acid invent
   assert.equal(stock.well[3], stock.flake[2]);
   assert.equal(stock.well[4], 0);
   assert.ok(Math.abs(w.land.chem.mud[IX.fa] * CLUMPS - 0.01) < 1e-8);
+  const fromWater = (0.01 - w.land.chem.mud[IX.fa]) * HOLDS[IX.fa] * GX * GY;
+  assert.ok(Math.abs(stock.well[3] + stock.flake[2] - fromWater) < 1e-6);
 });
 
 test('flakes drift and rotate in still water, with stronger kicks for smaller pieces', t => {

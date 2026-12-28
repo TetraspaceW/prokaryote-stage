@@ -387,7 +387,7 @@ test('a light-powered water splitter survives measurement but starves in bulk', 
     rx: 'h2o>h2+o2', rate: 2, source: 'light', cx: 2.92 };
   const g = { items: [{ p: enzyme, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
   const c = new Float64Array(NF).fill(0.1);
-  const q = exchange(g, { c, T: 25, pH: 8, light: 1, food: 1 });
+  const q = exchange(g, { c, T: 25, pH: 8, light: 1 });
   assert.equal(q.died, 0);
   assert.equal(q.rate, 0);
   assert.ok(q[IX.h2] > 0 && q.upkeep > 0);
@@ -495,7 +495,7 @@ test('a real assay cannot repeatedly withdraw more glucose than transport suppli
   p.freshen(s);
   p.living = () => [s];
   const { ph, q } = s.ex, at = w.expect(s.home.x, s.home.y);
-  const i = IX.glc, draw = drawRate(ph, i, cruise(ph, at), at.food);
+  const i = IX.glc, draw = drawRate(ph, i, cruise(ph, at));
   assert.ok(q[i] < 0 && draw > 0);
   // Keep all other inputs ample. Even when water matches the assay,
   // demand cannot be met by drawing indefinitely on initial stores.
@@ -512,7 +512,7 @@ test('a real assay cannot repeatedly withdraw more glucose than transport suppli
 test('a fermenter can earn ATP without constructing a genome or reporting a birth', () => {
   const p = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15, rx: 'glc>ch4+co2', rate: 2, cx: 2.92 };
   const g = { items: [{ p, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
-  const c = new Float64Array(NF).fill(1), at = { c, T: 25, pH: 8, light: 1, food: 1 };
+  const c = new Float64Array(NF).fill(1), at = { c, T: 25, pH: 8, light: 1 };
   const ph = express(g), all = { ...ph, use: Array.from({ length: NF }, (_, i) => i) };
   const fed = exchange(g, at);
   // Following every solute in the pond gives the same assay as following

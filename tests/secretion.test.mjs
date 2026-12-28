@@ -9,7 +9,7 @@ import { Rng } from '../js/util.js';
 function pond() {
   const w = new World('feeding', 'open', 0, 0);
   w.flakes = []; w.flow = () => [0, 0]; w.jiggle = () => {}; w.solidsNear = () => [];
-  w.Tg.fill(25); w.Pg.fill(7); w.Hg.fill(1);
+  w.Tg.fill(25); w.Pg.fill(7);
   for (const field of w.F) field.fill(0);
   return w;
 }

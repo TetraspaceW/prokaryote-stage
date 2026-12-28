@@ -13,7 +13,7 @@ test('the starting photosynthesizer pays for membrane growth from its own sugar'
   const { g, sp } = new Game({ ...options, bare: true });
   const c = new Float64Array(NF).fill(1);
   c[IX.fa] = c[IX.ace] = c[IX.glc] = c[IX.aa] = 0;
-  const at = { c, T: 26, pH: 7.6, light: 1, food: 1 };
+  const at = { c, T: 26, pH: 7.6, light: 1 };
   assert.ok(Number.isFinite(appraise(g, at).t));
   const without = { ...g, items: g.items.filter(i => i.p.rx !== lipids) };
   assert.equal(appraise(without, at).t, Infinity);

@@ -10,7 +10,7 @@ for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85],
   test('a primary producer can grow on minerals and fatty acids using ' + donor, () => {
     const c = new Float64Array(NF);
     for (const key of ['co2', donor, 'nh3', 'pho', 'fe3', 'fa']) c[IX[key]] = 0.5;
-    const at = { c, T, pH, light, food: 1 };
+    const at = { c, T, pH, light };
     const { g } = newSpecies(Rng('founder' + donor), at, 0, {}, candidate => exchange(candidate, at).rate, true);
     assert.ok(Number.isFinite(appraise(g, at).t));
     const q = exchange(g, at);
@@ -82,7 +82,7 @@ test('dispersal conserves area-weighted bodies and does not charge the destinati
 test('a phototroph can switch donors without duplicating its reaction centre', () => {
   const c = new Float64Array(NF);
   for (const key of ['co2', 'h2s', 'nh3', 'pho', 'fe3', 'fa']) c[IX[key]] = 0.5;
-  const at = { c, T: 28, pH: 7.6, light: 0.85, food: 1 };
+  const at = { c, T: 28, pH: 7.6, light: 0.85 };
   const rng = Rng('founderh2s'), worth = g => -appraise(g, at).t;
   const sp = newSpecies(rng, at, 0, {}, worth, true), before = sp.g;
   c[IX.h2s] = 0;
@@ -108,7 +108,7 @@ test('a failed mutation cannot split off an identical planetary competitor', () 
 test('a producer competes on its own carbon supply without changing the water', () => {
   const w = new World('competition', 'open');
   const l = w.settlers('open', w.planet.near.open);
-  const at = { c: new Float64Array(NF).fill(0.5), T: 28, pH: 7.6, light: 0.85, food: 1 };
+  const at = { c: new Float64Array(NF).fill(0.5), T: 28, pH: 7.6, light: 0.85 };
   const bare = { ...at, c: new Float64Array(NF) };
   for (const key of ['co2', 'h2s', 'nh3', 'pho', 'fe3', 'fa']) bare.c[IX[key]] = 0.5;
   const s = newSpecies(Rng('founderh2s'), bare, 0, { k: 'open' }, g => -appraise(g, bare).t, true);

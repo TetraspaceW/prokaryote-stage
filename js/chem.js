@@ -4,7 +4,7 @@
 
 import { CHEM, EL, IX, NF, RESOURCES } from './molecules.js';
 export { CHEM, EL, IX, NF, RESOURCES };
-export const HOLDS = RESOURCES.map(c => 4 * (c.rich || 1)); // units of each compound in one grid square of the world at concentration 1, times its biome's food
+export const HOLDS = RESOURCES.map(c => 4 * (c.rich || 1)); // units of each compound in any grid square at concentration 1
 export const ATP_PER_MJ = 11.5; // aerobic respiration then yields 32 ATP per glucose, the textbook figure
 // The biological energy quantum: the smallest step a cell can bank or pay for, about one proton across the membrane, or a quarter of an ATP
 export const QUANTUM = 0.25 / ATP_PER_MJ;
