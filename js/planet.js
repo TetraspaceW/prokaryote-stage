@@ -609,12 +609,17 @@ export class Planet {
       // producer can reverse the net atmospheric flux.
       const oxic = this.air.c[O2] >= TRACE_OXYGEN || this.t < this.watchOxygenUntil;
       const limit = oxic ? OXIC_COMPETITION_STEP : COMPETITION_STEP;
-      if (this.t >= STEP && h > limit && displaced > (oxic ? OXIC_AREA_TOLERANCE : AREA_TOLERANCE)) {
+      const crowded = displaced > (oxic ? OXIC_AREA_TOLERANCE : AREA_TOLERANCE);
+      if (this.t >= STEP && h > limit && crowded) {
         // A long extrapolation can hand the entire surface to a transient
         // winner. Recalculate capacity and viral exposure on the shorter step.
         h = competitionStep = limit;
         phages.length = 0;
         this.deaths(h, phages);
+      } else if (competitionStep && h === competitionStep && !crowded) {
+        // Test a longer interval only after a quiet step at this resolution.
+        // Any renewed displacement shortens that trial before the solve.
+        competitionStep *= 2;
       }
       // Validate the speculative first step before advancing time. If the
       // player changed its inputs, re-solve on the regular worker too.

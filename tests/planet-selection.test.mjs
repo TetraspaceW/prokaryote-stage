@@ -400,7 +400,7 @@ test('on a full surface successful reproduction can displace a stagnant resident
   assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
 });
 
-test('competition shortens the shared step and stays resolved after the initial displacement', async () => {
+test('competition trials lengthen after a quiet interval and shorten again before renewed displacement', async () => {
   const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   s.pop = other.pop = w.F[0].length / 2;
@@ -425,6 +425,15 @@ test('competition shortens the shared step and stays resolved after the initial 
   const restored = new World('loaded', 'open').planet;
   restored.load(p.save());
   assert.equal(restored.adaptiveStep(restored.stepLeft), h);
+  // A full quiet short step earns a larger trial on both solver paths.
+  await Promise.resolve();
+  p.step(0);
+  assert.equal(p.pendingStep.h, 2 * h);
+  p.deaths = () => 1;
+  await Promise.resolve();
+  p.step(0);
+  assert.equal(p.pendingStep.h, h);
+  assert.equal(p.t, 90 + 4 * h);
 });
 
 test('plankton growth and survival have no extra phosphorus or space ceiling', () => {
