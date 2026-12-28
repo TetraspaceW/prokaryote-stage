@@ -68,6 +68,28 @@ test('sampling a dense biome preserves species ratios, area shares and sparse ne
   assert.equal(w.localCount(a), 6);
 });
 
+test('vent windows show a full 300-cell community and subsample blooms without changing the census', () => {
+  const w = new World('vent-sample', 'alkaline');
+  for (const k of ['alkaline', 'smoker']) {
+    const a = fermenter(w, k, -1), b = fermenter(w, k, -2);
+    w.life.set(k, biota({ list: [a, b] }));
+    w.share = { [k]: 1 };
+    w.gather();
+    w.spotFor = () => [w.ox + 3, w.oy + 3];
+    a.pop = 75; b.pop = 225;
+    w.cells = [];
+    w.settle();
+    assert.deepEqual(w.census(), { [a.id]: 75, [b.id]: 225 });
+    a.pop *= 100; b.pop *= 100;
+    const sample = w.localCount(a) + w.localCount(b);
+    assert.ok(sample >= 300 && sample < 400);
+    assert.equal(w.localCount(b), 3 * w.localCount(a));
+    assert.equal(a.pop + b.pop, 30000);
+    w.share[k] = 0.5;
+    assert.equal(w.localCount(a) + w.localCount(b), sample / 2);
+  }
+});
+
 test('settlement, newly visible water and edge traffic draw the same local sample', () => {
   const w = new World('sampling', 'open');
   const a = fermenter(w, 'open', -1), b = fermenter(w, 'open', -2);

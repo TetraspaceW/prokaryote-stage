@@ -6,7 +6,7 @@ import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
 import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
 import { BIOMES } from '../js/biomes.js';
-import { ReactionSum } from '../js/cell.js';
+import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
 import { fermenter, proposeEnzyme, richWater, webSeed } from './fixtures/cells.mjs';
 import { CHEM, IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
@@ -192,6 +192,30 @@ test('activity scales living fluxes while extinction returns the same stock', ()
   assert.ok(a.f[IX.o2] > 0 && a.f[IX.co2] < 0 && a.f[IX.glc] > 0 && a.glc > 0);
   for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], a.f[i]);
   close(b.glc, a.glc);
+});
+
+test('the default clock allows two full-speed copies per day at the physical body quota', () => {
+  const p = planet();
+  const days = GEO.myr * 1e6 * 365.25;
+  close(p.turnover / MIN_COPY_SECONDS, 2 * days);
+  close(p.squaresPerPopulation / p.squaresPerFlux, p.turnover);
+});
+
+test('loading a slow-clock save restores physical time without paying for the same cells twice', () => {
+  const a = planet(), b = planet();
+  a.lifeScale = 178;
+  const save = a.save();
+  delete save.stock;
+  b.load(save);
+  const mass = new Float64Array(b.water.open.c.length);
+  mass[IX.nuc] = 17;
+  const s = { mass, home: { k: 'open' }, pop: 4 };
+  b.everyone = () => [s];
+  const before = b.water.open.c.slice();
+  b.restoreBiomass(save.turnover);
+  close(b.lifeScale, LIFE.scale);
+  assert.equal(s.mass, mass);
+  assert.deepEqual(b.water.open.c, before);
 });
 
 test('save and restore the population multiplier, including old saves', () => {

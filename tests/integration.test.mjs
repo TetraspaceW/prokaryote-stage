@@ -187,3 +187,40 @@ test('a trace concentration cannot amplify rounding noise into a skipped step', 
   assert.equal(pool.c[0], 0.5);
   assert.ok(Math.abs(pool.c[1] - integrated) < 1e-8);
 });
+
+test('uncapped growth draws down whichever building block runs out first', () => {
+  for (const limited of [IX.aa, IX.nuc]) {
+    const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+    const body = new Float64Array(NF), size = p.world.F[0].length;
+    body[IX.aa] = 3;
+    body[IX.nuc] = 1;
+    const stock = i => w.holds(i) * HOLDS[i] * p.squaresPerPopulation;
+    for (const i of [IX.aa, IX.nuc])
+      w.c[i] = size * body[i] * (i === limited ? 2 : 5) / stock(i);
+    const initial = w.c.slice();
+    const q = new ReactionSum().exchange(1, 0.01, body, 0);
+    const s = { pop: size, mass: body.map(x => x * size), ex: { q, c: initial } };
+    p.world.life.set('open', { list: [s], strains: [] });
+    p.deaths(0.5);
+    const system = new System([], [w], [life]);
+    system.refine = p.bulk.refine;
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    life.commit();
+    assert.ok(Math.abs(s.pop / size - 3) < 1e-5);
+    for (const i of [IX.aa, IX.nuc]) {
+      assert.ok(w.c[i] >= 0);
+      const consumed = (initial[i] - w.c[i]) * stock(i);
+      assert.ok(Math.abs((s.mass[i] - size * body[i]) / consumed - 1) < 1e-6);
+    }
+  }
+});
+
+test('trace growth still costs material when the increment is below population precision', () => {
+  const p = headlessPlanet(), life = p.lives.open;
+  const s = { pop: 1e9, capacity: Infinity };
+  const step = life.census(s, 1e-18, 0, 1 / p.turnover);
+  assert.equal(step.pop, s.pop);
+  assert.ok(Math.abs(step.change - 1e-9) < 1e-22);
+  assert.equal(step.dead, 0);
+});

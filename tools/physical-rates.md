@@ -5,8 +5,8 @@ background reading on possible changes to oxidative weathering separately.
 
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
-inventory and area. The biological multiplier comes from the
-[GOE calibration](goe.md).
+inventory and area. The biological flux conversion follows the
+[physical copy time and cell mass](goe.md#standing-biomass-and-geological-turnover).
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 
@@ -74,10 +74,9 @@ compare the inventories and populations with synchronous play.
 
 The [census conversion](goe.md#standing-biomass-and-geological-turnover)
 assigns each unit of cellular material a fixed amount in moles. The
-activity multiplier sets the average active time per cell in each
-geological interval. The 45-second minimum copy time still corresponds
-to half a day of **active** physiology. The simulated community need
-not sustain that activity continuously. The player runs at game speed.
+default clock converts 45 seconds of assay time to 12 hours, allowing
+at most two copies per day before nutrient or energy limitations.
+The player runs at game speed.
 
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
@@ -129,8 +128,7 @@ substeps. Dead biomass and excretions are already included in the
 planetary mass balance. To sample these releases for swimming, multiply
 their concentrations by the storage per square and `squaresPerFlux`
 (the number of squares divided by the biological multiplier). This
-undoes the global scaling once. Otherwise a local population releases
-food at 178× its local feeding rate at the default setting.
+undoes the global scaling once. This returns the local release rate per swimming second.
 
 For glucose, amino acids, lipids and nucleotides, the biome stores `CLUMPS` times
 the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
@@ -154,20 +152,21 @@ plus the net offspring they could supply at their starting rates. For each
 lineage the additional claim is `population × max(0, births − starvation) ×
 duration`, with rates per cell per active second.
 
-In open water, the ice biome and the shallows, suspended cells compete
-for phosphorus. The standing-stock budget is the phosphorus in one volume
-of incoming deep water plus direct inputs over one water residence time.
-The model counts phosphate and nucleotide P once each. The amount of
-P needed per cell comes from its nucleotide recipe. This steady renewal
-approximation ignores preferential retention, variations in the rate of
-export of cells and other forms of cellular phosphorus. It only limits
-population claims. The chemistry solver still has to pay for growth
-using actual local substrates. The estimate never adds mass to the water.
-The remaining habitats keep the original surface footprint approximation.
+In open water, the ice biome and the shallows, cells draw from the same
+water. The coupled chemistry solve pays for every copy and slows growth
+when any required substrate or ATP runs short. Plankton have no additional
+standing-stock ceiling. Incoming cells can arrive in dense waters too.
+Surface communities still compete for attachment space.
+
+Newton trials in unconstrained water can propose millions of doublings.
+Beyond one e-fold the solver uses a finite tangent to search for a solution.
+Any trial still in that regime is subdivided before its budgets are accepted.
+For small changes, `expm1` preserves nutrient uptake even when the difference
+between the two rounded population counts would be zero.
 
 For each strain and susceptible lineage the coexistence density is
 `decay / (encounter × (burst − 1))` when burst exceeds one and net host
-growth is positive. Allocate the shared budget proportionally, fixing
+growth is positive. On surfaces allocate space proportionally, fixing
 each host that reaches this density and dividing the remaining budget
 among the others. Lysis of surplus hosts still recycles their biomass.
 The solver counts this mortality separately from competitive displacement.

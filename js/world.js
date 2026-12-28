@@ -428,7 +428,7 @@ export class World {
             // Lipids reconstructed from saved chemistry above are already local.
             if (missingLipids && (kind === 'well' ? PATCHES[i] : FLAKE[kinds[i]]) === FA) return amount;
             const start = original[kind][i] * volume * left;
-            return amount > start ? start + (amount - start) / this.planet.lifeScale : amount;
+            return amount > start ? start + (amount - start) / (this.planet.savedScale ?? this.planet.lifeScale) : amount;
           });
         }
       }
@@ -456,12 +456,14 @@ export class World {
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
   presence(s) { return this.share[s.home.k] || 0; }
-  // A full biome can reach thousands of cells. Sample its cells, virions and
-  // debris together at up to the densest starting community per window.
-  // Geographic coverage and the underlying populations stay independent.
+  // Keep a full vent community of roughly 300 cells in the swimming
+  // window. In denser water sample cells, virions and debris together.
+  // These rendering and simulation budgets do not constrain founders,
+  // local births or the planetary population.
   sampleFraction(k) {
     const total = this.planet.living(k).reduce((n, s) => n + s.pop, 0);
-    return total > KINDS * MAX_FOUNDERS ? KINDS * MAX_FOUNDERS / total : 1;
+    const budget = BIOME[k]?.vent ? 320 : 128;
+    return total > budget ? budget / total : 1;
   }
   localCount(s) { return s.pop * this.presence(s) * this.sampleFraction(s.home.k); }
   people() {

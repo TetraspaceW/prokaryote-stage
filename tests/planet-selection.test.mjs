@@ -12,13 +12,13 @@ import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 function changingPopulation() {
   const w = new World('replacement', 'open'), p = w.planet;
   p.t = 90;
-  const s = fermenter(w, 'open'), parent = s.g;
-  w.life.set('open', biota({ list: [s] }));
+  const s = fermenter(w, 'mat'), parent = s.g;
+  w.life.set('mat', biota({ list: [s] }));
   p.freshen(s);
   s.g = enzymeGenome('glc+o2>co2+h2o');
   p.transition(s, parent);
   p.freshen(s);
-  // Guarantee that the first accepted interval retires the whole parental
+  // Use finite attachment space so the first interval retires the parental
   // cohort, irrespective of which resources limit the new metabolism.
   s.ex.q = new ReactionSum().exchange(1, 0.1, s.ex.q.body, 0);
   return { p, s, parent };
@@ -145,16 +145,16 @@ test('worker and synchronous transitions commit identical budgets and preserve u
   assert.deepEqual(b.everyone().map(s => [s.pop, s.mass]), a.everyone().map(s => [s.pop, s.mass]));
 });
 
-function setup() {
+function setup(k = 'open') {
   const w = new World('selection', 'shallows'), p = w.planet;
   w.expect = richWater;
-  const l = biota({ list: [fermenter(w, 'open', -1), fermenter(w, 'open', -2)] });
-  w.life.set('open', l);
-  const life = p.lives.open;
+  const l = biota({ list: [fermenter(w, k, -1), fermenter(w, k, -2)] });
+  w.life.set(k, l);
+  const life = p.lives[k];
   for (const s of l.list) {
     const receptor = s.g.items[0].p;
     const virus = makePart('virus', { ...s.home, on: receptor.rx, fit: receptor.seed }, w.rng);
-    l.strains.push({ p: virus, k: 'open', pop: 1 });
+    l.strains.push({ p: virus, k, pop: 1 });
     const body = new Float64Array(NF);
     body[IX.fe2] = 1;
     s.pop = 120;
@@ -388,8 +388,8 @@ test('an ATP-rich host still needs capsid material and nucleotides for each phag
   assert.equal(poweredBurst(p, b, 8, ph), 1);
 });
 
-test('in a full patch successful reproduction can displace a stagnant resident', () => {
-  const { w, p, l, s } = setup(), other = l.list[1];
+test('on a full surface successful reproduction can displace a stagnant resident', () => {
+  const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   const squares = w.F[0].length;
   s.pop = other.pop = squares / 2;
@@ -401,7 +401,7 @@ test('in a full patch successful reproduction can displace a stagnant resident',
 });
 
 test('competition shortens the shared step and stays resolved after the initial displacement', async () => {
-  const { w, p, l, s } = setup(), other = l.list[1];
+  const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   s.pop = other.pop = w.F[0].length / 2;
   other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
@@ -427,28 +427,34 @@ test('competition shortens the shared step and stays resolved after the initial 
   assert.equal(restored.adaptiveStep(restored.stepLeft), h);
 });
 
-test('resource-limited plankton share one incoming P inventory rather than the grid', () => {
-  const { w, p, l } = setup();
-  l.strains = [];
-  const phosphorus = IX.nuc;
-  p.sea.c[phosphorus] = 0;
-  for (const [j, s] of l.list.entries()) {
+test('plankton growth and survival have no extra phosphorus or space ceiling', () => {
+  for (const k of ['open', 'ice', 'shallows']) {
+    const { w, p, l, life, s } = setup(k);
+    l.strains = [];
+    p.sea.c[IX.nuc] = p.sea.c[IX.pho] = 0;
     const body = new Float64Array(NF);
-    body[phosphorus] = j + 1;
-    s.ex.q = new ReactionSum().exchange(1, 0.1, body, 0);
-    s.mass = body.map(x => x * s.pop);
+    body[IX.nuc] = body[IX.aa] = 1;
+    for (const [i, host] of l.list.entries()) {
+      host.pop = 2 * w.F[0].length;
+      host.mass = body.map(v => v * host.pop);
+      host.ex.q = new ReactionSum().exchange(1, i ? 0 : 0.1, body, 0);
+    }
+    const initial = s.pop;
+    p.deaths(1 / p.turnover);
+    life.record(null, 1 / p.turnover);
+    life.commit(l);
+    assert.equal(s.pop, initial * Math.exp(0.1));
+    assert.equal(l.list[1].pop, initial);
+    const fed = s.pop;
+    life.pool.c[IX.aa] = 0;
+    p.deaths(1 / p.turnover);
+    life.record(null, 1 / p.turnover);
+    life.commit(l);
+    assert.equal(s.pop, fed);
   }
-  const k = p.planktonP('open') / p.sea.c[IX.pho];
-  for (const stock of [900, 6 * w.F[0].length]) {
-    p.sea.c[IX.pho] = stock / k;
-    p.deaths(0.5);
-    assert.ok(Math.abs(l.list[0].capacity - stock / 3) < 1e-7);
-    assert.equal(l.list[0].capacity, l.list[1].capacity);
-  }
-  assert.equal(p.planktonP('mat'), null);
 });
 
-test('phage-limited hosts keep turning over and leave resources for a second lineage', () => {
+test('phage-limited hosts keep turning over while an uninfected lineage grows', () => {
   const { w, p, l, life, s } = setup();
   const other = l.list[1], v = l.strains[0];
   l.strains = [v];
@@ -460,18 +466,21 @@ test('phage-limited hosts keep turning over and leave resources for a second lin
   s.ex.meets = new Map([[v, { beta: fade / equilibrium, b: 2 }]]);
   other.ex.meets = new Map([[v, { beta: 0, b: 2 }]]);
   for (const host of l.list) host.ex.q = sum.exchange(1, 0.1, host.ex.q.body, 0);
+  other.pop = w.F[0].length;
+  other.mass = Float64Array.from(other.ex.q.body, x => x * other.pop);
   for (let n = 0; n < 4; n++) {
+    const previous = other.pop;
     const before = l.did.get(s)?.lysed ?? 0;
-    p.deaths(0.5);
-    life.record(null, 0.5);
+    p.deaths(1 / p.turnover);
+    life.record(null, 1 / p.turnover);
     life.commit(l);
     assert.ok(v.pop > 0);
     assert.ok(Math.abs(s.pop - equilibrium) < 1e-6);
-    assert.ok(Math.abs(other.pop + s.pop - w.F[0].length) < 1e-6);
+    assert.equal(other.pop, previous * Math.exp(0.1));
     assert.ok(l.did.get(s).lysed > before);
     assert.equal(l.did.get(s).displaced, undefined);
   }
-  assert.ok(l.did.get(other).displaced > 0);
+  assert.equal(l.did.get(other).displaced, undefined);
 });
 
 test('a growing cohort can divert copying protein but cannot spend it twice or bypass ATP', () => {

@@ -74,8 +74,8 @@ cannot pass. Sulfate does not enter GOE dating or individual oxygen counts.
 
 ### Calibration with sedimentary sulfate reduction
 
-The default for new planets is **178× biological throughput**. This is
-the only fitted parameter. The [sediment reactions and FeS saturation](physical-rates.md#sedimentary-sulfate-reduction)
+This historical fit used **178× biological throughput**. The current
+[biological clock](#standing-biomass-and-geological-turnover) supersedes it. The [sediment reactions and FeS saturation](physical-rates.md#sedimentary-sulfate-reduction)
 use the same physical inputs in all three eras. No age cutoff or oxygen
 target is part of the sulfate sink. The GOE detector, atmospheric band,
 geological forcing and starting reservoirs are unchanged.
@@ -300,12 +300,12 @@ the model builds those reservoirs correctly.
 
 ### Physical assumptions
 
-New worlds use **178× biological throughput**. Loading a world with a saved
-multiplier preserves that value. Increasing throughput alone did not reliably
+The default activity follows the 12-hour minimum copy time. Saves from
+the earlier fit retain paid biomass and resume on this physical clock. Increasing throughput alone did not reliably
 maintain late oxygen at the desired level in the pilot histories. These
 runs use [finite sedimentary inventories](physical-rates.md#finite-crustal-inventories),
 organic carbon subduction and [oxygen-dependent weathering](physical-rates.md#oxidative-weathering).
-Only the biological multiplier is a fitting parameter. The weathering
+The earlier runs fitted only the biological multiplier. The weathering
 curves, reference fluxes and stock sizes come from modern budgets and
 published models. Applying them to early Earth is an assumption.
 
@@ -1070,11 +1070,10 @@ version of the game. A genome carrying a pathway does not establish its actual f
 
 ## What can be fitted?
 
-Use the 21-world median to fit one quantity, the mapping from activity
-in a representative patch to global biological throughput (`LIFE.scale`).
-The reference turnover clock sets the corresponding standing inventory.
-An independent multiplier for occupied habitat area would be confounded
-with throughput unless constrained by separate observations.
+The historical fit varied the mapping from activity in a representative
+patch to global throughput. Given a physical stock conversion and copy
+rate, that mapping is determined. A change in `--scale` is an explicit
+activity experiment and changes the biological clock.
 
 Other uncertain quantities have different observational checks.
 
@@ -1115,22 +1114,18 @@ by one bulk compound unit. The stock coefficient B is
 death all use B/A. Changing the sole fitted activity multiplier S
 (`LIFE.scale`) cannot change the material already in living cells.
 
-The mean active time T per geological second is S/B. Integrating a
-unit per-cell rate over T and converting with B/A gives S/A. At 178×
-this is about 10 million active assay seconds per Myr. A continuously
-active population at two 45-second copies per day would accumulate
-32.87 billion such seconds. The fitted activity is therefore equivalent
-to about 0.030% of continuous activity, or one fastest copy per 4.5 years
-averaged across the community. Retaining the old throughput calibration
-implies this value. We lack independent evidence for that level of dormancy.
-A future fit should check production and standing stocks together.
+At full speed, one 45-second copy takes 12 physical hours. One million
+years therefore represents T = 32,872,500,000 assay seconds. The default
+flux conversion S = B × T is about 585,729. The former 178× fit with the
+same standing stock implied one full-speed copy every 4.5 years.
+Substrate supply, ATP and maintenance determine the realised birth rate.
 The swimming game and the 90-second evolution interval are unchanged.
 
 For a geological substep h the [planet](../js/planet.js) integrates
 representative cell counts over h × T seconds. While there is room,
 population grows exponentially at the per-cell birth rate less starvation
-and infection. At a nutrient, space or phage limit, additional births
-replace residents. If I is the integral of population over cell time,
+and infection. Depletion slows copying through the reaction and uptake budgets.
+At a surface or phage limit, additional births replace residents. If I is the integral of population over cell time,
 gross births are b × I and deaths are gross births minus the change
 in population. Multiply each per-cell metabolic flux by I and apply the
 stock conversion once. This avoids applying T twice. The oldest cohort
@@ -1171,7 +1166,7 @@ the player's background lineage uses the same resource check. When
 loading a save with a different stock conversion, return its recorded
 cell inventories to the corresponding waters once, then fund the saved
 populations at the current conversion. This can change water chemistry
-and reduce counts. New saves record the turnover conversion.
+and reduce counts. New saves record the stock and turnover conversions.
 
 ### Whole-cell biomass budget
 
