@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Prokaryotic Stage geology model",
   "type": "object", "additionalProperties": false,
-  "required": ["history","groups","ocean","hydrology","reservoirs","constants","processes"],
+  "required": ["history","climate","ecology","kinetics","groups","ocean","hydrology","reservoirs","constants","processes"],
   "properties": {
     "$schema": {"type":"string"},
     "history": {
@@ -11,6 +11,68 @@
         "$comment":{"$ref":"#/$defs/text"},
         "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"incidentUV":{"$ref":"#/$defs/expression"}
       }
+    },
+    "climate": {
+      "type":"object","additionalProperties":false,
+      "required":["solarFlux","diffusion","startK","iceK","iceWidthK","referenceCO2","airMol","carbonateMol","iceAlbedo","iceLight","iceAir","albedo","polarContrast","scattering","initialCO2","methane","cooling","greenhouse","deep","habitats"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "solarFlux":{"$ref":"#/$defs/positive"},
+        "diffusion":{"$ref":"#/$defs/positive"},
+        "startK":{"$ref":"#/$defs/positive"},
+        "iceK":{"$ref":"#/$defs/positive"},
+        "iceWidthK":{"$ref":"#/$defs/positive"},
+        "referenceCO2":{"$ref":"#/$defs/positive"},
+        "airMol":{"$ref":"#/$defs/positive"},
+        "carbonateMol":{"$ref":"#/$defs/positive"},
+        "iceAlbedo":{"$ref":"#/$defs/fraction"},
+        "iceLight":{"$ref":"#/$defs/fraction"},
+        "iceAir":{"$ref":"#/$defs/fraction"},
+        "albedo":{"$ref":"#/$defs/fraction"},
+        "polarContrast":{"$ref":"#/$defs/fraction"},
+        "scattering":{"$ref":"#/$defs/fraction"},
+        "initialCO2":{
+          "type":"object","additionalProperties":false,
+          "properties":{"hadean":{"$ref":"#/$defs/positive"},"archean":{"$ref":"#/$defs/positive"},"oxic":{"$ref":"#/$defs/positive"}}
+        },
+        "methane":{
+          "type":"object","additionalProperties":false,"required":["hadean","archean","oxic"],
+          "properties":{"hadean":{"$ref":"#/$defs/fraction"},"archean":{"$ref":"#/$defs/fraction"},"oxic":{"$ref":"#/$defs/fraction"}}
+        },
+        "cooling":{"$ref":"#/$defs/expression"},
+        "greenhouse":{
+          "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
+          "additionalProperties":{"$ref":"#/$defs/value"}
+        },
+        "deep":{"$ref":"#/$defs/expression"},
+        "habitats":{"type":"object","additionalProperties":{"$ref":"#/$defs/climateHabitat"}}
+      }
+    },
+    "ecology": {
+      "type":"object","additionalProperties":false,
+      "required":["squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","reserveFraction","phageLoss"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "squareM3":{"$ref":"#/$defs/positive"},
+        "bodyUnitMol":{"$ref":"#/$defs/positive"},
+        "doublingHours":{"$ref":"#/$defs/positive"},
+        "copySeconds":{"$ref":"#/$defs/positive"},
+        "substrateHalf":{"$ref":"#/$defs/positive"},
+        "phageHalfLife":{"$ref":"#/$defs/positive"},
+        "wallHalfNm":{"$ref":"#/$defs/positive"},
+        "sticking":{"$ref":"#/$defs/fraction"},
+        "phageDispersal":{"$ref":"#/$defs/fraction"},
+        "phageMutation":{"$ref":"#/$defs/fraction"},
+        "plankton":{"type":"array","items":{"$ref":"#/$defs/text"},"uniqueItems":true},
+        "maintenance":{"$ref":"#/$defs/number"},
+        "maintenancePerMass":{"$ref":"#/$defs/number"},
+        "reserveFraction":{"type":"number","minimum":0,"exclusiveMaximum":1},
+        "phageLoss":{"$ref":"#/$defs/expression"}
+      }
+    },
+    "kinetics": {
+      "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
+      "additionalProperties":{"$ref":"#/$defs/value"}
     },
     "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
     "ocean": {
@@ -67,6 +129,15 @@
     }
   },
   "$defs": {
+    "fraction":{"type":"number","minimum":0,"maximum":1},
+    "climateHabitat":{
+      "type":"object","additionalProperties":false,"required":["heat","pH"],
+      "oneOf":[{"required":["deep"]},{"required":["latitude"]}],
+      "properties":{
+        "latitude":{"type":"number","minimum":0,"maximum":90},"deep":{"const":true},"underIce":{"type":"boolean"},
+        "heat":{"$ref":"#/$defs/fraction"},"pH":{"$ref":"#/$defs/fraction"}
+      }
+    },
     "element":{"type":"string","pattern":"^[A-Z][a-z]?$"},
     "text":{"type":"string","minLength":1},
     "expression":{"type":"string","minLength":1,"maxLength":1024},
@@ -162,7 +233,7 @@
         {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
         {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},
         {"properties":{"type":{"const":"stockMonod"},"molYear":{"$ref":"#/$defs/number"},"halfSaturation":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","halfSaturation","driver","reference"]},
-        {"properties":{"type":{"const":"stockRetention"},"molYear":{"$ref":"#/$defs/number"},"driver":{"const":"o2"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","driver","reference"]},
+        {"properties":{"type":{"const":"stockRetention"},"fraction":{"$ref":"#/$defs/expression"},"molYear":{"$ref":"#/$defs/number"},"driver":{"const":"o2"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","driver","reference","fraction"]},
         {"properties":{"type":{"const":"flux"},"unretained":{"$ref":"#/$defs/text"}},"required":["unretained"]},
         {"properties":{"type":{"const":"stockPower"},"molYear":{"$ref":"#/$defs/number"},"order":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"},"floor":{"$ref":"#/$defs/positive","maximum":1}},"required":["molYear","order","driver","reference","floor"]},
         {"properties":{"type":{"const":"yield"},"kgYear":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"ventFlow"}]},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},

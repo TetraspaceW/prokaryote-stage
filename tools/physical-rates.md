@@ -15,6 +15,32 @@ measurements and early-Earth estimates have different domains. Where the
 model lacks a reservoir or reaction intermediate, the approximation is
 described below. No rate was fitted to an oxygenation date.
 
+## Climate and environmental feedbacks
+
+The [model table](../data/geology.json) separates external history from
+feedback. The increase in subaerial volcanism near 2.4 Ga follows a timing
+proxy from [Liebmann et al.](https://doi.org/10.1111/ter.12594). The midpoint,
+20 Myr smoothing and volcanic fractions are scenario choices. The simulation
+does not prescribe a change in atmospheric oxygen on that date.
+
+Each latitude band exchanges heat with its neighbours. Ice reflects
+sunlight and limits local light and gas exchange. Outgoing radiation
+increases linearly with temperature up to the blackbody limit. CO₂ warming
+grows logarithmically. Methane and nitrous oxide warming saturate. The
+coefficients are approximations. Each era starts at 10 °C by default,
+so changing the warming terms also changes the opening CO₂ inventory.
+
+Continental and seafloor weathering both use $(p/p_0)^{0.3} e^{0.1(T-T_0)}$
+with CO₂ pressure $p$ and temperature $T$ relative to the era's start.
+Land uses mean surface temperature and scales with ice-free area. Basalt
+uses the deep temperature. This collapses the previous runoff and
+temperature fits into one response per environment.
+
+For a free virus the decay multiplier is
+$1 + 6(1-f) + 24L + 8S$, where $f$ is environmental fit, $L$ is local
+light and $S$ is silt. Each hazard adds to the same decay rate. The
+swimming game and population model use this rule together.
+
 ## Rapid food depletion during settlement
 
 New founders can exhaust a lake's food before the end of the first
@@ -473,7 +499,7 @@ and rust. FeO stands for the ferrous component of minerals.
 |---|---|---:|---|
 | CH₂O + O₂ → CO₂ + H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Half-saturation at 0.334 PAL |
 | FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Half-saturation at 0.017 PAL |
-| FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Ozaki et al.](https://doi.org/10.1111/gbi.12317) use 5 Tmol Fe/yr | 1.25 | Paleosol retention curve |
+| FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Ozaki et al.](https://doi.org/10.1111/gbi.12317) use 5 Tmol Fe/yr | 1.25 | Oxidation competes with export |
 
 For kerogen and pyrite, `stockMonod` uses the global weathering curves in
 [Ozaki2022, equations 96–97](https://doi.org/10.5194/gmd-15-7593-2022).
@@ -484,16 +510,16 @@ Both reach the modern flux at one PAL. Their high-oxygen limits are
 (1 + K) times that flux. The stock budget reserves this upper bound.
 The earlier model applied the same square-root dependence to both materials.
 
-Ferrous minerals have **one** weathering budget. Following
-[Ozaki et al., equations S45–S46](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/ozaki_geobiology_2018_si.pdf#page=14),
-let x = log₁₀(O₂ in PAL). The fraction retained as terrestrial ferric iron
-is 0.9713 − 0.1095x − 0.0737x², bounded below by zero and set to one above
-x = −1.15. Anoxia gives zero retention. The eroded material scales with the
-weatherable ferrous inventory relative to modern. This replaces the
-previous dependence of river iron on hydrogen escape. At 1% PAL, 89.55%
-of released iron oxidises on land, consuming one O₂ per four Fe. The other
-10.45% enters coastal waters as dissolved Fe²⁺. Both routes use the same
-trial oxygen and stock reservation. Oxidation in water consumes local O₂.
+Ferrous minerals have **one** weathering budget. We use the total from
+[Ozaki et al., equation S45](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/ozaki_geobiology_2018_si.pdf#page=14)
+scaled by weatherable iron relative to modern. For atmospheric oxygen
+$x$ in PAL, a fraction $x/(x+0.001)$ oxidises on land. This models
+competition between oxidation proportional to oxygen and steady export.
+Equal rates at 0.001 PAL are a scenario assumption. This replaces the
+quadratic paleosol fit. At 1% PAL about 91% oxidises, consuming one O₂
+per four Fe. Rivers carry the remaining 9% to coastal waters as Fe²⁺.
+Both routes use the same trial oxygen and stock reservation. Oxidation
+in water consumes local O₂.
 
 The modern atmospheric O₂ inventory divided by reference demand gives
 3.974 Myr. The optional `--air-o2` override sets that modern ratio in
@@ -612,16 +638,13 @@ The first-order rate relative to intact burial is the product of
   The comparison sets a rate scale. Each reaction pays its own carbon cost.
 * **S/(S + 2.6)** for sulfate S in µM. We use the high-affinity population
   of [Tarpgaard et al. (2011)](https://doi.org/10.1016/j.gca.2011.03.028).
-* **1 − 0.883 tanh(O)** for pyrite retention, taking O numerically in µM.
-  We use [Ozaki et al. (2022), equations 58 and 62–63](https://doi.org/10.5194/gmd-15-7593-2022)
-  as a guide. Their anoxic limit is 100% and their fitted modern reference
-  efficiency is 11.7%.
 
-The modern sediment flux already includes sulfate reduction below
-oxygenated water. Bottom-water oxygen enters once through retention.
-The [8 µM inhibition scale for water-column respiration](https://gmd.copernicus.org/articles/14/2713/2021/)
-would reduce this rate a further 26-fold at 200 µM O₂. The model does
-not apply it to the anoxic porewater where reduction occurs.
+Oxygen acts through competition for organic carbon. As deep water becomes
+oxygenated, [respiration](#aerobic-recycling-of-marine-food) consumes more of
+the same food that can fuel sulfate reduction or settle intact. We no longer
+multiply the sediment reaction by a separate oxygen-dependent pyrite
+retention curve. The model assumes the pyrite formed by this route stays
+buried until weathering or subduction.
 
 Combining these modern estimates into a single net sink is a scenario
 assumption. The rate does not use geological age, the GOE detector or
@@ -677,7 +700,7 @@ one calculated with the old map weights.
 | Water-column pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. For Fe²⁺ we use [mackinawite dissolution at 23 °C](https://doi.org/10.1016/j.gca.2006.02.029), log K = 3.5 for FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S. For marine habitats and the deep ocean, use the [seawater Fe²⁺ activity coefficient of 0.23](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14). Assume unit activity coefficients for inland Fe²⁺ and molecular H₂S. We omit aqueous FeS complexes and changes in salinity over time. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
 | Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
-| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. This gives 40,000 years under oxic conditions and 160,000 with the existing 25% anoxic retention. Other P sinks are computed separately. |
+| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The rate is $(0.25+0.75a)/40000$ per year. Here $a$ is the same oxygen access term as aerobic recycling, half-saturated at 8 µM. Sharing this scale is a model assumption. The lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
 | Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. No desorption or later return is assumed. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
@@ -826,7 +849,7 @@ shared over vent area. Nominal product ceilings per kg of processed water are
 [200 µmol methane](https://geosci.uchicago.edu/~kite/doc/Kasting_and_Catling_2003.pdf#page=26),
 [1 µmol ammonium](https://www.jamstec.go.jp/jdb/ronbun/Ks00041842.pdf#page=4),
 [1 µmol amino acids](https://www.sciencedirect.com/science/article/pii/S0146638013002520)
-and 10 × 0.7¹⁴ µmol fatty acids using the existing chain-growth approximation.
+and 0.07 µmol fatty acids, rounded from the chain-growth estimate of 10 × 0.7¹⁴ µmol.
 The rates decline linearly below 10 mmol/kg H₂. The reaction system consumes
 all required substrates. Fluid concentrations provide approximate production bounds.
 Abiotic yields remain uncertain. Direct geological inputs and local synthesis

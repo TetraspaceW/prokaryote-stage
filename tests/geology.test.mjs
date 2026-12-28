@@ -6,6 +6,7 @@ import { expression } from '../js/expression.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, CHEM, RX, NF, formula } from '../js/chem.js';
 import { Reaction } from '../js/bulk.js';
+import { Climate } from '../js/climate.js';
 
 test('geological history evaluates the configured curves at absolute ages', () => {
   const history = { land: '0.25 + ageMa / 10000', luminosity: '1 - ageMa / 20000' };
@@ -232,4 +233,29 @@ test('hydrology rejects invalid geometry, circulation, exposure and expressions 
     {variables:{a:'b',b:'a'}}, {variables:{pi:3}}, {variables:{tanh:1}},
     {variables:{entrainment:-1}}, {renewalYears:'1/0'},
   ]) assert.throws(() => compile(patch(geology,{hydrology})),/Invalid geology/);
+});
+
+test('the starting climate balances in each era and gases warm the same bands that control ice', () => {
+  for (const era of ['hadean','archean','oxic']) {
+    const c = new Climate(era);
+    const { p, m, Tm, ice } = c;
+    assert.ok(Math.abs(Tm - geology.climate.startK) < 0.1);
+    c.settle(0,p,m,1e-5);
+    assert.ok(c.Tm > Tm && c.ice < ice);
+    assert.ok(c.at.open.dT > 0 && c.at.smoker.dT < c.at.open.dT);
+  }
+});
+
+test('mod expressions reject hidden cycles, ambiguous names and invalid environmental settings', () => {
+  const invalid = changes => assert.throws(() => compile(patch(geology,changes)), /Invalid geology/);
+  invalid({kinetics:{left:'right',right:'left'}});
+  for (const k of ['uv','o2','sqrt','yearsRate','modernUV']) invalid({kinetics:{[k]:0}});
+  invalid({kinetics:{oxygenAccess:'typo'}});
+  invalid({climate:{greenhouse:{methane:[]}}});
+  invalid({climate:{iceWidthK:0}});
+  invalid({climate:{habitats:{smoker:{latitude:30}}}});
+  invalid({ecology:{plankton:['unknown']}});
+  invalid({ecology:{reserveFraction:1}});
+  invalid({ecology:{phageLoss:'0'}});
+  invalid({processes:{ferrousWeathering:{rate:{fraction:'1'}}}});
 });

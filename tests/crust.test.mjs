@@ -277,13 +277,15 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
     p.air.c[IX.o2] = 0.3;
     for (const { stock } of p.weathering) p.crustMol[stock] = 1e15;
     p.updateSources(0.5);
-    const system = new System([], [p.air, p.sea], p.weathering.map(w => w.reaction));
+    const rivers = ['mud','mat'].map(k => flow(p,k + "'s rock"));
+    const system = new System(rivers.map(t => t.a), [p.air, p.sea], [...p.weathering.map(w => w.reaction), ...rivers]);
     system.step(0.25);
     system.step(0.25, true);
     assert.ok(!system.skipped);
     p.inventory.settle();
     for (const { stock, reaction } of p.weathering) {
-      close(1e15 - p.crustMol[stock], mol(IX.o2, reaction.ran * reaction.units / HOLDS[IX.o2]));
+      const exported = stock === 'ferrous' ? rivers.reduce((n,t) => n + mol(IX.fe2, t.moved[IX.fe2] * p.cover[t.a.id]),0) : 0;
+      close(1e15 - p.crustMol[stock], mol(IX.o2, reaction.ran * reaction.units / HOLDS[IX.o2]) + exported);
       assert.ok(p.crustMol[stock] >= 0 && p.crustMol[stock] < 1e7);
     }
   } finally { AIR_BUF.o2 = before; }

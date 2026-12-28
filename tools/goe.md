@@ -1,5 +1,9 @@
 # Planetary transport and biological calibration
 
+The results below describe earlier model versions. The [simplified climate
+and shared reaction rates](physical-rates.md#climate-and-environmental-feedbacks)
+have yet to be evaluated against all three ensembles.
+
 ## Timing and atmospheric oxygen
 
 The sulfate and oxygen calibration uses `hadean-01` through `hadean-21`

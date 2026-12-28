@@ -247,14 +247,6 @@ function routedReaction(p,d,pool,name,rate,options,maximum) {
   return proc;
 }
 
-// Fraction of dissolved rock iron retained as terrestrial Fe(III)
-// [@Ozaki2019Fe, eq. S46]. Bound the fit outside the paleosol data.
-function retained(pal) {
-  if (pal <= 0) return 0;
-  const x = Math.log10(pal);
-  return x > -1.15 ? 1 : clamp(0.9713 - x * (0.1095 + 0.0737 * x));
-}
-
 const accountKey = path => path.slice(path.indexOf('.') + 1);
 
 function reaction(p, d, pool, env, area, name) {
@@ -280,7 +272,7 @@ function reaction(p, d, pool, env, area, name) {
     maximum = () => scaleWeathering(limit * account.mol / basis.reference, r.driver);
     rate = q => {
       const x = Math.max(0, (route[i]?.c ?? q)[i] / r.reference);
-      if (d.type === 'stockRetention') return Math.min(maximum(), proc.limit) * retained(x);
+      if (d.type === 'stockRetention') return Math.min(maximum(), proc.limit) * clamp(d.fraction(x));
       if (K !== undefined) return maximum() * (x / (x + K));
       // Extrapolate the power law linearly below the floor for a finite slope at zero.
       const capped = Math.min(x, 1);
@@ -371,7 +363,10 @@ function carbonProcess(p,d,name) {
   const c = p.climate, incoming = d.to === 'air';
   const rate = d.k.bind({
     ...fixed, temperature: () => c.Tm, temperature0: () => c.ref.Tm, ice: () => c.ice,
-    pressure: () => p.air.c[CO2] * MIX(CO2), pressure0: () => c.ref.p, free0: () => c.ref.free,
+    pressure: () => p.air.c[CO2] * MIX(CO2), pressure0: () => c.ref.p,
+    // A fully frozen start has no open area to normalise against. Use
+    // the entire surface as reference so weathering can begin on thaw.
+    free0: () => c.ref.free || 1,
     deep: () => deep(c.Tm), deep0: () => c.ref.Td,
   });
   const annual = () => (incoming ? 1 : -1) * nonnegative(rate(),d.id);

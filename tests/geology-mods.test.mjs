@@ -497,3 +497,70 @@ test('habitat connections, gas exchange, rain and inland water follow a single J
     close(rain.reduce((sum,t) => sum+t.share*t.pace(IX.no3),0),p.air.depth / YEARS(5 / 365.25));
   `);
 });
+
+test('stacked scenarios share the same world and keep a distinct save identity', () => {
+  runMod(new URL('../',import.meta.url),'gradual-emergence,wider-vents',`
+    import { land } from './js/geology.js';
+    import { OCEAN } from './js/hydrology.js';
+    p.begin('hadean');
+    assert.equal(land(2100),0.45);
+    assert.equal(p.cover.alkaline,50e6 / OCEAN.area);
+    const saved = p.save();
+    assert.equal(saved.modName,'gradual-emergence,wider-vents');
+    p.load(saved);
+    assert.throws(() => p.load({...saved,modName:'wider-vents'}), /different geology/);
+  `);
+});
+
+test('a shared kinetic term changes every user and carries trial pool dependencies through aliases', t => {
+  fixture(t,{
+    kinetics:{ventHydrogen:'exposureToAir',exposureToAir:'airOxygen * no3'},
+    processes:{ferrousWeathering:{rate:{fraction:'x / (1 + x)'}}}
+  },`
+    import { ABIOTIC } from './js/processes.js';
+    p.begin('oxic');
+    const vents = p.burns.filter(r => Object.hasOwn(ABIOTIC,r.key));
+    assert.ok(new Set(vents.map(r => r.key)).size > 1);
+    p.air.c[IX.o2] = 0.15;
+    const iron = p.weathering.find(w => w.id === 'ferrousWeathering').reaction;
+    assert.equal(iron.rate(p.air.c),Math.min(iron.maximum(),iron.limit) / 2);
+    for (const r of vents) {
+      assert.ok(r.reads.includes(p.air) && r.dependsOn.includes(IX.o2) && r.dependsOn.includes(IX.no3));
+      const c = r.pool.c.slice();
+      c[IX.no3] = 1;
+      const first = r.rate(c);
+      assert.ok(first > 0);
+      c[IX.no3] = 2;
+      assert.equal(r.rate(c),first * 2);
+      p.air.c[IX.o2] = 0;
+      assert.equal(r.rate(c),0);
+      p.air.c[IX.o2] = 0.15;
+    }
+  `);
+});
+
+test('climate, life and viral encounters use one patched set of inputs', t => {
+  fixture(t,{
+    climate:{initialCO2:{hadean:0.12},greenhouse:{nitrous:null},habitats:{open:{heat:0}}},
+    ecology:{copySeconds:60,doublingHours:24,phageHalfLife:100,phageLoss:'1 + silt',phageDispersal:0.25}
+  },`
+    import { ecology } from './js/geology.js';
+    import { MIN_COPY_SECONDS } from './js/cell.js';
+    import { decay, PATCHY } from './js/virus.js';
+    p.begin('hadean');
+    const c = p.climate;
+    assert.equal(c.p,0.12);
+    c.settle(0,c.p,c.m);
+    const tm = c.Tm;
+    c.settle(0,c.p,c.m,0.01);
+    assert.ok(Math.abs(c.Tm - tm) < 0.01);
+    c.settle(0,2*c.p,c.m);
+    assert.ok(c.Tm > tm);
+    assert.equal(c.at.open.dT,0);
+    assert.equal(MIN_COPY_SECONDS,60);
+    assert.equal(ecology.secondsPerTick * MIN_COPY_SECONDS,24*3600);
+    assert.equal(ecology.ticksPerYear,365.25*60);
+    assert.equal(PATCHY,0.25);
+    assert.equal(decay({T:20,Tw:1,pH:7,pHw:1},20,7,1,1),2*Math.LN2/100);
+  `);
+});

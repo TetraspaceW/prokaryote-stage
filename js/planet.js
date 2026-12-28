@@ -44,7 +44,7 @@ import { clamp, Rng } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { brownian, CellBudget, MIN_COPY_SECONDS, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
+import { brownian, CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, GEO, buffered, perSecond } from './climate.js';
 import { Pool, System, Transfer } from './bulk.js';
@@ -52,7 +52,7 @@ import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, d
 
 import { COVER, WATERS } from './hydrology.js';
 import { Inventories, solvent } from './reservoirs.js';
-import { geology, land as LAND, incidentUV, modName } from './geology.js';
+import { geology, ecology, land as LAND, incidentUV, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH, RENEWAL,
   solubility, ions, MOLES_PER_UNIT, globalMol, photochemistry } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, solubility, ions };
@@ -78,24 +78,19 @@ const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = 
 const GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace, NUC = IX.nuc;
 export const MEMORY = [...Array(NF).keys()];
 const GAS = MEMORY.filter(i => CHEM[i].gas);
-// The proposed shift from <20% to >70% subaerial volcanism [@Kump2007]
-// sets the approximate end members. The onset of widespread continental
-// eruptions [@Liebmann2022] gives a timing proxy. The model uses 20 Myr
-// smoothing. See tools/goe.md for the sensitivity to this choice.
-// Submarine volcanism supplies reduced vent gases and hydrothermal iron
-// [@Gaillard2011, @Kump2005]. Land sources are separate.
-// The 2.4 Ga midpoint is set by history.land in data/geology.json.
+// Submarine activity scales vent gases and hydrothermal iron with the same
+// history of land emergence [@Gaillard2011, @Kump2005].
 // Count a window as one nL of representative water per grid square.
 // This gives 10^6 cells/mL at one cell/square [@Orcutt2011]. A compound
 // unit in one cell represents 10 amol. The reference phototroph's 3.48
 // nucleotide units hold 1.08 fg P (compare MED4, [@Bertilsson2003]).
 // These are census units, independent of biological activity.
-const MOLES_PER_BODY_UNIT = 10e-18, M3_PER_SQUARE = 1e-12;
+const { bodyUnitMol:MOLES_PER_BODY_UNIT, squareM3:M3_PER_SQUARE } = ecology;
 const STOCK = MOLES_PER_BODY_UNIT / M3_PER_SQUARE * (ocean.area * ocean.mixedMetres) / globalMol;
 // One copy per 12 hours at full speed. Derive the equivalent flux
 // multiplier from this clock and the census, not an atmospheric fit.
 // --scale can still override the clock for controlled experiments.
-const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
+const TURNOVER = GEO.myr * 1e6 * ecology.ticksPerYear;
 export const LIFE = { scale: STOCK * TURNOVER };
 // Equal spheres of radius a and diffusivity D meet at a rate 4π(2a)(2D).
 // Stokes–Einstein makes aD independent of radius. Convert µm³/s to m³
@@ -103,9 +98,8 @@ export const LIFE = { scale: STOCK * TURNOVER };
 // cells into detritus with this effective probability, cancelling the 1/2
 // for unordered pairs. A scenario assumption for like cells in suspension,
 // informed by aggregation studies [@Cruz2019, @Hansen1997].
-const STICKING = 0.1;
-const aggregation = T => 16 * Math.PI * brownian(T, 1) * 1e-18 * (43200 / MIN_COPY_SECONDS) * STICKING;
-const plankton = k => k === 'open' || k === 'ice' || k === 'shallows';
+const aggregation = T => 16 * Math.PI * brownian(T, 1) * 1e-18 * ecology.secondsPerTick * ecology.sticking;
+const plankton = k => ecology.plankton.includes(k);
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
 // Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows

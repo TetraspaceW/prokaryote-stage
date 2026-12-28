@@ -46,6 +46,9 @@ The [metamorphism mod](http://localhost:8000/?geology=metamorphism)
 turns finite buried kerogen into atmospheric methane and carbon dioxide.
 The [wider vents mod](http://localhost:8000/?geology=wider-vents) doubles
 the area of vent habitats while preserving total plume flow.
+[Combine mods with commas](http://localhost:8000/?geology=gradual-emergence,wider-vents)
+to vary geological history and habitat size independently. Later patches
+take precedence.
 
 The [molecule catalogue](data/molecules.json) supplies both cell chemistry and
 [geological processes](data/geology.json). The [modding guide](data/README.md)
