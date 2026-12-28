@@ -1022,6 +1022,10 @@ class Life {
   // only triggers an extra evaluation, never skipping a needed one.
   #limited = 0;
   #active = [];
+  // Newton solves of the coupled bulk system (couple) carry each attached
+  // population's log change as an unknown. #round marks one solve attempt.
+  #round = 0;
+  coupling = false;
   constructor(planet, k) { this.P = planet; this.k = k; this.pool = planet.water[k]; this.reads = [this.pool]; this.dead = planet.dead[k]; this.water = 0; }
   // Species IDs are local to the thread. Founder order within a biome
   // is seeded and shared by the two copies.
@@ -1150,6 +1154,130 @@ class Life {
     const left = Math.min(pop, Math.max(0, old - dead));
     const intrinsic = s.aggregation ? Math.max(0, dead - excess) : (starve + (s.dying ?? 0)) * seconds;
     return { pop, seconds, born, dead, intrinsic, change, retired: old - left, left };
+  }
+  // Attached populations of at least a cell, which grow exponentially up
+  // to their space (capacity) and decay below maintenance, solve for
+  // their log change u with the chemistry. Suspended cells limit
+  // themselves by aggregation and keep the census of the trial water.
+  #couples(s, a) {
+    const limit = s.capacity;
+    return !s.aggregation && limit < Infinity && Math.min(a?.pop ?? s.pop, limit) >= this.oneCell;
+  }
+  // log(limit / initial), the largest log change, as census() finds it.
+  #ceiling(limit, initial) {
+    return limit < 2 * initial ? Math.log1p((limit - initial) / initial) : Math.log(limit) - Math.log(initial);
+  }
+  // The census law for the log change at the current rates.
+  #target(s, rate, starve, h, a) {
+    const initial = Math.min(a?.pop ?? s.pop, s.capacity);
+    const z = (rate - starve - (s.dying ?? 0)) * (h * this.P.turnover);
+    return Math.min(this.#ceiling(s.capacity, initial), z);
+  }
+  // census() for a population that changes by a factor exp(u) during the
+  // substep at the current rates: if its growth reaches that population
+  // early, further births displace cells (as at capacity); otherwise it
+  // follows one exponential, whose cell-time is the logarithmic mean.
+  // Both agree with census() when u satisfies the census law.
+  #coupledCensus(s, rate, starve, h, a, u, floor = true) {
+    const start = a?.pop ?? s.pop, limit = s.capacity, initial = Math.min(start, limit);
+    const duration = h * this.P.turnover, net = rate - starve - (s.dying ?? 0);
+    const top = this.#ceiling(limit, initial);
+    let pop, gain;
+    if (u >= top) { u = top; pop = limit; gain = limit - initial; }
+    else { gain = initial * Math.expm1(u); pop = initial + gain; }
+    const seconds = net > 0 && u > 0 && net * duration > u
+      ? gain / net + (duration - u / net) * pop
+      : (u ? duration * gain / u : duration * initial);
+    let change = pop - start;
+    if (floor && pop < this.oneCell) { pop = 0; change = -start; }
+    const born = rate * seconds, dead = Math.max(0, born - change);
+    const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
+    const left = Math.min(pop, Math.max(0, old - dead));
+    const intrinsic = (starve + (s.dying ?? 0)) * seconds;
+    return { pop, seconds, born, dead, intrinsic, change, retired: old - left, left };
+  }
+  // How this population's fluxes (as flow() hands them over) change with
+  // its log change at fixed rates, by a difference of the flux in flow().
+  #slope(s, ex, h, a, previous, per) {
+    const dR = ex.dR, initial = Math.min(a?.pop ?? s.pop, s.capacity), top = this.#ceiling(s.capacity, initial);
+    if (ex.u < top && initial * Math.exp(ex.u) < this.oneCell) { dR.fill(0); return; }
+    let d = 1e-7 * Math.max(1, Math.abs(ex.u));
+    if (ex.u + d > top) d = -d;
+    const { seconds, retired, change } = this.#coupledCensus(s, ex.rate, ex.starve, h, a, ex.u + d, false);
+    for (let i = 0; i < NF; i++) {
+      const body = ex.bodyAt(i), stock = retired * (previous[i] - body) - body * change;
+      const v = seconds * ex.chemistry[i] + stock;
+      dR[i] = ((v ? v / per[i] : 0) - ex.base[i]) / d;
+    }
+  }
+  // The bulk solver's side of the coupled populations. Each population
+  // adds one equation, G = u - U(water) = 0, to the rows of its own pool.
+  // The solver eliminates it from each Newton step: its pool's block of
+  // the Jacobian gains J_cu dU (schur), the right-hand side J_cu G
+  // (adjust), and u then follows the linearized law (advance).
+  couple(on) {
+    this.coupling = on;
+    if (on) this.#round++;
+  }
+  // Largest |G| relative to its tolerance: the law's own change across
+  // the concentrations' tolerance (1e-8 of each limiting level), at least
+  // 1e-8 of an e-fold. A population below one cell at both ends is gone.
+  mismatch() {
+    if (!this.coupling || this.#pulse) return 0;
+    let worst = 0;
+    for (const s of this.#active) {
+      const ex = s.ex.scratch;
+      if (!ex.coupled) continue;
+      const G = ex.u - ex.U;
+      if (!G) continue;
+      const gone = Math.log(this.oneCell / Math.min(ex.prev?.pop ?? s.pop, s.capacity));
+      if (ex.u < gone && ex.U < gone) continue;
+      worst = Math.max(worst, Math.abs(G) / (1e-8 * (1 + (ex.sens ?? 0))));
+    }
+    return worst;
+  }
+  schur(J, N, H, h, delta, off) {
+    if (!this.coupling || this.#pulse) return;
+    const w = this.pool;
+    for (const s of this.#active) {
+      const ex = s.ex.scratch;
+      if (!ex.coupled) continue;
+      const dU = ex.dU ??= new Float64Array(NF), trials = ex.trials, dR = ex.dR;
+      let sens = 0;
+      for (let j = 0; j < NF; j++) {
+        const d = delta[off + j];
+        dU[j] = (ex.limited & (1 << j)) && d ? (trials[j] - ex.U) / d : 0;
+        sens += Math.abs(dU[j] * w.level(j));
+      }
+      ex.sens = sens;
+      for (let r = 0; r < NF; r++) {
+        if (!dR[r]) continue;
+        const f = h * dR[r] / H[off + r], row = (off + r) * N + off;
+        for (let j = 0; j < NF; j++) if (dU[j]) J[row + j] -= f * dU[j];
+      }
+    }
+  }
+  adjust(F, h, H, off) {
+    if (!this.coupling || this.#pulse) return;
+    for (const s of this.#active) {
+      const ex = s.ex.scratch;
+      if (!ex.coupled) continue;
+      const G = ex.u - ex.U, dR = ex.dR;
+      if (G) for (let r = 0; r < NF; r++) if (dR[r]) F[off + r] += h * dR[r] / H[off + r] * G;
+    }
+  }
+  advance(moved, off) {
+    if (!this.coupling || this.#pulse) return;
+    for (const s of this.#active) {
+      const ex = s.ex.scratch;
+      if (!ex.coupled) continue;
+      let u = ex.U;
+      const dU = ex.dU;
+      if (dU) for (let j = 0; j < NF; j++) if (dU[j]) u += dU[j] * moved[off + j];
+      const initial = Math.min(ex.prev?.pop ?? s.pop, s.capacity);
+      const top = this.#ceiling(s.capacity, initial), gone = Math.log(this.oneCell / initial);
+      ex.u = Math.max(gone - 64, Math.min(top, u));
+    }
   }
   // A newly settled lake can exhaust its standing food in a tiny part
   // of a step. Resolve that pulse locally, using the same census and
@@ -1302,7 +1430,26 @@ class Life {
         for (let i = 0; i < NF; i++) previous[i] = old ? old[i] : s.mass[i] / s.pop;
       }
       const prev = ex.prev, previous = ex.previous;
-      const { seconds, retired, change } = this.census(s, ex.rate, ex.starve, h, prev, true);
+      if (!trial) ex.coupled = this.coupling && this.#couples(s, prev);
+      let step;
+      if (ex.coupled) {
+        // Over a geological substep, a food-limited population changes by
+        // exp(net D): a tiny change in food moves it by many e-folds, and
+        // at its attachment limit it stops responding at all. Solve for
+        // the log change u with the chemistry instead, from the census
+        // law u = min(log(limit / start), net D), which is linear in net.
+        const U = this.#target(s, ex.rate, ex.starve, h, prev);
+        if (trial) ex.trials[compound] = U;
+        else {
+          if (ex.round !== this.#round) {
+            ex.round = this.#round; ex.u = U;
+            ex.trials ??= new Float64Array(NF); ex.dR ??= new Float64Array(NF);
+          }
+          ex.U = U;
+        }
+        step = this.#coupledCensus(s, ex.rate, ex.starve, h, prev, ex.u);
+      } else step = this.census(s, ex.rate, ex.starve, h, prev, true);
+      const { seconds, retired, change } = step;
       for (let i = 0; i < NF; i++) {
         const body = ex.bodyAt(i);
         // All dead biomass returns to water. Use the net population change
@@ -1313,6 +1460,7 @@ class Life {
         if (!trial) ex.base[i] = amount;
         total[i] += amount;
       }
+      if (!trial && ex.coupled) this.#slope(s, ex, h, prev, previous, per);
     }
     if (trial) available[compound] = original;
     for (let i = 0; i < NF; i++) if (total[i]) add(w, i, total[i]);
@@ -1335,7 +1483,10 @@ class Life {
     }
     for (const [s, rate, net, water, starve] of this.going()) {
       let a = this.#accepted.get(s);
-      const step = this.census(s, rate, starve, h, a);
+      // Book the population the solved chemistry was balanced against.
+      const ex = s.ex.scratch;
+      const step = this.coupling && ex.coupled && ex.round === this.#round
+        ? this.#coupledCensus(s, rate, starve, h, a, ex.u) : this.census(s, rate, starve, h, a);
       if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0 });
       a.pop = step.pop; a.left = step.left;
       // Keep only net exports after the cell has supplied its own copy.

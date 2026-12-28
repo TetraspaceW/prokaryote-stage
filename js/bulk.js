@@ -435,10 +435,16 @@ export class System {
     this.carry = Infinity; // the substep limit at the end of the last whole step (step)
     this.start = new Float64Array(N); this.increment = new Float64Array(N); this.drift = new Float64Array(N); this.lastH = undefined; this.predicted = null; // step's first trial point
     this.calm = 0; // substeps settled since the last failure
+    // Processes that solve for unknowns of their own inside their pool's
+    // block (couple, mismatch, schur, adjust, advance), e.g. populations.
+    this.coupled = procs.filter(p => typeof p.couple === 'function');
+    this.coupling = false; this.coupledError = 0;
+    this.delta = new Float64Array(N); this.moved = new Float64Array(N); this.saved = new Float64Array(N);
   }
   // Balance inventory changes against accepted flux, in inventory units.
   residual(h, smooth = 0) {
     const { order, R, F, c0, H } = this; R.fill(0);
+    this.hNow = h;
     for (const f of this.flows) {
       if (f.channels && f.proc.flow === Reaction.prototype.flow) {
         const p = f.proc, x = p.extent(h);
@@ -471,6 +477,12 @@ export class System {
         worst = Math.max(worst, Math.abs(F[r]) / tolerance(q, c0[r]));
       }
     }
+    if (this.coupling) {
+      let g = 0;
+      for (const p of this.coupled) g = Math.max(g, p.mismatch());
+      this.coupledError = g;
+      worst = Math.max(worst, g);
+    }
     return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
   }
   // For rapid exchange the change in flux between adjacent representable
@@ -479,6 +491,7 @@ export class System {
   // solution already meets the usual end-of-iteration acceptance test.
   atPrecision() {
     const { order, N, J, F, c0 } = this;
+    if (this.coupling && !(this.coupledError <= 1)) return false;
     for (let k = 0; k < order.length; k++) {
       const pool = order[k];
       for (let i = 0; i < NF; i++) {
@@ -516,6 +529,9 @@ export class System {
       const c = order[k].c, start = k * NF;
       original.set(c);
       for (let i = 0; i < NF; i++) raised[i] = c[i] + (relative * Math.abs(c[i]) + probe);
+      if (this.coupling) for (let i = 0; i < NF; i++) {
+        c[i] = raised[i]; this.delta[start + i] = order[k].change(i, original[i]); c[i] = original[i];
+      }
       // Each column must accumulate in process order. Visiting all
       // columns of one process together also keeps its operands hot.
       for (const f of this.readers[k]) {
@@ -559,6 +575,7 @@ export class System {
         }
       }
     }
+    if (this.coupling) for (const p of this.coupled) p.schur(J, N, H, h, this.delta, this.at.get(p.pool) * NF);
   }
   // Is the stalled solve dominated by one leaf? Rapid gas exchange
   // can leave smaller residuals in the other pools. This comparison
@@ -646,6 +663,10 @@ export class System {
         }
       }
     }
+    // Processes with unknowns of their own (couple) solve them with the
+    // pools in this iteration only. Every rescue below goes back to the
+    // processes' own fluxes at the trial concentrations.
+    this.couple(true);
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, was2 = Infinity, e, valid = true, cancel, leaf, revisions = 0, stalls = 0, stalled = false;
     for (; n < 16; n++) {
@@ -700,7 +721,10 @@ export class System {
         // Near ATP maintenance, repeated halving can cross the same
         // growth/starvation boundary thousands of times. Once the stall
         // persists, backtrack the correction before shortening time again.
-        if (this.continuing && this.ptc && this.retry(h, FINE * ABS_TOL, true)) break;
+        if (this.continuing && this.ptc) {
+          this.couple(false);
+          if (this.retry(h, FINE * ABS_TOL, true)) break;
+        }
         this.rejects++;
         if (this.continuing) this.maxStep = h / 2;
         for (const p of order) p.c.set(p.c0);
@@ -742,6 +766,7 @@ export class System {
       return this.step(h, more, depth, false);
     }
     if (!settled && (!refine || depth === MAX_DEPTH)) {
+      this.couple(false);
       // The relative probe vanishes in exhausted pools. An absolute
       // increment scaled by the residual tolerance can reveal a slope
       // hidden by cancellation against a replenishing flux. Only the
@@ -807,7 +832,13 @@ export class System {
     if (++this.calm % 8 === 0) this.maxStep *= 2;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
+    this.couple(false);
     return F;
+  }
+  couple(on) {
+    if (!this.coupled.length || (!on && !this.coupling)) return;
+    this.coupling = on;
+    for (const p of this.coupled) p.couple(on);
   }
   split(h, more, depth) {
     if (depth < MAX_DEPTH && this.rejects <= 512 && this.substeps < 16384) {
@@ -816,6 +847,7 @@ export class System {
       if (this.skipped === skipped) this.step(h / 2, true, depth + 1);
     } else {
       this.skipped = (this.skipped || 0) + 1;
+      this.couple(false);
       for (const q of this.procs) q.record(null, 0, more);
     }
     return this.F;
@@ -839,7 +871,14 @@ export class System {
     return true;
   }
   correct(predict) {
-    const dx = this.solve();
+    const coupling = this.coupling, { F, H } = this;
+    let dx;
+    if (coupling) {
+      this.saved.set(F);
+      for (const p of this.coupled) p.adjust(F, this.hNow, H, this.at.get(p.pool) * NF);
+      dx = this.solve();
+      F.set(this.saved);
+    } else dx = this.solve();
     // A kink in a rate law can make Newton alternate across the kink.
     // On slow convergence let the process suggest a better trial point.
     // This never changes the residual, acceptance test, or recorded flux.
@@ -856,8 +895,10 @@ export class System {
           return false;
         }
         writeLevel(p, i, Math.max(v, 1e-3 * q));
+        if (coupling) this.moved[k * NF + i] = p.level(i) - q;
       }
     }
+    if (coupling) for (const p of this.coupled) p.advance(this.moved, this.at.get(p.pool) * NF);
     return true;
   }
   // Large cohorts can alternate between two limiting nutrients on
