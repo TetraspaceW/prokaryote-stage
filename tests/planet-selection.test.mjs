@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decay, LASTS, poweredBurst } from '../js/virus.js';
+import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } from '../js/virus.js';
 import { BIOME } from '../js/biomes.js';
-import { TURNOVER } from '../js/planet.js';
 import { World, biota } from '../js/world.js';
 import { ReactionSum, COPY_ATP } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
@@ -172,9 +171,9 @@ test('offscreen selection receives committed copies, deaths and cell-minutes onc
   p.lifeScale = 350000;
   life.record(); // initial clumps
   life.flow(() => {}); // solver trial
-  life.record(null, 0.25 / TURNOVER);
+  life.record(null, 0.25 / p.turnover);
   life.pool.c[IX.fe2] = 0.5;
-  life.record(null, 0.25 / TURNOVER, true);
+  life.record(null, 0.25 / p.turnover, true);
   assert.equal(l.did.size, 0);
   p.births();
   p.births(); // no new accepted chemistry
@@ -200,7 +199,7 @@ test('headless biomes learn from extinct and surviving species before mutation',
   assert.equal(l.did.get(s).dead, 120);
   // One cell-minute before extinction, plus the entire surviving cohort.
   assert.equal(l.did.get(s).t, 1);
-  assert.equal(l.did.get(l.list[1]).t, 120 * 0.5 * TURNOVER / 60);
+  assert.equal(l.did.get(l.list[1]).t, 120 * 0.5 * p.turnover / 60);
   const committed = structuredClone([...l.did.values()]);
   const learn = t.mock.method(l.sel, 'learn');
   const catchUp = w.catchUp.bind(w);
@@ -227,7 +226,7 @@ test('visible biomes retain only their local cell observations', () => {
   w.share = { open: 0.2 };
   const local = { t: 2, up: 1, dead: 1 };
   l.did.set(s, { ...local });
-  life.record(null, 0.5 / TURNOVER);
+  life.record(null, 0.5 / p.turnover);
   p.births();
   assert.equal(s.pop, 120 * Math.exp(0.025));
   assert.equal(l.did.size, 1);
@@ -279,7 +278,7 @@ test('a vacated local patch receives new cells during swimming', () => {
 });
 
 test('biological reproduction fills finite habitat and continues replacing cells', () => {
-  const { life, s, l } = setup();
+  const { p, life, s, l } = setup();
   s.capacity = 240;
   s.dying = 0;
   life.record(null, 0.5);
@@ -288,7 +287,7 @@ test('biological reproduction fills finite habitat and continues replacing cells
   assert.equal(s.pop, 240);
   assert.equal(s.mass[IX.fe2], 240);
   // After one doubling, every additional birth displaces a resident.
-  const replacements = 240 * 0.1 * (0.5 * TURNOVER - Math.log(2) / 0.1);
+  const replacements = 240 * 0.1 * (0.5 * p.turnover - Math.log(2) / 0.1);
   assert.ok(Math.abs(d.dead / replacements - 1) < 1e-12);
   assert.equal(d.up - d.dead, 120);
   assert.ok(Math.abs(d.up / d.t - 6) < 1e-12);
@@ -395,7 +394,7 @@ test('in a full patch successful reproduction can displace a stagnant resident',
   const squares = w.F[0].length;
   s.pop = other.pop = squares / 2;
   other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
-  p.deaths(1 / TURNOVER);
+  p.deaths(1 / p.turnover);
   assert.ok(s.capacity > s.pop);
   assert.ok(other.capacity < other.pop);
   assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
@@ -426,4 +425,94 @@ test('competition shortens the shared step and stays resolved after the initial 
   const restored = new World('loaded', 'open').planet;
   restored.load(p.save());
   assert.equal(restored.adaptiveStep(restored.stepLeft), h);
+});
+
+test('resource-limited plankton share one incoming P inventory rather than the grid', () => {
+  const { w, p, l } = setup();
+  l.strains = [];
+  const phosphorus = IX.nuc;
+  p.sea.c[phosphorus] = 0;
+  for (const [j, s] of l.list.entries()) {
+    const body = new Float64Array(NF);
+    body[phosphorus] = j + 1;
+    s.ex.q = new ReactionSum().exchange(1, 0.1, body, 0);
+    s.mass = body.map(x => x * s.pop);
+  }
+  const k = p.planktonP('open') / p.sea.c[IX.pho];
+  for (const stock of [900, 6 * w.F[0].length]) {
+    p.sea.c[IX.pho] = stock / k;
+    p.deaths(0.5);
+    assert.ok(Math.abs(l.list[0].capacity - stock / 3) < 1e-7);
+    assert.equal(l.list[0].capacity, l.list[1].capacity);
+  }
+  assert.equal(p.planktonP('mat'), null);
+});
+
+test('phage-limited hosts keep turning over and leave resources for a second lineage', () => {
+  const { w, p, l, life, s } = setup();
+  const other = l.list[1], v = l.strains[0];
+  l.strains = [v];
+  const site = p.near.open, at = w.climate(site.x, site.y);
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS;
+  const sum = new ReactionSum();
+  sum.run(RX['ace>ch4+co2'], 1, 10);
+  const equilibrium = 60;
+  s.ex.meets = new Map([[v, { beta: fade / equilibrium, b: 2 }]]);
+  other.ex.meets = new Map([[v, { beta: 0, b: 2 }]]);
+  for (const host of l.list) host.ex.q = sum.exchange(1, 0.1, host.ex.q.body, 0);
+  for (let n = 0; n < 4; n++) {
+    const before = l.did.get(s)?.lysed ?? 0;
+    p.deaths(0.5);
+    life.record(null, 0.5);
+    life.commit(l);
+    assert.ok(v.pop > 0);
+    assert.ok(Math.abs(s.pop - equilibrium) < 1e-6);
+    assert.ok(Math.abs(other.pop + s.pop - w.F[0].length) < 1e-6);
+    assert.ok(l.did.get(s).lysed > before);
+    assert.equal(l.did.get(s).displaced, undefined);
+  }
+  assert.ok(l.did.get(other).displaced > 0);
+});
+
+test('a growing cohort can divert copying protein but cannot spend it twice or bypass ATP', () => {
+  const virus = { hold: 40, size: 0.5 }, ph = { cost: { aa: 12, nuc: 1 } };
+  const b = { q: { upkeep: 1, draw: [] }, rate: 0, atp: 4,
+    chemistry: new Float64Array(NF), supply: new Float64Array(NF) };
+  assert.equal(poweredBurst(virus, b, 10, ph), 1);
+  b.rate = 0.01;
+  assert.equal(poweredBurst(virus, b, 10, ph), 3);
+  assert.equal(ph.cost.aa, 12);
+  assert.equal(b.chemistry[IX.aa], 0);
+  b.atp = b.q.upkeep;
+  assert.equal(poweredBurst(virus, b, 10, ph), 1);
+});
+
+test('a replacement receptor can acquire its own strain without retargeting or multiplying the parent', () => {
+  const { w, l, s } = setup();
+  const v = l.strains[0], other = l.list[1];
+  s.ex.active = s.g;
+  other.ex.active = structuredClone(s.g);
+  other.ex.active.items[0].p.seed++;
+  l.strains = [v];
+  const total = v.pop;
+  assert.ok(infects(v.p, s.g));
+  coloniseViruses(w.rng, l, 'open');
+  assert.equal(l.strains.length, 2);
+  const child = l.strains[1];
+  assert.ok(!infects(v.p, other.ex.active));
+  assert.ok(infects(child.p, other.ex.active));
+  assert.ok(!infects(child.p, s.g));
+  assert.ok(child.pop > 0);
+  assert.equal(v.pop + child.pop, total);
+  coloniseViruses(w.rng, l, 'open');
+  assert.equal(l.strains.length, 2);
+});
+
+test('bulk encounters use a three-dimensional swept volume for a planktonic host', () => {
+  const { l, s } = setup();
+  const at = richWater();
+  const volume = sweptVolume(l.strains[0].p, s.ph, at);
+  assert.ok(volume > 0 && Number.isFinite(volume));
+  const wider = { ...s.ph, radius: s.ph.radius * 2 };
+  assert.ok(sweptVolume(l.strains[0].p, wider, at) > volume);
 });

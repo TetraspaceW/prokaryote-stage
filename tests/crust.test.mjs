@@ -7,7 +7,7 @@ import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, MIX, NA, buffered } from '../js/climate.js';
 import { geology } from '../js/geology.js';
 import { TODAY } from '../js/processes.js';
-import { AIR, AIR_BUF, TURNOVER, MODERN_CRUST } from '../js/planet.js';
+import { AIR, AIR_BUF, MODERN_CRUST } from '../js/planet.js';
 
 const mol = (i, amount) => amount * NA * MIX(i) / AIR;
 const mineral = (p, name) => p.burns.find(r => r.id === name);
@@ -218,7 +218,7 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   p.living = () => [s];
   const inventory = (w, i) => w.c[i] * w.holds(i);
   const released = i => inventory(pool, i) * HOLDS[i] * p.squaresPerPopulation;
-  const h = -Math.log(0.75) / TURNOVER; // two intervals at hazard 0.5 kill one quarter
+  const h = -Math.log(0.75) / p.turnover; // two intervals at hazard 0.5 kill one quarter
   for (const more of [false, true]) {
     life.flow((w, i, v) => w.add(i, h * v), false, undefined, h);
     life.record(null, h, more);

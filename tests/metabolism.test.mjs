@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { CellBudget, ReactionSum, exchange, exchangePhenotype, express, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
 import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
-import { AIR, TURNOVER, WATER_MOLES } from '../js/planet.js';
+import { AIR, WATER_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
 import { World } from '../js/world.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
@@ -141,7 +141,7 @@ test('accepted substeps move the same material into water and biomass', () => {
   p.living = () => [s];
   let dissolved = 0;
   const accept = (seconds, more) => {
-    const h = seconds / TURNOVER;
+    const h = seconds / p.turnover;
     life.flow((_, i, v) => { if (i === IX.fe2) dissolved += h * v * HOLDS[i] * p.squaresPerPopulation; }, false, undefined, h);
     life.record(null, h, more);
   };
@@ -429,8 +429,8 @@ test('enzyme and copying costs are charged once before calculating the ATP defic
     sum.run(RX['h2o>h2+o2'], 1, -2);
     // 2 ATP/s to run the enzyme, 2 for maintenance and 2 for growth.
     const q = sum.exchange(1, 0.2, body, 2, 0, 10);
-    const { life, s } = population(q);
-    life.record(null, 0.5 / TURNOVER);
+    const { p, life, s } = population(q);
+    life.record(null, 0.5 / p.turnover);
     life.commit();
     close(s.pop, Math.exp(0.5 * expected));
     close(s.mass[IX.fe2], s.pop);

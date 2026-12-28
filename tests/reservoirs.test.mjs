@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
-import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
+import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
 import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
 import { BIOMES } from '../js/biomes.js';
-import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
+import { ReactionSum } from '../js/cell.js';
 import { fermenter, proposeEnzyme, richWater, webSeed } from './fixtures/cells.mjs';
 import { CHEM, IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
@@ -86,7 +86,8 @@ test('iron changes only its starting concentration, and scale leaves pool sizes 
     close(q.sea.depth, p.sea.depth);
     close(q.air.depth, p.air.depth);
     close(q.red, p.red / 2);
-    close(q.squaresPerPopulation, p.squaresPerPopulation / 3);
+    close(q.squaresPerPopulation, p.squaresPerPopulation);
+    close(q.turnover, 3 * p.turnover);
   } finally { IRON.start = start; LIFE.scale = scale; }
 });
 
@@ -112,7 +113,7 @@ test('founding and extinction convert the same body mass at every scale', () => 
     const p = planet(), pool = p.water.open, i = IX.fe2, before = pool.c[i];
     p.lifeScale = scale;
     const body = Float64Array.from(pool.c, () => 0);
-    body[i] = 0.01 * TURNOVER;
+    body[i] = 0.01 * p.squaresPerPopulation;
     const s = { home: { k: 'open' }, ex: { q: { body } }, pop: 20 };
     p.found(s);
     close(before - pool.c[i], s.pop * body[i] / (p.squaresPerPopulation * HOLDS[i]));
@@ -166,7 +167,7 @@ test('one 0.5 Myr step respects both limits of fast iron oxidation', () => {
   }
 });
 
-test('biology scales bulk exchanges and the debris from accepted mortality once', () => {
+test('activity scales living fluxes while extinction returns the same stock', () => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const mass = new Float64Array(c.length), sum = new ReactionSum();
   mass[IX.glc] = 2;
@@ -189,8 +190,8 @@ test('biology scales bulk exchanges and the debris from accepted mortality once'
   };
   const a = measure(1), b = measure(10);
   assert.ok(a.f[IX.o2] > 0 && a.f[IX.co2] < 0 && a.f[IX.glc] > 0 && a.glc > 0);
-  for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], 10 * a.f[i]);
-  close(b.glc, 10 * a.glc);
+  for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], a.f[i]);
+  close(b.glc, a.glc);
 });
 
 test('save and restore the population multiplier, including old saves', () => {
@@ -220,7 +221,7 @@ test('shorter chemistry steps accumulate flux on the same planet clock', () => {
 test('a limited founder can only metabolise with the cells it can build', () => {
   const p = planet(), life = p.lives.open, pool = life.pool;
   p.lifeScale = 350000;
-  close(p.squaresPerPopulation / p.squaresPerFlux, GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS);
+  close(p.squaresPerPopulation / p.squaresPerFlux, p.turnover);
   const body = new Float64Array(pool.c.length), sum = new ReactionSum();
   body[IX.fe2] = 4;
   sum.run(RX['h2o>h2+o2'], 1);
@@ -299,8 +300,8 @@ test('gross production replaces standing biomass once across accepted substeps',
   mass[IX.fe2] = 2;
   mass[IX.glc] = 4;
   pool.c.fill(1);
-  const q = new ReactionSum().exchange(1, 3 / TURNOVER, body, 0);
-  const s = { pop: 2, mass, dying: 3 / TURNOVER, ex: { q, c: pool.c.slice() } };
+  const q = new ReactionSum().exchange(1, 3 / p.turnover, body, 0);
+  const s = { pop: 2, mass, dying: 3 / p.turnover, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
   const flux = body.map(() => 0);
   const h = 0.25;
@@ -347,11 +348,11 @@ test('a mutation uses parental metabolism until production replaces the last old
   advance(0);
   assert.deepEqual(s.mass, mass);
   assert.equal(s.ex.active, g);
-  advance(0.25 / TURNOVER);
+  advance(0.25 / p.turnover);
   close(s.replacing.left * s.pop, 0.75 * pop);
   assert.equal(s.ex.active, g);
   close(s.mass[IX.aa], mass[IX.aa] * 0.75 + (s.pop - 0.75 * pop) * body[IX.aa]);
-  advance(1 / TURNOVER);
+  advance(1 / p.turnover);
   assert.equal(s.replacing, null);
   assert.equal(s.ex.active, s.g);
   close(s.mass[IX.aa], s.pop * body[IX.aa]);
@@ -383,13 +384,13 @@ test('production, turnover and death conserve each element across biomass and wa
   body[IX.nuc] = 2;
   body[IX.fa] = 1;
   body[IX.fe2] = 0.25;
-  sum.run(RX['co2+h2o>glc+o2'], 1 / TURNOVER);
-  sum.run(RX['ace>ch4+co2'], 1 / TURNOVER, 4);
-  const q = sum.exchange(1, 1 / TURNOVER, body, 1 / TURNOVER, 0, 3);
+  sum.run(RX['co2+h2o>glc+o2'], 1 / p.turnover);
+  sum.run(RX['ace>ch4+co2'], 1 / p.turnover, 4);
+  const q = sum.exchange(1, 1 / p.turnover, body, 1 / p.turnover, 0, 3);
   const initial = body.map(n => 2 * n);
   initial[IX.aa] += 1;
   initial[IX.fe3] = 1;
-  const s = { pop: 2, mass: initial.slice(), dying: 0.2 / TURNOVER, ex: { q, c: life.pool.c.slice() } };
+  const s = { pop: 2, mass: initial.slice(), dying: 0.2 / p.turnover, ex: { q, c: life.pool.c.slice() } };
   p.living = () => [s];
   const change = new Float64Array(CHEM.length);
   for (const more of [false, true]) {
@@ -417,4 +418,19 @@ test('ordinary saves preserve fractional populations, body inventory and trace s
   assert.equal(loaded.sp.pop, game.sp.pop);
   assert.deepEqual(loaded.sp.mass, game.sp.mass);
   assert.equal(loaded.world.land.chem[k][IX.nuc], 1.23e-23);
+});
+
+test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', () => {
+  const p = planet(), pool = p.water.open, i = IX.nuc;
+  const body = new Float64Array(pool.c.length);
+  body[i] = 3.48;
+  const before = pool.c[i], n = p.world.F[0].length;
+  const s = { pop: n, home: { k: 'open' }, ex: { q: { body } } };
+  p.found(s);
+  assert.equal(s.pop, n);
+  const mol = (before - pool.c[i]) * pool.holds(i) * HOLDS[i] * NA * MIX(IX.o2) / (AIR * HOLDS[IX.o2]);
+  close(mol * 1e6 / (OCEAN.area * OCEAN.mixedMetres), 34.8, 1e-8);
+  p.lifeScale *= 2;
+  p.lose(s);
+  close(pool.c[i], before);
 });

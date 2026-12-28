@@ -3,7 +3,7 @@
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp } from './util.js';
-import { fit, brownian, LAG, AA, NUC, COPY_ATP, laid, cruise } from './cell.js';
+import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, laid, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
 
@@ -36,14 +36,15 @@ export const decay = (p, T, pH, light, silt) => Math.LN2 / HALFLIFE * (1 + 6 * (
 export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0);
 // How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
 // (replicate), for as long as the virus holds off (hold)
-export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / 45 * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
+export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / MIN_COPY_SECONDS * fit(p, T, pH) / (costOf(p).aa + costOf(p).nuc) * p.hold));
 // Host phosphate status affects cyanophage infection [@Wilson1996].
-// We estimate burst size from the energy and materials diverted from copying.
-// Like replicate(), allow dismantling the genome, but not the host's
-// structural protein. Bulk cells have no separate inventory of spare
-// amino acids, half-built daughters or stored ATP. Use recurring supply
-// during the latent period. A slow infection waits for one replacement
-// particle, which gives no net growth of the virus population.
+// Like replicate(), a phage can divert a growing host's unfinished copy.
+// Approximate the fraction of the cohort's *booked* protein in nascent
+// daughters. With linear assembly and uniformly distributed progress x,
+// the mean accessible share is integral x/(1+x) dx from 0 to 1. This
+// partitions existing biomass, so lysis still returns just one body after
+// phage decay. Stationary hosts have no such reserve. ATP must be earned.
+const COPYING_SHARE = 1 - Math.LN2;
 export function poweredBurst(p, budget, maximum, ph) {
   const { q, chemistry, supply } = budget, cost = costOf(p);
   const power = Math.max(0, budget.atp - q.upkeep);
@@ -53,13 +54,23 @@ export function poweredBurst(p, budget, maximum, ph) {
   // ledgers can still be used to study the energy bound in isolation.
   if (!q.draw) return Math.min(maximum, Math.floor(energy));
   const available = i => p.hold * Math.max(0, chemistry[i] + supply[i]);
-  const protein = available(AA) / cost.aa;
+  const copying = budget.rate > 0 ? COPYING_SHARE * ph.cost.aa : 0;
+  const protein = (copying + available(AA)) / cost.aa;
   const genome = (ph.cost.nuc + available(NUC) * NUC_UNITS) / cost.nuc;
   return Math.max(1, Math.min(maximum, Math.floor(Math.min(protein, genome, energy))));
 }
 // The area a cell of phenotype ph sweeps each second for loose viruses of kind p, um2/s: as wide as the two of them side by side, as
 // fast as it swims and the virus jiggles (stepViruses); and how likely each touch is to get in (grip, and how the water suits it)
 export const sweeps = (p, ph, at) => 2 * (ph.radius + BODY(p)) * (cruise(ph, at) + Math.sqrt(2 * brownian(at.T, BODY(p)) / LAG));
+// Suspended cells encounter particles in a volume [@Slomka2023].
+// Use the dominant of diffusion and straight swimming to avoid counting
+// the same collision twice. One active 45 s copy represents half a day.
+export function sweptVolume(p, ph, at) {
+  const a = BODY(p), b = ph.radius, r = a + b;
+  const diffusion = 4 * Math.PI * r * (brownian(at.T, a) + brownian(at.T, b));
+  const swimming = Math.PI * r * r * cruise(ph, at);
+  return Math.max(diffusion, swimming) * (43200 / MIN_COPY_SECONDS) * 1e-18; // m³ per active second
+}
 const outer = g => g.items.filter(i => socket(i.p));
 const fits = (p, q) => socket(q) === p.on && q.seed === p.fit;
 export const infects = (p, g) => g.items.some(i => fits(p, i.p));
@@ -69,15 +80,41 @@ export const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a 
 const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: socket(q), fit: q.seed }, r); };
 // A changed kind now and then fits the same kind of complex in another lineage, or another complex of the cell it came out of
 const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g)).p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
-const changed = (r, p, g, list) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...retarget(r, p, g, list) }, r);
+const changed = (r, p, g, list, receptor) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...(receptor ?? retarget(r, p, g, list)) }, r);
 
 const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS, bx: 0, by: 0, ba: 0 });
 const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k * w.sampleFraction(strain.k) + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
 // A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
 function arrive(w, r, l, k) {
-  const hosts = l.list.map(s => [s.g, s.pop + 0.1, s.home]), kin = w ? w.cells.filter(c => c.sp.kin && w.land.regionAt(c.x, c.y).b.id === k) : [];
+  const hosts = l.list.map(s => [s.ex?.active || s.g, s.pop, s.home]), kin = w ? w.cells.filter(c => c.sp.kin && w.land.regionAt(c.x, c.y).b.id === k) : [];
   if (kin.length) { const c = r.pick(kin); hosts.push([c.sp.g, kin.length / Math.max(0.08, w.share[k] || 0), { T: w.T(c.x, c.y), pH: w.pH(c.x, c.y) }]); }
-  const [g, , at] = r.weighted(hosts, h => h[1]); l.strains.push({ p: kindFor(r, g, at, l.ring), k, pop: SOWN });
+  const live = hosts.filter(([g, n]) => n > 0 && outer(g).length);
+  if (!live.length) return;
+  const [g, , at] = r.weighted(live, h => h[1]); l.strains.push({ p: kindFor(r, g, at, l.ring), k, pop: SOWN });
+}
+
+// Between genome edits, sample one currently uncovered host by abundance.
+// A persisting relative on another version of its receptor can seed a
+// mutant. Otherwise draw from the same background pool as drift(). Keep
+// the parent's specificity intact. There is no guarantee of invasion.
+export function coloniseViruses(r, l, k) {
+  l.strains = l.strains.filter(v => v.pop > 0);
+  const list = l.list.filter(s => s.pop > 0 && s.ex?.active && outer(s.ex.active).length &&
+    !l.strains.some(v => infects(v.p, s.ex.active)));
+  if (!list.length) return;
+  const host = r.weighted(list, s => s.pop), g = host.ex.active;
+  const receptors = outer(g).map(i => i.p);
+  const parents = l.strains.filter(v => receptors.some(q => socket(q) === v.p.on));
+  if (!parents.length) {
+    l.strains.push({ p: kindFor(r, g, host.ex.at, l.ring), k, pop: SOWN });
+    return;
+  }
+  const parent = r.weighted(parents, v => v.pop);
+  const q = r.pick(receptors.filter(q => socket(q) === parent.p.on));
+  const p = changed(r, parent.p, g, [], { on: parent.p.on, fit: q.seed });
+  const pop = parent.pop * DRIFT;
+  parent.pop -= pop;
+  if (pop) l.strains.push({ p, k, pop });
 }
 
 export const settleViruses = (r, l, k) => { for (let i = 0; i < STRAINS; i++) arrive(null, r, l, k); };
@@ -120,7 +157,7 @@ export const bodyLeft = c => { const { aa, glc, fa, nuc } = c.sp.ph.cost, q = c.
 // copies, slowly, and the virus waits inside until it has at least one.
 export function replicate(c, env, dt) {
   const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.nuc; q.t += dt;
-  const work = Math.min(ph.cost.all / 45 * fit(p, env.T, env.pH) * dt, c.atp / COPY_ATP), f = work / whole; let ok = 1;
+  const work = Math.min(ph.cost.all / MIN_COPY_SECONDS * fit(p, env.T, env.pH) * dt, c.atp / COPY_ATP), f = work / whole; let ok = 1;
   const pools = [{ i: AA, per: 1, need: f * one.aa, g: 'gAA', body: 0 }, { i: NUC, per: NUC_UNITS, need: f * one.nuc, g: 'gNuc', body: Math.max(0, ph.cost.nuc - q.nuc) }];
   for (const o of pools) if (o.need > 0) ok = Math.min(ok, (c.st[o.i] * o.per + c[o.g] + o.body) / o.need);
   for (const o of pools) { let n = o.need * ok; const a = Math.min(n, c.st[o.i] * o.per); c.st[o.i] -= a / o.per; n -= a; const b = Math.min(n, c[o.g]); c[o.g] -= b; if (o.i === NUC) q.nuc += n - b; }

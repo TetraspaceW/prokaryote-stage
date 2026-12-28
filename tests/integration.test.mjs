@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { Pool, System, Transfer } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { RX, IX, HOLDS, NF } from '../js/chem.js';
-import { TURNOVER } from '../js/planet.js';
 import { headlessPlanet } from './fixtures/planet.mjs';
 
 test('a requested split rolls back all pools and records only accepted time', () => {
@@ -50,7 +49,7 @@ function transient(tolerance) {
   const methane = (pool.c[IX.ch4] - 1) * HOLDS[IX.ch4];
   assert.ok(methane > 0 && Math.abs(consumed - methane) < 1e-8);
   const halfLife = Math.log(2) / (100 + 1 / (p.squaresPerFlux * HOLDS[IX.ace]));
-  return Math.abs((l.did.get(s).t * 60 / TURNOVER) / halfLife - 1);
+  return Math.abs((l.did.get(s).t * 60 / p.turnover) / halfLife - 1);
 }
 
 test('an initially fed population lives until substrate depletion within one geological step', () => {
@@ -94,19 +93,19 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
 });
 
 test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
-  const life = headlessPlanet().lives.spring;
+  const p = headlessPlanet(), life = p.lives.spring;
   const s = { pop: 246.4802187412357, capacity: 246.48021874123572 };
   for (const [h, expected] of [[0.5, s.capacity], [0.5 / 2 ** 40, s.pop]]) {
-    const step = life.census(s, 8.63e-27, 0, h);
-    assert.ok(Math.abs(step.seconds / (s.pop * h * TURNOVER) - 1) < 1e-14);
+    const step = life.census(s, 3e-16 / p.turnover, 0, h);
+    assert.ok(Math.abs(step.seconds / (s.pop * h * p.turnover) - 1) < 1e-14);
     assert.equal(step.pop, expected);
   }
 });
 
 test('regrowth from a tiny remnant keeps population and cell time finite', () => {
-  const life = headlessPlanet().lives.open;
+  const p = headlessPlanet(), life = p.lives.open;
   const s = { pop: Math.exp(-715), capacity: 100 };
-  const step = life.census(s, 1, 0, 715 / TURNOVER);
+  const step = life.census(s, 1, 0, 715 / p.turnover);
   assert.ok(Math.abs(step.pop - 1) < 1e-10);
   assert.equal(step.seconds, step.pop);
   assert.equal(step.born, step.pop);

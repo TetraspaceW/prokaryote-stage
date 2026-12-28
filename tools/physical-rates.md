@@ -72,12 +72,12 @@ compare the inventories and populations with synchronous play.
 
 ## Background population clock
 
-The fastest copy in a cell assay takes 45 seconds. The model assigns two
-such copies per physical day. One million years therefore spans
-32,872,500,000 assay seconds. This conversion is independent of the
-biological multiplier, which scales the total amount of living material
-and its fluxes. Individual cells in the playable window still run at
-game speed.
+The [census conversion](goe.md#standing-biomass-and-geological-turnover)
+assigns each unit of cellular material a fixed amount in moles. The
+activity multiplier sets the average active time per cell in each
+geological interval. The 45-second minimum copy time still corresponds
+to half a day of **active** physiology. The simulated community need
+not sustain that activity continuously. The player runs at game speed.
 
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
@@ -94,7 +94,7 @@ the [planet](../js/planet.js) advances population, chemistry and climate
 together. A change of genome starts with a short step so that cells can
 replace their inherited machinery before the next assay.
 
-After the opening interval, the solver checks how much feeding space
+After the opening interval, the solver checks what share of the competing resource
 residents would lose to competitors at current growth rates, weighted
 by habitat cover. At or above 10⁻⁶ of modern oxygen, displacement of
 more than 0.025% of the total area limits steps to about 977 years.
@@ -152,25 +152,53 @@ retain the local estimate. Actual positions are sampled on entry.
 The solver estimates the number of competitors in a step as the residents
 plus the net offspring they could supply at their starting rates. For each
 lineage the additional claim is `population × max(0, births − starvation) ×
-duration`, with rates per cell per biological second. The claims use the
-same feeding footprint as the single-cell assay. When the total exceeds
-the grid, all claims shrink in the same proportion. This allows lineages
-to gain space in a full habitat. A claim only sets a ceiling. The actual
-chemistry still has to fund each birth, and the mass of displaced cells
-returns to the water. This approximation ignores changes
-in relative growth during a step and can leave some space unused.
+duration`, with rates per cell per active second.
 
-Phages can lower that ceiling. The well-fed burst is bounded by the host's
-ATP after upkeep and the protein and nucleotide supplies it can divert
-from copying during infection. As in the swimming simulation, the genome
-can supply nucleotides. The bulk calculation assumes no further reserve
-of partly built material. A single replacement virion gives zero net
-amplification. Without a replenishing host population the estimated
-outbreak uses each susceptible host at most once per strain. Several
-simultaneous strains can still compete for the same host. The rule is a
-model approximation. [Wilson et al. (1996)](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
-provide evidence for nutrient-dependent infection in one marine system.
-They do not determine the game's burst sizes or encounter rates.
+In open water, the ice biome and the shallows, suspended cells compete
+for phosphorus. The standing-stock budget is the phosphorus in one volume
+of incoming deep water plus direct inputs over one water residence time.
+The model counts phosphate and nucleotide P once each. The amount of
+P needed per cell comes from its nucleotide recipe. This steady renewal
+approximation ignores preferential retention, variations in the rate of
+export of cells and other forms of cellular phosphorus. It only limits
+population claims. The chemistry solver still has to pay for growth
+using actual local substrates. The estimate never adds mass to the water.
+The remaining habitats keep the original surface footprint approximation.
+
+For each strain and susceptible lineage the coexistence density is
+`decay / (encounter × (burst − 1))` when burst exceeds one and net host
+growth is positive. Allocate the shared budget proportionally, fixing
+each host that reaches this density and dividing the remaining budget
+among the others. Lysis of surplus hosts still recycles their biomass.
+The solver counts this mortality separately from competitive displacement.
+When no growing host can sustain a strain, a finite outbreak and decay
+replace the equilibrium approximation.
+
+In plankton, estimate an encounter volume from the larger of the
+diffusive and straight-swimming kernels
+([Slomka et al. 2023](https://doi.org/10.1098/rsfs.2022.0059)).
+Surface encounters still use a swept area. Both use the dispersed
+fraction sampled in the swimming window, wall protection, receptor
+compatibility and environmental fit. Rates use the water at the start
+of a step. Shared hosts and multiple simultaneous outbreaks are approximate.
+
+An infection can access protein already committed to division. Under
+uniform copy progress x from zero to one, linear assembly gives an average
+accessible fraction `mean(x/(1+x)) = 1 − ln 2` of existing protein.
+Only growing hosts have this reserve. They still have to supply ATP and
+nucleotides. Phage particles are a population proxy. On the geological
+clock lysis and eventual particle decay return a single booked body.
+[Wilson et al. 1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
+provide evidence for nutrient-dependent infection. The protein allocation,
+burst sizes and dispersed fraction are game assumptions.
+
+After each accepted 0.5 Myr interval, each off-screen biome samples one
+uncovered host by abundance, if any exist. A strain on a related receptor
+can split off a variant targeting that host. Otherwise a strain can arrive
+from the background population. A variant inherits a share of its parent's
+density. It must establish through the same infection dynamics. This
+opportunity is independent of solver retries. In view, individual infections
+and mutations still happen through play.
 
 ### Wild evolution
 
@@ -212,9 +240,10 @@ after settlement may count a lineage that dies in the next chemistry step.
 
 At the same settlement checks, an occupied marine biome outside the
 swimming window can receive immigrants while residents survive. Both
-habitats must exchange water with the ocean. When there is room for
-a founding community (8 × 16 feeding squares), the probability of an
-attempt is the unoccupied fraction of the feeding area. We sample by
+habitats must exchange water with the ocean. When the unused fraction
+of the habitat budget is at least that of a founding community
+(128 out of 10,752 squares), the probability of an attempt equals
+that unused fraction. We sample by
 total abundance among viable donors whose species name is absent at
 the destination. Transfer conserves area-weighted cell counts, biomass
 and associated phages. These are game approximations to dispersal.

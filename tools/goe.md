@@ -1093,27 +1093,43 @@ see the [bibliography](../REFERENCES.md).
 
 ## Standing biomass and geological turnover
 
-One simulated second advances the planet by one million years. The
-[cell model](../js/cell.js) allows a fastest copy in 45 gameplay
-seconds and uses two divisions per day as its energy reference. We
-assume that fastest gameplay pace corresponds to the reference pace.
-This is a modelling assumption about active cells. Individual cells
-can divide more slowly or fail to grow. The 90-second evolution interval
-does not set the biochemical rate.
+One simulated second advances the planet by one million years. A
+representative window samples one nanolitre per grid square, or 10.752 µL
+per window. One cell per square then corresponds to 10⁶ cells/mL, near
+the upper end of typical modern surface counts
+([Orcutt et al. 2011](https://doi.org/10.1128/MMBR.00039-10)). This
+sampling convention is independent of the depth of the physical ocean
+and the number of organisms drawn on screen.
 
-A million years at that reference pace spans
-`T = 10⁶ × 365.25 × 2 × 45 = 32,872,500,000` seconds of representative
-cell activity. `LIFE.scale` remains the only fitted conversion. At a
-fixed multiplier S and window area A in grid squares, reactions and
-solvent exchange use S/A. The stock of living cells uses S/(A × T).
-Body mass, founder uptake, extinctions and direct losses of standing
-biomass all use that stock conversion. Changing the multiplier changes
-both stock and flux together in this fixed ratio.
+We assign 10 attomoles to one compound unit in a cell. The starting
+phototroph contains 3.48 nucleotide units, or 1.08 fg P. For comparison,
+[Bertilsson et al. 2003](https://doi.org/10.4319/lo.2003.48.5.1721)
+measured about 1 fg P in nutrient-replete MED4 and 0.3 fg under
+phosphorus limitation. Both the sample volume and the amount per unit
+are modelling assumptions. Other organisms pay for their own compositions.
+These choices do not establish the carbon content of real Archean cells.
+
+Write A for the number of grid squares and U for the mol/m³ represented
+by one bulk compound unit. The stock coefficient B is
+`(10⁻¹⁷ mol / 10⁻¹² m³) / U`. Founding, recruitment, replacement and
+death all use B/A. Changing the sole fitted activity multiplier S
+(`LIFE.scale`) cannot change the material already in living cells.
+
+The mean active time T per geological second is S/B. Integrating a
+unit per-cell rate over T and converting with B/A gives S/A. At 178×
+this is about 10 million active assay seconds per Myr. A continuously
+active population at two 45-second copies per day would accumulate
+32.87 billion such seconds. The fitted activity is therefore equivalent
+to about 0.030% of continuous activity, or one fastest copy per 4.5 years
+averaged across the community. Retaining the old throughput calibration
+implies this value. We lack independent evidence for that level of dormancy.
+A future fit should check production and standing stocks together.
+The swimming game and the 90-second evolution interval are unchanged.
 
 For a geological substep h the [planet](../js/planet.js) integrates
 representative cell counts over h × T seconds. While there is room,
 population grows exponentially at the per-cell birth rate less starvation
-and infection. At the feeding-area or phage limit, additional births
+and infection. At a nutrient, space or phage limit, additional births
 replace residents. If I is the integral of population over cell time,
 gross births are b × I and deaths are gross births minus the change
 in population. Multiply each per-cell metabolic flux by I and apply the
@@ -1132,7 +1148,8 @@ generations and saves because one window represents a whole biome. The model ass
 well-mixed dispersal at this resolution. If no source qualifies, the
 original local recruitment rule still requires a funded founder.
 
-Selection observes births, deaths and cell-minutes. A death due to
+Selection observes births, deaths and cell-minutes. Replacement at a
+phage equilibrium counts as lysis in the mortality regression. A death due to
 displacement still recycles a body but does not count towards the
 estimated intrinsic mortality of a rare mutant. Training on total deaths
 at capacity would teach the regression that every extra birth predicts

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { IX } from '../js/chem.js';
 import { World, biota } from '../js/world.js';
 import { Rng } from '../js/util.js';
 import { fermenter, richWater } from './fixtures/cells.mjs';
@@ -49,7 +50,7 @@ test('settlement skips crowded patches, isolated water and the visible community
   w.life.set('spring', spring);
   // Only visit the existing habitats during this check.
   p.near = Object.fromEntries([...w.life.keys()].map(k => [k, p.near[k]]));
-  a.pop = w.F[0].length;
+  a.pop = p.planktonP(source) / a.ex.q.body[IX.nuc];
   w.share = { [target]: 1 };
   w.rng = () => assert.fail('no dispersal attempts expected');
   assert.ok(p.settle().next().done);

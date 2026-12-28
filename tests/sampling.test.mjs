@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { World, biota, W, H, GX, GY } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
-import { CLUMPED, CLUMPS, TURNOVER } from '../js/planet.js';
+import { CLUMPED, CLUMPS } from '../js/planet.js';
 import { BARE_WALL, makePart, placeCost } from '../js/parts.js';
 import { neighbours, unlockCost } from '../js/web.js';
 import { Rng } from '../js/util.js';
@@ -137,7 +137,7 @@ test('local patches sample cell activity once, regardless of the planetary multi
   for (const scale of [1, 150, 350000]) {
     p.lifeScale = scale;
     p.dead.alkaline.fill(0);
-    p.recordDebris('alkaline', body, 2 * TURNOVER);
+    p.recordDebris('alkaline', body, 2 * p.turnover);
     for (const i of [IX.glc, IX.fa, IX.ace]) p.excreted.alkaline[i] = 5 / (p.squaresPerFlux * HOLDS[i]);
     const releases = p.excreted.alkaline.slice(), stock = w.arrivals('alkaline');
     const patch = 1 - 1 / CLUMPS;

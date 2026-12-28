@@ -40,21 +40,21 @@
 // and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
 // Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
 // and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
-import { clamp } from './util.js';
+import { clamp, Rng } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, MIN_COPY_SECONDS } from './cell.js';
+import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, System, Transfer } from './bulk.js';
-import { decay, burst, poweredBurst, sweeps, grip, LASTS, PATCHY, drift } from './virus.js';
+import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses } from './virus.js';
 
 import { COVER, WATERS } from './hydrology.js';
 import { Inventories } from './reservoirs.js';
 import { geology, chem, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH, RENEWAL,
-  solubility, ions, MOLES_PER_UNIT } from './processes.js';
+  solubility, ions, MOLES_PER_UNIT, globalMol } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, solubility, ions };
 export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABIOTIC } from './processes.js';
 
@@ -93,13 +93,13 @@ const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of
 // Submarine volcanism supplies reduced vent gases and hydrothermal iron
 // [@Gaillard2011, @Kump2005]. Land sources are separate.
 // The 2.4 Ga midpoint is set by history.land in data/geology.json.
-// Use the cell energy budget's two divisions/day as the reference pace
-// for a fastest copy. Slower cells keep their measured relative rates.
-// One geological second spans many seconds of representative activity.
-// scale fits total throughput. Only one cohort is alive at any instant.
-export const TURNOVER = GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS;
-// Fitted across starting eras with sedimentary sulfate reduction. See tools/goe.md.
-// Modern marine biomass (~6 Gt C [@BarOn2018]) is only a comparison for standing stocks.
+// Count a window as one nL of representative water per grid square.
+// This gives 10^6 cells/mL at one cell/square [@Orcutt2011]. A compound
+// unit in one cell represents 10 amol. The reference phototroph's 3.48
+// nucleotide units hold 1.08 fg P (compare MED4, [@Bertilsson2003]).
+// These are census units, independent of the fitted community throughput.
+const MOLES_PER_BODY_UNIT = 10e-18, M3_PER_SQUARE = 1e-12;
+const STOCK = MOLES_PER_BODY_UNIT / M3_PER_SQUARE * (ocean.area * ocean.mixedMetres) / globalMol;
 export const LIFE = { scale: 178 };
 // Food released by dead cells, sampled by the local window.
 const MADE = [GLC, AA, FA, ACE, NUC];
@@ -263,14 +263,18 @@ export class Planet {
       r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, express(s.g));
     }
     const q = exchangePhenotype(ph, at, r?.recipe);
-    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new Map() };
+    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new WeakMap() };
     if (!s.mass) this.found(s);
     return true;
   }
   // Cells and their body masses are stored in gameplay units. Convert to
   // bulk water units once wherever a living or dead cell crosses that boundary.
   get squaresPerFlux() { return this.world.F[0].length / this.lifeScale; }
-  get squaresPerPopulation() { return this.squaresPerFlux * TURNOVER; }
+  get squaresPerPopulation() { return this.world.F[0].length / STOCK; }
+  // Mean active cell-seconds represented by one geological second.
+  // Integrate reproduction, maintenance, lysis and metabolism over the
+  // same time. One second of activity always moves the same mass.
+  get turnover() { return this.lifeScale / STOCK; }
   // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
   // (cell.js). It is only ever what they took from their water to build themselves (found, births), less what their dead gave back
   // (Life), so nothing comes or goes but by chemistry.
@@ -294,10 +298,10 @@ export class Planet {
       p.add(i, -amount / (n * HOLDS[i]));
     }
   }
-  // Old saves used the throughput multiplier for biomass too. Return
+  // Saves using an earlier stock-to-throughput ratio must return
   // their actual inventory before founding the saved populations anew.
   restoreBiomass(savedTurnover) {
-    if (savedTurnover === TURNOVER) return;
+    if (savedTurnover === this.turnover) return;
     const n = this.squaresPerFlux * savedTurnover;
     for (const s of this.everyone()) if (s.mass) {
       const p = this.water[s.home.k];
@@ -341,15 +345,17 @@ export class Planet {
     // settlement schedule, after the opening has been committed.
     if (first) return;
     for (const [id, biome] of w.life) {
+      const visible = this.inView(id);
       if (biome.list.some(s => s.pop >= 0.5)) {
-        if (!this.inView(id) && this.near[id] && WATERS[id].exchangesPerYear) {
-          const used = biome.list.reduce((n, s) => n + s.pop * feedingSquares(s.ex?.ph), 0);
-          if (w.disperse(id, biome, w.F[0].length - used)) yield;
+        if (!visible && this.near[id] && WATERS[id].exchangesPerYear) {
+          const residents = biome.list.filter(s => s.pop > 0);
+          const { budget, cost } = this.competition(id, residents);
+          const used = residents.reduce((n, s) => n + s.pop * cost(s), 0);
+          if (budget > used && w.disperse(id, biome, w.F[0].length * (1 - used / budget))) yield;
         }
         continue;
       }
       // A lineage may still have individual survivors in the local patch.
-      const visible = this.inView(id);
       if (visible && w.cells.some(c => biome.list.includes(c.sp))) continue;
       if (biome.did.size) w.learn(biome);
       for (const s of biome.list) this.lose(s);
@@ -642,6 +648,10 @@ export class Planet {
       for (const s of this.everyone()) this.freshen(s);
       return true;
     }
+    // One opportunity per completed planetary interval. A smaller
+    // chemistry step, rejected trial or worker retry cannot create strains.
+    for (const [id, biome] of this.world.life) if (!this.inView(id))
+      coloniseViruses(Rng(this.world.seed + '/phages/' + id + '/' + this.t), biome, id);
   }
   // The carbon cycle over h seconds, with the climate settling as it goes, in steps that change the air's CO2 by no more than 5%
   carbon(h) {
@@ -664,6 +674,29 @@ export class Planet {
       c.settle(this.t - left, a[CO2] * MIX(CO2), this.methane(), this.nitrous());
     }
   }
+  // Approximate the P available to plankton at steady renewal by the
+  // stock carried in one mixed-layer volume plus local inputs over its
+  // residence time. This only bounds the competing claims. Both
+  // phosphate and AMP carry one P. The solver still pays for every birth.
+  planktonP(k) {
+    if (!['open', 'ice', 'shallows'].includes(k) || !WATERS[k].exchangesPerYear) return null;
+    const water = this.water[k], sea = this.sea;
+    const residence = 1 / (WATERS[k].exchangesPerYear * GEO.myr * 1e6);
+    let amount = 0;
+    for (const t of this.flows) if (t.a === water && t.of) {
+      for (const i of [PHO, NUC]) if (t.of.includes(i)) {
+        if (t.b === sea && !t.flux) amount += sea.c[i] * HOLDS[i] * water.depth;
+        else if (t.flux && t.b.endless) amount += t.flux(i) * residence * HOLDS[i];
+      }
+    }
+    return amount * this.squaresPerPopulation;
+  }
+  competition(k, here) {
+    const P = this.planktonP(k);
+    if (P != null && here.every(s => s.ex?.q.body[NUC] > 0))
+      return { budget: P, volume: this.world.F[0].length * M3_PER_SQUARE, cost: s => s.ex.q.body[NUC] };
+    return { budget: this.world.F[0].length, cost: s => feedingSquares(s.ex?.ph) };
+  }
   // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, as they
   // starve, and as they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water,
   // as they do in sight (virus.js decay). A virus gets into a cell as often as the cell sweeps into one that fits it (sweeps, grip),
@@ -685,39 +718,60 @@ export class Planet {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
     let displaced = 0;
     for (const [k, l] of w.life) {
-      const life = this.lives[k], here = this.living(k).filter(s => s.ex);
-      // Residents and their potential surviving offspring compete for
-      // feeding patches. Use the initial rates just to allocate space.
-      // Life.census still requires paid births and recycles displaced cells.
-      // Do not compound these initial rates over a geological step.
-      const duration = h * TURNOVER, rates = [...life.going()];
-      const occupied = here.reduce((n, s) => n + s.pop * feedingSquares(s.ex.ph), 0);
-      const offspring = (s, born, starve) => s.pop * Math.max(0, born - starve) * duration;
-      const demand = rates.reduce((n, [s, born, , , starve]) => n + offspring(s, born, starve) * feedingSquares(s.ex.ph), 0);
-      const share = Math.min(1, w.F[0].length / (occupied + demand));
+      const life = this.lives[k], here = this.living(k).filter(s => s.ex && s.pop > 0);
+      // Allocate the common resource only to viable host claims. A
+      // phage-controlled lineage cannot monopolise it with offspring
+      // that will immediately lyse.
+      const duration = h * this.turnover, rates = [...life.going()];
+      const { budget, cost, volume } = this.competition(k, here);
       const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
       const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS);
       const susceptible = l.strains.map(() => []), held = new Map(), exposed = [];
+      const claims = [];
       for (const [s, born, , , starve] of rates) {
         const e = s.ex, fits = [];
         l.strains.forEach((v, j) => {
           if (!v.pop) return;
           let m = e.meets.get(v);
-          if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area)));
+          if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area, volume)));
           // Cache only the well-fed maximum. ATP supply varies with the water.
           if (m.beta) fits.push([j, { beta: m.beta, b: poweredBurst(v.p, e.scratch, m.b, e.ph) }]);
         });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
-        s.capacity = share * (s.pop + offspring(s, born, starve));
-        if (rates.length > 1 && s.pop > s.capacity)
-          displaced += this.cover[k] * (s.pop - s.capacity) * feedingSquares(e.ph) / w.F[0].length;
+        const potential = s.pop * (1 + Math.max(0, born - starve) * duration);
+        const fraction = m && born > starve ? n / potential : Infinity;
+        claims.push({ s, born, starve, fits, j, m, n, potential, fraction });
+      }
+      // Fill proportionally until a phage threshold binds. Reserve only
+      // that many hosts and share the remainder among the other claims.
+      claims.sort((a, b) => a.fraction - b.fraction);
+      // Suffix sums keep the smaller claims when the dominant one binds.
+      let remaining = budget, demand = 0, occupied = 0;
+      for (let i = claims.length - 1; i >= 0; i--) {
+        const c = claims[i], unit = cost(c.s);
+        c.demand = demand += unit * c.potential;
+        c.occupied = occupied += unit * c.s.pop;
+      }
+      let share, retained;
+      for (const { s, born, starve, fits, j, m, n, potential, fraction, demand, occupied } of claims) {
+        share ??= demand > remaining ? remaining / demand : 1;
+        s.capacity = share * potential;
         s.dying = 0;
-        if (m && born > starve && n <= s.capacity && (s.pop >= n || (born - starve) * duration >= (Math.log(n) - Math.log(s.pop)))) {
+        s.phageLimit = false;
+        if (fraction <= share) {
           // A growing host can reach phage equilibrium within this step.
           // Thereafter new hosts replace lysed ones at the same rate.
           s.capacity = n;
+          s.phageLimit = true;
+          remaining = Math.max(0, remaining - n * cost(s));
+          share = undefined;
           held.set(j, Math.max(held.get(j) || 0, (born - starve) / m.beta));
         } else {
+          // A fall in the nutrient budget alone is not a change of
+          // competitors. Refine only the redistribution between lineages.
+          retained ??= occupied > remaining ? remaining / occupied : 1;
+          if (budget && retained * s.pop > s.capacity)
+            displaced += this.cover[k] * (retained * s.pop - s.capacity) * cost(s) / budget;
           // A strain may invade the combined cohort even if each host
           // separately is below threshold. Each lysis uses one virion.
           for (const [i, f] of fits) if (f.b > 1) susceptible[i].push([f.beta, s.pop * (f.b - 1)]);
@@ -820,7 +874,7 @@ export class Planet {
     if (this.stepLimit) custom.stepLimit = this.stepLimit;
     if (this.competitionStep) custom.competitionStep = this.competitionStep;
     if (this.watchOxygenUntil > this.t) custom.watchOxygenUntil = this.watchOxygenUntil;
-    return { ...custom, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { ...custom, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, turnover: this.turnover, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
@@ -907,7 +961,7 @@ class Life {
   // Keep the endpoint separate from gross counts (billions of turnovers).
   census(s, rate, starve, h, a = this.#accepted.get(s)) {
     const start = a?.pop ?? s.pop;
-    const duration = h * TURNOVER, net = rate - starve - (s.dying ?? 0);
+    const duration = h * this.P.turnover, net = rate - starve - (s.dying ?? 0);
     const limit = s.capacity ?? Math.max(s.pop, this.P.world.F[0].length);
     const initial = Math.min(start, limit);
     let pop = initial, seconds = initial * duration;
@@ -1015,7 +1069,7 @@ class Life {
       return false;
     }
     if (!this.#active.length) return false;
-    const before = this.#available, w = this.pool, one = 1 / (h * TURNOVER);
+    const before = this.#available, w = this.pool, one = 1 / (h * this.P.turnover);
     for (let i = 0; i < NF; i++) before[i] = compare[i] * w.holds(i) / w.depth;
     for (const s of this.#active) {
       const ex = s.ex.scratch, { supplyATP, rate } = ex;
@@ -1038,7 +1092,7 @@ class Life {
       for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
       return;
     }
-    const w = this.pool, scale = h * TURNOVER * this.P.squaresPerFlux;
+    const w = this.pool, scale = h * this.P.squaresPerPopulation;
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
     if (trial) available[compound] = w.c[compound] * w.holds(compound) / w.depth;
@@ -1113,9 +1167,8 @@ class Life {
       a.retired += step.retired;
       a.born += step.born;
       a.dead += step.dead;
-      // Births at the feeding-area limit displace residents. These
-      // deaths count in the material budget, but cannot predict the
-      // intrinsic mortality of a rare mutant in the same environment.
+      // Count direct mortality here. At commit, separate surplus deaths
+      // at a phage equilibrium from resource or space displacement.
       a.intrinsic = (a.intrinsic || 0) + (starve + (s.dying ?? 0)) * step.seconds;
       this.water += step.seconds * water / this.P.squaresPerPopulation;
     }
@@ -1133,7 +1186,10 @@ class Life {
         did.t += minutes;
         did.up += born;
         did.dead += deaths;
-        if (deaths > intrinsic) did.displaced = (did.displaced || 0) + (deaths - intrinsic);
+        if (deaths > intrinsic) {
+          const cause = s.phageLimit ? 'lysed' : 'displaced';
+          did[cause] = (did[cause] || 0) + (deaths - intrinsic);
+        }
       }
       if (!born && !deaths) continue;
       const r = s.replacing;
@@ -1157,10 +1213,12 @@ class Life {
     this.#accepted.clear();
   }
 }
-// How often a cell of species s, its exchange e, takes in a loose virus of kind p, for each to a window full of the area: as often as it
-// sweeps into one that gets in (virus.js), of those it would meet were they and the cells spread evenly (PATCHY); and how many it
-// bursts into
-const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, e.active || s.g) * fit(p, e.at.T, e.at.pH) * PATCHY / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
+// Use the same dispersed fraction as the swimming sample. Plankton
+// encounter it in a volume, surface-bound populations across an area.
+function meeting(p, s, e, area, volume) {
+  const encounter = volume ? sweptVolume(p, e.ph, e.at) / volume : sweeps(p, e.ph, e.at) / area;
+  return { beta: PATCHY * encounter * grip(p, e.active || s.g) * fit(p, e.at.T, e.at.pH), b: burst(p, e.ph, e.at.T, e.at.pH) };
+}
 // If no host can support persistent infection, do not let the starting
 // density produce phages forever. Over a brief outbreak, neglect host
 // replacement. Integrated virion exposure is lifetime times the number
