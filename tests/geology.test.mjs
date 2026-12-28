@@ -6,6 +6,7 @@ import { expression } from '../js/expression.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, CHEM, RX, NF, formula } from '../js/chem.js';
 import { Reaction } from '../js/bulk.js';
+import { Climate } from '../js/climate.js';
 
 test('geological history evaluates the configured curves at absolute ages', () => {
   const history = { land: '0.25 + ageMa / 10000', luminosity: '1 - ageMa / 20000' };
@@ -22,14 +23,16 @@ test('geological history evaluates the configured curves at absolute ages', () =
 test('rock inputs respond to their own source factors and respect site boundaries', () => {
   const p = planet();
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
-  const h = rock('alkaline').pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
+  const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
+  assert.deepEqual(vents.map(r => r.pool.id).sort(), ['alkaline','smoker']);
+  const h = vents[0].pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
   assert.ok(h > 0 && sulfide > 0);
   assert.equal(rock('spring').pace(IX.h2), 0);
-  p.k.crust = 0.5;
+  p.crustMol.ferrous *= 0.5;
   p.k.sea = 0.25;
   p.updateSources(0.5);
-  assert.equal(rock('alkaline').pace(IX.h2), h / 8);
-  assert.equal(rock('mat').pace(IX.h2s), sulfide / 2);
+  assert.equal(vents[0].pace(IX.h2), h / 8);
+  assert.equal(rock('mat').pace(IX.h2s), sulfide);
   assert.equal(rock('smoker').pace(IX.fe2), 0);
   const save = p.save();
   assert.ok(!('modName' in save));
@@ -154,7 +157,7 @@ test('invalid mod references and conflicting sites fail before simulation', () =
     {ocean:{mixedMetres:-1}}, {ocean:{sulfateStart:-1}}, {constants:{sideritePK:0}},
     {constants:{modernErosionPgYear:0}}, {constants:{erosionPgYear:-1}},
     {constants:{vivianitePK:0}}, {constants:{rustPartitionPerUM:0}},
-    {history:{crustFraction:{archean:1.2}}}, {history:{crustFraction:{oxic:-1}}},
+    {processes:{hydrogen:{rate:{factor:'crust * ventActivity'}}}},
     {reservoirs:{sea:{archean:{o2:-1}}}}, {reservoirs:{sea:{archean:{unknown:1}}}},
     {reservoirs:{crust:{stocks:{organic:{oxicMol:-1}}}}},
     {reservoirs:{water:{stocks:{h2o:{archeanMol:'bad'}}}}},
@@ -230,4 +233,29 @@ test('hydrology rejects invalid geometry, circulation, exposure and expressions 
     {variables:{a:'b',b:'a'}}, {variables:{pi:3}}, {variables:{tanh:1}},
     {variables:{entrainment:-1}}, {renewalYears:'1/0'},
   ]) assert.throws(() => compile(patch(geology,{hydrology})),/Invalid geology/);
+});
+
+test('the starting climate balances in each era and gases warm the same bands that control ice', () => {
+  for (const era of ['hadean','archean','oxic']) {
+    const c = new Climate(era);
+    const { p, m, Tm, ice } = c;
+    assert.ok(Math.abs(Tm - geology.climate.startK) < 0.1);
+    c.settle(0,p,m,1e-5);
+    assert.ok(c.Tm > Tm && c.ice < ice);
+    assert.ok(c.at.open.dT > 0 && c.at.smoker.dT < c.at.open.dT);
+  }
+});
+
+test('mod expressions reject hidden cycles, ambiguous names and invalid environmental settings', () => {
+  const invalid = changes => assert.throws(() => compile(patch(geology,changes)), /Invalid geology/);
+  invalid({kinetics:{left:'right',right:'left'}});
+  for (const k of ['uv','o2','sqrt','yearsRate','modernUV']) invalid({kinetics:{[k]:0}});
+  invalid({kinetics:{oxygenAccess:'typo'}});
+  invalid({climate:{greenhouse:{methane:[]}}});
+  invalid({climate:{iceWidthK:0}});
+  invalid({climate:{habitats:{smoker:{latitude:30}}}});
+  invalid({ecology:{plankton:['unknown']}});
+  invalid({ecology:{reserveFraction:1}});
+  invalid({ecology:{phageLoss:'0'}});
+  invalid({processes:{ferrousWeathering:{rate:{fraction:'1'}}}});
 });

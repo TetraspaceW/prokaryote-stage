@@ -6,14 +6,11 @@ import { TAU, clamp } from './util.js';
 import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, laid, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
+import { ecology } from './geology.js';
 import { WATERS } from './hydrology.js';
 
-// How long a loose virus lasts. Out of sunlight, in water it likes, about one generation of the cells it fits, the short end of
-// what is seen at sea, where viruses lose 1 to 3% of their infectivity an hour and their hosts divide about once a day.
-// Sunlight breaks them up some 25 times as fast, but its ultraviolet is gone within the top few metres, so this goes as light cubed
-const HALFLIFE = 200, SUN = 24;
-// Viruses stick to grains of clay and silt and are lost with them, so muddy water clears them faster, by this much at the muddiest
-const SILT = 8;
+const { phageDispersal:PATCHY, wallHalfNm, phageMutation:DRIFT } = ecology;
+export { PATCHY };
 const DOCKING = 1.5; // seconds from touching a cell to being inside
 // How fast a loose virus spreads and turns by Brownian motion: its own size, um, which is drawn far bigger to be seen beside
 // the complexes (draw.js virionR), and how fast it turns, rad2/s
@@ -22,17 +19,14 @@ const BODY = p => 0.05 + 0.03 * p.size, SPIN = 0.18;
 // or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
 const STANDS = 5;
 const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, how many of a new kind a window holds when it turns up, and new kinds each generation.
-// Most particles stay in clusters near the cell that burst. The planet
-// uses this share for encounters between evenly dispersed cells and viruses.
-// Only this share belongs in a uniform sample of newly visible water.
-// Originally fitted to leave roughly a hundred hosts per window.
-export const PATCHY = 0.1;
-// A new kind starts as a few: it spreads only where enough cells it fits live close together
-const DRIFT = 0.04; // the chance that a burst is of a changed kind
 const costOf = p => ({ aa: 2.2 * p.size, nuc: 0.35 * p.size }); // in units of body (BUILD in cell.js): protein as for complexes in a cell, and a genome
 
-// How fast one real virus of kind p breaks up, each second, in water at T, pH, light and silt: as HALFLIFE, SUN and SILT have it
-export const decay = (p, T, pH, light, silt) => Math.LN2 / HALFLIFE * (1 + 6 * (1 - fit(p, T, pH))) * (1 + SUN * light ** 3) * (1 + SILT * silt);
+// The swimming cell and the bulk ecology use the same environmental loss.
+export function decay(p, T, pH, light, silt) {
+  const loss = ecology.phageLoss({ fit:fit(p,T,pH), light, silt });
+  if (!(loss > 0)) throw Error('Expected positive ecology.phageLoss');
+  return Math.LN2 / ecology.phageHalfLife * loss;
+}
 // One the game shows stands for STANDS real ones and lasts until all of them have broken up: on average this many times as long as one
 export const LASTS = Array.from({ length: STANDS }, (_, i) => 1 / (i + 1)).reduce((a, b) => a + b, 0);
 // How many a cell of phenotype ph bursts into, well fed, in water at T and pH: it copies the virus as fast as it would copy itself
@@ -65,17 +59,17 @@ export function poweredBurst(p, budget, maximum, ph) {
 export const sweeps = (p, ph, at) => 2 * (ph.radius + BODY(p)) * (cruise(ph, at) + Math.sqrt(2 * brownian(at.T, BODY(p)) / LAG));
 // Suspended cells encounter particles in a volume [@Slomka2023].
 // Use the dominant of diffusion and straight swimming to avoid counting
-// the same collision twice. One active 45 s copy represents half a day.
+// the same collision twice. Use the same biological clock as plankton aggregation.
 export function sweptVolume(p, ph, at) {
   const a = BODY(p), b = ph.radius, r = a + b;
   const diffusion = 4 * Math.PI * r * (brownian(at.T, a) + brownian(at.T, b));
   const swimming = Math.PI * r * r * cruise(ph, at);
-  return Math.max(diffusion, swimming) * (43200 / MIN_COPY_SECONDS) * 1e-18; // m³ per active second
+  return Math.max(diffusion, swimming) * ecology.secondsPerTick * 1e-18; // m³ per active second
 }
 const outer = g => g.items.filter(i => socket(i.p));
 const fits = (p, q) => socket(q) === p.on && q.seed === p.fit;
 export const infects = (p, g) => g.items.some(i => fits(p, i.p));
-export const grip = (p, g) => (infects(p, g) ? 32 / (32 + g.wall.nm) : 0); // a thick wall is hard to get through
+export const grip = (p, g) => (infects(p, g) ? wallHalfNm / (wallHalfNm + g.wall.nm) : 0); // a thick wall is hard to get through
 
 // A kind of virus made for a species, or one changed a little
 const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: socket(q), fit: q.seed }, r); };
@@ -201,9 +195,9 @@ export function stepViruses(w, dt) {
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
     if (v.good === undefined || v.lag > 0.25) {
       // Replacement water carries a free particle away intact. Docked
-      // particles stay with their host. Two full-speed copies per day.
+      // particles stay with their host.
       const flow = WATERS[v.s.k]?.exchangesPerYear;
-      if (flow && Math.random() < -Math.expm1(-v.lag * flow / (365.25 * 2 * MIN_COPY_SECONDS))) continue;
+      if (flow && Math.random() < -Math.expm1(-v.lag * flow / ecology.ticksPerYear)) continue;
       const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.exp(-v.lag * decay(p, T, w.pH(v.x, v.y), w.light(v.x, v.y), w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
       v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.push * kick;

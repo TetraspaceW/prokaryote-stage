@@ -22,10 +22,11 @@ test('example mod supplies mantle hydrogen independently and still responds to v
     const t = p.flows.find(t => t.a === p.water.alkaline && t.b === p.mantle);
     const start = t.pace(IX.h2);
     assert.ok(start > 0);
-    p.k.crust = 0;
+    p.crustMol.ferrous = 0;
     p.k.sea = 0.5;
     p.updateSources(0.5);
     assert.equal(t.pace(IX.h2), start / 2);
+    assert.ok(!p.burns.some(r => r.terms.some(t => t.stock === 'crust.ferrous') && r.of(IX.h2) > 0));
     assert.equal(p.flows.find(t => t.id === "alkaline's rock").pace(IX.h2), 0);
     const saved = p.save();
     assert.equal(saved.modName, 'constant-mantle');
@@ -238,7 +239,7 @@ test('metamorphic degassing uses finite kerogen and credits both atmospheric gas
     const used = rock - p.crustMol.organic;
     assert.ok(Math.abs(used / 2.5e17 - 1) < 1e-10);
     for (const i of [IX.ch4,IX.co2]) {
-      const delta = (p.air.c[i] - p.air.c0[i]) * system.H[i] * HOLDS[i] * globalMol;
+      const delta = (p.air.amount(i) - p.air.amount(i, p.air.c0[i])) * HOLDS[i] * globalMol;
       assert.ok(Math.abs(delta / used - 0.5) < 1e-9);
     }
   `);
@@ -407,7 +408,7 @@ test('local reactions credit a global pool by area and can route water into a se
     system.step(0.5);
     p.inventory.settle(); p.accountWater();
     const used = (0.1 - mud.c[IX.ch4]) * HOLDS[IX.ch4] * p.cover.mud * globalMol;
-    const carbon = air.c[IX.co2] * air.holds(IX.co2) * HOLDS[IX.co2] * globalMol;
+    const carbon = air.amount(IX.co2) * HOLDS[IX.co2] * globalMol;
     assert.ok(used > 0);
     assert.ok(Math.abs(carbon / used - 1) < 1e-7);
     assert.ok(Math.abs(p.inventory.mol.trap.steam / used - 2) < 1e-7);
@@ -440,11 +441,17 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
   `);
 });
 
-test('reducing volcanic input cannot turn atmospheric outgassing into a sink', t => {
+test('reducing volcanic input neither reverses outgassing nor rescales weathering', t => {
   fixture(t,{constants:{referenceCarbon:1e10}},`
-    import { definitions } from './js/geology.js';
+    import { definitions, geology } from './js/geology.js';
+    import { climateReference, MIX } from './js/climate.js';
     assert.equal(definitions.find(d => d.id === 'ventCarbon').rate.molYear, 1e10);
     assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 0);
+    p.air.c[IX.co2] = climateReference.pressure0 / MIX(IX.co2);
+    p.climate.T.fill(climateReference.temperature0);
+    p.k.exposedLand = climateReference.free0;
+    const uptake = -p.burns.filter(t => t.annual).reduce((total,t) => total + t.annual(), 0);
+    assert.ok(Math.abs(uptake / geology.constants.weatheringMolYear - 1) < 1e-12);
   `);
 });
 
@@ -494,5 +501,72 @@ test('habitat connections, gas exchange, rain and inland water follow a single J
     close(rain.reduce((sum,t) => sum+t.share,0),RAIN_AREA);
     p.air.c[IX.no3] = 1;
     close(rain.reduce((sum,t) => sum+t.share*t.pace(IX.no3),0),p.air.depth / YEARS(5 / 365.25));
+  `);
+});
+
+test('stacked scenarios share the same world and keep a distinct save identity', () => {
+  runMod(new URL('../',import.meta.url),'gradual-emergence,wider-vents',`
+    import { land } from './js/geology.js';
+    import { OCEAN } from './js/hydrology.js';
+    p.begin('hadean');
+    assert.equal(land(2100),0.45);
+    assert.equal(p.cover.alkaline,50e6 / OCEAN.area);
+    const saved = p.save();
+    assert.equal(saved.modName,'gradual-emergence,wider-vents');
+    p.load(saved);
+    assert.throws(() => p.load({...saved,modName:'wider-vents'}), /different geology/);
+  `);
+});
+
+test('a shared kinetic term changes every user and carries trial pool dependencies through aliases', t => {
+  fixture(t,{
+    kinetics:{ventHydrogen:'exposureToAir',exposureToAir:'airOxygen * no3'},
+    processes:{ferrousWeathering:{rate:{fraction:'x / (1 + x)'}}}
+  },`
+    import { ABIOTIC } from './js/processes.js';
+    p.begin('oxic');
+    const vents = p.burns.filter(r => Object.hasOwn(ABIOTIC,r.key));
+    assert.ok(new Set(vents.map(r => r.key)).size > 1);
+    p.air.c[IX.o2] = 0.15;
+    const iron = p.weathering.find(w => w.id === 'ferrousWeathering').reaction;
+    assert.equal(iron.rate(p.air.c),Math.min(iron.maximum(),iron.limit) / 2);
+    for (const r of vents) {
+      assert.ok(r.reads.includes(p.air) && r.dependsOn.includes(IX.o2) && r.dependsOn.includes(IX.no3));
+      const c = r.pool.c.slice();
+      c[IX.no3] = 1;
+      const first = r.rate(c);
+      assert.ok(first > 0);
+      c[IX.no3] = 2;
+      assert.equal(r.rate(c),first * 2);
+      p.air.c[IX.o2] = 0;
+      assert.equal(r.rate(c),0);
+      p.air.c[IX.o2] = 0.15;
+    }
+  `);
+});
+
+test('climate, life and viral encounters use one patched set of inputs', t => {
+  fixture(t,{
+    climate:{initialCO2:{hadean:0.12},greenhouse:{nitrous:null},habitats:{open:{heat:0}}},
+    ecology:{copySeconds:60,doublingHours:24,phageHalfLife:100,phageLoss:'1 + silt',phageDispersal:0.25}
+  },`
+    import { ecology } from './js/geology.js';
+    import { MIN_COPY_SECONDS } from './js/cell.js';
+    import { decay, PATCHY } from './js/virus.js';
+    p.begin('hadean');
+    const c = p.climate;
+    assert.equal(c.p,0.12);
+    c.settle(0,c.p,c.m);
+    const tm = c.Tm;
+    c.settle(0,c.p,c.m,0.01);
+    assert.ok(Math.abs(c.Tm - tm) < 0.01);
+    c.settle(0,2*c.p,c.m);
+    assert.ok(c.Tm > tm);
+    assert.equal(c.at.open.dT,0);
+    assert.equal(MIN_COPY_SECONDS,60);
+    assert.equal(ecology.secondsPerTick * MIN_COPY_SECONDS,24*3600);
+    assert.equal(ecology.ticksPerYear,365.25*60);
+    assert.equal(PATCHY,0.25);
+    assert.equal(decay({T:20,Tw:1,pH:7,pHw:1},20,7,1,1),2*Math.LN2/100);
   `);
 });

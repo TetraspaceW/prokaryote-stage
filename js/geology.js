@@ -3,8 +3,9 @@ import { catalogue } from './molecules.js';
 import { model as geology, check, fields, record } from './data.js';
 import { compileHydrology, HYDROLOGY } from './hydrology.js';
 import { BIOME } from './biomes.js';
-import { endpoint, stockAt, solvent, validateReservoirs } from './reservoirs.js';
-import { expression } from './expression.js';
+import { endpoint, routeEquation, stockAt, validateReservoirs } from './reservoirs.js';
+import { compileClimate, compileEcology } from './environment.js';
+import { expression, isBuiltin } from './expression.js';
 
 export { geology };
 export { modName, patch } from './data.js';
@@ -14,9 +15,9 @@ const compound = id => typeof id === 'string' && Object.hasOwn(IX, id) && IX[id]
 const number = x => Number.isFinite(x) && x >= 0;
 const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
-const forcing = ['crust','ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
-const climate = ['ventFlow','temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
-const kinetic = ['pH','depth','sunlight','airOxygen','dic','sulfideIons','carbonateFraction',
+const forcing = ['ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
+const climate = ['ventFlow','temperature','temperature0','ice','exposedLand','pressure','pressure0','free0','deep','deep0'];
+const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
   'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
   'exposedLand','receivingVolume'];
@@ -25,22 +26,33 @@ const unary = ['yearsRate','nitrogenRate','ironRate','clamp01','shade','oxidatio
 
 // Compile against a closed vocabulary. Bind reservoir readers after the planet
 // exists. Keep the variable list for the solver's sparse dependency graph.
-function formula(value, names, id, helpers = false) {
+function formula(value, names, id, helpers = false, variables = {}) {
   const source = Number.isFinite(value) ? String(value) : value;
-  const used = new Set();
-  const allowed = new Set(names);
-  const functions = helpers ? Object.fromEntries(unary.map(k => [k, x => x])) : {};
-  try {
-    expression(source, key => {
-      if (!allowed.has(key)) return;
-      used.add(key);
-      return v => v[key];
-    }, null, functions);
-  } catch (error) { throw Error('Invalid geology: ' + id + ': ' + error.message); }
-  return {
-    used: [...used],
-    bind: (readers, fns = {}) => expression(source, key => used.has(key) ? readers[key] : undefined, null, fns),
-  };
+  const used = new Set(), allowed = new Set(names);
+  // Resolve named terms through to the actual pool reads. A mod changing
+  // one shared law must change the sparse solver dependencies as well.
+  function bind(readers, functions = {}) {
+    const compiled = new Map();
+    function lookup(key) {
+      if (allowed.has(key)) {
+        used.add(key);
+        return readers ? readers[key] : v => v[key];
+      }
+      if (!Object.hasOwn(variables,key)) return;
+      if (compiled.has(key)) {
+        check(compiled.get(key),'cyclic kinetic expression: '+key);
+        return compiled.get(key);
+      }
+      compiled.set(key,null);
+      const fn = expression(String(variables[key]),lookup,null,functions);
+      compiled.set(key,fn);
+      return fn;
+    }
+    return expression(source,lookup,null,functions);
+  }
+  try { bind(null,helpers ? Object.fromEntries(unary.map(k => [k,x => x])) : {}); }
+  catch (error) { throw Error('Invalid geology: ' + id + ': ' + error.message); }
+  return { used:[...used], bind };
 }
 
 function selectCompounds(d, id) {
@@ -56,7 +68,7 @@ function selectCompounds(d, id) {
   return of;
 }
 
-function definition(id, d, model, groups, chem, reactions) {
+function definition(id, d, model, groups, chem, reactions, kineticNames) {
   const r = d?.rate, type = r?.type, reaction = d?.reaction;
   check(record(d) && record(r) && text(type), id + '.rate');
   const siteList = d.sites ?? [];
@@ -73,7 +85,7 @@ function definition(id, d, model, groups, chem, reactions) {
   const def = (required, optional = []) => fields(d,id,['rate',...required],['name','sites',...optional]);
   const rate = (required, optional = []) => fields(r,id+'.rate',['type',...required],optional);
   const constants = Object.keys(model.constants);
-  const kineticRate = v => formula(v,[...constants,...solutes.map(c => c.id),...kinetic],id,true);
+  const kineticRate = v => formula(v,kineticNames,id,true,model.kinetics);
   if ('name' in d) check(text(d.name),id+'.name');
   if ('batch' in d) check(text(d.batch),id+'.batch');
   if (reaction) {
@@ -90,14 +102,7 @@ function definition(id, d, model, groups, chem, reactions) {
     if ('report' in d) check(d.report === 'rust',id+'.report');
     const route = d.route ?? {};
     check(record(route),id+'.route');
-    const side = (terms,sign) => terms.map(([i,n]) => {
-      const c = chem[i], path = route[c.id] ?? (i === IX.h2o ? solvent : 'site');
-      const dest = path === 'carbon' && i === IX.co2 ? { id:path, bulk:true } : at(path,c,sign < 0);
-      check(Number.isSafeInteger(n * (dest.atoms ?? 1)),id+'.route.'+c.id);
-      return { ...dest, i, n:sign*n, compound:c.id };
-    });
-    const terms = result.terms = [...side(rx.re,-1),...side(rx.pr,1)];
-    check(Object.keys(route).every(k => terms.some(t => t.compound === k && text(route[k]))),id+'.route');
+    const terms = result.terms = routeEquation(rx,route,table,chem,id);
     const basis = result.basisTerm = terms.find(t => t.compound === d.basis);
     if ('basis' in d) check(basis,id+'.basis');
     if (type === 'firstOrder') check((basis?.bulk || basis?.stock) && basis.n < 0,id+'.basis');
@@ -181,7 +186,9 @@ function definition(id, d, model, groups, chem, reactions) {
     case 'stockPower':
       result.stockDriven = true;
       if (type === 'stockRetention') {
-        rate(['driver','molYear','reference']);
+        rate(['driver','molYear','reference','fraction']);
+        result.fraction = expression(r.fraction,k => k === 'x' ? x => x : undefined);
+        check(result.fraction(0) === 0,id+'.fraction');
         check(r.driver === 'o2' && sites[0] === 'air' && !d.route?.o2 &&
           result.terms.every(t => !t.bulk || t.n > 0 || t.compound === r.driver), id+'.retention');
       } else if (type === 'stockMonod') {
@@ -216,7 +223,8 @@ function definition(id, d, model, groups, chem, reactions) {
           result.terms.every(t => !t.bulk || t === result.basisTerm),id);
       } else {
         def(['from','to','compound']);
-        check(d.compound === 'co2' && (d.from === 'air' && boundary(d.to) || boundary(d.from) && !table[d.from].escape && d.to === 'air'),id);
+        check(d.compound === 'co2' && (d.from === 'air' && boundary(d.to) || boundary(d.from) && d.to === 'air'),id);
+        result.boundary = at(d.from === 'air' ? d.to : d.from,CHEM[IX.co2],d.to === 'air');
       }
       result.k = formula(r.molYear,[...constants,...climate],id);
       break;
@@ -226,14 +234,10 @@ function definition(id, d, model, groups, chem, reactions) {
 }
 
 export function compile(model) {
-  fields(model,'model',['groups','history','ocean','hydrology','molecules','reservoirs','constants','processes'],['$schema']);
+  fields(model,'model',['groups','history','climate','ecology','kinetics','ocean','hydrology','molecules','reservoirs','constants','processes'],['$schema']);
   const { groups, history, molecules, reservoirs, constants, processes } = model;
-  fields(history,'history',['land','luminosity','crustOxygenMol'],['crustFraction']);
-  if ('crustFraction' in history) {
-    fields(history.crustFraction,'crustFraction',[],['archean','oxic']);
-    for (const v of Object.values(history.crustFraction)) check(number(v) && v <= 1,'crustFraction');
-  }
-  check(positive(history.crustOxygenMol),'crustOxygenMol');
+  fields(history,'history',['land','luminosity'],['incidentUV']);
+  const climateModel = compileClimate(model.climate), ecology = compileEcology(model.ecology);
   const hydrology = model === geology ? HYDROLOGY : compileHydrology(model);
   for (const table of [groups,molecules,reservoirs,constants,processes]) {
     check(record(table),'table');
@@ -241,9 +245,19 @@ export function compile(model) {
   }
   for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
   check(number(constants.erosionPgYear),'erosionPgYear');
+  check(positive(constants.ozoneHalfPAL),'ozoneHalfPAL');
+  check(positive(constants.oxidationHalfPAL),'oxidationHalfPAL');
+  check(positive(constants.modernUV) && constants.modernUV <= 1,'modernUV');
   for (const k of ['modernErosionPgYear','settlingMetresDay','hydrogenMolM3','pyriteConstant','sideritePK','vivianitePK','rustPartitionPerUM']) check(positive(constants[k]),k);
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,'deepVolume',...Object.keys(IX)].includes(k),k);
+  const kineticNames = [...Object.keys(constants),...solutes.map(c => c.id),...kinetic];
+  check(record(model.kinetics),'kinetics');
+  for (const [key,value] of Object.entries(model.kinetics)) {
+    check(/^[a-zA-Z]\w*$/.test(key) && !kineticNames.includes(key) && !isBuiltin(key) && !unary.includes(key)
+      && (text(value) || Number.isFinite(value)),'kinetics.'+key);
+    formula(key,kineticNames,'kinetics.'+key,true,model.kinetics);
+  }
   const biomes = Object.keys(BIOME);
   const { waters } = hydrology;
   const selectors = { ...groups, biomes, marine:biomes.filter(k => waters[k].marine),
@@ -261,7 +275,7 @@ export function compile(model) {
       const molYear = expression(d.rate.molYear,Object.keys(values))(values);
       d = { ...d, rate:{...d.rate,molYear} };
     }
-    const make = (spec,part) => definition(part ? id+'.'+part : id,spec,model,selectors,chem,reactions);
+    const make = (spec,part) => definition(part ? id+'.'+part : id,spec,model,selectors,chem,reactions,kineticNames);
     if (record(d) && 'componentReactions' in d) {
       const { componentReactions:variants, ...shared } = d, base = make(shared);
       const path = d.route?.[d.basis], stock = path && stockAt(reservoirs,path);
@@ -297,7 +311,7 @@ export function compile(model) {
       !('reaction' in d) && !('basis' in d),id+'.reactions');
     return Object.entries(byBasis).map(([basis,reaction]) => {
       check(compound(basis) && text(reaction),id+'.reactions.'+basis);
-      return definition(id+'.'+basis,{...shared,basis,reaction},model,selectors,chem,reactions);
+      return definition(id+'.'+basis,{...shared,basis,reaction},model,selectors,chem,reactions,kineticNames);
     });
   });
   // Only one river distribution may draw the remainder of a weathering budget.
@@ -311,9 +325,11 @@ export function compile(model) {
   }
   check(definitions.filter(d => d.type === 'biology').length === 1,'population binding');
   const land = expression(history.land,['ageMa']), sun = expression(history.luminosity,['ageMa']);
-  return { hydrology, definitions, chem, reactions,
+  const uv = expression(history.incidentUV ?? '1',['ageMa']);
+  return { climateModel, ecology, hydrology, definitions, chem, reactions,
     land(ageMa) { const x = land({ ageMa }); check(x >= 0 && x < 1, 'land fraction'); return x; },
     luminosity(ageMa) { const x = sun({ ageMa }); check(x > 0, 'luminosity'); return x; },
+    incidentUV(ageMa) { const x = uv({ ageMa }); check(x >= 0, 'incident UV'); return x; },
   };
 }
-export const { definitions, chem, reactions, land, luminosity } = compile(geology);
+export const { climateModel, ecology, definitions, chem, reactions, land, luminosity, incidentUV } = compile(geology);

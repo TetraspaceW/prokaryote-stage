@@ -11,11 +11,47 @@
     ]
   },
   "history": {
-    "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. Crustal oxygen equivalent [@Catling2014]. Later reducing capacity assumes 2e21 mol O₂ equivalents lost to H escape by 2.4 Ga [@Pope2012]. See tools/goe.md for interpolation and uncertainties.",
+    "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. See tools/goe.md for the initial mineral stocks.",
     "land": "0.2 + 0.5 / (1 + exp((ageMa - 2400) / 20))",
     "luminosity": "1 / (1 + 0.4 * ageMa / 4570)",
-    "crustOxygenMol": 2.5e+21,
-    "crustFraction": {"archean": 0.38, "oxic": 0.20}
+    "incidentUV": "1"
+  },
+  "climate": {
+    "$comment": "Latitude bands [@North1975]. Simple reference slopes and saturation scales are model choices. Gas scales informed by [@Myhre1998, @Byrne2014, @Byrne2015].",
+    "solarFlux": 1361, "diffusion": 0.6, "startK": 283.15,
+    "iceK": 263.15, "iceWidthK": 12, "iceAlbedo": 0.6, "iceLight": 0.1, "iceAir": 0.05,
+    "albedo": 0.28, "polarContrast": 0.08, "scattering": 0.15,
+    "referenceCO2": 0.00028, "airMol": 1.77e20, "carbonateMol": 3.2e18,
+    "initialCO2": {},
+    "methane": {"hadean": 1e-5, "archean": 1e-5, "oxic": 1e-6},
+    "cooling": "245 + 2 * (temperature - 288)",
+    "greenhouse": {
+      "carbon": "9 * log(max(co2, 1e-12) / referenceCO2)",
+      "methane": "11 * sqrt(ch4 / (ch4 + 0.00015))",
+      "nitrous": "25 * sqrt(n2o / (n2o + 0.00004))"
+    },
+    "deep": "max(271.35, temperature - 13)",
+    "habitats": {
+      "shallows": {"latitude": 15, "heat": 1, "pH": 1},
+      "open": {"latitude": 35, "heat": 1, "pH": 1},
+      "mud": {"latitude": 25, "heat": 0.8, "pH": 0.7},
+      "mat": {"latitude": 25, "heat": 1, "pH": 0.7},
+      "seep": {"deep": true, "heat": 1, "pH": 0.8},
+      "ice": {"latitude": 70, "heat": 1, "pH": 1, "underIce": true},
+      "alkaline": {"deep": true, "heat": 0.15, "pH": 0.2},
+      "smoker": {"deep": true, "heat": 0.1, "pH": 0},
+      "spring": {"latitude": 30, "heat": 0.4, "pH": 0.3},
+      "acid": {"latitude": 30, "heat": 0.5, "pH": 0},
+      "soda": {"latitude": 25, "heat": 1, "pH": 0.5}
+    }
+  },
+  "ecology": {
+    "$comment": "Census and turnover are independent. Each square represents one nL [@Orcutt2011]. Sticking is a scenario [@Cruz2019, @Hansen1997].",
+    "squareM3": 1e-12, "bodyUnitMol": 1e-17, "doublingHours": 12, "copySeconds": 45,
+    "plankton": ["open", "ice", "shallows"], "sticking": 0.1,
+    "maintenance": 0.0145, "maintenancePerMass": 0.0033, "substrateHalf": 0.07, "reserveFraction": 0.75,
+    "phageDispersal": 0.1, "phageHalfLife": 200, "phageMutation": 0.04, "wallHalfNm": 32,
+    "phageLoss": "1 + 6 * (1 - fit) + 24 * light + 8 * silt"
   },
   "ocean": {
     "$comment": "Modern volume and area [@NOAAVolume, @NOAAArea]. Assume a 50 m mixed layer. Vent fluid throughput [@Baker1996].",
@@ -72,7 +108,7 @@
       }
     },
     "air": {
-      "$comment": "1.6% PAL is a Proterozoic scenario [@Liu2021]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
+      "$comment": "Air o2 counts the oxygen in O₂ and O₃ together, in O₂ equivalents. 1.6% PAL is a Proterozoic scenario [@Liu2021]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
       "type": "pool", "depth": "airDepth", "oxic": {"o2": 0.0024}
     },
     "water": {"type": "inventory", "stocks": {
@@ -139,7 +175,11 @@
     "$comment": "Use average Phanerozoic erosion as a proxy for pre-glacial rock exposure, relative to the modern 18–20 Pg/yr [@Ozaki2019Fe, supplement p. 18].",
     "erosionPgYear": 6.1,
     "modernErosionPgYear": 19,
+    "ozoneHalfPAL": 0.02,
+    "modernUV": 0.001,
+    "oxidationHalfPAL": 1e-6,
     "referenceCarbon": 15e12,
+    "weatheringMolYear": 7.5e12,
     "smokerCarbonMolKg": 0.01,
     "ventPhosphateMolKg": 5e-7,
     "organicBurialYears": 4125,
@@ -155,6 +195,17 @@
     "ammoniumExchangeMolKg": 0.96,
     "ammoniumActivity": 0.57,
     "ammoniumAdsorptionLMol": 5.1
+  },
+  "kinetics": {
+    "gasOxidation": "oxidationScale * uv / modernUV * oxygenAvailability",
+    "ventHydrogen": "min(1, h2 / hydrogenThreshold)",
+    "oxygenAccess": "o2 / (o2 + 0.008 / molPerM3)",
+    "rustBinding": "fe3 / (pho + 1 / (rustPartitionPerUM * molPerM3 * 1000))",
+    "aqueousSulfide": "h2s / sulfideIons",
+    "ironSaturation": "FeS * 10^(7.5 - pH) / max(1e-300, h2s * (1 - 1 / sulfideIons))",
+    "freePhosphate": "pho * phosphateFraction",
+    "vivianiteP": "sqrt(vivianiteK / max(1e-30, fe2^3)) / phosphateFraction",
+    "vivianiteFe": "(vivianiteK / max(1e-30, freePhosphate^2))^(1/3)"
   },
   "processes": {
     "upwelling": {
@@ -183,14 +234,15 @@
       "rate": {"type": "flux", "unretained": "ferrousWeathering"}
     },
     "hydrogen": {
-      "$comment": "Early Earth H₂ outgassing scenario [@Claire2014] before crustal and volcanic scaling.",
-      "from": "crust", "to": "site", "compound": "h2", "sites": ["@vents"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 3e12, "factor": "crust * ventActivity"}
+      "$comment": "Serpentinization in oxide components [@Klein2019, eq. 3]. Assign the early H₂ scenario [@Claire2014] to this route, scaling exposure by submarine activity and Fe(II) relative to the Hadean estimate (mol Fe).",
+      "sites": ["@vents"], "name": "serpentinization", "reaction": "feo+h2o>fe2o3+h2", "basis": "h2",
+      "route": {"feo": "crust.ferrous", "h2o": "water.h2o", "fe2o3": "crust.ferric"},
+      "rate": {"type": "flux", "molYear": 3e12, "inputs": {"ferrous": "crust.ferrous"}, "factor": "ventActivity * ferrous / 1.84e22"}
     },
     "sulfide": {
-      "$comment": "Volcanic H₂S flux [@Aiuppa2025] before crustal and volcanic scaling.",
+      "$comment": "Volcanic H₂S flux [@Aiuppa2025] before volcanic scaling.",
       "from": "crust", "to": "site", "compound": "h2s", "sites": ["mat", "seep", "smoker"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 5e10, "factor": "crust * ventActivity"}
+      "rate": {"type": "flux", "molYear": 5e10, "factor": "ventActivity"}
     },
     "sulfate": {
       "$comment": "Gypsum weathering proportional to the available stock [@Ozaki2022, eq. 99] at 1.5 Tmol S/yr for the modern inventory [@Burke2018].",
@@ -200,12 +252,12 @@
     "methane": {
       "$comment": "Geological methane estimate [@Thompson2022].",
       "from": "crust", "to": "site", "compound": "ch4", "sites": ["seep", "alkaline", "smoker"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 1e10, "factor": "crust * ventActivity"}
+      "rate": {"type": "flux", "molYear": 1e10, "factor": "ventActivity"}
     },
     "ammonia": {
       "$comment": "Reduced fixed nitrogen scenario [@Stueken2025], represented as ammonia.",
       "from": "crust", "to": "site", "compound": "nh3", "sites": ["seep", "alkaline"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 1e9, "factor": "crust * ventActivity"}
+      "rate": {"type": "flux", "molYear": 1e9, "factor": "ventActivity"}
     },
     "hydrothermalIron": {
       "$comment": "High-temperature Archean fluid flow 3e13 kg/yr at 80 mmol Fe(II)/kg [@JohnsonMolnar2019, @Kump2005]. Scale with submarine volcanism.",
@@ -247,14 +299,14 @@
       "rate": {"type": "stockMonod", "molYear": 65e10, "halfSaturation": 0.017, "reference": 0.15, "driver": "o2"}
     },
     "ferrousWeathering": {
-      "$comment": "Total Fe weathering and terrestrial retention fraction [@Ozaki2019Fe, eqs. S45–S46]. The river carries the remainder.",
+      "$comment": "Total Fe weathering [@Ozaki2019Fe, eq. S45]. Oxidation competes with river export. Assume equal rates at 0.001 PAL.",
       "sites": ["air"], "name": "ferrous mineral oxidation", "reaction": "feo+h2o+o2>fe3", "basis": "feo", "route": {"fe3": "crust.ferric", "feo": "crust.ferrous", "h2o": "water.h2o"},
-      "rate": {"type": "stockRetention", "molYear": 5e12, "reference": 0.15, "driver": "o2"}
+      "rate": {"type": "stockRetention", "molYear": 5e12, "fraction": "x / (x + 0.001)", "reference": 0.15, "driver": "o2"}
     },
     "scavenging": {
       "$comment": "P/Fe slope in mol/mol per µM P at 0.67 mM Si [@Rego2023, table 1]. Allow one P per Fe as a limiting loading.",
       "from": "site", "to": "crust", "name": "{site}'s rust and phosphate", "sites": ["@biomes"], "compound": "pho",
-      "rate": {"type": "firstOrder", "perStep": "fe3 / (settlingTime * (pho + 1 / (rustPartitionPerUM * molPerM3 * 1000)))"}
+      "rate": {"type": "firstOrder", "perStep": "rustBinding / settlingTime"}
     },
     "detritalPhosphate": {
       "$comment": "Fe(II)-enhanced adsorption onto river clays [@Cui2026, figs. 1, 3 and eq. 2]. Shared 60 Gmol/yr capacity at 32.3 µM P. See tools/physical-rates.md.",
@@ -264,12 +316,12 @@
     "pyrite": {
       "$comment": "FeS conversion at 25 °C [@Rickard1997]. Dissolved Fe(II) above mackinawite saturation [@Rickard2006] stands in for the FeS intermediate.",
       "sites": ["@biomes", "sea"], "name": "pyrite", "reaction": "fe2+h2s>h2+h2o+pyrite", "basis": "pyrite", "massAction": true, "route": {"h2o": "water.h2o", "pyrite": "crust.pyrite"},
-      "rate": {"type": "extent", "perStep": "pyriteK * max(0, fe2 - FeS * 10^(7.5 - pH) / max(1e-300, h2s * (1 - 1 / sulfideIons))) * h2s / sulfideIons"}
+      "rate": {"type": "extent", "perStep": "pyriteK * max(0, fe2 - ironSaturation) * aqueousSulfide"}
     },
     "rust": {
       "$comment": "Reactive sedimentary iron [@Canfield1989]. Approximate the rate with the same FeS kinetics [@Rickard1997].",
       "sites": ["@biomes", "sea"], "name": "pyrite from rust", "reaction": "fe3+h2s>h2+h2o+pyrite", "basis": "pyrite", "massAction": true, "route": {"h2o": "water.h2o", "pyrite": "crust.pyrite"},
-      "rate": {"type": "extent", "perStep": "pyriteK * fe3 * h2s / sulfideIons"}
+      "rate": {"type": "extent", "perStep": "pyriteK * fe3 * aqueousSulfide"}
     },
     "siderite": {
       "$comment": "Seeded growth with pKsp 10.24 [@Jiang2022, fig. 1]. Two-year relaxation chosen to represent slow siderite equilibration [@Jensen2002].",
@@ -279,12 +331,12 @@
     "vivianite": {
       "$comment": "Vivianite pKsp 35.79 at 25 °C [@Brady2022]. Ten-day relaxation chosen within the 1–20 day precipitation range [@Emerson1978].",
       "sites": ["@biomes", "sea"], "name": "vivianite", "predict": "vivianite", "reaction": "fe2+h2o+pho>vivianite", "basis": "vivianite", "massAction": true, "route": {"h2o": "water.h2o", "vivianite": "crust.ferrous"},
-      "rate": {"type": "extent", "perStep": "yearsRate(10 / 365.25) * max(0, min((pho - sqrt(vivianiteK / max(1e-30, fe2^3)) / phosphateFraction) / 2, (fe2 - (vivianiteK / max(1e-30, (pho * phosphateFraction)^2))^(1/3)) / 3))"}
+      "rate": {"type": "extent", "perStep": "yearsRate(10 / 365.25) * max(0, min((pho - vivianiteP) / 2, (fe2 - vivianiteFe) / 3))"}
     },
     "deepScavenging": {
       "$comment": "Same partition as surface rust [@Rego2023], settling through the full deep layer.",
       "from": "sea", "to": "crust", "name": "rust and phosphate settling", "compound": "pho",
-      "rate": {"type": "firstOrder", "perStep": "fe3 / (settlingTime * depth * (pho + 1 / (rustPartitionPerUM * molPerM3 * 1000)))"}
+      "rate": {"type": "firstOrder", "perStep": "rustBinding / (settlingTime * depth)"}
     },
     "gypsum": {
       "$comment": "Assume burial balances evaporite weathering [@Burke2018] at 28 mmol sulfate/kg.",
@@ -299,7 +351,7 @@
     "apatite": {
       "$comment": "20 kyr marine P turnover [@Zhao2024], about half via apatite [@Zhao2020]. Reduced retention in anoxic water [@Ingall1994, @VanCappellen1996].",
       "sites": ["sea"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true, "route": {"calcium": "crust", "apatite": "crust", "h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * (0.25 + (1 - 0.25) * clamp01(o2 / oxygenEquilibrium / 0.02))"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * (0.25 + 0.75 * oxygenAccess)"}
     },
     "clay": {
       "$comment": "NH₄⁺ exchange on new marine mud [@Stueken2016, pp. 732–733]. Convert total ammonia to mol/L and partition at the deep pH. Scale mud delivery with ice-free land and assume all adsorbed N is retained.",
@@ -321,38 +373,39 @@
       "rate": {"type": "firstOrder", "lifetimeYears": "organicBurialYears"}
     },
     "hydrogenEscape": {
-      "$comment": "Hydrogen escape oxidises the planet [@Catling2001, @Zahnle2013]. The model uses a fixed lifetime.",
+      "$comment": "Escaping H₂ carries reducing power out of the atmosphere [@Catling2001, @Zahnle2013]. The model uses a fixed lifetime.",
       "from": "air", "to": "space", "compound": "h2", "name": "hydrogen escaping",
       "rate": {"type": "firstOrder", "lifetimeYears": 27000}
     },
     "sulfideOxidation": {
-      "$comment": "Modern atmospheric lifetime proxy [@ATSDR2016]. Applying the methane O₂ dependence to H₂S is an assumption.",
+      "$comment": "Modern atmospheric lifetime proxy [@ATSDR2016]. Shared UV and oxygen limitation for H₂S is a model assumption.",
       "sites": ["air"], "reaction": "h2s+o2>so4", "basis": "h2s", "massAction": true,
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(3 / 365.25) * oxidationScale * oxidation(o2)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(3 / 365.25) * gasOxidation"}
     },
     "methaneOxidation": {
-      "$comment": "Modern lifetime [@Canadell2021] scaled by the O₂ term alone from [@Goldblatt2006, eqs. 9–10].",
+      "$comment": "Modern lifetime [@Canadell2021]. Transmitted UV stands in for radical production [@Jaziri2022, section 3]. The oxygen half-saturation is a scenario assumption.",
       "sites": ["air"], "reaction": "ch4+o2>co2+h2o", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(9.1) * oxidationScale * oxidation(o2)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(9.1) * gasOxidation"}
     },
     "hydrogenOxidation": {
-      "$comment": "Modern chemical lifetime [@Warwick2022]. Applying the methane O₂ dependence to H₂ is an assumption.",
+      "$comment": "Modern chemical lifetime [@Warwick2022]. Shared UV and oxygen limitation for H₂ is a model assumption.",
       "sites": ["air"], "reaction": "h2+o2>h2o", "basis": "h2", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(8.3) * oxidationScale * oxidation(o2)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(8.3) * gasOxidation"}
     },
     "methanePhotolysis": {
+      "$comment": "Direct methane photolysis occurs high in the atmosphere [@Ji2023]. Use incident UV above the shield.",
       "sites": ["air"], "reaction": "ch4+h2o>co2+h2", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "lifetimeYears": 27000, "override": "ch4"}
+      "rate": {"type": "firstOrder", "lifetimeYears": 27000, "factor": "incidentUV", "override": "ch4"}
     },
     "ammoniaPhotolysis": {
       "$comment": "Nominal unshielded NH₃ lifetime [@Kuhn1979].",
       "sites": ["air"], "reaction": "nh3>h2+n2", "basis": "nh3", "massAction": true,
-      "rate": {"type": "firstOrder", "lifetimeYears": 10, "factor": "shade(o2)"}
+      "rate": {"type": "firstOrder", "lifetimeYears": 10, "factor": "uv"}
     },
     "nitrousPhotolysis": {
-      "$comment": "Assume 0.12 yr unshielded. Only the ozone shielding uses [@Kasting1980, @Segura2003].",
+      "$comment": "Assume 0.12 yr unshielded and attenuate with the same ozone column as ammonia [@Ji2023].",
       "sites": ["air"], "reaction": "n2o>n2+o2", "basis": "n2o", "massAction": true,
-      "rate": {"type": "firstOrder", "lifetimeYears": 0.12, "factor": "shade(o2)"}
+      "rate": {"type": "firstOrder", "lifetimeYears": 0.12, "factor": "uv"}
     },
     "oxygenLightning": {
       "$comment": "Modern lightning source of 5 Tg N/yr [@Schumann2007, @Pickering2026]. Divide by two to count N₂ molecules.",
@@ -362,7 +415,7 @@
     "carbonLightning": {
       "$comment": "At 0.1 bar CO₂ use 2.5 × 10⁵ N atoms/cm²/s [@Wong2017, @Ranjan2019]. See [@NavarroGonzalez2001] for a CO₂-rich atmosphere. We assume linear scaling.",
       "sites": ["air"], "reaction": "h2o+n2>h2+no3", "basis": "n2", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "nitrogenRate(6.7e7 / 2) * (max(0, co2) / (0.1 / co2Mix))^1 / max(n2, 1e-9)"}
+      "rate": {"type": "firstOrder", "perStep": "nitrogenRate(6.7e7 / 2) * (co2 * co2Mix / 0.1) / max(n2, 1e-9)"}
     },
     "aqueousIron": {
       "$comment": "25 °C Fe(II) oxidation law [@Francois1986, eqs. 4–5]. Cap the quadratic hydroxide dependence at pH 8 [@Millero1987]. Four Fe(II) per O₂.",
@@ -377,32 +430,32 @@
     "photoIron": {
       "$comment": "Use the UV oxidation capacity of siderite [@Kim2013] as an upper bound for dissolved Fe(II) photochemistry.",
       "sites": ["@biomes"], "reaction": "fe2+h2o>fe3+h2", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * sunlight * shade(airOxygen) * min(1, fe2 / 0.4) / 2"}
+      "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * sunlight * uv * min(1, fe2 / 0.4) / 2"}
     },
     "acetateSynthesis": {
       "$comment": "Vent acetate concentration [@Lang2010] used as a yield ceiling per kg of fluid.",
       "sites": ["@vents"], "reaction": "co2+h2>ace+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-05, "product": "ace", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-05, "product": "ace", "factor": "ventHydrogen"}
     },
     "aminoAcidSynthesis": {
       "$comment": "Vent amino acid concentration [@Fuchida2014] used as a yield ceiling.",
       "sites": ["@vents"], "reaction": "co2+h2+nh3>aa+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "aa", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "aa", "factor": "ventHydrogen"}
     },
     "fattyAcidSynthesis": {
-      "$comment": "Model chain-growth estimate of 0.7¹⁴ times the acetate ceiling [@Lang2010].",
+      "$comment": "Rounded chain-growth estimate of 0.7¹⁴ times the acetate ceiling [@Lang2010].",
       "sites": ["@vents"], "reaction": "co2+h2>fa+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 6.782230728489995e-08, "product": "fa", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 7e-8, "product": "fa", "factor": "ventHydrogen"}
     },
     "methaneSynthesis": {
       "$comment": "Vent methane concentration [@Kasting2003] used as a yield ceiling.",
       "sites": ["@vents"], "reaction": "co2+h2>ch4+h2o", "route": {"h2o": "water.h2o"},
-      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 0.0002, "product": "ch4", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 0.0002, "product": "ch4", "factor": "ventHydrogen"}
     },
     "ammoniaSynthesis": {
       "$comment": "Vent ammonium concentration [@Nishizawa2014] used as a yield ceiling.",
       "sites": ["@vents"], "reaction": "h2+n2>nh3",
-      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "nh3", "factor": "min(1, h2 / hydrogenThreshold)"}
+      "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "nh3", "factor": "ventHydrogen"}
     },
     "ventCarbon": {
       "$comment": "Snake Pit smoker fluids contained 10.63 mmol/L total CO₂ [@Truchot1998]. Assume 10 mmol/kg of volcanic input through the smokers and half the total vent flow. Count this against volcanicCarbon. The alkaline fluid is a separate environment.",
@@ -415,17 +468,17 @@
       "rate": {"type": "climateFlux", "molYear": "max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2)"}
     },
     "landWeathering": {
-      "$comment": "Temperature and runoff terms [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",
+      "$comment": "Assume silicate weathering balances modern degassing [@Gerlach2011] at the shared reference climate. Scale land exposure as for river phosphate. One temperature response for weathering and runoff [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",
       "sites": ["air"], "name": "weathering on land", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
-      "rate": {"type": "climateFlux", "molYear": "(1 - floorFraction) * referenceCarbon / free0 * (1 - ice) * ((pressure / pressure0)^0.3 * exp(0.09 * (temperature - temperature0)) * max(0.01, 1 + 0.045 * (temperature - temperature0))^0.65)"}
+      "rate": {"type": "climateFlux", "molYear": "(1 - floorFraction) * weatheringMolYear * exposedLand / free0 * (pressure / pressure0)^0.3 * exp(0.1 * (temperature - temperature0))"}
     },
     "basaltWeathering": {
       "$comment": "Temperature-dependent seafloor weathering [@KrissansenTotton2018]. Assume a quarter of reference weathering occurs here.",
       "sites": ["air"], "name": "weathering of the sea floor", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
-      "rate": {"type": "climateFlux", "molYear": "floorFraction * referenceCarbon * ((pressure / pressure0)^0.25 * exp((90000 / 8.314) * (1 / (deep0 + 9) - 1 / (deep + 9))))"}
+      "rate": {"type": "climateFlux", "molYear": "floorFraction * weatheringMolYear * (pressure / pressure0)^0.3 * exp(0.1 * (deep - deep0))"}
     },
     "sedimentarySulfateReduction": {
-      "$comment": "Net microbial sulfate reduction with local capture by ferric sediment [@Ozaki2022, eqs. 58, 62–63]. Potential C oxidation relative to burial [@Bowles2014, @Hedges1995]. High-affinity sulfate half-saturation 2.6 µM [@Tarpgaard2011]. Oxygen controls net pyrite retention. See tools/physical-rates.md for assumptions.",
+      "$comment": "Net microbial sulfate reduction with local capture by ferric sediment [@Ozaki2022, eqs. 58, 62–63]. Potential C oxidation relative to burial [@Bowles2014, @Hedges1995]. High-affinity sulfate half-saturation 2.6 µM [@Tarpgaard2011]. Aerobic respiration competes for the same organic matter. See tools/physical-rates.md for assumptions.",
       "sites": ["sea"], "name": "Sedimentary sulfate reduction", "massAction": true,
       "route": {"co2": "carbon", "fe3": "crust.ferric", "pyrite": "crust.pyrite"},
       "reactions": {
@@ -435,7 +488,7 @@
         "aa": "fe3+aa+so4>co2+h2o+pyrite+nh3",
         "nuc": "fe3+nuc+so4>co2+h2o+pyrite+nh3+pho"
       },
-      "rate": {"type": "firstOrder", "perStep": "1.7 * yearsRate(organicBurialYears) * so4 / (so4 + 0.0026 / molPerM3) * (1 - 0.883 * tanh(o2 * molPerM3 * 1000))"}
+      "rate": {"type": "firstOrder", "perStep": "1.7 * yearsRate(organicBurialYears) * so4 / (so4 + 0.0026 / molPerM3)"}
     },
     "pyriteSubduction": {
       "$comment": "0.17 Tmol S/yr [@Stolper2021] is 0.085 Tmol FeS₂/yr. Scale with the weatherable inventory as for organic subduction.",
@@ -453,7 +506,7 @@
         "ace": "ace+o2>co2+h2o",
         "fa": "fa+o2>co2+h2o"
       },
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(1) * 365.25 * 0.045 * o2 / (o2 + 0.008 / molPerM3)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(1) * 365.25 * 0.045 * oxygenAccess"}
     }
   }
 }

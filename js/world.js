@@ -361,6 +361,7 @@ export class World {
       if (oldDebris && CLUMPED.includes(FA)) c[FA] /= CLUMPS;
     }
     if (savedTurnover != null) this.planet.restoreBiomass(savedTurnover);
+    this.planet.climate.feel(); // local pH follows the restored dissolved carbon
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is
@@ -558,10 +559,7 @@ export class World {
     const b = colony(a, { k, x, y }, at, this.rng);
     const ratio = p.cover[a.home.k] / area;
     const f = Math.min(0.5, this.rng.int(11, MAX_FOUNDERS) / (a.pop * ratio));
-    b.pop = a.pop * f * ratio;
-    b.mass = a.mass.map(n => n * f * ratio);
-    a.pop *= 1 - f;
-    for (let i = 0; i < NF; i++) a.mass[i] *= 1 - f;
+    p.movePopulation(a, b, f);
     // Cells disperse with their associated phages. Carry the same
     // fraction of each matching lineage, also a density per window.
     const destination = this.life.get(k);

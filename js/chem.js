@@ -581,6 +581,62 @@ function makeReaction(set, q, dir) {
   return Object.assign(reaction, displayNames(reaction, known));
 }
 
+// Check a combination of balanced extents after floating-point arithmetic
+// or transport across a worker boundary. Each molecular change contributes
+// its entire formula. Only the numerical solver has an absolute tolerance.
+export class AtomBalance {
+  constructor(chem = CHEM) {
+    this.elements = [...new Set(chem.flatMap(c => Object.keys(c.a)))];
+    this.atoms = chem.map(c => Object.entries(c.a).map(([e,n]) => [this.elements.indexOf(e), n]));
+    this.net = new Float64Array(this.elements.length);
+    this.error = new Float64Array(this.elements.length);
+  }
+  clear(extent = 0) { this.net.fill(0); this.error.fill(1e-10 * extent); }
+  add(i, amount, tolerance = 0, except) {
+    if (!Number.isFinite(amount) || !(tolerance >= 0 && Number.isFinite(tolerance)) || !this.atoms[i])
+      throw TypeError('Invalid material quantity');
+    const rounding = 1e-10 * Math.abs(amount) + tolerance;
+    for (const [e,n] of this.atoms[i]) if (this.elements[e] !== except) {
+      this.net[e] += n * amount;
+      this.error[e] += n * rounding;
+    }
+  }
+  element(name, amount, tolerance) {
+    const e = this.elements.indexOf(name);
+    if (e < 0) throw TypeError('Unknown element ' + name);
+    this.net[e] += amount;
+    this.error[e] += 1e-10 * Math.abs(amount) + tolerance;
+  }
+  check(label) {
+    for (let e = 0; e < this.elements.length; e++) {
+      if (!(Math.abs(this.net[e]) <= this.error[e] && Number.isFinite(this.error[e])))
+        throw RangeError('Unbalanced ' + label + ' (' + this.elements[e] + '): ' + this.net[e] + ' ± ' + this.error[e]);
+    }
+  }
+}
+
+// Equations are values, minted only here. A matching key or an object
+// with plausible-looking coefficients is not proof of atom balance.
+const equations = new WeakSet();
+export const isEquation = rx => equations.has(rx);
+function equation(rx, chem) {
+  const net = Object.create(null);
+  for (const [side, sign] of [[rx.re, -1], [rx.pr, 1]]) for (const term of side) {
+    const [i, n] = term;
+    if (!Number.isSafeInteger(n) || n <= 0) throw TypeError('Invalid coefficient in ' + rx.key);
+    for (const [element, count] of Object.entries(chem[i].a)) {
+      const sum = (net[element] ?? 0) + sign * n * count;
+      if (!Number.isSafeInteger(sum)) throw TypeError('Invalid atom count in ' + rx.key);
+      net[element] = sum;
+    }
+    Object.freeze(term);
+  }
+  if (Object.values(net).some(n => n !== 0)) throw TypeError('Unbalanced equation ' + rx.key);
+  for (const side of [rx.re, rx.pr, rx.reL, rx.prL]) Object.freeze(side);
+  equations.add(rx);
+  return Object.freeze(rx);
+}
+
 // Every reaction a complex can run: each balanced set of compounds, both ways round, that is one complex's job.
 //   1. The cell sits in water, so water is free: the compounds must balance in exactly one way however much water is added. Where water
 //      opens a second way, the reaction is two smaller ones side by side, each lacking one of its compounds, with nothing passing between
@@ -610,7 +666,7 @@ export const REACTIONS = (() => {
     if (set.length && !single) {
       const s = set.concat(IX.h2o), q = balance(s, s.length - 1);
       if (q) {
-        for (const d of [1, -1]) { const r = makeReaction(s, q, d); if (r) out.push(r); }
+        for (const d of [1, -1]) { const r = makeReaction(s, q, d); if (r) out.push(equation(r, CHEM)); }
         // This balance still exists with a zero coefficient for every
         // added compound. No extension can have a unique full balance.
         return;
@@ -626,7 +682,7 @@ export const REACTIONS = (() => {
   rec(0, [], 0, 0);
   return out;
 })();
-export const RX = Object.fromEntries(REACTIONS.map(r => [r.key, r]));
+export const RX = Object.freeze(Object.fromEntries(REACTIONS.map(r => [r.key, r])));
 // What a building block lays down, in the units of body that amino acids and glucose lay down one each of. A lipid lays down as much
 // as the glucose it could be made from: 23 glucose make 6 lipids, 42 carbon dioxide and 42 water. A nucleotide lays down as much as
 // the same weight of amino acids and glucose, mixed 0.13 to 0.22.
@@ -647,7 +703,7 @@ export function abioticReaction(key, chem) {
   if (!q || !q.every((v, j) => Number.isSafeInteger(v) && (j < left.length ? v < 0 : v > 0))) return null;
   const re = left.map((i, j) => [i, -q[j]]), pr = right.map((i, j) => [i, q[left.length + j]]);
   const limited = ([i]) => i < NF;
-  return { key, chem, abiotic: true, re, pr, reL: re.filter(limited), prL: pr.filter(limited) };
+  return equation({ key, chem, abiotic: true, re, pr, reL: re.filter(limited), prL: pr.filter(limited) }, chem);
 }
 
 // A compound's formula. As HTML it says which chemical it is when you point at it.

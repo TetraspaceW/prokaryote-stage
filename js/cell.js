@@ -1,8 +1,9 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
+import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
+import { ecology } from './geology.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
@@ -28,7 +29,7 @@ const solid = (ph, i) => ph.take[i];
 export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
-export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
+export const intact = (p, T, pH) => fit(p, Math.max(T,p.T), pH);
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
@@ -253,7 +254,7 @@ export function express(g) {
   ph.wf = 1 / (1 + nm / 110);
   ph.atpCap = 16 + 12 * V;
   ph.hpMax = 34 + 7 * V + 0.75 * nm;
-  ph.keepUp = 0.0145 + 0.0033 * ph.mass; // maintenance, ATP/s
+  ph.keepUp = ecology.maintenance + ecology.maintenancePerMass * ph.mass; // maintenance, ATP/s
   ph.F = ph.mov.reduce((s, m) => s + m.F, 0);
   ph.F0 = GLIDE; // its own, with no motor at all
   // Stokes drag, as viscosity times a length (6 pi a for a ball of radius a): inertia does not exist down here. The body
@@ -330,11 +331,12 @@ export function newCell(sp, x, y, rng = Math.random) {
   };
 }
 
-const fed = (v, cap) => v / (v + 0.07 * cap), roomFor = (v, cap) => clamp((1 - v / cap) * 4);
+const fed = (v, cap) => v / (v + ecology.substrateHalf * cap);
+const roomFor = (v, cap) => clamp((1 - v / cap) / (1 - ecology.reserveFraction));
 // The share of the ATP store a cell needs before it grows
 const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
-export const MIN_COPY_SECONDS = 45;
+export const MIN_COPY_SECONDS = ecology.copySeconds;
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so
 // they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
 // building blocks it has no energy to build with.
@@ -550,6 +552,9 @@ export function contents(c) {
 // draws on the resulting products and remaining uptake capacity once.
 const ATP = CHEM.length, EXTENT = ATP + 1;
 const vector = () => new Float64Array(EXTENT + 1);
+// A subnormal rate can round each stoichiometric coefficient differently.
+// Omit the whole unresolved pathway, including ATP, before it can be used.
+const MIN_NORMAL = Number.MIN_VALUE / Number.EPSILON;
 
 // Match an internal supply against a demand, coupling just the fraction
 // that changes hands. The smaller flow is fully used. The remainder of
@@ -592,14 +597,14 @@ function pathways(rows, upkeep) {
     const spare = [];
     for (let j = 0; j < sources.length; j++) {
       const fraction = v[EXTENT + 1 + j];
-      if (fraction) spare.push(path(sources[j].map(n => fraction * n)));
+      if (fraction * sources[j][EXTENT] >= MIN_NORMAL) spare.push(path(sources[j].map(n => fraction * n)));
     }
     return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
       water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT], spare: Object.freeze(spare) });
   }
   // Any remaining ATP debit has no matching energy source. Starting
   // reserves can pay for it locally but cannot power a recurring flux.
-  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => path(v, donors)));
+  return Object.freeze(rows.filter(v => v[EXTENT] >= MIN_NORMAL && v[ATP] >= 0).map(v => path(v, donors)));
 }
 
 // Only balanced reactions can add to the net chemical change. Include solvent
@@ -646,7 +651,8 @@ export class ReactionSum {
     if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
         !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
         body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
-    const rows = this.#ordered.map(v => v.map(n => n / span));
+    const rows = [];
+    for (const v of this.#ordered) if (v[EXTENT] / span >= MIN_NORMAL) rows.push(v.map(n => n / span));
     const paths = pathways(rows, upkeep);
     const demand = new Float64Array(NF), imports = new Float64Array(NF);
     for (const path of paths) {
@@ -687,6 +693,25 @@ export function biomass(ph, target = ph) {
 // Scratch for one immutable reaction assay. Rates are per cell per
 // gameplay second. Every solver trial recomputes both the material
 // balance and the ATP balance without touching the standing inventory.
+// Each matched branch can run at an independent rate. Validate them
+// separately, including maintenance bypasses. A structured clone from a
+// worker loses its identity and must pass the same check on the other side.
+const checkedPaths = new WeakSet(), balance = new AtomBalance();
+function checkPath(path) {
+  if (checkedPaths.has(path)) return;
+  // Opposing reactions can cancel an intermediate down to roundoff.
+  // Measure that error against the gross extent before matching.
+  balance.clear(path.extent);
+  for (const [i,n] of path.flux) {
+    if (!Number.isInteger(i) || i < 0 || i >= NF) throw TypeError('Invalid solute in cell pathway');
+    balance.add(i,n);
+  }
+  balance.add(IX.h2o,path.water);
+  balance.check('cell pathway');
+  if (Object.isFrozen(path) && Object.isFrozen(path.flux) && path.flux.every(Object.isFrozen))
+    checkedPaths.add(path);
+}
+
 export class CellBudget {
   // Keep the public assay immutable. Pack its hot coefficients once so
   // repeated Newton trials read only dense numeric storage.
@@ -713,12 +738,15 @@ export class CellBudget {
       for (const [i, n] of list) terms.push(i, n);
       return terms.length;
     };
-    const packPath = p => ({
-      start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
-      atp: p.atp, limited: 0, baseRate: 0, activity: 0,
-      spare: p.spare.map(packPath),
-      shared: p.inputs.some(([i]) => q.body[i] > 0),
-    });
+    const packPath = p => {
+      checkPath(p);
+      return {
+        start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
+        atp: p.atp, limited: 0, baseRate: 0, activity: 0,
+        spare: p.spare.map(packPath),
+        shared: p.inputs.some(([i]) => q.body[i] > 0),
+      };
+    };
     this.paths = q.paths.map(packPath);
     this.terms = terms;
   }

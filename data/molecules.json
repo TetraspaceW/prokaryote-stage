@@ -368,6 +368,10 @@
       "name": "Iron(II) oxide",
       "formula": "FeO"
     },
+    "fe2o3": {
+      "name": "Iron(III) oxide",
+      "formula": "Fe2O3"
+    },
     "siderite": {
       "name": "Siderite",
       "formula": "FeCO3"

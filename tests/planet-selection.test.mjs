@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } from '../js/virus.js';
 import { BIOME } from '../js/biomes.js';
 import { WATERS } from '../js/hydrology.js';
+import { Transfer } from '../js/bulk.js';
 import { World, biota } from '../js/world.js';
 import { ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js';
 import { makePart } from '../js/parts.js';

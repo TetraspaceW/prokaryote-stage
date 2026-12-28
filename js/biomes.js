@@ -34,6 +34,7 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // Marine food entries count local patch units. Planet.ground converts
 // them to bulk concentrations, sets phosphate from the deep ocean and
 // uses oxic nitrogen proportions to partition dissolved fixed nitrogen.
+// Carbonate exchange replaces the CO₂ entries with the buffered concentration.
 // c is the local oxic reference. Earlier starts use start for surface
 // patches. Planet.ground separately initializes the atmosphere, deep
 // ocean and rocks for each date. Without oxygen there was
@@ -110,7 +111,7 @@ export class Land {
     this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.start.slice()])); // the water of each biome as life has made it
     this.from = Object.fromEntries(BIOMES.map(b => [b.id, b.start])); // and as it was when the game began: the Archean's, or today's for a lineage from after the planet changed
     this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF) };
-    this.clim = null; // what the climate has done to each biome since the game began (climate.js): warmth, pH, light
+    this.clim = null; // habitat warmth, pH and light relative to the common reference climate
     this.spots = new Map(); // waterAt: what stays the same about the spots asked after
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);

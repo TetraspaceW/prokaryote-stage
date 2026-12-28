@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { IX, HOLDS } from '../js/chem.js';
+import { P0 } from '../js/climate.js';
 import { land } from '../js/geology.js';
 import { globalMol, MODERN_CRUST, OCEAN, YEARS } from '../js/processes.js';
 
@@ -21,13 +22,16 @@ test('one rock budget pays for terrestrial oxidation and unoxidised river export
   const h = YEARS(1e5);
   p.updateSources(h);
   // Vary trial O₂ without refreshing the frozen geological sources.
-  for (const [pal, retained] of [[0, 0], [1e-8, 0], [0.01, 0.8955], [0.1, 1], [1, 1], [2, 1]]) {
+  let previous = -1;
+  for (const pal of [0, 1e-8, 0.001, 0.01, 0.1, 1, 2]) {
     p.air.c[IX.o2] = pal * 0.15;
     const oxidised = -4 * rock.pace(IX.o2) * p.air.holds(IX.o2) * mol(IX.o2);
     const exported = rivers.reduce((sum, t) => sum + p.cover[t.a.id] * t.pace(IX.fe2) *
       t.a.holds(IX.fe2) * mol(IX.fe2), 0);
-    close(oxidised * YEARS(1), annualFe * retained);
-    close(exported * YEARS(1), annualFe * (1 - retained));
+    close((oxidised + exported) * YEARS(1), annualFe);
+    assert.ok(oxidised > previous && exported >= 0);
+    if (!pal) close(oxidised, 0);
+    previous = oxidised;
   }
   const oxygen = p.air.c[IX.o2] = 0.01 * 0.15;
   const system = new System(rivers.map(t => t.a), [p.air], [rock, ...rivers]);
@@ -87,6 +91,7 @@ test('river input and Fe-enhanced clay burial share one ice-free continental bud
 
 test('vivianite saturation and accepted burial use three Fe per two P even in phosphate excess', () => {
   const p = planet(), w = p.sea, v = p.burns.find(r => r.id === 'vivianite');
+  p.climate.p = P0; // hold speciation at the reference pH for this mineral assay
   p.crustMol.ferrous = 0;
   const h = YEARS(10 / 365.25);
   p.updateSources(h);

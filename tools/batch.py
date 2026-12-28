@@ -28,10 +28,10 @@ def snapshot(model, mod):
     files = [Path("data/geology.json"), Path("data/molecules.json")]
     files.extend(p.relative_to(ROOT) for p in (ROOT / "js").glob("*.js"))
     files.extend(Path("tools", name + ".mjs") for name in ("geology", "planet", "goe", "ensemble"))
-    if mod:
-        if not re.fullmatch(r"[a-zA-Z0-9_-]+", mod):
-            raise SystemExit("Invalid GEOLOGY_MOD")
-        files.append(Path("mods", mod + ".json"))
+    names = mod.split(",") if mod else []
+    if len(set(names)) != len(names) or any(not re.fullmatch(r"[a-zA-Z0-9_-]+", name) for name in names):
+        raise SystemExit("Invalid GEOLOGY_MOD")
+    files.extend(Path("mods", name + ".json") for name in names)
     for path in files:
         source = ROOT / path
         if source.resolve() != source:

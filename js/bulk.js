@@ -17,28 +17,55 @@
 // molecules in every pool, water or air: HOLDS of them for each unit of depth. Depth is how much water or air stands over each patch
 // of the pool, against a biome's water. A transfer counts what it moves per patch of the pool it is seen from (a), so a's
 // concentration changes by what moves over a's depth; where a covers only a share of b's area, b changes by that share of it.
-import { clamp } from './util.js';
-import { IX, NF, HOLDS, RX } from './chem.js';
+import { IX, NF, HOLDS, RX, isEquation } from './chem.js';
+import { routesEquation, solvent } from './reservoirs.js';
 
 const NONE = new Float64Array(NF);
-const ALL = Array.from({ length: NF }, (_, i) => i);
+const ALL = Object.freeze(Array.from({ length: NF }, (_, i) => i));
 // A reaction slows to nothing as anything it takes runs out, below about this concentration, so that no step can take more than there is
 const GUARD = 1e-12;
 
 export class Pool {
   // c: each compound's concentration, an array that others may share. o.depth: how much stands over each patch, against a biome's
-  // water. o.rest: the pool as it is at rest, which rate laws can go by. o.room: how many times more a unit holds than plain water or
-  // air would, for compound i at concentration v: the air's CO2 is buffered by the sea's carbonate. o.most: the highest any
+  // water. o.rest: the pool as it is at rest, which rate laws can go by. o.capacity: a constant multiplier for each compound.
+  // o.storage: nonlinear inventory laws, indexed by compound. o.most: the highest any
   // concentration goes. o.endless: too big for anything here to change, as rock, the mantle and space are; its c may still follow
   // the planet. o.pH, for rate laws.
   constructor(id, c = new Float64Array(NF), o = {}) {
-    this.id = id; this.c = c; this.depth = o.depth ?? 1; this.rest = o.rest || NONE; this.room = o.room || null; this.most = o.most ?? Infinity;
+    this.id = id; this.c = c; this.depth = o.depth ?? 1; this.rest = o.rest || NONE; this.capacity = o.capacity; this.storage = o.storage; this.most = o.most ?? Infinity;
     this.endless = !!o.endless; this.pH = o.pH ?? 7;
   }
-  // How much one unit of compound i's concentration holds, per patch
-  holds(i) { return this.depth * (this.room ? this.room(i, this.c[i]) : 1); }
-  // Add an amount of compound i, per patch, as concentration times depth; take some away if negative
-  add(i, a) { if (!this.endless && a) this.c[i] = clamp(this.c[i] + a / this.holds(i), 0, this.most); }
+  scale(i) { return this.depth * (this.capacity?.[i] ?? 1); }
+  // Newton's unknown is inventory per unit capacity. Only rate laws,
+  // save files and the rest of the game need the concentration.
+  level(i, c = this.c[i]) {
+    const law = this.storage?.[i];
+    return law ? law.amount(c) : c;
+  }
+  change(i, start) {
+    const law = this.storage?.[i];
+    return law ? law.change(this.c[i], start) : this.c[i] - start;
+  }
+  // The total stored and the instantaneous slope differ in buffered pools.
+  amount(i, c) { return this.scale(i) * this.level(i, c); }
+  holds(i) { return this.scale(i) * (this.storage?.[i]?.slope(this.c[i]) ?? 1); }
+  available(i) { return this.endless ? Infinity : this.amount(i); }
+  space(i) { return this.endless || this.most === Infinity ? Infinity : this.amount(i, this.most) - this.amount(i); }
+}
+
+function writeLevel(pool, i, q) {
+  const law = pool.storage?.[i];
+  pool.c[i] = law ? law.concentration(q) : q;
+}
+
+// Post only a previously bounded leg of a transfer or reaction. The
+// extent is limited once, before writing either side. A clamp here would
+// silently discard overflow or let another pool receive unpaid material.
+function post(pool, i, delta) {
+  if (pool.endless || delta === 0) return;
+  const q = pool.level(i), next = q + delta / pool.scale(i);
+  if (!Number.isFinite(next) || next < -1e-12 * q) throw RangeError('Invalid posting to ' + pool.id);
+  writeLevel(pool, i, Math.max(0, next));
 }
 
 // k, a rate for each compound: a number for every one, an array, or a function of the compound, read each time it runs, for rates
@@ -47,17 +74,21 @@ const rateOf = (k, i) => (typeof k === 'function' ? k(i) : typeof k === 'number'
 
 export class Transfer {
   // a, b: the pools. k: how fast a evens out with b, as a share of the gap each second, seen from a. o.share: how much of b's area a
-  // covers, 1 if the same. o.eq(i, v): a's concentration that is even with v in b (v if not given). o.gone: compounds that vanish
-  // instead of reaching b when they flow from a to b. o.reads: pools its rates look at beside a and b. o.flux(i): a source instead, which moves this much from b into a each second,
+  // covers, 1 if the same. o.eq(i, v): a's concentration that is even with v in b (v if not given).
+  // o.reads: pools its rates look at beside a and b. o.flux(i): a source instead, which moves this much from b into a each second,
   // per patch of a (from a into b if negative), whatever either holds. o.of: which compounds a source moves (all with a rate if not).
   constructor(id, a, b, k, o = {}) {
-    this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null; this.gone = o.gone || null;
+    this.id = id; this.a = a; this.b = b; this.k = k ?? 0; this.share = o.share ?? 1; this.eq = o.eq || null;
+    if (!a || !b || 'gone' in o || !(this.share >= 0 && Number.isFinite(this.share)))
+      throw TypeError('Transfers need both endpoints and a finite area ratio');
     this.flux = o.flux || null; this.of = o.of || null; this.moved = new Float64Array(NF); // what it moved into a, the last time it ran
     // Opt in only when changing concentration i cannot affect any other
     // compound's flux, including through rate, equilibrium and capacity.
     this.independent = !!o.independent;
     this.batch = o.batch;
-    this.compounds = this.of ? ALL.filter(i => this.of.includes(i)) : ALL;
+    this.compounds = this.of ? Object.freeze(ALL.filter(i => this.of.includes(i))) : ALL;
+    if (this.of && this.of.length !== this.compounds.length) throw TypeError('Invalid transfer compounds');
+    this.endpoints = o.endpoints && Object.freeze(o.endpoints);
     this.outputs = this.compounds;
     // Optional list of concentrations that can affect this transfer in any
     // of its pools. Unspecified rate laws can depend on every compound.
@@ -71,7 +102,7 @@ export class Transfer {
     for (let j = 0; j < compounds.length; j++) {
       const i = compounds[j];
       let m; // into a, per patch of a
-      if (this.flux) { m = this.flux(i) * h; if (m < 0) m = Math.max(m, -a.c[i] * a.holds(i)); else if (!b.endless) m = Math.min(m, b.c[i] * b.holds(i) / this.share); }
+      if (this.flux) m = this.flux(i) * h;
       else {
         const k = rateOf(this.k, i); if (!(k > 0)) continue;
         const v = b.c[i], e = this.eq ? this.eq(i, v) : v, gap = e - a.c[i]; if (!gap) continue;
@@ -79,9 +110,14 @@ export class Transfer {
         const s = b.endless ? 0 : slope(this.eq, i, v) * a.holds(i) * this.share / b.holds(i);
         m = gap * (1 - Math.exp(-k * (1 + s) * h)) / (1 + s) * a.holds(i);
       }
+      if (!Number.isFinite(m)) throw RangeError('Invalid transfer ' + this.id);
       if (!m) continue;
-      a.add(i, m); moved[i] = m;
-      if (!(m < 0 && this.gone && this.gone.has(i))) b.add(i, -m * this.share);
+      // Zero area describes an absent habitat with zero global weight.
+      if (m > 0) m = Math.min(m, a.space(i), this.share ? b.available(i) / this.share : Infinity);
+      else m = -Math.min(-m, a.available(i), this.share ? b.space(i) / this.share : Infinity);
+      post(a, i, m);
+      post(b, i, -m * this.share);
+      moved[i] = m;
     }
     return moved;
   }
@@ -98,14 +134,14 @@ export class Transfer {
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
       else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
       if (!m) continue;
-      add(a, i, m); if (!(m < 0 && this.gone && this.gone.has(i))) add(b, i, -m * this.share);
+      add(a, i, m); add(b, i, -m * this.share);
     }
   }
   // flow() for the solver: what it moves into a goes to row A, and into b to
   // row B, either of them null for a pool outside the solve.
   flowTo(A, B) {
-    const { a, b, batch, flux, gone } = this;
-    if (batch?.kinds && !flux && !gone) return this.exchangeTo(A, B);
+    const { a, b, batch, flux } = this;
+    if (batch?.kinds && !flux) return this.exchangeTo(A, B);
     if (batch) batch.refresh();
     const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
     const compounds = this.compounds;
@@ -116,15 +152,15 @@ export class Transfer {
       else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
       if (!m) continue;
       if (A) A[i] += m;
-      if (B && !(m < 0 && gone && gone.has(i))) B[i] += -m * this.share;
+      if (B) B[i] += -m * this.share;
     }
   }
   // flowTo for the residual: write every output of rows A and B (0 where
   // nothing moves) and add the same amounts to R at offsets oa and ob.
   // Each output receives one term, so R sums exactly as a copy of A and B.
   flowInto(A, B, R, oa, ob) {
-    const { a, b, batch, flux, gone } = this;
-    if (batch?.kinds && !flux && !gone) return this.exchangeInto(A, B, R, oa, ob);
+    const { a, b, batch, flux } = this;
+    if (batch?.kinds && !flux) return this.exchangeInto(A, B, R, oa, ob);
     if (batch) batch.refresh();
     const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
     const compounds = this.compounds, share = this.share;
@@ -139,15 +175,12 @@ export class Transfer {
         continue;
       }
       if (A) { A[i] = m; R[oa + i] += m; }
-      if (B) {
-        if (m < 0 && gone && gone.has(i)) B[i] = 0;
-        else { const v = B[i] = -m * share; R[ob + i] += v; }
-      }
+      if (B) { const v = B[i] = -m * share; R[ob + i] += v; }
     }
   }
   // flowTo and flowInto for gas exchange with a table of equilibrium laws
-  // (processes.js exchange): the same arithmetic without a closure per
-  // compound. rateOf(coefficients, i) is coefficients[i] || 0.
+  // (processes.js exchange): the same arithmetic without a closure for most
+  // compounds. rateOf(coefficients, i) is coefficients[i] || 0.
   exchangeTo(A, B) {
     const { a, b, batch } = this;
     batch.refresh();
@@ -157,7 +190,7 @@ export class Transfer {
       const i = compounds[j], k = rates[i] || 0;
       if (!(k > 0)) continue;
       const v = bc[i], kind = kinds[i];
-      const m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : v) - ac[i]) * a.holds(i);
+      const m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : kind === 3 ? batch.eqs[i](v) : v) - ac[i]) * a.holds(i);
       if (!m) continue;
       if (A) A[i] += m;
       if (B) B[i] += -m * share;
@@ -173,7 +206,7 @@ export class Transfer {
       let m = 0;
       if (k > 0) {
         const v = bc[i], kind = kinds[i];
-        m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : v) - ac[i]) * a.holds(i);
+        m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : kind === 3 ? batch.eqs[i](v) : v) - ac[i]) * a.holds(i);
       }
       if (!m) {
         if (A) A[i] = 0;
@@ -208,30 +241,38 @@ export class Reaction {
   // in molecules per unit of concentration, by the instance's rate law. o.reads: other pools its rate law looks at.
   constructor(key, pool, rate, o = {}) {
     const rx = typeof key === 'string' ? RX[key] : key;
-    if (!rx) throw new Error('no reaction ' + key);
+    if (!isEquation(rx)) throw TypeError('Expected a balanced equation');
+    if ('excluded' in o || (o.terms ? !routesEquation(o.terms, rx) : rx.abiotic))
+      throw TypeError('Expected a complete route for ' + rx.key);
     // A rate can count molecules of one species (units per balance),
     // and be expressed per patch for sources specified in global mol/yr.
     this.units = o.units ?? 1;
     this.depth = o.perPatch ? 1 : pool.depth;
-    this.route = o.route ?? {};
+    this.route = Object.freeze({ ...o.route });
+    this.terms = o.terms;
+    if (!(this.units > 0 && Number.isFinite(this.units))) throw RangeError('Invalid reaction units');
     // A mass-action rate already vanishes with either reactant. Applying
     // GUARD again makes trace reactants disappear quadratically.
     this.massAction = !!o.massAction;
+    // One coefficient list drives concentration rows, solvent and
+    // stock claims. A rate law can choose only the extent.
+    const terms = this.terms;
+    const included = ([i]) => !terms || terms.some(t => t.i === i && t.bulk);
     const water = side => side.find(([i]) => i === IX.h2o)?.[1] ?? 0;
-    this.water = water(rx.pr) - water(rx.re);
-    // Terms routed to a finite stock or an external boundary have no
-    // concentration row. Their amount follows the same accepted extent.
-    this.substrates = rx.reL.filter(([i]) => !o.excluded?.has(i));
-    this.outputs = this.substrates.concat(rx.prL.filter(([i]) => !o.excluded?.has(i))).map(([i]) => i);
+    this.water = terms ? terms.find(t => t.stock === solvent)?.n ?? 0 : water(rx.pr) - water(rx.re);
+    this.substrates = Object.freeze(rx.reL.filter(included));
+    this.outputs = Object.freeze(this.substrates.concat(rx.prL.filter(included)).map(([i]) => i));
     // For rates with declared modifiers, include the reactants as well:
     // even a constant rate can be limited by any missing substrate.
     if (o.modifiers) this.dependsOn = [...this.substrates.map(([i]) => i), ...o.modifiers];
     this.rx = rx; this.key = rx.key; this.pool = pool; this.rate = rate;
-    this.channels = this.outputs.map(i => {
+    this.channels = Object.freeze(this.outputs.map(i => {
       const dest = this.route[i] || pool;
       const share = dest === pool ? 1 : o.share ?? 1;
-      return [i, this.of(i) / this.units * share, dest];
-    });
+      if (!(dest instanceof Pool) || dest.endless || !Number.isFinite(share) || share < 0)
+        throw TypeError('Invalid reaction destination for ' + rx.key);
+      return Object.freeze([i, this.of(i) / this.units * share, dest]);
+    }));
     this.reads = [...new Set([pool, ...Object.values(this.route), ...(o.reads || [])])];
     this.limit = Infinity; // maximum basis units per second from finite stocks
     this.now = 0; this.ran = 0; // how many times it ran, the last step
@@ -257,9 +298,12 @@ export class Reaction {
   // extent together, including products and solvent, if a substrate runs out.
   run(h, more = false) {
     let x = Math.min(this.rate(this.pool.c, this.pool),this.limit) * h / this.units;
-    for (const [i,n,p] of this.channels) if (n < 0)
-      x = Math.min(x, p.c[i] * p.holds(i) * HOLDS[i] / (-n * this.units * this.depth));
-    for (const [i,n,p] of this.channels) p.add(i, n * this.units * x * this.depth / HOLDS[i]);
+    if (!(x >= 0 && Number.isFinite(x))) throw RangeError('Invalid extent for ' + this.key);
+    for (const [i,n,p] of this.channels) if (n) {
+      const room = n < 0 ? p.available(i) : p.space(i);
+      x = Math.min(x, room * HOLDS[i] / (Math.abs(n) * this.units * this.depth));
+    }
+    for (const [i,n,p] of this.channels) post(p, i, n * this.units * x * this.depth / HOLDS[i]);
     this.ran = (more ? this.ran : 0) + x;
   }
   // A failed step calls record with zero elapsed time. Its last trial
@@ -276,9 +320,9 @@ export class Reaction {
 }
 
 // One implicit step for pools and the processes between them (backward Euler): over a step h, each pool's concentrations c become those
-// for which c - c0 = h R(c) / holds, where c0 is what it held as the step began and R what every process moves into it each second at
-// c, found by Newton's method. Each Newton step keeps every element's total as it was, whatever it lands on, as each process moves
-// what it moves from one pool to another; only what crosses into a pool not solved for (rock, the mantle, space) leaves or arrives.
+// for which amount(c) - amount(c0) = h R(c), where c0 is what it held as the step began and R what every process moves into it each second at
+// c, found by Newton's method. Trial values are provisional. PlanetSystem checks the accepted result with the corresponding
+// bodies, solvent, stocks and external fluxes before committing the step.
 // How each process's flow changes with each concentration is found by trying it a little different, in only the processes that read
 // that pool. leaves: pools each touching only core pools, as each biome's water touches the sea and air; each is solved on its own and
 // folded into the core's equations (block elimination). procs: anything with flow(add), reads (the pools its rates look at) and
@@ -300,7 +344,7 @@ function clear(row, outputs) {
   else for (let t = 0; t < outputs.length; t++) row[outputs[t]] = 0;
 }
 const ABS_TOL = 1e-14;
-const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
+export const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
 // Trial concentrations must support the cubic concentration terms in
 // mineral rate laws. A divergent correction can overflow those terms
 // well before the concentration itself becomes infinite.
@@ -389,10 +433,10 @@ export class System {
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
     this.carry = Infinity; // the substep limit at the end of the last whole step (step)
-    this.start = new Float64Array(N); this.increment = new Float64Array(N); this.lastH = undefined; this.predicted = null; // step's first trial point
+    this.start = new Float64Array(N); this.increment = new Float64Array(N); this.drift = new Float64Array(N); this.lastH = undefined; this.predicted = null; // step's first trial point
     this.calm = 0; // substeps settled since the last failure
   }
-  // R, and F = c - c0 - h R / holds, at the concentrations as they stand
+  // Balance inventory changes against accepted flux, in inventory units.
   residual(h, smooth = 0) {
     const { order, R, F, c0, H } = this; R.fill(0);
     for (const f of this.flows) {
@@ -420,8 +464,12 @@ export class System {
     }
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
-      const c = order[k].c;
-      for (let i = 0; i < NF; i++) { const r = k * NF + i; F[r] = c[i] - c0[r] - h * R[r] / H[r]; worst = Math.max(worst, Math.abs(F[r]) / tolerance(c[i], c0[r])); }
+      const p = order[k];
+      for (let i = 0; i < NF; i++) {
+        const r = k * NF + i, q = p.level(i);
+        F[r] = q - c0[r] - h * R[r] / H[r];
+        worst = Math.max(worst, Math.abs(F[r]) / tolerance(q, c0[r]));
+      }
     }
     return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
   }
@@ -432,28 +480,27 @@ export class System {
   atPrecision() {
     const { order, N, J, F, c0 } = this;
     for (let k = 0; k < order.length; k++) {
-      const c = order[k].c;
+      const pool = order[k];
       for (let i = 0; i < NF; i++) {
         const r = k * NF + i, error = Math.abs(F[r]);
-        if (error <= tolerance(c[i], c0[r])) continue;
+        if (error <= tolerance(pool.level(i), c0[r])) continue;
         const slope = Math.abs(J[r * (N + 1)]);
         if (!Number.isFinite(slope)) return false;
-        if (error <= slope * Math.abs(c[i]) * Number.EPSILON) continue;
+        if (error <= slope * Math.abs(pool.level(i)) * Number.EPSILON) continue;
         if (!this.continuing) return false;
         // In a tightly coupled reaction, a single ulp of another
         // substrate can dominate the residual. Propagate the rounding
         // bound through this whole row, keeping the outer error test.
         let bound = 0;
         for (let j = 0; j < order.length; j++) {
-          const v = order[j].c;
-          for (let t = 0; t < NF; t++) bound += Math.abs(J[r * N + j * NF + t] * v[t]);
+          for (let t = 0; t < NF; t++) bound += Math.abs(J[r * N + j * NF + t] * order[j].level(t));
         }
         if (!Number.isFinite(bound) || error > bound * Number.EPSILON) return false;
       }
     }
     return true;
   }
-  // dF/dc, trying each concentration of each pool a little different in the processes that read it
+  // dF/d(inventory), trying each concentration of each pool a little different in the processes that read it
   jacobian(h, relative = 1e-7, probe = 1e-200, smooth = 0) {
     const { order, J, N, H, original, raised } = this;
     // factor() reads only each leaf's own columns and the core's, and
@@ -481,7 +528,7 @@ export class System {
           // Use the actual representable increment in the pool's array.
           for (const { offset, base, trial } of f.rows) for (let t = 0; t < f.inputs.length; t++) {
             const i = f.inputs[t], dv = trial[i] - base[i];
-            if (dv && !p.unchanged?.(i)) J[(offset + i) * N + start + i] -= h * dv / (c[i] - original[i]) / H[offset + i];
+            if (dv && !p.unchanged?.(i)) J[(offset + i) * N + start + i] -= h * dv / order[k].change(i, original[i]) / H[offset + i];
           }
           c.set(original);
           continue;
@@ -491,7 +538,7 @@ export class System {
           if (p.unchanged?.(i)) continue;
           const v = c[i], col = start + i;
           c[i] = raised[i];
-          const d = c[i] - v;
+          const d = order[k].change(i, v);
           if (f.channels && p.flow === Reaction.prototype.flow) {
             const x = p.extent(h);
             for (let r = 0; r < f.channels.length; r++) {
@@ -524,7 +571,7 @@ export class System {
       const pool = this.order[k];
       for (let i = 0; i < NF; i++) {
         const r = k * NF + i;
-        if (Math.abs(this.F[r]) <= threshold * tolerance(pool.c[i], this.c0[r])) continue;
+        if (Math.abs(this.F[r]) <= threshold * tolerance(pool.level(i), this.c0[r])) continue;
         if (k >= this.nl || leaf) return;
         leaf = pool;
         break;
@@ -538,14 +585,20 @@ export class System {
     // the air's CO2 down through fast exchange and the carbon cycle refills
     // it between steps. Start Newton's method from the last step's change
     // (same length only). This moves only the first trial point, never the
-    // equations, the tolerance or the acceptance tests.
-    const { order, N } = this, start = this.start;
-    for (let k = 0; k < order.length; k++) start.set(order[k].c, k * NF);
+    // equations, the tolerance or the acceptance tests. Keep the change in
+    // Newton's own unknowns (level): a conserving step stays conserving.
+    const { order } = this, start = this.start;
+    for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) start[k * NF + i] = p.level(i); }
     this.predicted = this.lastH === h ? this.increment : null;
+    const drift = this.drift.fill(0);
     const out = this.solveStep(h, more, depth, allowLocal);
     this.carry = this.maxStep < h ? this.maxStep : Infinity;
+    // Predict what the accepted fluxes moved (h R / holds), leaving out
+    // the residual each substep was accepted with. A start accepted as it
+    // stands would otherwise carry that error into the next prediction,
+    // and a closed balance would drift a little further every step.
     const inc = this.increment;
-    for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) inc[k * NF + i] = c[i] - start[k * NF + i]; }
+    for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) { const r = k * NF + i; inc[r] = p.level(i) - start[r] - drift[r]; } }
     this.lastH = h; this.predicted = null;
     return out;
   }
@@ -569,20 +622,27 @@ export class System {
     // Only accepted extents reduce the remaining whole-step budget.
     for (const r of this.reactions) if (r.budget < Infinity)
       r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
-    for (let k = 0; k < order.length; k++) { const p = order[k]; (p.c0 ??= new Float64Array(NF)).set(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
+    for (let k = 0; k < order.length; k++) {
+      const p = order[k];
+      (p.c0 ??= new Float64Array(NF)).set(p.c);
+      for (let i = 0; i < NF; i++) {
+        c0[k * NF + i] = p.level(i);
+        H[k * NF + i] = p.scale(i);
+      }
+    }
     if (depth === 0 && this.predicted) {
       const inc = this.predicted; this.predicted = null;
-      for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) { const v = c[i] + inc[k * NF + i]; c[i] = Math.max(v, 1e-3 * c[i]); } }
+      for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) { const r = k * NF + i; writeLevel(p, i, Math.max(c0[r] + inc[r], 1e-3 * c0[r])); } }
     }
     // A slowly moving balance can be very steep. When subdivisions
     // keep stalling, extrapolate from the last accepted substep for
     // the initial guess only. The residual still starts from c0.
     if (this.trend) {
       for (let k = 0; k < order.length; k++) {
-        const c = order[k].c;
+        const p = order[k];
         for (let i = 0; i < NF; i++) {
-          const delta = h * this.trend[k * NF + i];
-          if (Math.abs(delta) <= 0.25 * c[i]) c[i] += delta;
+          const delta = h * this.trend[k * NF + i], q = p.level(i);
+          if (Math.abs(delta) <= 0.25 * q) writeLevel(p, i, q + delta);
         }
       }
     }
@@ -736,9 +796,10 @@ export class System {
     if (this.continuing && h) {
       this.trend ??= new Float64Array(this.N);
       for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++)
-        this.trend[k * NF + i] = (order[k].c[i] - order[k].c0[i]) / h;
+        this.trend[k * NF + i] = (order[k].level(i) - c0[k * NF + i]) / h;
     }
     this.substeps++;
+    for (let r = 0; r < this.N; r++) this.drift[r] += F[r];
     // A pending sibling can be smaller than the raised limit. Keep the
     // increase until the recursion reaches a larger interval or it fails.
     // Raise it after every 8 substeps that settled since the last failure,
@@ -760,7 +821,7 @@ export class System {
     return this.F;
   }
   // Before subdividing beyond 1/256 of a step, try continuation. Follow the solution of
-  // c - c0 = t R(c) / holds from very small t to h. Keep c0 fixed:
+  // amount(c) - amount(c0) = t R(c) from very small t to h. Keep c0 fixed:
   // these are initial guesses, only the final solution advances time.
   continueStep(h) {
     const { order } = this;
@@ -784,9 +845,9 @@ export class System {
     // This never changes the residual, acceptance test, or recorded flux.
     predict?.(dx);
     for (let k = 0; k < this.order.length; k++) {
-      const c = this.order[k].c;
+      const p = this.order[k];
       for (let i = 0; i < NF; i++) {
-        const v = c[i] + dx[k * NF + i];
+        const q = p.level(i), v = q + dx[k * NF + i];
         // Stiff exchange can overflow a Newton correction. Retry from
         // the opening pools before a rate expression sees an invalid trial.
         if (!validTrial(v)) {
@@ -794,7 +855,7 @@ export class System {
           for (const p of this.order) p.c.set(p.c0);
           return false;
         }
-        c[i] = Math.max(v, 1e-3 * c[i]);
+        writeLevel(p, i, Math.max(v, 1e-3 * q));
       }
     }
     return true;
@@ -828,7 +889,7 @@ export class System {
       // Within UNSETTLED and limited by rounding: no correction can do better.
       if (e <= UNSETTLED && this.atPrecision()) break;
       const dx = this.solve();
-      for (let k = 0; k < order.length; k++) base.set(order[k].c, k * NF);
+      for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) base[k * NF + i] = order[k].level(i);
       let next;
       // Shorten the entire correction before a scarce reactant would go
       // negative. Clipping that row alone breaks coupled transfer balances.
@@ -840,11 +901,10 @@ export class System {
       const smallest = limit * (extend ? Math.sqrt(Number.EPSILON) : 1 / 4096);
       for (let scale = limit; scale >= smallest && scale > 0; scale /= 2) {
         for (let k = 0; k < order.length; k++) {
-          const c = order[k].c;
           for (let i = 0; i < NF; i++) {
-            const j = k * NF + i;
-            c[i] = Math.max(base[j] + scale * dx[j], 1e-3 * base[j]);
-            if (!validTrial(c[i])) return false;
+            const j = k * NF + i, q = Math.max(base[j] + scale * dx[j], 1e-3 * base[j]);
+            if (!validTrial(q)) return false;
+            writeLevel(order[k], i, q);
           }
         }
         next = this.residual(h);
@@ -880,14 +940,14 @@ export class System {
       this.h = undefined; // never reuse a regularised factorisation
       const dx = this.solve();
       for (let k = 0; k < this.order.length; k++) {
-        const c = this.order[k].c;
+        const p = this.order[k];
         for (let i = 0; i < NF; i++) {
-          const d = dx[k * NF + i];
+          const d = dx[k * NF + i], q = p.level(i);
           // Below half the current amount, continue the linear update
           // with a positive hyperbola matching its value and slope.
           if (!validTrial(d)) return false;
-          if (d >= -0.5 * c[i]) c[i] += d;
-          else if (c[i] > 0) c[i] = c[i] * 0.5 / (1 + (-d / c[i] - 0.5) * 2);
+          if (d >= -0.5 * q) writeLevel(p, i, q + d);
+          else if (q > 0) writeLevel(p, i, q * 0.5 / (1 + (-d / q - 0.5) * 2));
         }
       }
     }

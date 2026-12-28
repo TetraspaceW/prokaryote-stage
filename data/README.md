@@ -2,7 +2,7 @@
 
 Start with a small JSON file in `mods/`. The browser and the Node tools
 load [molecules.json](molecules.json) and [geology.json](geology.json) together.
-They apply one optional patch before building cell chemistry and the planet.
+They apply the selected patches before building cell chemistry and the planet.
 No installation, server code, directory listing or rebuild is needed.
 Deploy the whole site over HTTP or HTTPS. Paths are relative to the JavaScript
 module, so a subdirectory such as a project on GitHub Pages works too.
@@ -20,8 +20,8 @@ For example, save the following as `mods/early-rise.json` and append
 This changes only the timing and width of the volcanic transition and
 the initial annual hydrogen supply. It is an experiment, not a calibrated fit.
 For an example that changes the source reservoir too, see
-[constant-mantle](../mods/constant-mantle.json). Only its hydrogen supply
-is independent of the crustal oxidation factor. The submarine factor still applies.
+[constant-mantle](../mods/constant-mantle.json). It replaces serpentinization
+with an external mantle H₂ supply. The submarine factor still applies.
 
 ## Selection and reproducibility
 
@@ -31,8 +31,15 @@ use `{"processes":{"hydrothermalIron":null}}`. To change one nested process with
 keeping its old optional fields, delete its ID and add one under a new ID.
 There is no remote URL loading or JavaScript in mods.
 
-The default game keeps its browser save slot. Each mod has a separate slot
-keyed by name. Editing a mod changes the rules used when resuming its save.
+You can combine mods with commas, for example
+`?geology=gradual-emergence,wider-vents` or
+`GEOLOGY_MOD=gradual-emergence,wider-vents node js/geology.js`. The patches
+apply from left to right, so the last edit to a field wins. Use each name once.
+The [gradual emergence scenario](../mods/gradual-emergence.json) replaces
+the rapid increase in subaerial volcanism around 2.4 Ga with a uniform rise.
+
+The default game keeps its browser save slot. Each ordered list of mods has
+a separate slot keyed by the whole list. Editing a mod changes the rules used when resuming its save.
 Use a different filename to start a separate experiment.
 
 Use the same mod name in Node. Run these commands from the repository root.
@@ -49,6 +56,45 @@ Pass the same environment variable to `--analyse`. Modded output includes
 the name and fingerprint. Default output retains the previous format.
 Existing numerical CLI overrides such as `--volc` still apply after loading.
 For the default tests, leave `GEOLOGY_MOD` unset.
+
+## Shared model rules
+
+A patch can change one relationship wherever it is used. For example,
+this makes hydrogen supply limit vent synthesis smoothly and removes
+methane warming while keeping methane chemistry.
+
+```json
+{
+  "kinetics": {"ventHydrogen": "h2 / (h2 + hydrogenThreshold)"},
+  "climate": {"greenhouse": {"methane": null}}
+}
+```
+
+* **Kinetics** names reusable terms for `firstOrder` and `extent` rates and
+  `yield` factors. They use the local chemical inputs listed under
+  [expressions](#expressions). Terms may refer to each other in any order.
+  Cycles and names that shadow inputs are rejected. The solver follows
+  dependencies through the names, including changes to the trial atmosphere.
+  The defaults share `gasOxidation` across three gases and `oxygenAccess`
+  between respiration and phosphate burial.
+* **Climate** adds the `greenhouse` terms in W/m². Each sees `co2`, `ch4`,
+  `n2o` and `referenceCO2` in bar equivalents. Both `cooling` (W/m²) and
+  `deep` (K) read `temperature` in K. By default the game searches for the
+  CO₂ pressure that gives `startK`. Set `"initialCO2": {"hadean": 0.12}`
+  inside `climate` to start that era at a specified pressure instead.
+  These options only set initial conditions. All starts use the same
+  [reference climate for weathering and habitats](../tools/physical-rates.md#climate-and-environmental-feedbacks).
+  For each habitat choose a `latitude` in degrees or `"deep": true`.
+  The fractions `heat` and `pH` set how much of each change reaches the
+  habitat. Use `underIce` for habitats whose base light already includes ice.
+* **Ecology** defines the patch census through `squareM3` and `bodyUnitMol`.
+  A full-speed copy takes `copySeconds` of cell time and `doublingHours` of
+  biological time. Turnover, plankton collisions and phage transport use
+  that conversion. The list `plankton` selects suspended populations.
+  `maintenance` and `maintenancePerMass` set ATP costs. `substrateHalf`
+  and `reserveFraction` are fractions of cell storage. `phageLoss` is a
+  positive multiplier on the decay rate from `phageHalfLife` in cell seconds.
+  It reads local `fit`, `light` and `silt`.
 
 ## Molecule catalogue
 
@@ -179,7 +225,9 @@ totals take precedence. Changing the stock does not resize the water layers.
 At a new start, deep and surface waters use the same scenario phosphate.
 Marine habitats with direct air exchange start with dissolved gases in
 equilibrium with the initial atmosphere at each site's temperature and pH.
-CO₂ follows the carbonate buffer. Marine surface fixed N initially
+An active `carbonate` exchange also initializes dissolved inorganic carbon
+in covered habitats connected by mixing. Local pH follows the resulting
+concentration before the other gases equilibrate. Marine surface fixed N initially
 equilibrates with atmospheric ammonia.
 At an oxic start the local biome's nitrogen proportions divide this budget
 among ammonia, nitrate and nitrite. The deep sea has its own overrides.
@@ -198,8 +246,12 @@ activities). Iron sulfide uses the dissolution constant and sulfide speciation.
 Changing `reservoirs.crust.stocks.gypsum` controls the supply of sulfate
 from existing evaporites.
 
-`history.crustFraction` can specify the fraction of reducing power remaining
-at the start of `archean` and `oxic` games. Omitted fractions default to 1.
+The default [vent H₂ reaction](../tools/physical-rates.md#hydrogen-from-serpentinization)
+draws on `crust.ferrous` and `water.h2o` and credits `crust.ferric`.
+Set the era's ferrous mineral stock to change the initial supply.
+Remove `history.crustOxygenMol` and `history.crustFraction` from older mods.
+Replace uses of the former `crust` factor with an explicit stock input
+where the supply depends on a mineral inventory.
 The submarine fraction of volcanism is always relative to its value at
 4.2 Ga. See [the later starts](../tools/goe.md#later-starts) for sources.
 
@@ -211,6 +263,39 @@ the corresponding starting stock. Weathering still uses `modernMol` as
 its reference. An optional `capacityMol` limits storage. A stock's
 composition must match every compound routed to or from it. For example,
 vivianite deposits three Fe per molecule in `crust.ferrous`.
+
+### How material is accounted for
+
+A transfer moves the same quantity between two endpoints, allowing for
+different areas and depths. A reaction has one rate for the entire balanced
+equation. If one input runs out or a finite stock fills, every term shares
+the limit. Include solvent water in the equation. Its default destination
+is `water.h2o`.
+
+Use a named boundary for exchanges with the outside world. For example,
+hydrogen escape transfers H₂ to `space`. An element-only stock keeps just
+the named atoms. When siderite (FeCO₃) goes to `crust.ferrous`, the stock
+keeps the Fe and the C and O pass into untracked rock. To retain the
+entire mineral for later weathering, give it a stock with
+`"molecule": "siderite"`.
+
+The planet checks the proposed changes to pools, living bodies and finite
+stocks against these boundary flows, element by element, before advancing.
+A discrepancy beyond numerical tolerance rejects the step. Both the
+browser worker and synchronous simulations use this check.
+
+For audits, use `pool.amount(i)` for stored quantity per patch and
+`pool.holds(i)` for its local slope. With default air capacity, total
+buffered carbon at CO₂ pressure $p$ is
+
+$$C(p) = N_A p + C_{\rm ref} \sqrt{p/p_{\rm ref}}.$$
+
+The parameters are `climate.airMol`, `climate.carbonateMol` and
+`climate.referenceCO2`. A finite change in storage is $C(p_1) - C(p_0)$.
+The second term is the deep ocean's share. Dividing it by deep volume gives
+the concentration used for deep `dic` and the target for `carbonate` exchange.
+Each mixed layer stores its own carbon. Save files keep the underlying
+concentrations at full precision.
 
 This patch adds a water pool and redirects organic subduction to a finite slab.
 
@@ -388,7 +473,7 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `firstOrder` | Multiply the transfer source or the reaction's dissolved or finite-stock `basis` reactant by `perStep`, or use the inverse of `lifetimeYears` times an optional `factor`. |
 | `exchange` | Relax toward `equal`, gas `solubility` or CO₂ `carbonate` equilibrium at `perStep`. Compound-specific `overrides` replace both fields. |
 | `stockPower` | Scale `molYear` by stock availability and the `driver` concentration relative to `reference`, capped at one and raised to `order`. Extrapolate linearly below `floor`. The `basis` is the mineral consumed. The budget is in moles of the stock element per year. |
-| `stockRetention` | Use the [terrestrial Fe retention curve](../tools/physical-rates.md#oxidative-weathering) for atmospheric `o2`. The total `molYear` scales with the weatherable stock. A single `flux` from that stock to sites may specify `"unretained": "ferrousWeathering"` in place of its rate parameters to distribute the unoxidised balance. |
+| `stockRetention` | The expression `fraction` receives `x`, atmospheric `o2` divided by `reference`. It must give zero when oxygen is absent. Its output is clamped to [0, 1]. The total `molYear` scales with the weatherable stock. A single `flux` from that stock to sites may specify `"unretained": "ferrousWeathering"` in place of its rate parameters to distribute the unoxidised balance. |
 | `stockMonod` | Uses the same stock, driver, reference and budget units as `stockPower`. Set `halfSaturation` to a positive fraction or multiple of the reference concentration. For relative concentration x and half-saturation K the rate factor is (1 + K)x/(x + K), reaching one at the reference and tending to 1 + K at high concentrations. |
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
@@ -423,10 +508,12 @@ and climate rates.
 
 * History uses `ageMa` in millions of years before present. The default
   `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
+  `incidentUV` is a nonnegative expression for incoming ultraviolet light
+  relative to today. It defaults to `"1"` independently of total luminosity.
 * A `flux` can bind opening stock balances to variables in its `factor`
   with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
-  and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
+  and `co2`, deep `sulfate`, submarine
   fraction relative to the Hadean start `sea`, and `ventActivity` (that ratio
   at a vent and one elsewhere).
 * Supply factors and local reaction and transfer rates can use `exposedLand`,
@@ -438,16 +525,28 @@ and climate rates.
   ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`
   and the gas ionization multiplier `dissolved`. The default rain transfer
   divides its rate by `rainArea`, the exposed area relative to the ocean.
-* Climate uses `temperature`,
-  `deep` (both K), `pressure` (CO₂), `ice`, their reference values
-  `temperature0`, `deep0`, `pressure0`, and reference ice-free share `free0`.
+* Climate fluxes read `temperature`, `deep` (both K), `pressure` (CO₂ in bar),
+  `ice` and `exposedLand`. The reference inputs `temperature0`, `deep0`,
+  `pressure0` and ice-free share `free0` come from one climate calculation
+  at full solar luminosity, `climate.referenceCO2` and zero CH₄ and N₂O.
+  A fully frozen reference uses one for `free0`. Change `constants.referenceCarbon`
+  for volcanic supply and `constants.weatheringMolYear` for the independent
+  silicate weathering rate at reference conditions.
+* Atmospheric `o2` stores the combined O₂ and O₃ inventory in O₂ equivalents.
+  The [oxygen–ozone balance](../tools/physical-rates.md#oxygen-ozone-and-shared-uv)
+  gives all habitats the same `uv` below the ozone layer. Multiply by
+  `sunlight` for local illumination. Use `incidentUV` above the layer.
+  For oxygen-dependent gas oxidation, `uv / modernUV * oxygenAvailability`
+  gives the rate relative to modern air. The solver recalculates both
+  factors from the atmospheric oxygen in each trial, even in water reactions.
 * Kinetic expressions read compound IDs in local simulation units, `pH`,
   `depth`, `sunlight`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,
   `phosphateFraction` and `oxygenEquilibrium`. See the default expressions
   for saturation constants, conversion factors and thresholds. Use
   `yearsRate(years)` for an inverse lifetime, `ironRate` or `nitrogenRate`
-  for mol/year conversions, `clamp01` for fractions, and `shade` or
-  `oxidation` for the model's oxygen response curves.
+  for mol/year conversions and `clamp01` for fractions. Legacy helpers
+  `shade(o2)` and `oxidation(o2)` evaluate the new balance at unit incident
+  UV for an explicit atmospheric inventory.
 
 The [molecule schema](molecules.schema.json) and [geology schema](geology.schema.json)
 describe the two default files. Run

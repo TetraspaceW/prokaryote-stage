@@ -93,7 +93,9 @@ export function endpoint(table, path, molecule, input, label) {
       check(part,label+' ('+path+')');
       stock += '.'+part;
     }
-    return { id, stock, atoms, reference:s.modernMol };
+    // A stock defined solely in atoms (e.g. crustal Fe) retains that
+    // element. The rest of the mineral crosses the named boundary.
+    return { id, stock, atoms, reference:s.modernMol, retained:s.molecule ? undefined : s.element };
   }
   if (r.type === 'boundary') {
     check(!input || !r.escape,label+' ('+path+')');
@@ -101,6 +103,25 @@ export function endpoint(table, path, molecule, input, label) {
   }
   check((r.type === 'pool' || r.type === 'biomes') && IX[molecule.id] < NF,label+' ('+path+')');
   return { id, bulk:true };
+}
+
+// A route covers the whole equation, including solvent and minerals.
+// Only a route compiled for this exact equation may replace a pool row
+// with a named stock or an external boundary.
+const routed = new WeakMap();
+export const routesEquation = (terms, rx) => routed.get(terms) === rx;
+export function routeEquation(rx, route, table, chem, id) {
+  const side = (terms, sign) => terms.map(([i,n]) => {
+    const c = chem[i], path = route[c.id] ?? (i === IX.h2o ? solvent : 'site');
+    const dest = path === 'carbon' && i === IX.co2 ? { id:path, bulk:true }
+      : endpoint(table,path,c,sign < 0,id+'.'+c.id);
+    check(Number.isSafeInteger(n * (dest.atoms ?? 1)),id+'.route.'+c.id);
+    return Object.freeze({ ...dest, i, n:sign*n, compound:c.id });
+  });
+  const terms = Object.freeze([...side(rx.re,-1),...side(rx.pr,1)]);
+  check(Object.keys(route).every(k => terms.some(t => t.compound === k && typeof route[k] === 'string' && route[k])),id+'.route');
+  routed.set(terms,rx);
+  return terms;
 }
 
 export function stockAt(table,path) {
@@ -136,7 +157,7 @@ export class Inventories {
           set(n) { for (const k of keys) values[k] = k === keys[0] ? n : 0; },
         });
         this.accounts[id+'.'+key] = { id,key,get mol() { return values[key]; } };
-        for (const k of keys) add(k,k === keys[0] ? s : { initialMol:0 });
+        for (const k of keys) add(k,k === keys[0] ? s : { initialMol:0, element:s.element, molecule:k.slice(key.length + 1) });
       }
     }
   }
@@ -169,19 +190,30 @@ export class Inventories {
       if (!process.budget) process.constrained = true;
     }
   }
-  commit(a, delta) {
+  #next(a, delta) {
     const next = a.mol + delta, max = a.s.capacityMol ?? Infinity;
     if (!Number.isFinite(next) || next < -1e-12 * a.mol || next > max * (1 + 1e-12))
       throw Error('Invalid inventory: ' + a.path);
-    a.values[a.key] = Math.max(0,Math.min(max,next));
+    return Math.max(0,Math.min(max,next));
   }
-  settle() {
-    for (const a of this.stocks) if (a.path !== solvent)
-      this.commit(a, a.changes.reduce((v,f) => v + f(),0));
+  // Validate every debit and credit first. A full receiver must not
+  // leave a donor debited or half an equation posted to rock.
+  settle(water, verify) {
+    for (const a of this.stocks) {
+      if (a.path === solvent && water === undefined) continue;
+      a.next = this.#next(a, a.changes.reduce((v,f) => v + f(), a.path === solvent ? water : 0));
+    }
+    verify?.();
+    for (const a of this.stocks) if (a.path !== solvent || water !== undefined)
+      a.values[a.key] = a.next;
+  }
+  exchangeWater(delta) {
+    const a = this.accounts[solvent];
+    a.values[a.key] = this.#next(a,delta);
   }
   settleWater(reactionMol) {
     const a = this.accounts[solvent];
-    this.commit(a, a.changes.reduce((v,f) => v + f(),reactionMol));
+    this.exchangeWater(a.changes.reduce((v,f) => v + f(),reactionMol));
   }
 }
 

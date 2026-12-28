@@ -37,20 +37,24 @@ export function patch(base, changes) {
 
 const selection = typeof process !== 'undefined' && process.versions?.node ? process.env.GEOLOGY_MOD :
   new URLSearchParams(globalThis.location.search).get('geology');
-if (selection) check(/^[a-zA-Z0-9_-]+$/.test(selection), 'mod name');
 export const modName = selection || '';
-const [base, catalogue, changes] = await Promise.all([
+const names = modName ? modName.split(',') : [];
+check(names.every(name => /^[a-zA-Z0-9_-]+$/.test(name)) && new Set(names).size === names.length, 'mod name');
+const [base, catalogue, ...changes] = await Promise.all([
   read('../data/geology.json'),
   read('../data/molecules.json'),
-  modName ? read('../mods/' + modName + '.json') : {},
+  ...names.map(name => read('../mods/' + name + '.json')),
 ]);
 fields(catalogue,'catalogue',['molecules'],['$schema']);
 check(!Object.hasOwn(base,'molecules'), 'use data/molecules.json for the molecule catalogue');
-check(record(changes), 'mod');
-export const model = patch({ ...base, molecules:catalogue.molecules },changes);
 
-// Slot numbers index existing inventories and saves. A mod can change a
-// molecule's properties or add geology-only species without renumbering cells.
-check(record(model.molecules),'molecules');
-for (const id of Object.keys(changes.molecules ?? {}))
-  check(model.molecules[id]?.slot === catalogue.molecules[id]?.slot, 'molecules.' + id + '.slot');
+// Merge in request order, independently of fetch order. Check every patch
+// against the original slot assignments used by cells and saved inventories.
+export const model = changes.reduce((previous, change) => {
+  check(record(change), 'mod');
+  const next = patch(previous,change);
+  check(record(next.molecules),'molecules');
+  for (const id of Object.keys(change.molecules ?? {}))
+    check(next.molecules[id]?.slot === catalogue.molecules[id]?.slot, 'molecules.' + id + '.slot');
+  return next;
+}, { ...base, molecules:catalogue.molecules });

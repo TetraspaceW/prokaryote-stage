@@ -1,5 +1,9 @@
 # Planetary transport and biological calibration
 
+The results below describe earlier model versions. The [simplified climate
+and shared reaction rates](physical-rates.md#climate-and-environmental-feedbacks)
+have yet to be evaluated against all three ensembles.
+
 ## Timing and atmospheric oxygen
 
 The sulfate and oxygen calibration uses `hadean-01` through `hadean-21`
@@ -176,7 +180,6 @@ for all starts.
 | Gypsum (mol) | 0 | 0 | Lower bound on inherited evaporites. The 2.2 Ga case omits known sulfate deposits of uncertain total mass. |
 | Fe in ferrous minerals (mol) | 1.236 × 10²² | 1.363 × 10²² | Scale total reduced Fe by continental volume, then subtract pyrite Fe. |
 | Ferric Fe (mol) | 4.78 × 10²¹ | 5.28 × 10²¹ | Same volume scaling of the modern ferric reference. |
-| Remaining reducing capacity | 38% | 20% | Illustrative hydrogen escape history described below. |
 
 The sediment estimates are especially uncertain. Apply the ratios of
 mean S to mean organic C by mass from successive age bins to the carbon
@@ -188,12 +191,11 @@ the sampled sediments represent the whole crust. One Emol is 10¹⁸ mol.
 For iron, interpolate linearly from 65% of current continental volume
 at 3 Ga to 100% today, following the lower end of a [crustal growth
 reconstruction](https://doi.org/10.1016/j.sedgeo.2017.06.001). Keep the
-modern bulk Fe composition. For the separate hydrogen escape budget,
-assume cumulative oxidation grew linearly from zero at 4.2 Ga to
-2 × 10²¹ mol O₂ equivalent by 2.4 Ga, the low end of the range discussed
-by [Pope et al.](https://doi.org/10.1073/pnas.1115705109). Use that same
-drawdown at 2.2 Ga. Neither interpolation is a measured time series.
-After each start only the simulated fluxes change the stocks.
+modern bulk Fe composition. This interpolation is an initial condition.
+After each start only simulated fluxes change the stocks. Geological
+hydrogen production [oxidizes ferrous minerals](physical-rates.md#hydrogen-from-serpentinization).
+Older runs used a separate reducing capacity of 38% or 20% at the two
+later starts. The current model ignores that scalar in old saves.
 
 Surface habitats retain their local food and mineral patches. The deep
 sea starts without preloaded labile food or fixed nitrogen, a lower-bound
@@ -207,14 +209,15 @@ respectively, in lit water. Each still competes among eligible fixation
 routes and pays for its own biomass. This ecological choice came from the
 model, so this is a partial test of the geochemistry.
 
-At the oxic start, the first half-million years include one extra
-biological update after a deep-ocean exchange (about 915 years). This
-lets cells respond to the opening food pulse while weathering consumes
-oxygen. Holding founder competition fixed for the entire first interval
-gave a median of 0.588% PAL at the first sample in the original 21 seeds.
-The extra update subdivides the same elapsed time, with the same oxygen
-sources and sinks. When the player starts outside open water, its
-founders are also established before the first oxic solve.
+If life is present and the atmosphere has at least a trace of oxygen
+or a plankton habitat is populated, the first biological update comes
+within one deep-ocean exchange time (about 915 years). This lets cells
+respond to the opening food pulse while weathering consumes oxygen.
+Rapid oxygen changes can shorten steps even during the first interval.
+Holding founder competition fixed for that entire interval gave a median
+of 0.588% PAL at the first sample in the original 21 oxic seeds. When the
+player starts outside open water, its founders are also established
+before the first oxic solve.
 
 Run the same seed names in separate directories. The 2.8 Ga run has
 12 full generations and 20 seconds left over. The 2.2 Ga run has five
@@ -1535,11 +1538,11 @@ gases from all sources. Across the 12 declines, sea-floor organic carbon
 burial decreased in 11 and net biological O₂ decreased in seven.
 Comparisons across these windows do not isolate individual causes.
 
-The geological H₂ input starts at 3 Tmol/yr. [Claire et al. (2014),
+In these historical runs the geological H₂ input started at 3 Tmol/yr. [Claire et al. (2014),
 p. 369](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5)
 used this flux for a late Archean atmospheric scenario. Applying it to
 water at 4.2 Gya and subsequently reducing it with hydrogen escape and
-the shift in volcanism are modelling choices. At 1.77 Gya, the model
+the shift in volcanism were modelling choices. At 1.77 Gya, the model
 supplied 1.38, 0.91, 0.72 and 1.68 Tmol H₂/yr on seeds 02, 03, 05
 and 13 respectively. A diagnostic replay matched each original through
 that date, then zeroed only the H₂ entries in `Planet.rock` for the
@@ -1563,14 +1566,15 @@ of the surface system. Each seed has four rows. `all` covers 4.2–1.7 Gya,
 Each window uses the inventory at the start and end and the transfers
 between them. The full history includes initial equilibration.
 
-For each molecule, use the model's `RED` formula in [planet.js](../js/planet.js)
+For each molecule, use the historical `RED` formula
 to calculate oxygen demand relative to CO₂, water, sulfate, ferric iron,
 phosphate and N₂. With element symbols denoting atom counts, the demand is
 `(4C + H − 2O + 6S + 3Fe + 5P) / 4`. O₂ itself has demand −1.
 An import contributes minus its demand. An export contributes its demand.
 Internal reactions and transfers cancel. For example, H₂ escape adds
-0.5 per molecule and geological H₂ supply subtracts 0.5. Oxidising H₂
-inside the system incurs no additional charge.
+0.5 per molecule and the old external geological H₂ supply subtracted 0.5.
+For a budget including the current mineral inventories, H₂ production
+is internal. Two Fe(II) lose the reducing power gained by one H₂.
 
 Sum accepted transfer amounts by compound, weighted by biome area,
 including all mineral reactants and products. Thus pyrite burial credits

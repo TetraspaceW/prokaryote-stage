@@ -103,8 +103,13 @@ test('trace oxygen limits weathering and leaves dissolved iron for export', () =
   system.step(0.5);
   assert.ok(!system.skipped && p.air.c[IX.o2] >= 0);
   assert.ok(mineral(p, 'kerogen oxidation').ran > 0 && mineral(p, 'pyrite oxidation').ran > 0);
-  assert.equal(mineral(p, 'ferrous mineral oxidation').ran, 0);
-  close(p.air.c[IX.o2] - reactions.reduce((sum, r) => sum + r.ran * r.of(IX.o2), 0) / (AIR * HOLDS[IX.o2]), start);
+  const iron = mineral(p, 'ferrous mineral oxidation');
+  assert.ok(iron.ran > 0 && iron.ran * iron.units < 0.5 * iron.maximum());
+  assert.ok(flow(p, "mud's rock").pace(IX.fe2) > 0);
+  // At 10⁻¹⁰ PAL the solver uses its absolute tolerance (1e-14). Check
+  // the signed balance directly, down to a thousandth of that tolerance.
+  const change = reactions.reduce((sum, r) => sum + r.ran * r.of(IX.o2), 0) / (AIR * HOLDS[IX.o2]);
+  assert.ok(Math.abs(p.air.c[IX.o2] - start - change) < 1e-17);
 });
 
 test('lightning fixes mol N, rain deposits the inventory once, both independent of weathering', () => {
@@ -144,9 +149,15 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
       // Mantle carbon and crustal inputs can arrive in separate batches.
-      const total = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a
+      const direct = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a
         ? sum + p.cover[t.a.id] * t.pace(i) : sum, 0);
-      close(annual(i, total), mol);
+      if (name === 'h2') {
+        assert.equal(direct, 0);
+        const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
+        const total = vents.reduce((sum, r) => sum + r.area * r.pace(i) * r.pool.holds(i), 0);
+        const exposure = p.sourceRates.find(f => f.definition.id === 'hydrogen').value;
+        close(annual(i, total), mol * exposure);
+      } else close(annual(i, direct), mol);
     }
     close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth),
       geology.processes.hydrothermalIron.rate.molYear);
@@ -231,7 +242,7 @@ test('deep aerobic recycling shares finite oxygen and returns carbon, nutrients 
   c.fill(0);
   for (const i of food) c[i] = 1e-4;
   c[IX.o2] = 0.001; // less than the 0.00415 needed to oxidise everything
-  const water = p.waterMol, carbon = p.air.c[IX.co2], capacity = p.air.holds(IX.co2);
+  const water = p.waterMol, carbon = p.air.amount(IX.co2);
   const h = 1 / (0.045 * 365.25 * years);
   p.updateSources(h);
   system.step(h);
@@ -246,11 +257,11 @@ test('deep aerobic recycling shares finite oxygen and returns carbon, nutrients 
   close(0.001 - c[IX.o2], 41.5 * used);
   close(c[IX.nh3], 6 * used);
   close(c[IX.pho], used);
-  close((p.air.c[IX.co2] - carbon) * capacity, 37 * used * p.sea.depth);
+  close(p.air.amount(IX.co2) - carbon, 37 * used * p.sea.depth);
   close(p.waterMol - water, 24 * used * p.sea.depth * NA * MIX(IX.o2) / AIR);
 });
 
-test('sediment sulfate reduction competes with burial and falls as bottom water oxygen rises', () => {
+test('oxygen diverts shared food to respiration without charging sulfate reduction twice', () => {
   const p = planet(), c = p.sea.c;
   const unit = i => NA * MIX(i) * 1000 / (AIR * OCEAN.mixedMetres * OCEAN.area);
   const floor = flow(p, 'the sea floor');
@@ -263,8 +274,24 @@ test('sediment sulfate reduction competes with burial and falls as bottom water 
     c[IX.so4] = 2.6 / unit(IX.so4);
     close(r.pace(i) / floor.pace(i), 1.7 / 2);
     c[IX.o2] = 8 / unit(IX.o2);
-    close(r.pace(i) / floor.pace(i), 1.7 / 2 * (1 - 0.883 * Math.tanh(8)));
+    close(r.pace(i) / floor.pace(i), 1.7 / 2);
   }
+  const pyrite = p.burns.find(t => t.id === 'Sedimentary sulfate reduction' && t.of(IX.glc) < 0);
+  const respiration = p.burns.find(t => t.pool === p.sea && t.id === 'Dissolved organic carbon oxidation' && t.of(IX.glc) < 0);
+  const run = o2 => {
+    c[IX.glc] = 1e-6;
+    c[IX.o2] = o2;
+    c[IX.so4] = 0.01;
+    p.crustMol.ferric = 1e20;
+    const duration = 100 / years;
+    p.updateSources(duration);
+    const system = new System([], [p.sea, p.air], [pyrite, respiration]);
+    system.step(duration);
+    assert.ok(!system.skipped);
+    return pyrite.ran;
+  };
+  const anoxic = run(0), oxic = run(0.1);
+  assert.ok(oxic > 0 && oxic < anoxic);
 });
 
 test('sea-floor removal and mineral precipitation use independent physical rates', () => {
@@ -273,8 +300,15 @@ test('sea-floor removal and mineral precipitation use independent physical rates
   const lifetime = (i, proc = floor) => -years * c[i] / proc.pace(i);
   close(lifetime(IX.glc), 4125);
   close(lifetime(IX.so4, mineral(p,'gypsum precipitation')), 24.92e6);
-  // Ammonium burial follows the supply of new mud (tests/nitrogen.test.mjs).
-  close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 40000);
+  // Fresh mud supply controls ammonium burial. Changing it leaves the
+  // other sea-floor channels alone (full NH₄⁺ balance in nitrogen.test).
+  const ammonium = lifetime(IX.nh3);
+  assert.ok(ammonium > 0 && Number.isFinite(ammonium));
+  p.k.exposedLand /= 2;
+  close(lifetime(IX.nh3), 2 * ammonium);
+  close(lifetime(IX.glc), 4125);
+  const oxygenated = lifetime(IX.pho, mineral(p,'apatite precipitation'));
+  assert.ok(oxygenated > 40000 && oxygenated < 160000);
   c[IX.o2] = 0;
   close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 160000);
   const molPerM3 = NA * MIX(IX.fe2) / (AIR * OCEAN.mixedMetres * OCEAN.area);
