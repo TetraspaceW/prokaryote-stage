@@ -273,7 +273,7 @@ test('sea-floor removal and mineral precipitation use independent physical rates
   const lifetime = (i, proc = floor) => -years * c[i] / proc.pace(i);
   close(lifetime(IX.glc), 4125);
   close(lifetime(IX.so4, mineral(p,'gypsum precipitation')), 24.92e6);
-  close(lifetime(IX.nh3), 8.9e6);
+  // Ammonium burial follows the supply of new mud (tests/nitrogen.test.mjs).
   close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 40000);
   c[IX.o2] = 0;
   close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 160000);
