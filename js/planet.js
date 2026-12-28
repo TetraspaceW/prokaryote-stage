@@ -276,6 +276,15 @@ export class Planet {
   // bulk water units once wherever a living or dead cell crosses that boundary.
   get squaresPerFlux() { return this.world.F[0].length / this.lifeScale; }
   get squaresPerPopulation() { return this.world.F[0].length / STOCK; }
+  // Vents have hard substrate only on the outlines of rocks and chimneys.
+  // Keep the full water volume for concentration and mass conversions.
+  #sites = {};
+  sites(k) {
+    const squares = this.world.F[0].length;
+    if (!BIOME[k].vent) return squares;
+    const [, , width, height] = this.world.window(), area = width * height;
+    return this.#sites[k] ??= this.land.ventSites(BIOME[k], area, Math.sqrt(area / squares));
+  }
   // Mean active cell-seconds represented by one geological second.
   // Integrate reproduction, maintenance, lysis and metabolism over the
   // same time. One second of activity always moves the same mass.
@@ -357,7 +366,8 @@ export class Planet {
           // Plankton arrive with currents even in densely populated water.
           // The destination must support their metabolism to keep them.
           const used = plankton(id) ? 0 : biome.list.reduce((n, s) => n + s.pop * feedingSquares(s.ex?.ph), 0);
-          if (w.disperse(id, biome, w.F[0].length - used)) yield;
+          const sites = this.sites(id);
+          if (w.disperse(id, biome, sites - used, sites)) yield;
         }
         continue;
       }
@@ -708,7 +718,7 @@ export class Planet {
       }
       // Only surface residents compete for attachment space. Reserve
       // space for phage-limited hosts before sharing out the rest.
-      const budget = this.world.F[0].length;
+      const budget = this.sites(k);
       let remaining = budget, demand = 0;
       if (!volume) {
         claims.sort((a, b) => a.fraction - b.fraction);

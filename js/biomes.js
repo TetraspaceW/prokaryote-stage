@@ -185,9 +185,34 @@ export class Land {
     return o;
   }
   // A square of scenery: rocks, and in vent fields sometimes a chimney standing on a heap of rubble
+  // Attached vent colonies line the wetted rock in the 2-D window. Sample
+  // one region of pure habitat with the same geometry as the map. Overlapping
+  // disks form a single chimney, so count only arcs exposed to water.
+  ventSites(b, area, spacing) {
+    const side = Math.round(REGION / CHUNK);
+    let length = 0;
+    for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) {
+      const r = this.roll('substrate/' + b.id, i, j);
+      const { solids } = this.rocks(b, r, 0, 0);
+      for (const s of solids) {
+        const n = Math.ceil(TAU * s.r / spacing);
+        for (let a = 0; a < n; a++) {
+          const x = s.x + s.r * Math.cos(a * TAU / n), y = s.y + s.r * Math.sin(a * TAU / n);
+          if (!solids.some(o => o !== s && (x - o.x) ** 2 + (y - o.y) ** 2 < o.r ** 2))
+            length += TAU * s.r / n;
+        }
+      }
+    }
+    return length / spacing * area / (side * CHUNK) ** 2;
+  }
   chunk(cx, cy) {
-    const r = this.roll('rock', cx + this.di * 1e4, cy + this.dj * 1e4), X = cx * CHUNK, Y = cy * CHUNK, solids = [], vents = [];
-    this.blend(X + CHUNK / 2, Y + CHUNK / 2); const b = r.weighted(this.hood, (_, k) => this.W[k]).b, add = (x, y, q, k) => solids.push({ x, y, r: q, k, seed: r() * 999 });
+    const r = this.roll('rock', cx + this.di * 1e4, cy + this.dj * 1e4), X = cx * CHUNK, Y = cy * CHUNK;
+    this.blend(X + CHUNK / 2, Y + CHUNK / 2);
+    const b = r.weighted(this.hood, (_, k) => this.W[k]).b;
+    return { cx, cy, ...this.rocks(b, r, X, Y) };
+  }
+  rocks(b, r, X, Y) {
+    const solids = [], vents = [], add = (x, y, q, k) => solids.push({ x, y, r: q, k, seed: r() * 999 });
     if (b.vent && r() < b.vent.p) {
       const k = b.vent.k === 'alk' ? 'chimney' : 'smoker', x = X + r.range(24, CHUNK - 24), y = Y + CHUNK - r.range(7, 14), h = r.range(18, 42), lean = r.range(-0.1, 0.1);
       for (let i = 0; i < 7; i++) { const a = i / 6 * 2 - 1; add(x + a * 13 + r.range(-1, 1), y + Math.abs(a) * 2 + r.range(-1, 1), r.range(3.2, 5) * (1 - Math.abs(a) * 0.35), k); }
@@ -199,6 +224,6 @@ export class Land {
       const q = lerp(lo, hi, r() ** 1.6), x = X + r.range(q + 1, CHUNK - q - 1), y = Y + r.range(q + 1, CHUNK - q - 1), k = r.pick(kinds);
       if (!solids.some(o => Math.hypot(o.x - x, o.y - y) < o.r + q + 5)) add(x, y, q, k);
     }
-    return { cx, cy, solids, vents };
+    return { solids, vents };
   }
 }

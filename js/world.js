@@ -3,7 +3,7 @@
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
 import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, byLight, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
-import { newSpecies, colony, appraise, mutate, branch, dress } from './species.js';
+import { newSpecies, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
@@ -494,15 +494,18 @@ export class World {
     // water at 2.8 Ga and two at 2.2 Ga (tools/goe.md). Give the opening
     // community those opportunities. Later immigrants use the usual pool.
     const established = openingEra === 'archean' || openingEra === 'oxic';
-    const producer = !l.list.length || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
+    const routes = BIOME[k].vent ? ventPower(at, l.list) : [];
+    const producer = routes.length > 0 || !l.list.length || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
     if (producer) producerWater(at);
-    const s = newSpecies(r, at, l.ring, { k, x, y }, this.worth(l, at, null), producer, established); s.pop = r.int(11, MAX_FOUNDERS); return s;
+    const worth = routes.length ? g => exchange(g, at).rate : this.worth(l, at, null);
+    const s = newSpecies(r, at, l.ring, { k, x, y }, worth, producer, established, routes);
+    s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
   // Currents can repopulate vacant feeding patches while a few residents
   // survive. Once there is space for a founding community, the chance
   // of a dispersing cell reaching vacant water is its unoccupied fraction.
-  disperse(k, l, free) {
-    if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / this.F[0].length) return false;
+  disperse(k, l, free, sites = this.F[0].length) {
+    if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / sites) return false;
     return this.immigrate(k, l, false);
   }
   // Dispersal into empty patches. Sample established populations by
@@ -515,7 +518,9 @@ export class World {
     const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
       s.ex?.active && !s.replacing && p.cover[s.home.k] &&
       (!residents || (WATERS[s.home.k].exchangesPerYear && !residents.some(r => r.name === s.name))) &&
-      Number.isFinite(appraise(s.ex.active, at).t));
+      // Steady-state appraisal can predict growth for an immigrant that
+      // dies from the heat before copying. Check survival before moving it.
+      (BIOME[k].vent ? exchange(s.ex.active, at).rate > 0 : Number.isFinite(appraise(s.ex.active, at).t)));
     if (!sources.length) return null;
     const a = this.rng.weighted(sources, s => s.pop * p.cover[s.home.k]);
     const b = colony(a, { k, x, y }, at, this.rng);
