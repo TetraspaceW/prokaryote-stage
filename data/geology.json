@@ -429,6 +429,19 @@
       "$comment": "0.17 Tmol S/yr [@Stolper2021] is 0.085 Tmol FeS₂/yr. Scale with the weatherable inventory as for organic subduction.",
       "from": "crust.pyrite", "to": "mantle.pyrite", "name": "pyrite subduction", "compound": "pyrite",
       "rate": {"type": "flux", "molYear": 8.5e10}
+    },
+    "aerobic": {
+      "$comment": "Unresolved marine decomposers. Use the median decay rate of bioavailable coastal DOC at 15 °C [@Lonborg2012, fig. 7] and an 8 µM oxygen half-saturation [@VandeVelde2021, table 3]. Extrapolate to both layers and all five substrates.",
+      "sites": ["@marine", "sea"], "name": "Dissolved organic carbon oxidation", "massAction": true,
+      "route": {"co2": "carbon", "h2o": "water.h2o"},
+      "reactions": {
+        "glc": "glc+o2>co2+h2o",
+        "aa": "aa+o2>co2+h2o+nh3",
+        "nuc": "h2o+nuc+o2>co2+nh3+pho",
+        "ace": "ace+o2>co2+h2o",
+        "fa": "fa+o2>co2+h2o"
+      },
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(1) * 365.25 * 0.045 * o2 / (o2 + 0.008 / molPerM3)"}
     }
   }
 }

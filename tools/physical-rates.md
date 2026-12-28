@@ -633,6 +633,26 @@ one calculated with the old map weights.
 | Ammonium adsorption | [15 Gt sediment/yr](https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2024GB008155) times a [10 mL/g partition coefficient](https://www.iemjournal.com.my/index.php/iem/article/view/209) gives 1.5 × 10¹¹ m³/yr equivalent removal. Applying a local adsorption measurement to global burial assumes retained adsorbate. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
+### Aerobic recycling of marine food
+
+The five edible organic solutes represent fresh detritus and exudates.
+Decomposers outside the simulated lineages consume the dissolved fraction
+at a rate of `0.045 per day × [O₂] / ([O₂] + 8 µM)`. The rate comes from the
+[median of 127 coastal estimates at 15 °C](https://doi.org/10.1029/2012GB004353).
+The oxygen response uses [the bulk limit in cGENIE, table 3](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14).
+Using one rate for all five substrates, depths, temperatures and ages is a
+model assumption. It can overestimate respiration where the simulated
+community already contains many decomposers.
+
+With abundant oxygen the dissolved lifetime is about 22 days. Clumps
+increase total storage for sugar, amino acids, nucleotides and lipids
+by a factor of 2.5 in surface habitats. This gives about 56 days for
+those stocks. Deep water and acetate lack that extra storage.
+Each reaction consumes the same finite oxygen and food available to
+the simulated cells. It returns carbon dioxide, water, ammonia and
+phosphate according to the molecule consumed. Burial and sulfate
+reduction compete for the remaining material in the deep ocean.
+
 ### Mineral and solvent accounting
 
 The game balances the mineral reactions using the same element counts as
