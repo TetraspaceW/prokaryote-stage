@@ -12,6 +12,8 @@ import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 function changingPopulation() {
   const w = new World('replacement', 'open'), p = w.planet;
   p.t = 90;
+  // Supply more than a patchful of biomass to isolate replacement timing.
+  for (const i of [IX.glc, IX.aa, IX.nuc, IX.fa]) p.water.mat.c[i] = 0.01;
   const s = fermenter(w, 'mat'), parent = s.g;
   w.life.set('mat', biota({ list: [s] }));
   p.freshen(s);

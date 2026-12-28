@@ -176,6 +176,16 @@ stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
 ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
+At a new start, deep and surface waters use the same scenario phosphate.
+Marine surface fixed N initially equilibrates with atmospheric ammonia.
+At an oxic start the local biome's nitrogen proportions divide this budget
+among ammonia, nitrate and nitrite. The deep sea has its own overrides.
+Marine food in [biomes.js](../js/biomes.js) describes the finite organic
+stock in a swimming patch, measured in cell units. The same conversion as
+living biomass (10 amol per unit in 1 nL per square) gives the starting
+bulk concentrations. Founders draw their bodies from this stock. Later
+chemistry and ecology determine what's left.
+
 `ocean.ferrousStart` sets Hadean deep-water Fe²⁺. Later starts override
 it in `reservoirs.sea.archean.fe2` and `reservoirs.sea.oxic.fe2`.
 `ocean.sulfateStart` sets initial deep-water sulfate for oxic starts. Both

@@ -213,11 +213,27 @@ export class Planet {
       }
       s[i] = even(i) * x0[i];
     }
+    // The mixed layer initially equilibrates with this atmosphere. Older
+    // starting scenarios may specify ammonia-poor deep water separately.
+    const ammonia = s[IX.nh3];
     this.air.c.set(x0);
     for (const pool of this.core) {
       if (pool !== this.sea && pool !== this.air) pool.c.fill(0);
       const r = reservoirs[pool.id];
       for (const [id,v] of Object.entries({ ...r.initial, ...r[c.era] })) pool.c[IX[id]] = v;
+    }
+    // Initialise marine inorganic nutrients from the same scenario as
+    // the deep water. The starting food in biomes.js describes only the
+    // finite contents of a swimming patch, in the units a cell can eat.
+    // Convert it once to the same 10 amol units used for founder biomass.
+    for (const [k, pool] of Object.entries(this.water)) if (WATERS[k].marine) {
+      for (const i of [IX.pho, IX.no2, IX.no3]) pool.c[i] = s[i];
+      // For the oxic surface, partition this finite nitrogen supply
+      // among reduced and oxidised forms in each habitat's proportions.
+      const n = from[k], total = n[IX.nh3] + n[IX.no2] + n[IX.no3];
+      pool.c[IX.nh3] = ammonia;
+      if (ox && total > 0) for (const i of [IX.nh3, IX.no2, IX.no3]) pool.c[i] = ammonia * n[i] / total;
+      for (const i of MADE) pool.c[i] = from[k][i] * STOCK;
     }
     this.updateSources(0);
   }
@@ -438,12 +454,11 @@ export class Planet {
     this.deaths(h);
   }
   get firstInterval() { return this.t < STEP; }
-  // At an oxic start the surface food pulse and ferruginous deep water
-  // are both transient. Holding founder competition fixed for 500 kyr
-  // lets weathering consume the inherited oxygen before cells respond.
-  // Reassess after one deep-ocean exchange, within the same first step.
+  // Reassess plankton competition and inherited oxygen after the
+  // opening nutrient pulse has mixed with one deep-ocean volume.
+  // Holding the same assays for 500 kyr can miss the food transition.
   openingStep() {
-    const h = this.oxicStart && this.t === 0 && this.world.life.size
+    const h = this.t === 0 && this.world.life.size && (this.oxicStart || [...this.world.life.keys()].some(plankton))
       ? Math.min(STEP, DEEP_DEPTH * RENEWAL) : STEP;
     return this.adaptiveStep(h);
   }

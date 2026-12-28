@@ -448,6 +448,7 @@ test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', (
   const p = planet(), pool = p.water.open, i = IX.nuc;
   const body = new Float64Array(pool.c.length);
   body[i] = 3.48;
+  pool.c[i] = 0.001; // Enough nucleotide P to fund all test cells.
   const before = pool.c[i], n = p.world.F[0].length;
   const s = { pop: n, home: { k: 'open' }, ex: { q: { body } } };
   p.found(s);
@@ -457,4 +458,37 @@ test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', (
   p.lifeScale *= 2;
   p.lose(s);
   close(pool.c[i], before);
+});
+
+test('both marine layers inherit the phosphate scenario without loading the deep sea with surface food', () => {
+  for (const era of ['hadean', 'archean', 'oxic']) {
+    const p = planet(era), sea = p.sea.c;
+    for (const i of [IX.glc, IX.aa, IX.nuc, IX.ace, IX.fa, IX.no2, IX.no3]) assert.equal(sea[i], 0);
+    for (const [k, pool] of Object.entries(p.water)) if (WATERS[k].marine) {
+      assert.equal(pool.c[IX.pho], sea[IX.pho]);
+      const n = pool.c[IX.nh3] + pool.c[IX.no2] + pool.c[IX.no3];
+      close(n, p.air.c[IX.nh3] * p.even(IX.nh3));
+      if (era !== 'oxic') assert.equal(pool.c[IX.no2] + pool.c[IX.no3], 0);
+    }
+    if (era === 'oxic') assert.ok(p.water.mat.c[IX.no3] > 0);
+  }
+});
+
+test('a marine patch pays for wild founders from a finite initial inventory in cellular units', () => {
+  const w = new World('marine-start', 'alkaline'), p = w.planet;
+  p.begin('hadean');
+  const k = 'alkaline', pool = p.water[k], opening = pool.c.slice();
+  const roster = w.settlers(k, p.near[k]).list;
+  for (const s of roster) {
+    const requested = s.pop;
+    p.freshen(s);
+    assert.equal(s.pop, requested);
+  }
+  for (const i of [IX.glc, IX.aa, IX.nuc, IX.fa]) {
+    const cells = roster.reduce((sum, s) => sum + s.mass[i], 0);
+    const m = pool.holds(i) * HOLDS[i] * p.squaresPerPopulation;
+    close(opening[i] * m, p.land.from[k][i] * pool.holds(i) * HOLDS[i] * w.F[0].length);
+    close(pool.c[i] * m + cells, opening[i] * m);
+    assert.ok(cells > 0 && pool.c[i] > 0);
+  }
 });

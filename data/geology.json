@@ -61,15 +61,14 @@
   "reservoirs": {
     "site": {"type": "biomes", "depth": 1, "clumps": ["glc", "aa", "nuc", "fa"], "capacity": 2.5},
     "sea": {
-      "$comment": "Deep water scenario in model concentration units. 80 µM Fe²⁺ [@Catling2020] and 0.063 µM phosphate [@Rego2023] extrapolated to the ferruginous deep sea at 2.2 Ga. Sulfate starts at 1 µM [@Crowe2014] and 3 mM (ocean.sulfateStart, [@Planavsky2012]). No assumed deep inventory of labile food or fixed N.",
+      "$comment": "Deep water scenario in model concentration units. 80 µM Fe²⁺ [@Catling2020] in later ferruginous water. Apply the Archean 0.063 µM phosphate [@Rego2023] to both marine layers, extrapolating to 4.2 and 2.2 Ga. Sulfate starts at 1 µM [@Crowe2014] and 3 mM (ocean.sulfateStart, [@Planavsky2012]). No assumed deep inventory of labile food or NOₓ. Initial surface ammonia and Hadean deep ammonia come from gas equilibration.",
       "type": "pool", "depth": "deepDepth", "pH": "deepPH",
+      "initial": {"pho": 0.00002806, "no3": 0, "no2": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0},
       "archean": {
-        "fe2": 0.03564, "fe3": 0, "so4": 0.0004455, "pho": 0.00002806,
-        "no3": 0, "no2": 0, "nh3": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0
+        "fe2": 0.03564, "fe3": 0, "so4": 0.0004455, "nh3": 0
       },
       "oxic": {
-        "fe2": 0.03564, "fe3": 0, "o2": 0, "pho": 0.00002806,
-        "no3": 0, "no2": 0, "nh3": 0, "glc": 0, "aa": 0, "ace": 0, "fa": 0, "nuc": 0
+        "fe2": 0.03564, "fe3": 0, "o2": 0, "nh3": 0
       }
     },
     "air": {

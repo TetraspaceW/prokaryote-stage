@@ -103,8 +103,8 @@ function portions(amount, dissolved = () => 0) {
   kinds.forEach((k, n) => { well[PATCHES.indexOf(FLAKE[k])] -= flake[n]; });
   return { well, flake };
 }
-const particulate = (c, i) => CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * GX * GY : 0;
-const initialDebris = c => portions(i => particulate(c, i));
+const particulate = (c, i, squares = GX * GY) => CLUMPED.includes(i) ? c[i] * (CLUMPS - 1) * HOLDS[i] * squares : 0;
+const initialDebris = (c, squares) => portions(i => particulate(c, i, squares));
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
 
@@ -402,7 +402,8 @@ export class World {
   // ---------- who lives here. Each biome has its own species, the same ones wherever on the map it turns up. They evolve apart
   // from everyone else's, with a record of what pays there. pop, on each species: how many cells a window full of its biome holds.
   restoreDebris(saved, localReleases) {
-    if (!saved) return;
+    // Old saves without a debris ledger used local concentration units.
+    if (!saved) return Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) => [k, initialDebris(c)]));
     const remains = structuredClone(saved);
     for (const [k, stock] of Object.entries(remains)) {
       // Earlier saves kept all nucleotide debris in patches and had no membrane slots.
@@ -450,8 +451,10 @@ export class World {
       if (p.oxicStart && !p.t && !this.life.has('open') && p.near.open)
         p.settling = p.settle('open');
     }
+    // Marine organic reserves were booked as physical patch inventories.
+    // Convert just the particulate remainder after paying the founders.
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
-      [k, initialDebris(c)]));
+      [k, initialDebris(c, WATERS[k].marine ? this.planet.squaresPerPopulation : GX * GY)]));
     this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }

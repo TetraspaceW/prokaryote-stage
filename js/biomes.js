@@ -31,6 +31,9 @@ export const CHUNK = 80; // rocks and chimneys are laid out in squares this wide
 // data/geology.json assigns each global geological input to its receiving habitats.
 // Rivers bring weathered phosphate, sulfate and iron, vents bring reduced gases, and seeps release gas from buried mud.
 // The deep ocean receives hydrothermal iron directly. Inland waters start with their local mineral inventories.
+// Marine food entries count local patch units. Planet.ground converts
+// them to bulk concentrations, sets phosphate from the deep ocean and
+// uses oxic nitrogen proportions to partition dissolved fixed nitrogen.
 // c is the local oxic reference. Earlier starts use start for surface
 // patches. Planet.ground separately initializes the atmosphere, deep
 // ocean and rocks for each date. Without oxygen there was

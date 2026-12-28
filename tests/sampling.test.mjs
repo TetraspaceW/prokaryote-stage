@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { World, biota, W, H, GX, GY } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
+import { WATERS } from '../js/hydrology.js';
 import { CLUMPED, CLUMPS } from '../js/planet.js';
 import { BARE_WALL, makePart, placeCost } from '../js/parts.js';
 import { neighbours, unlockCost } from '../js/web.js';
@@ -40,8 +41,9 @@ test('initial debris accounts for the particulate share of each planetary water 
   for (const [k, pool] of Object.entries(w.planet.water)) {
     const stock = w.remains[k];
     const actual = [...stock.well, ...stock.flake].reduce((a, b) => a + b, 0);
+    const squares = WATERS[k].marine ? w.planet.squaresPerPopulation : GX * GY;
     const expected = CLUMPED.reduce((a, i) =>
-      a + pool.c[i] * (pool.holds(i) / pool.depth - 1) * HOLDS[i] * GX * GY, 0);
+      a + pool.c[i] * (pool.holds(i) / pool.depth - 1) * HOLDS[i] * squares, 0);
     assert.ok(Math.abs(actual - expected) < 1e-8, k);
   }
 });
