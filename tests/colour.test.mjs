@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { CHEM, IX } from '../js/chem.js';
 import { linearRGB, rgbToLab, labToRGB } from '../js/colour.js';
 import { shade } from '../js/draw.js';
+import { Scene } from '../js/scene.js';
 
 const close = (a, b, tol = 1e-9) => {
   assert.equal(a.length, b.length);
@@ -33,4 +34,17 @@ test('compound colours stay within ΔE 32 of their original looks, fit sRGB and 
     assert.ok(shaded.startsWith('lab(') && shaded.slice(4, -1).split(' ').map(Number).every(Number.isFinite));
   }
   assert.equal(shade('#ffffff', -1), '#0c242d');
+});
+
+test('flakes are painted in the colour of the compound they release', () => {
+  for (const [k, i] of Object.entries({ protein: IX.aa, sugar: IX.glc, membrane: IX.fa, dna: IX.nuc })) {
+    const colours = [];
+    const ctx = {
+      beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, scale() {},
+      fill() { colours.push(this.fillStyle); },
+      stroke() { colours.push(this.strokeStyle); },
+    };
+    Scene.prototype.paintFlake(ctx, { k, seed: 1 }, 1);
+    assert.ok(colours.includes(CHEM[i].col), k);
+  }
 });

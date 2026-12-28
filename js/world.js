@@ -92,7 +92,7 @@ const flakeGap = (c, f) => lineDist(c, f.x, f.y) - c.sp.ph.radius - flakeRadius(
 // Keep the order of the original save slots. Acetate only forms patches
 // from biological releases, with no particulate reserve in background water.
 const PATCHES = [...new Set([...CLUMPED, ...BUILD.map(b => b.i), ACE])];
-const FLAKE = { protein: AA, sugar: GLC, membrane: FA, dna: NUC };
+export const FLAKE = { protein: AA, sugar: GLC, membrane: FA, dna: NUC };
 const kinds = Object.keys(FLAKE);
 const fragment = new Map(kinds.map((k, n) => [FLAKE[k], { kind: k, angle: n * TAU / kinds.length }]));
 export const flakeEnzyme = { protein: 'protease', sugar: 'glycosidase', membrane: 'lipase', dna: 'nuclease' };
