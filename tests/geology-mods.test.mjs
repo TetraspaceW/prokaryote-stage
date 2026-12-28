@@ -22,10 +22,11 @@ test('example mod supplies mantle hydrogen independently and still responds to v
     const t = p.flows.find(t => t.a === p.water.alkaline && t.b === p.mantle);
     const start = t.pace(IX.h2);
     assert.ok(start > 0);
-    p.k.crust = 0;
+    p.crustMol.ferrous = 0;
     p.k.sea = 0.5;
     p.updateSources(0.5);
     assert.equal(t.pace(IX.h2), start / 2);
+    assert.ok(!p.burns.some(r => r.terms.some(t => t.stock === 'crust.ferrous') && r.of(IX.h2) > 0));
     assert.equal(p.flows.find(t => t.id === "alkaline's rock").pace(IX.h2), 0);
     const saved = p.save();
     assert.equal(saved.modName, 'constant-mantle');

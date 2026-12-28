@@ -11,9 +11,9 @@
 //   the mantle and space. The crust has finite stocks of organic carbon, gypsum, pyrite and iron.
 //   Geology, the only source of anything that life and sunlight do not make: volcanoes breathe out CO2 (climate.js) and hydrothermal
 //   water brings ferrous iron to the sea; marine habitats receive geological inputs (data/geology.json) from vent fluid,
-//   volcanic gas, seeps and rivers, sharing a global flux, and less of what is
-//   reduced as the crust oxidizes (CRUST) and volcanism moves onto land (LAND); and oxygen weathers pyrite into sulfate, as silicate
-//   rock weathers CO2 away (climate.js).
+//   volcanic gas, seeps and rivers, sharing a global flux. Vent H₂ comes from water
+//   oxidizing ferrous minerals. Oxygen weathers pyrite into sulfate and silicate
+//   weathering removes CO2 (climate.js).
 //   Exchange: marine waters mix through the deep ocean. Exposed water trades gases with the air as fast as its surface lets
 //   it, quickly in open sunlit water and hardly at all in deep or buried water (biome air), towards as much as the gas's solubility
 //   says water holds against the air (sol in data/molecules.json). The deep sea exchanges gases through biome waters. CO2 dissolves as carbonate,
@@ -32,8 +32,8 @@
 //   it down raises the pH, and with it how fast iron rusts and how much ammonia and sulfide water holds.
 // The Archean sea starts rich in ferrous iron. Marine waters exchange iron with the deep sea. Both precipitation
 // and oxidation draw it down, while hydrothermal sources and iron reducers replenish it. Oxygen can accumulate
-// when production exceeds all sinks, including reduced gases and weathering. Hydrogen escape oxidizes the crust
-// (CRUST), and the shift in volcanic activity onto land (LAND) reduces the submarine supply of reductants.
+// when production exceeds all sinks, including reduced gases and weathering. Escaping H₂ removes reducing power
+// from the atmosphere. The shift in volcanic activity onto land (LAND) reduces submarine supplies.
 // Food (sugar, amino acids, lipids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
 // dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
 // acetate, amino acids and lipids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
@@ -46,13 +46,13 @@ import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
 import { brownian, CellBudget, MIN_COPY_SECONDS, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
 import { branch } from './species.js';
-import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climate.js';
+import { Climate, BACKGROUND, MIX, GEO, buffered, perSecond } from './climate.js';
 import { Pool, System, Transfer } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses } from './virus.js';
 
 import { COVER, WATERS } from './hydrology.js';
 import { Inventories, solvent } from './reservoirs.js';
-import { geology, chem, land as LAND, incidentUV, modName } from './geology.js';
+import { geology, land as LAND, incidentUV, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH, RENEWAL,
   solubility, ions, MOLES_PER_UNIT, globalMol, photochemistry } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, solubility, ions };
@@ -78,16 +78,6 @@ const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = 
 const GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace, NUC = IX.nuc;
 export const MEMORY = [...Array(NF).keys()];
 const GAS = MEMORY.filter(i => CHEM[i].gas);
-// What each compound could burn of oxygen, for each molecule, from its formula: what it would give up to have its carbon, hydrogen,
-// sulfur, iron and phosphorus as oxidized as they go (CO2, water, sulfate, rust, phosphate), and its nitrogen as N2. Oxygen's is -1.
-const RED = Float64Array.from(chem, c => { const a = c.a, n = k => a[k] || 0; return (4 * n('C') + n('H') - 2 * n('O') + 6 * n('S') + 3 * n('Fe') + 5 * n('P')) / 4; });
-// Hydrogen escape removes reducing power from the planet [@Catling2001, @Zahnle2013].
-// We charge that loss to the crust in mol O₂ equivalents and scale reduced gas
-// inputs by the remaining fraction. At 1000 ppm methane, an Archean escape rate
-// of 7e12 mol/yr could account for the excess crustal oxygen beyond organic
-// carbon burial. Use that excess, 2.5e21 mol [@Catling2014], as the initial capacity.
-export const CRUST = { mol: geology.history.crustOxygenMol };
-const STORE = () => CRUST.mol / (NA * MIX(O2)); // the same, as concentration of the air's oxygen
 // The proposed shift from <20% to >70% subaerial volcanism [@Kump2007]
 // sets the approximate end members. The onset of widespread continental
 // eruptions [@Liebmann2022] gives a timing proxy. The model uses 20 Myr
@@ -202,9 +192,6 @@ export class Planet {
   ground() {
     const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = this.x0 = new Float64Array(NF), s = this.sea.c;
     this.inventory.reset(c.era, OCEAN_MOLES, WATER_MOLES);
-    // Remaining reducing power and burial products are initial conditions.
-    // After the start, only the integrated fluxes change these inventories.
-    this.store = STORE() * (geology.history.crustFraction?.[c.era] ?? 1);
     this.k = {};
     this.forcing();
     const Ts = Math.max(-1.8, c.ref.Tm - 273.15), even = i => solubility(i, Ts) * ions(i, this.sea.pH); // the sea then
@@ -512,7 +499,6 @@ export class Planet {
   // Fluxes in the geology table share a single reference submarine
   // fraction, so the same geological date has the same vent activity.
   forcing() {
-    this.k.crust = clamp(this.store / STORE());
     const age = this.climate.ago(this.t), land = LAND(age);
     this.k.incidentUV = incidentUV(age);
     this.k.sea = (1 - land) / (1 - LAND(GEO.hadean));
@@ -587,7 +573,7 @@ export class Planet {
     const pending = this.pendingStep = { species, phages, h, competitionStep };
     const { era, t0, T, p, at } = this.climate;
     this.solver.solve({
-      h, t: this.t, store: this.store, lifeScale: this.lifeScale,
+      h, t: this.t, lifeScale: this.lifeScale,
       climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
       pools: this.bulk.order.map(pool => pool.c),
       life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
@@ -609,7 +595,7 @@ export class Planet {
     if (this.climate.era !== c.era) this.begin(c.era);
     // A rejected solve can be followed by a retry from the same start.
     if (this.t !== input.t) this.bulk.h = undefined;
-    this.t = input.t; this.store = input.store; this.lifeScale = input.lifeScale;
+    this.t = input.t; this.lifeScale = input.lifeScale;
     this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
     for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
     for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
@@ -740,13 +726,11 @@ export class Planet {
     this.catchup = !this.stepLeft && this.due >= STEP ? 0.1 : null;
     this.competitionStep = this.stepLeft ? competitionStep : undefined;
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
-    for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * t.share * HOLDS[i] * RED[i] / HOLDS[O2] / AIR; // the crust's store, as concentration of the whole air
     for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.births();
     this.carbon(h);
-    for (const { i,mol } of this.escapedMol) this.store -= mol() * RED[i] / (HOLDS[O2] * MOLES_PER_UNIT);
     this.inventory.settle(); this.accountWater(); this.climate.feel(); // and each biome's pH follows what life did to its carbon
     // A minimum can straddle an evolution-clock boundary. Keep checking
     // for a competitive rebound for one ordinary interval after a fall.
@@ -966,7 +950,7 @@ export class Planet {
     if (this.stepLimit) custom.stepLimit = this.stepLimit;
     if (this.competitionStep) custom.competitionStep = this.competitionStep;
     if (this.watchOxygenUntil > this.t) custom.watchOxygenUntil = this.watchOxygenUntil;
-    return { ...custom, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, stock: STOCK, turnover: this.turnover, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
+    return { ...custom, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, stock: STOCK, turnover: this.turnover, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save() };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
@@ -984,7 +968,7 @@ export class Planet {
     this.oxicStart = !!d.oxic;
     for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
-    this.climate.load(d.climate); this.ground(); this.store = d.crust * STORE();
+    this.climate.load(d.climate); this.ground();
     for (const pool of this.core) if (d.pools?.[pool.id]) pool.c.set(d.pools[pool.id]);
     for (const [id,values] of Object.entries(this.inventory.mol)) if (d.stocks?.[id]) Object.assign(values,d.stocks[id]);
     if (d.crustMol) Object.assign(this.crustMol, d.crustMol);

@@ -422,9 +422,9 @@ death. Atmospheric methane photolysis is excluded as above.
 
 Iron and sulfide oxidation remove the difference in O₂ before exchange.
 N₂O photolysis adds 0.018 and 0.122 Tmol O₂/yr to air. Ammonia photolysis
-adds 0.079 and 0.016 Tmol H₂/yr. The 3 Tmol/yr geological H₂ reference
-is multiplied by the remaining crustal reducing capacity (about 23% and
-29%) and weighted for declining submarine volcanism. Vent biomes account
+adds 0.079 and 0.016 Tmol H₂/yr. In this historical run, the 3 Tmol/yr
+geological H₂ reference was multiplied by the remaining crustal reducing
+capacity (about 23% and 29%) and weighted for declining submarine volcanism. Vent biomes account
 for 44.65% of the H₂ source area and retain 37.5% of their initial
 volcanism factor. This gives an area-weighted factor of 0.721.
 
@@ -501,16 +501,16 @@ simulated seconds and rescales all three rates before applying erosion.
 
 ### Finite crustal inventories
 
-Saves and runner snapshots include `crustMol`. The older `crust` field
-still describes the effect of hydrogen escape on reducing gas supply.
+Saves and runner snapshots include `crustMol`. Loading an older save
+preserves its mineral stocks and ignores its separate reducing capacity.
 
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
 | `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation and subduction |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation and sedimentary sulfate reduction | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
-| `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Ferrous mineral oxidation and river export |
-| `ferric` | 7.10 × 10²¹ mol Fe | Terrestrial iron oxidation and rust settling from waters | Pyrite formation in sediment |
+| `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Serpentinization, terrestrial oxidation and river export |
+| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, terrestrial oxidation and rust settling from waters | Pyrite formation in sediment |
 
 [Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
 provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
@@ -754,7 +754,7 @@ assumed ocean volume or concentrations.
 
 Global starting budgets are distributed over eligible marine area. Sulfate
 enters the shallows and geological H₂ enters through the two vent types.
-Crustal reduction and volcanic geography factors apply subsequently. Initial
+Vent supply scales with submarine activity. Initial
 biome concentrations are transient. Gas inventories inferred from the ocean
 are capped by geological supply where atmospheric loss exceeds supply.
 
@@ -768,6 +768,41 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | [Gypsum weathering](#finite-crustal-inventories) at the modern inventory | 1.5 × 10¹² |
 | [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
 | [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
+
+### Hydrogen from serpentinization
+
+Both vent habitats share one reaction, expressed in iron oxide components
+as in [Klein et al. (2019), equation 3](https://par.nsf.gov/servlets/purl/10126515#page=4).
+
+$$
+2\,\mathrm{FeO}+\mathrm{H_2O}\longrightarrow\mathrm{Fe_2O_3}+\mathrm{H_2}
+$$
+
+FeO represents ferrous iron in rock and Fe₂O₃ the ferric component of
+magnetite or serpentine. In magnetite formation a third ferrous iron
+remains ferrous. The model tracks the two irons that change oxidation
+state. Every mole of H₂ produced consumes one mole of water.
+
+The potential global flux in mol H₂/yr is
+
+$$
+F=3\times10^{12}\,v\,
+\frac{N_{\mathrm{Fe(II)}}}{1.84\times10^{22}\ \mathrm{mol}}.
+$$
+
+Here $v$ is submarine activity relative to the Hadean start. The model
+assigns the entire reference geological H₂ flux to this pathway. It
+assumes the amount of reactive rock exposed to vent water scales with
+the pooled ferrous inventory relative to its Hadean estimate. Both are
+scenario assumptions. The vents divide the flux by area and compete
+with weathering and river export for the same iron. The accepted extent
+also respects the shared water budget.
+
+Atmospheric escape removes H₂ once. It leaves mineral stocks and O₂
+unchanged. Direct geological H₂S, CH₄ and NH₃ inputs remain external
+fluxes with their existing geographic factors.
+
+### Hydrothermal phosphate and carbon
 
 The vents circulate deep water through rock. The model uses [0.5 µmol/L
 of phosphate leaving North Cleft](https://doi.org/10.1029/93JB02509)

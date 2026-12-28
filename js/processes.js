@@ -97,8 +97,15 @@ export function burnsMethane(o2) {
 // because of kinetic barriers [@Sato2023, @Carbol2005]. Microbial routes remain.
 export const BURN = { air: 1 };
 const localBudgets = {};
-for (const d of definitions) if (d.type === 'flux' && d.to === 'site')
-  localBudgets[d.compound] = (localBudgets[d.compound] || 0) + (d.retention ? erosion * d.retention.rate.molYear : d.rate.molYear);
+// The opening gas cap uses the reference supply from both direct transfers
+// and fluxes specified in moles of a local reaction product.
+for (const d of definitions) if (d.type === 'flux') {
+  const basis = d.basisTerm;
+  if (d.to !== 'site' && !(basis?.id === 'site' && basis.n > 0)) continue;
+  const product = d.compound ?? d.basis;
+  const annual = d.retention ? erosion * d.retention.rate.molYear : d.rate.molYear;
+  localBudgets[product] = (localBudgets[product] || 0) + annual;
+}
 export const ROCK_MOL_YR = Object.freeze(localBudgets);
 export const ABIOTIC = Object.freeze(Object.fromEntries(definitions.filter(d => d.type === 'yield').map(d => [d.reaction,d.rate.molKg])));
 // Adjust the gas solubility at 25 °C [@Sander2015] to water temperature T.
@@ -229,7 +236,6 @@ function routedReaction(p,d,pool,name,rate,options,maximum) {
   proc.area = share;
   proc.terms = d.terms;
   for (const t of d.terms) {
-    if (t.escape) p.escapedMol.push({ i:t.i, mol:() => proc.ran * proc.depth * share * t.n * globalMol });
     if (t.i === IX.h2o && t.stock !== solvent) proc.water = 0;
     if (!t.stock) continue;
     const mol = t.n * t.atoms * share * globalMol;
@@ -434,7 +440,6 @@ function stockTransfer(p,d,name) {
     const n = sign * term.atoms;
     p.inventory.bind(term.stock,t,n,() => n * t.moved[0]);
   }
-  if (d.sink.escape) p.escapedMol.push({ i:d.i, mol:() => t.moved[0] });
   p.flows.push(t);
 }
 
@@ -495,7 +500,7 @@ function batchTransfers(p,items,b,name,env) {
 }
 
 export function install(p,Life) {
-  for (const k of ['flows','burns','escapedMol','weathering','sourceRates','sinks','escapes','rusting','trades','predictions']) p[k] = [];
+  for (const k of ['flows','burns','weathering','sourceRates','sinks','escapes','rusting','trades','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
     sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),

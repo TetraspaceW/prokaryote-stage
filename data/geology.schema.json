@@ -6,11 +6,10 @@
   "properties": {
     "$schema": {"type":"string"},
     "history": {
-      "type":"object", "additionalProperties":false, "required":["land","luminosity","crustOxygenMol"],
+      "type":"object", "additionalProperties":false, "required":["land","luminosity"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
-        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"incidentUV":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"},
-        "crustFraction":{"type":"object","propertyNames":{"enum":["archean","oxic"]},"additionalProperties":{"type":"number","minimum":0,"maximum":1}}
+        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"incidentUV":{"$ref":"#/$defs/expression"}
       }
     },
     "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},

@@ -14,7 +14,7 @@ const compound = id => typeof id === 'string' && Object.hasOwn(IX, id) && IX[id]
 const number = x => Number.isFinite(x) && x >= 0;
 const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
-const forcing = ['crust','ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
+const forcing = ['ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
 const climate = ['ventFlow','temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
 const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
@@ -228,12 +228,7 @@ function definition(id, d, model, groups, chem, reactions) {
 export function compile(model) {
   fields(model,'model',['groups','history','ocean','hydrology','molecules','reservoirs','constants','processes'],['$schema']);
   const { groups, history, molecules, reservoirs, constants, processes } = model;
-  fields(history,'history',['land','luminosity','crustOxygenMol'],['crustFraction','incidentUV']);
-  if ('crustFraction' in history) {
-    fields(history.crustFraction,'crustFraction',[],['archean','oxic']);
-    for (const v of Object.values(history.crustFraction)) check(number(v) && v <= 1,'crustFraction');
-  }
-  check(positive(history.crustOxygenMol),'crustOxygenMol');
+  fields(history,'history',['land','luminosity'],['incidentUV']);
   const hydrology = model === geology ? HYDROLOGY : compileHydrology(model);
   for (const table of [groups,molecules,reservoirs,constants,processes]) {
     check(record(table),'table');

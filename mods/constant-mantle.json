@@ -1,8 +1,9 @@
 {
   "processes": {
-    "hydrogen": {
-      "from": "mantle",
-      "rate": {"factor": "ventActivity"}
+    "hydrogen": null,
+    "mantleHydrogen": {
+      "from": "mantle", "to": "site", "compound": "h2", "sites": ["@vents"],
+      "rate": {"type": "flux", "molYear": 3e12, "factor": "ventActivity"}
     }
   }
 }

@@ -20,8 +20,8 @@ For example, save the following as `mods/early-rise.json` and append
 This changes only the timing and width of the volcanic transition and
 the initial annual hydrogen supply. It is an experiment, not a calibrated fit.
 For an example that changes the source reservoir too, see
-[constant-mantle](../mods/constant-mantle.json). Only its hydrogen supply
-is independent of the crustal oxidation factor. The submarine factor still applies.
+[constant-mantle](../mods/constant-mantle.json). It replaces serpentinization
+with an external mantle H₂ supply. The submarine factor still applies.
 
 ## Selection and reproducibility
 
@@ -198,8 +198,12 @@ activities). Iron sulfide uses the dissolution constant and sulfide speciation.
 Changing `reservoirs.crust.stocks.gypsum` controls the supply of sulfate
 from existing evaporites.
 
-`history.crustFraction` can specify the fraction of reducing power remaining
-at the start of `archean` and `oxic` games. Omitted fractions default to 1.
+The default [vent H₂ reaction](../tools/physical-rates.md#hydrogen-from-serpentinization)
+draws on `crust.ferrous` and `water.h2o` and credits `crust.ferric`.
+Set the era's ferrous mineral stock to change the initial supply.
+Remove `history.crustOxygenMol` and `history.crustFraction` from older mods.
+Replace uses of the former `crust` factor with an explicit stock input
+where the supply depends on a mineral inventory.
 The submarine fraction of volcanism is always relative to its value at
 4.2 Ga. See [the later starts](../tools/goe.md#later-starts) for sources.
 
@@ -428,7 +432,7 @@ and climate rates.
 * A `flux` can bind opening stock balances to variables in its `factor`
   with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
-  and `co2`, deep `sulfate`, remaining reducing fraction `crust`, submarine
+  and `co2`, deep `sulfate`, submarine
   fraction relative to the Hadean start `sea`, and `ventActivity` (that ratio
   at a vent and one elsewhere).
 * Supply factors and local reaction and transfer rates can use `exposedLand`,

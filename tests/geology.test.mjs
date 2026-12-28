@@ -22,14 +22,16 @@ test('geological history evaluates the configured curves at absolute ages', () =
 test('rock inputs respond to their own source factors and respect site boundaries', () => {
   const p = planet();
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
-  const h = rock('alkaline').pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
+  const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
+  assert.deepEqual(vents.map(r => r.pool.id).sort(), ['alkaline','smoker']);
+  const h = vents[0].pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
   assert.ok(h > 0 && sulfide > 0);
   assert.equal(rock('spring').pace(IX.h2), 0);
-  p.k.crust = 0.5;
+  p.crustMol.ferrous *= 0.5;
   p.k.sea = 0.25;
   p.updateSources(0.5);
-  assert.equal(rock('alkaline').pace(IX.h2), h / 8);
-  assert.equal(rock('mat').pace(IX.h2s), sulfide / 2);
+  assert.equal(vents[0].pace(IX.h2), h / 8);
+  assert.equal(rock('mat').pace(IX.h2s), sulfide);
   assert.equal(rock('smoker').pace(IX.fe2), 0);
   const save = p.save();
   assert.ok(!('modName' in save));
@@ -154,7 +156,7 @@ test('invalid mod references and conflicting sites fail before simulation', () =
     {ocean:{mixedMetres:-1}}, {ocean:{sulfateStart:-1}}, {constants:{sideritePK:0}},
     {constants:{modernErosionPgYear:0}}, {constants:{erosionPgYear:-1}},
     {constants:{vivianitePK:0}}, {constants:{rustPartitionPerUM:0}},
-    {history:{crustFraction:{archean:1.2}}}, {history:{crustFraction:{oxic:-1}}},
+    {processes:{hydrogen:{rate:{factor:'crust * ventActivity'}}}},
     {reservoirs:{sea:{archean:{o2:-1}}}}, {reservoirs:{sea:{archean:{unknown:1}}}},
     {reservoirs:{crust:{stocks:{organic:{oxicMol:-1}}}}},
     {reservoirs:{water:{stocks:{h2o:{archeanMol:'bad'}}}}},

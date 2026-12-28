@@ -351,6 +351,49 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   close(p.crustMol.organic, deep - carbon(p.sea));
 });
 
+test('vent hydrogen transfers two irons from ferrous to ferric and consumes one water per H₂', () => {
+  for (const limited of ['none','iron','water','scarce water']) {
+    const p = planet();
+    const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
+    // Isolate production while retaining the real stock reservations and step commit.
+    p.bulk = new System(Object.values(p.water), p.core, vents);
+    if (limited === 'iron') p.crustMol.ferrous = 0;
+    if (limited === 'water') p.waterMol = 0;
+    if (limited === 'scarce water') p.waterMol = 1e17;
+    const { ferrous, ferric } = p.crustMol, water = p.waterMol, oxygen = p.oxygen();
+    const hydrogen = () => vents.reduce((sum, { pool, area }) =>
+      sum + mol(IX.h2, area * pool.c[IX.h2] * pool.holds(IX.h2)), 0);
+    const before = hydrogen();
+    p.step(0.5, 2);
+    assert.ok(!p.bulk.skipped);
+    const made = hydrogen() - before;
+    if (limited === 'iron' || limited === 'water') assert.equal(made,0);
+    else assert.ok(made > 0 && made <= water);
+    close(ferrous - p.crustMol.ferrous, 2 * made);
+    close(p.crustMol.ferric - ferric, 2 * made);
+    close(water - p.waterMol, made);
+    assert.equal(p.oxygen(), oxygen);
+  }
+});
+
+test('hydrogen escape only removes atmospheric H₂ and leaves subsequent vent supply unchanged', () => {
+  const p = planet();
+  const escape = flow(p, 'hydrogen escaping');
+  p.bulk = new System([], p.core, [escape]);
+  const air = p.air.c, before = air[IX.h2] = 0.01;
+  const stocks = structuredClone(p.inventory.mol), oxygen = p.oxygen();
+  const supply = () => p.burns.filter(r => r.key === geology.processes.hydrogen.reaction).map(r => r.pace(IX.h2));
+  const initial = supply();
+  p.step(0.5);
+  assert.ok(air[IX.h2] < before);
+  close(before - air[IX.h2], -escape.moved[IX.h2] / p.air.holds(IX.h2));
+  assert.equal(p.oxygen(), oxygen);
+  assert.deepEqual(p.inventory.mol, stocks);
+  p.forcing();
+  p.updateSources(0);
+  assert.deepEqual(supply(), initial);
+});
+
 test('full planet step conserves iron across crust, water and subducted pyrite except for vent input', () => {
   const p = planet('oxic');
   const water = w => [IX.fe2, IX.fe3].reduce((v, i) => v + mol(i, w.c[i] * w.holds(i)), 0);
@@ -404,7 +447,6 @@ test('era starts use one volcanic history and newly buried material changes the 
   assert.equal(o.oxygen(), openingOxygen);
   assert.ok(a.crustMol.organic > 0 && a.crustMol.organic < o.crustMol.organic);
   assert.ok(o.crustMol.pyrite > a.crustMol.pyrite && o.crustMol.pyrite < MODERN_CRUST.pyrite);
-  assert.ok(o.k.crust < a.k.crust && a.k.crust < h.k.crust);
   assert.ok(o.k.sea < h.k.sea);
   h.t = (GEO.hadean - GEO.oxic) / GEO.myr;
   a.t = (GEO.archean - GEO.oxic) / GEO.myr;
@@ -424,12 +466,17 @@ test('loading an oxygen-depleted save does not restore the opening oxygen stock'
   const p = planet('oxic');
   p.air.c[IX.o2] = 0;
   p.sea.c[IX.so4] = 0;
-  p.store *= 0.5;
+  p.crustMol.ferrous *= 0.5;
   const restored = planet();
-  restored.load(p.save());
+  const saved = p.save();
+  assert.ok(!('crust' in saved));
+  restored.load({ ...saved, crust: 0 }); // Ignore the retired scalar in older saves.
   assert.equal(restored.oxygen(), 0);
   assert.equal(restored.sea.c[IX.so4], 0);
-  close(restored.k.crust, geology.history.crustFraction.oxic / 2);
+  close(restored.crustMol.ferrous, p.crustMol.ferrous);
+  const vent = q => q.burns.find(r => r.key === geology.processes.hydrogen.reaction);
+  p.updateSources(0);
+  close(vent(restored).pace(IX.h2), vent(p).pace(IX.h2));
   restored.begin('hadean');
   assert.equal(restored.oxicStart, false);
   assert.deepEqual(restored.sea.c, planet().sea.c);

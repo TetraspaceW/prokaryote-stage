@@ -144,9 +144,15 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
       // Mantle carbon and crustal inputs can arrive in separate batches.
-      const total = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a
+      const direct = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a
         ? sum + p.cover[t.a.id] * t.pace(i) : sum, 0);
-      close(annual(i, total), mol);
+      if (name === 'h2') {
+        assert.equal(direct, 0);
+        const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
+        const total = vents.reduce((sum, r) => sum + r.area * r.pace(i) * r.pool.holds(i), 0);
+        const exposure = p.sourceRates.find(f => f.definition.id === 'hydrogen').value;
+        close(annual(i, total), mol * exposure);
+      } else close(annual(i, direct), mol);
     }
     close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth),
       geology.processes.hydrothermalIron.rate.molYear);

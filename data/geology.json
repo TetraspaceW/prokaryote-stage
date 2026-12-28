@@ -11,12 +11,10 @@
     ]
   },
   "history": {
-    "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. Crustal oxygen equivalent [@Catling2014]. Later reducing capacity assumes 2e21 mol O₂ equivalents lost to H escape by 2.4 Ga [@Pope2012]. See tools/goe.md for interpolation and uncertainties.",
+    "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. See tools/goe.md for the initial mineral stocks.",
     "land": "0.2 + 0.5 / (1 + exp((ageMa - 2400) / 20))",
     "luminosity": "1 / (1 + 0.4 * ageMa / 4570)",
-    "incidentUV": "1",
-    "crustOxygenMol": 2.5e+21,
-    "crustFraction": {"archean": 0.38, "oxic": 0.20}
+    "incidentUV": "1"
   },
   "ocean": {
     "$comment": "Modern volume and area [@NOAAVolume, @NOAAArea]. Assume a 50 m mixed layer. Vent fluid throughput [@Baker1996].",
@@ -187,14 +185,15 @@
       "rate": {"type": "flux", "unretained": "ferrousWeathering"}
     },
     "hydrogen": {
-      "$comment": "Early Earth H₂ outgassing scenario [@Claire2014] before crustal and volcanic scaling.",
-      "from": "crust", "to": "site", "compound": "h2", "sites": ["@vents"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 3e12, "factor": "crust * ventActivity"}
+      "$comment": "Serpentinization in oxide components [@Klein2019, eq. 3]. Assign the early H₂ scenario [@Claire2014] to this route, scaling exposure by submarine activity and Fe(II) relative to the Hadean estimate (mol Fe).",
+      "sites": ["@vents"], "name": "serpentinization", "reaction": "feo+h2o>fe2o3+h2", "basis": "h2",
+      "route": {"feo": "crust.ferrous", "h2o": "water.h2o", "fe2o3": "crust.ferric"},
+      "rate": {"type": "flux", "molYear": 3e12, "inputs": {"ferrous": "crust.ferrous"}, "factor": "ventActivity * ferrous / 1.84e22"}
     },
     "sulfide": {
-      "$comment": "Volcanic H₂S flux [@Aiuppa2025] before crustal and volcanic scaling.",
+      "$comment": "Volcanic H₂S flux [@Aiuppa2025] before volcanic scaling.",
       "from": "crust", "to": "site", "compound": "h2s", "sites": ["mat", "seep", "smoker"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 5e10, "factor": "crust * ventActivity"}
+      "rate": {"type": "flux", "molYear": 5e10, "factor": "ventActivity"}
     },
     "sulfate": {
       "$comment": "Gypsum weathering proportional to the available stock [@Ozaki2022, eq. 99] at 1.5 Tmol S/yr for the modern inventory [@Burke2018].",
@@ -204,12 +203,12 @@
     "methane": {
       "$comment": "Geological methane estimate [@Thompson2022].",
       "from": "crust", "to": "site", "compound": "ch4", "sites": ["seep", "alkaline", "smoker"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 1e10, "factor": "crust * ventActivity"}
+      "rate": {"type": "flux", "molYear": 1e10, "factor": "ventActivity"}
     },
     "ammonia": {
       "$comment": "Reduced fixed nitrogen scenario [@Stueken2025], represented as ammonia.",
       "from": "crust", "to": "site", "compound": "nh3", "sites": ["seep", "alkaline"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 1e9, "factor": "crust * ventActivity"}
+      "rate": {"type": "flux", "molYear": 1e9, "factor": "ventActivity"}
     },
     "hydrothermalIron": {
       "$comment": "High-temperature Archean fluid flow 3e13 kg/yr at 80 mmol Fe(II)/kg [@JohnsonMolnar2019, @Kump2005]. Scale with submarine volcanism.",
@@ -325,7 +324,7 @@
       "rate": {"type": "firstOrder", "lifetimeYears": "organicBurialYears"}
     },
     "hydrogenEscape": {
-      "$comment": "Hydrogen escape oxidises the planet [@Catling2001, @Zahnle2013]. The model uses a fixed lifetime.",
+      "$comment": "Escaping H₂ carries reducing power out of the atmosphere [@Catling2001, @Zahnle2013]. The model uses a fixed lifetime.",
       "from": "air", "to": "space", "compound": "h2", "name": "hydrogen escaping",
       "rate": {"type": "firstOrder", "lifetimeYears": 27000}
     },
