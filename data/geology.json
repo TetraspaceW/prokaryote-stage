@@ -116,6 +116,10 @@
           "archeanMol": 4.78e21, "oxicMol": 5.28e21,
           "modernMol": 7.099650819231802e+21,
           "earlyMol": 7.099650819231802e+21
+        },
+        "ammonium": {
+          "$comment": "Cumulative nitrogen buried in mud since the start, in the same NH₃ equivalents as the water.",
+          "molecule": "nh3", "initialMol": 0
         }
       }
     },
@@ -146,7 +150,11 @@
     "rustPartitionPerUM": 0.042,
     "clayMolPYear": 6e10,
     "pyriteConstant": 0.000103,
-    "hydrogenMolM3": 10
+    "hydrogenMolM3": 10,
+    "mudKgYear": 5e12,
+    "ammoniumExchangeMolKg": 0.96,
+    "ammoniumActivity": 0.57,
+    "ammoniumAdsorptionLMol": 5.1
   },
   "processes": {
     "upwelling": {
@@ -294,9 +302,13 @@
       "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * (0.25 + (1 - 0.25) * clamp01(o2 / oxygenEquilibrium / 0.02))"}
     },
     "clay": {
-      "$comment": "15 Gt sediment/yr [@Li2024] × 10 mL/g [@Abdulgawad2024]. Assume adsorbed ammonium stays buried.",
-      "from": "sea", "to": "crust", "compounds": ["nh3"], "batch": "the sea floor",
-      "rate": {"type": "firstOrder", "lifetimeYears": "oceanVolume / (1.5e13 * 0.01)"}
+      "$comment": "NH₄⁺ exchange on new marine mud [@Stueken2016, pp. 732–733]. Convert total ammonia to mol/L and partition at the deep pH. Scale mud delivery with ice-free land and assume all adsorbed N is retained.",
+      "from": "sea", "to": "crust.ammonium", "compounds": ["nh3"], "batch": "the sea floor",
+      "rate": {
+        "type": "firstOrder",
+        "lifetimeYears": "deepVolume / (mudKgYear * ammoniumExchangeMolKg * ammoniumActivity * ammoniumAdsorptionLMol / 1000)",
+        "factor": "exposedLand / (1 + 10^(pH - 9.25) + ammoniumAdsorptionLMol * ammoniumActivity * nh3 * molPerM3 / 1000)"
+      }
     },
     "organicSubduction": {
       "$comment": "Modern sediment subduction ~60 Mt C/yr, ~20% organic [@Clift2017]. Scale with the weatherable organic inventory.",
