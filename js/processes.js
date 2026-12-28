@@ -1,6 +1,6 @@
 // Bind data-defined processes to the existing bulk solver. All unit
 // conversions and reservoir lookups are shared across process definitions.
-import { CHEM, IX, HOLDS } from './chem.js';
+import { CHEM, IX, HOLDS, NF } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { MIX, GEO, NA, perSecond, deep } from './climate.js';
 import { Transfer, Reaction } from './bulk.js';
@@ -322,12 +322,16 @@ function exchange(p,d,b,name) {
     else if (law === 'solubility') eqs[i] = v => ratios[i] * v;
   }
   const eq = eqs.length ? (i,v) => eqs[i] ? eqs[i](v) : v : null;
+  // The same laws as a table for the solver's inner loop (Transfer.flowInto):
+  // 1 solubility (ratios[i] v), 2 carbonate (p.carbonate), else v itself.
+  const kinds = new Int8Array(NF);
+  for (const { i,law } of d.channels) kinds[i] = law === 'carbonate' ? 2 : law === 'solubility' ? 1 : 0;
   // Bulk evaluation refreshes the whole table once for all compounds.
   // Direct rate queries still see the latest temperature, pH and ice.
   const t = new Transfer(name,pool,p.reservoirs[d.from],i => { refresh(); return coefficients[i] ?? 0; },
     { independent:true, of:d.of, share:p.cover[k] || 0,
       eq: eq && ((i,v) => { refresh(); return eq(i,v); }),
-      batch: { refresh, coefficients, eq } });
+      batch: { refresh, coefficients, eq, kinds, ratios, carbonate: v => p.carbonate(k,v) } });
   if (d.from === 'air') p.trades.push([k,t]);
   p.flows.push(t);
 }

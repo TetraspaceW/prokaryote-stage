@@ -106,6 +106,7 @@ const MADE = [GLC, AA, FA, ACE, NUC];
 // Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead, coming apart: the patches and flakes the window shows
 // (world.js). Its water holds CLUMPS times what is dissolved in it, which is what the window's water settles back to.
 export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps.map(k => IX[k]);
+const EXPECTED = Float64Array.from({ length: NF }, (_, i) => CLUMPED.includes(i) ? CLUMPS : 1); // World.expect's factors
 // The player's lineage can recruit up to one representative per window
 // while visible, provided its home water can supply the missing biomass.
 export const KIN_FEW = 1;
@@ -251,8 +252,13 @@ export class Planet {
   }
   // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
   freshen(s) {
-    const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
-    if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
+    const e = s.ex;
+    if (e && e.g === s.g) {
+      // Compare with the water World.expect would report, without building it.
+      const w = this.world, c = w.land.waterAt(s.home.x, s.home.y, w.vents).c;
+      if (MEMORY.every(i => Math.abs(c[i] * EXPECTED[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
+    }
+    const at = this.world.expect(s.home.x, s.home.y);
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
     const ph = express(active);

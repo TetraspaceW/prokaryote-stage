@@ -105,6 +105,7 @@ export class Transfer {
   // row B, either of them null for a pool outside the solve.
   flowTo(A, B) {
     const { a, b, batch, flux, gone } = this;
+    if (batch?.kinds && !flux && !gone) return this.exchangeTo(A, B);
     if (batch) batch.refresh();
     const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
     const compounds = this.compounds;
@@ -116,6 +117,71 @@ export class Transfer {
       if (!m) continue;
       if (A) A[i] += m;
       if (B && !(m < 0 && gone && gone.has(i))) B[i] += -m * this.share;
+    }
+  }
+  // flowTo for the residual: write every output of rows A and B (0 where
+  // nothing moves) and add the same amounts to R at offsets oa and ob.
+  // Each output receives one term, so R sums exactly as a copy of A and B.
+  flowInto(A, B, R, oa, ob) {
+    const { a, b, batch, flux, gone } = this;
+    if (batch?.kinds && !flux && !gone) return this.exchangeInto(A, B, R, oa, ob);
+    if (batch) batch.refresh();
+    const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
+    const compounds = this.compounds, share = this.share;
+    for (let j = 0; j < compounds.length; j++) {
+      const i = compounds[j];
+      let m;
+      if (flux) { m = flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
+      else { const k = rateOf(rates, i); m = k > 0 ? k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i) : 0; }
+      if (!m) {
+        if (A) A[i] = 0;
+        if (B) B[i] = 0;
+        continue;
+      }
+      if (A) { A[i] = m; R[oa + i] += m; }
+      if (B) {
+        if (m < 0 && gone && gone.has(i)) B[i] = 0;
+        else { const v = B[i] = -m * share; R[ob + i] += v; }
+      }
+    }
+  }
+  // flowTo and flowInto for gas exchange with a table of equilibrium laws
+  // (processes.js exchange): the same arithmetic without a closure per
+  // compound. rateOf(coefficients, i) is coefficients[i] || 0.
+  exchangeTo(A, B) {
+    const { a, b, batch } = this;
+    batch.refresh();
+    const rates = batch.coefficients, kinds = batch.kinds, ratios = batch.ratios, ac = a.c, bc = b.c;
+    const compounds = this.compounds, share = this.share;
+    for (let j = 0; j < compounds.length; j++) {
+      const i = compounds[j], k = rates[i] || 0;
+      if (!(k > 0)) continue;
+      const v = bc[i], kind = kinds[i];
+      const m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : v) - ac[i]) * a.holds(i);
+      if (!m) continue;
+      if (A) A[i] += m;
+      if (B) B[i] += -m * share;
+    }
+  }
+  exchangeInto(A, B, R, oa, ob) {
+    const { a, b, batch } = this;
+    batch.refresh();
+    const rates = batch.coefficients, kinds = batch.kinds, ratios = batch.ratios, ac = a.c, bc = b.c;
+    const compounds = this.compounds, share = this.share;
+    for (let j = 0; j < compounds.length; j++) {
+      const i = compounds[j], k = rates[i] || 0;
+      let m = 0;
+      if (k > 0) {
+        const v = bc[i], kind = kinds[i];
+        m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : v) - ac[i]) * a.holds(i);
+      }
+      if (!m) {
+        if (A) A[i] = 0;
+        if (B) B[i] = 0;
+        continue;
+      }
+      if (A) { A[i] = m; R[oa + i] += m; }
+      if (B) { const v = B[i] = -m * share; R[ob + i] += v; }
     }
   }
   // What it moved into a over a step of h, as the step ended
@@ -321,6 +387,9 @@ export class System {
     this.refine = null; // optional accuracy check after convergence, before committing any flow
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
+    this.carry = Infinity; // the substep limit at the end of the last whole step (step)
+    this.start = new Float64Array(N); this.increment = new Float64Array(N); this.lastH = undefined; this.predicted = null; // step's first trial point
+    this.calm = 0; // substeps settled since the last failure
   }
   // R, and F = c - c0 - h R / holds, at the concentrations as they stand
   residual(h) {
@@ -336,6 +405,10 @@ export class System {
         continue;
       }
       const { rows, outputs } = f, no = outputs.length;
+      if (f.transfer && f.proc.flow === TRANSFER_FLOW && rows.length === (f.rowA ? 1 : 0) + (f.rowB ? 1 : 0)) {
+        f.proc.flowInto(f.rowA && f.rowA.base, f.rowB && f.rowB.base, R, f.rowA ? f.rowA.offset : 0, f.rowB ? f.rowB.offset : 0);
+        continue;
+      }
       for (let q = 0; q < rows.length; q++) clear(rows[q].base, outputs);
       if (f.transfer && f.proc.flow === TRANSFER_FLOW) f.proc.flowTo(f.rowA && f.rowA.base, f.rowB && f.rowB.base);
       else f.proc.flow(f.base, false, undefined, h);
@@ -448,8 +521,33 @@ export class System {
     return leaf;
   }
   step(h, more = false, depth = 0, allowLocal = true) {
+    if (depth) return this.solveStep(h, more, depth, allowLocal);
+    // Successive whole steps often repeat the same change: the biomes draw
+    // the air's CO2 down through fast exchange and the carbon cycle refills
+    // it between steps. Start Newton's method from the last step's change
+    // (same length only). This moves only the first trial point, never the
+    // equations, the tolerance or the acceptance tests.
+    const { order, N } = this, start = this.start;
+    for (let k = 0; k < order.length; k++) start.set(order[k].c, k * NF);
+    this.predicted = this.lastH === h ? this.increment : null;
+    const out = this.solveStep(h, more, depth, allowLocal);
+    this.carry = this.maxStep < h ? this.maxStep : Infinity;
+    const inc = this.increment;
+    for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) inc[k * NF + i] = c[i] - start[k * NF + i]; }
+    this.lastH = h; this.predicted = null;
+    return out;
+  }
+  solveStep(h, more, depth, allowLocal) {
     const { order, c0, H, F } = this;
-    if (depth === 0) { this.rejects = 0; this.substeps = 0; this.maxStep = Infinity; }
+    if (depth === 0) {
+      this.rejects = 0; this.substeps = 0; this.calm = 0;
+      // A transient usually lasts several whole steps. Start from twice the
+      // substep the last one ended on, rather than rediscovering the limit
+      // by failing at every larger size first, and rescue a failed solve
+      // only at sizes that settled then: above them, split straight away.
+      this.known = this.carry;
+      this.maxStep = this.carry < Infinity ? 2 * this.carry : Infinity;
+    }
     // In a stiff transient, use the last successful step size and test a
     // larger one periodically instead of rediscovering the limit each time.
     if (h > this.maxStep) return this.split(h, more, depth);
@@ -458,8 +556,12 @@ export class System {
     for (const r of this.reactions) if (r.budget < Infinity)
       r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
     for (let k = 0; k < order.length; k++) { const p = order[k]; (p.c0 ??= new Float64Array(NF)).set(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
+    if (depth === 0 && this.predicted) {
+      const inc = this.predicted; this.predicted = null;
+      for (let k = 0; k < order.length; k++) { const c = order[k].c; for (let i = 0; i < NF; i++) { const v = c[i] + inc[k * NF + i]; c[i] = Math.max(v, 1e-3 * c[i]); } }
+    }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, e, valid = true, cancel, leaf, revisions = 0;
+    let n = 0, was = Infinity, was2 = Infinity, e, valid = true, cancel, leaf, revisions = 0, stalls = 0, stalled = false;
     for (; n < 16; n++) {
       e = this.residual(h);
       if (e <= 1 || (n >= 2 && e <= UNSETTLED && this.atPrecision())) {
@@ -470,7 +572,7 @@ export class System {
         if (leaf && revisions < 4 && this.revisePulse?.(leaf, h, this.R.subarray(this.at.get(leaf) * NF))) {
           revisions++;
           n = -1;
-          was = Infinity;
+          was = was2 = Infinity;
           this.h = undefined;
           continue;
         }
@@ -485,7 +587,7 @@ export class System {
         if (pool) {
           allowLocal = false;
           cancel = this.subcycle(pool, h);
-          if (cancel) { leaf = pool; this.h = undefined; continue; }
+          if (cancel) { leaf = pool; this.h = undefined; stalls = 0; continue; }
           // A declined attempt may have reused the process's scratch
           // space. Restore the base fluxes before differencing them.
           this.residual(h);
@@ -511,8 +613,16 @@ export class System {
         for (const p of order) p.c.set(p.c0);
         return this.split(h, more, depth);
       }
+      // Newton's method that has twice running failed to halve an error
+      // beyond UNSETTLED, even after the kink prediction (n >= 4) has had
+      // a chance, is cycling or crawling far from any solution: give its
+      // remaining iterations to the rescues and splits.
+      // Compare with the better of the last two errors, so that a 2-cycle
+      // (high, low, high, ...) counts as a stall too.
+      stalls = e > UNSETTLED && e > 0.5 * Math.min(was, was2) ? stalls + 1 : 0;
+      if (n >= 6 && stalls >= 2) { stalled = true; break; }
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
-      was = e;
+      was2 = was; was = e;
       valid = this.correct(n >= 4 ? this.predict : undefined);
       if (!valid) break;
     }
@@ -520,7 +630,7 @@ export class System {
     // committing any flow (or trying expensive fallbacks), check whether
     // the endpoint rates can represent the interval. Accuracy splits do
     // not lower the step limit once the transient has passed.
-    let settled = valid && n < 16;
+    let settled = valid && n < 16 && !stalled;
     if (!settled) {
       this.misses++;
       // Short steps can hide an alternation between living and dead
@@ -539,7 +649,8 @@ export class System {
       return this.step(h, more, depth, false);
     }
     if (!settled && (!refine || depth === MAX_DEPTH)) {
-      settled = this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      const rescue = h <= this.known;
+      settled = rescue && (this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h)));
       // A near-empty pool can turn one ulp of flux noise into an
       // enormous derivative (e.g. dividing by 1e-200). If the ordinary
       // solves still fail at maximum depth, retry with the probe
@@ -553,7 +664,15 @@ export class System {
         if (!settled) settled = this.retry(h, ABS_TOL) && this.residual(h) <= 1;
       }
       if (settled) refine = this.refine?.(h);
-      else if (++this.rejects >= 128) this.maxStep = h / 2;
+      else {
+        // Halve the substep limit after every failure, and grow it again
+        // only after a run of successes (calm), rather than after a fixed
+        // number of failures and substeps.
+        this.rejects++;
+        this.maxStep = Math.min(this.maxStep, h / 2);
+        this.known = Math.min(this.known, h / 2);
+        this.calm = 0;
+      }
     }
     if (!settled || refine) {
       for (const p of order) p.c.set(p.c0);
@@ -576,7 +695,8 @@ export class System {
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the
     // increase until the recursion reaches a larger interval or it fails.
-    if (this.substeps % 32 === 0) this.maxStep *= 2;
+    // Raise it after every 8 substeps that settled since the last failure.
+    if (++this.calm % 8 === 0) this.maxStep *= 2;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
     return F;
@@ -641,6 +761,8 @@ export class System {
     let e = this.residual(h);
     for (let n = 0; n < 48 && e > 1; n++) {
       this.jacobian(h, FINE, probe); this.factor(); this.h = h;
+      // Within UNSETTLED and limited by rounding: no correction can do better.
+      if (e <= UNSETTLED && this.atPrecision()) break;
       const dx = this.solve();
       for (let k = 0; k < order.length; k++) base.set(order[k].c, k * NF);
       let next;
@@ -672,10 +794,17 @@ export class System {
     // Bound the extra work when many subdivisions fail in the same step.
     if (this.rejects > 16 && this.rejects % 8 !== 0) return false;
     for (const p of this.order) p.c.set(p.c0);
+    let was = Infinity, stalls = 0;
     for (let n = 0; n < 72; n++) {
       const e = this.residual(h);
       if (e <= 1 || (n === 71 && e <= UNSETTLED)) return true;
       if (!Number.isFinite(e) || n === 71) return false;
+      // Once the diagonal term is gone (n >= 48) this is Newton's method.
+      // Stop once it twice cannot reach UNSETTLED by the last iteration at
+      // its present rate: the last iteration would reject it too.
+      stalls = n > 48 && e > UNSETTLED && e * (e / was) ** (71 - n) > UNSETTLED ? stalls + 1 : 0;
+      if (stalls >= 2) return false;
+      was = e;
       this.jacobian(h, FINE);
       const boost = n < 48 ? 2 ** (40 - n) : 0;
       for (let i = 0; i < this.N; i++) this.J[i * (this.N + 1)] += boost;

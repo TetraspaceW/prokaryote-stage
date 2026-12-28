@@ -228,7 +228,7 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  climate(x, y) { const o = this.land.waterAt(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   // What to expect of a place that may be out of sight: its water as life and rock have left it, with the food in its clumps
   expect(x, y) { const at = this.climate(x, y); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
   // What a group of cells is living in now, on average: this is what wild species evolve for
