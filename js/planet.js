@@ -221,14 +221,21 @@ export class Planet {
       }
       s[i] = even(i) * x0[i];
     }
-    // The mixed layer initially equilibrates with this atmosphere. Older
-    // starting scenarios may specify ammonia-poor deep water separately.
+    // Older scenarios may specify ammonia-poor deep water separately.
     const ammonia = s[IX.nh3];
     this.air.c.set(x0);
     for (const pool of this.core) {
       if (pool !== this.sea && pool !== this.air) pool.c.fill(0);
       const r = reservoirs[pool.id];
       for (const [id,v] of Object.entries({ ...r.initial, ...r[c.era] })) pool.c[IX[id]] = v;
+    }
+    // Start exposed marine gases at the same local temperature and pH
+    // equilibrium used by air exchange. CO₂ follows the carbonate buffer
+    // and NH₃ shares a finite fixed nitrogen supply below.
+    for (const [k, t] of this.trades) if (WATERS[k].marine && WATERS[k].sky && t.eq) {
+      for (const i of GAS) if (i !== CO2 && i !== IX.nh3 && t.compounds.includes(i)) {
+        t.a.c[i] = t.eq(i, this.air.c[i]);
+      }
     }
     // Initialise marine inorganic nutrients from the same scenario as
     // the deep water. The starting food in biomes.js describes only the

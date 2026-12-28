@@ -177,7 +177,10 @@ ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
 At a new start, deep and surface waters use the same scenario phosphate.
-Marine surface fixed N initially equilibrates with atmospheric ammonia.
+Marine habitats with direct air exchange start with dissolved gases in
+equilibrium with the initial atmosphere at each site's temperature and pH.
+CO₂ follows the carbonate buffer. Marine surface fixed N initially
+equilibrates with atmospheric ammonia.
 At an oxic start the local biome's nitrogen proportions divide this budget
 among ammonia, nitrate and nitrite. The deep sea has its own overrides.
 Marine food in [biomes.js](../js/biomes.js) describes the finite organic

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
-import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
+import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility, ions } from '../js/planet.js';
 import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
 import { BIOMES } from '../js/biomes.js';
 import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
@@ -458,6 +458,22 @@ test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', (
   p.lifeScale *= 2;
   p.lose(s);
   close(pool.c[i], before);
+});
+
+test('marine gas concentrations start at local equilibrium only where exposed to air', () => {
+  for (const era of ['hadean', 'archean', 'oxic']) {
+    const p = planet(era);
+    for (const b of BIOMES) {
+      const k = b.id, { marine, sky } = WATERS[k], at = p.climate.at[k];
+      const T = Math.max(-1.8, b.T + at.dT);
+      for (const i of [IX.o2, IX.h2, IX.h2s, IX.ch4, IX.n2, IX.n2o]) {
+        const equilibrium = solubility(i, T) * ions(i, b.pH + at.dpH) * p.air.c[i];
+        close(p.water[k].c[i], marine && sky ? equilibrium : p.land.from[k][i]);
+      }
+      close(p.water[k].c[IX.co2], p.land.from[k][IX.co2]);
+    }
+    assert.equal(p.sea.c[IX.o2], 0);
+  }
 });
 
 test('both marine layers inherit the phosphate scenario without loading the deep sea with surface food', () => {
