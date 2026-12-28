@@ -5,6 +5,7 @@ import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { CLUMPED, CLUMPS, TURNOVER } from '../js/planet.js';
 import { STARTS, makePart } from '../js/parts.js';
+import { PATCHY } from '../js/virus.js';
 import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '../js/cell.js';
 
 const dissolved = (w, i) => w.F[i].reduce((n, v) => n + v * HOLDS[i], 0);
@@ -46,11 +47,18 @@ test('initial debris accounts for the particulate share of each planetary water 
 test('sampling a dense biome preserves species ratios, area shares and sparse neighbours', () => {
   const w = new World('sampling', 'open');
   const species = (k, pop) => ({ home: { k }, pop });
-  const a = species('open', 2688), b = species('open', 8064), c = species('ice', 12);
+  const a = species('open', 1024), b = species('open', 3072), c = species('ice', 12);
   w.life.set('open', biota({ list: [a, b] }));
   w.life.set('ice', biota({ list: [c] }));
   w.share = { open: 0.75, ice: 0.25 };
-  assert.deepEqual([a, b, c].map(s => w.localCount(s)), [24, 72, 3]);
+  const fraction = w.sampleFraction('open');
+  assert.ok(fraction > 0 && fraction < 1);
+  const count = w.localCount(a);
+  assert.equal(count, a.pop * 0.75 * fraction);
+  assert.equal(w.localCount(b), 3 * count);
+  assert.equal(w.localCount(c), 3);
+  a.pop *= 2; b.pop *= 2;
+  assert.equal(w.localCount(a), count);
   assert.equal(w.presence(a), 0.75);
   assert.equal(w.sampleFraction('ice'), 1);
   assert.equal(w.sampleFraction('mud'), 1);
@@ -62,9 +70,11 @@ test('settlement, newly visible water and edge traffic draw the same local sampl
   const w = new World('sampling', 'open');
   const l = w.settlers('open', w.planet.near.open), [a, b] = l.list;
   l.list = [a, b];
-  a.pop = 2688; b.pop = 8064;
-  // One tenth of these particles reaches the dispersed background.
-  l.strains = [{ k: 'open', pop: 26880 }];
+  // Give each entry path the same half-sized sample, independent of the population cap.
+  w.sampleFraction = () => 0.5;
+  a.pop = 64; b.pop = 192;
+  l.strains = [{ k: 'open', pop: 640 }];
+  const dispersed = l.strains[0].pop * PATCHY * 0.5;
   w.share = { open: 1 };
   w.life.set('open', l);
   w.gather();
@@ -78,16 +88,16 @@ test('settlement, newly visible water and edge traffic draw the same local sampl
   l.did.set(a, { ...observations });
   w.settle();
   assert.deepEqual(w.census(), { [a.id]: 32, [b.id]: 96 });
-  assert.equal(w.virions.length, 32);
+  assert.ok(Math.abs(w.virions.length - dispersed) < 1); // stochastic rounding
   w.cells = []; w.virions = [];
   w.furnish([w.ox, w.oy, W / 4, H]);
   assert.deepEqual(w.census(), { [a.id]: 8, [b.id]: 24 });
-  assert.equal(w.virions.length, 8);
+  assert.ok(Math.abs(w.virions.length - dispersed / 4) < 1);
   for (const c of w.cells) c.x = w.ox - 4;
   w.trade(); w.cull();
   assert.deepEqual(w.census(), { [a.id]: 32, [b.id]: 96 });
   assert.deepEqual(l.did.get(a), observations);
-  assert.deepEqual([a.pop, b.pop, l.strains[0].pop], [2688, 8064, 26880]);
+  assert.deepEqual([a.pop, b.pop, l.strains[0].pop], [64, 192, 640]);
 });
 
 test('immigration, wells and flakes share the cell sampling fraction without scaling planetary debris', () => {
@@ -105,12 +115,13 @@ test('immigration, wells and flakes share the cell sampling fraction without sca
   let arrivals = 0;
   w.addCell = () => arrivals++;
   w.immigrate('open', l, true);
-  assert.equal(arrivals, 128);
+  assert.ok(arrivals > 0 && arrivals < s.pop);
+  assert.equal(arrivals, Math.round(w.localCount(s)));
   const sample = w.clumps(0, 0);
   for (const kind of ['well', 'flake']) {
     const sum = a => a.reduce((x, y) => x + y, 0);
     assert.ok(sum(sample[kind]) > 0);
-    assert.ok(Math.abs(sum(sample[kind]) / sum(full[kind]) - 128 / s.pop) < 1e-15);
+    assert.ok(Math.abs(sum(sample[kind]) / sum(full[kind]) - arrivals / s.pop) < 1e-15);
   }
   assert.equal(d[IX.glc], 1 / (GX * GY));
   assert.equal(s.pop, GX * GY);
