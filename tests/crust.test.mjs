@@ -4,7 +4,7 @@ import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
-import { GEO, MIX, NA } from '../js/climate.js';
+import { GEO, MIX, NA, buffered } from '../js/climate.js';
 import { geology } from '../js/geology.js';
 import { TODAY } from '../js/processes.js';
 import { AIR, AIR_BUF, TURNOVER, MODERN_CRUST } from '../js/planet.js';
@@ -13,6 +13,28 @@ const mol = (i, amount) => amount * NA * MIX(i) / AIR;
 const mineral = (p, name) => p.burns.find(r => r.id === name);
 const flow = (p, name) => p.flows.find(t => t.id === name);
 const close = (v, expected) => assert.ok(Math.abs(v - expected) <= Math.abs(expected) * 1e-8, v + ' vs ' + expected);
+
+test('balanced volcanic and weathering fluxes leave buffered CO₂ unchanged', () => {
+  const p = planet(), before = p.air.c[IX.co2];
+  assert.equal(p.carbonFlows.reduce((sum, t) => sum + t.annual(), 0), 0);
+  p.carbon(0.5);
+  close(p.air.c[IX.co2], before);
+});
+
+test('nearly balanced carbon flows keep late-Earth climate finite', () => {
+  // Rounded hadean-118 state at +931.5 Myr. Bulk chemistry has changed
+  // atmospheric CO₂ since the preceding climate solution.
+  const p = planet();
+  p.t = 5131.5;
+  p.air.c[IX.co2] = 118.46e-6 / MIX(IX.co2);
+  p.air.c[IX.ch4] = 2.33e-10 / MIX(IX.ch4);
+  p.air.c[IX.n2o] = 0;
+  p.climate.settle(p.t - 0.5, 101e-6, p.methane(), p.nitrous());
+  p.carbon(0.5);
+  assert.ok(p.climate.T.every(Number.isFinite));
+  assert.ok(p.climate.p > 0);
+  close(p.air.holds(IX.co2), AIR * buffered(p.climate.p));
+});
 
 test('weathering requires buried substrate and scales with its inventory', () => {
   const p = planet();

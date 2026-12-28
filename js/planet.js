@@ -144,7 +144,7 @@ export class Planet {
         pool.depth = depths[r.depth] ?? r.depth;
         pool.pH = r.pH === 'deepPH' ? ocean.deepPH : r.pH ?? 7;
         if (r.capacity || id === 'air') pool.room = (i,v) =>
-          (r.capacity?.[CHEM[i].id] ?? 1) * (id === 'air' && i === CO2 ? buffered(v * MIX(CO2)) : 1);
+          (r.capacity?.[CHEM[i].id] ?? 1) * (id === 'air' && i === CO2 ? pool.carbonBuffer ?? buffered(v * MIX(CO2)) : 1);
       } else {
         pool.endless = true; // named finite stocks are handled by inventory
         pool.escape = r.escape;
@@ -567,9 +567,18 @@ export class Planet {
     for (const t of this.carbonFlows) if (t.rx) t.ran = 0;
     while (left > 1e-9) {
       const annual = this.carbonFlows.reduce((sum,t) => sum + t.annual(), 0);
-      const net = perSecond(CO2, annual) / buffered(a[CO2] * MIX(CO2));
+      const buffer = buffered(a[CO2] * MIX(CO2));
+      const net = perSecond(CO2, annual) / buffer;
       const step = Math.min(left, Math.max(h / 400, 0.05 * a[CO2] / Math.max(1e-30, Math.abs(net)))); left -= step;
-      for (const t of this.carbonFlows) t.run(step, true);
+      // The limiter uses the net flux. Apply every flow against the same
+      // capacity, or volcanic input weakens the buffer before weathering
+      // runs and even balanced fluxes can empty the atmosphere.
+      this.air.carbonBuffer = buffer;
+      try {
+        for (const t of this.carbonFlows) t.run(step, true);
+      } finally {
+        this.air.carbonBuffer = undefined;
+      }
       c.settle(this.t - left, a[CO2] * MIX(CO2), this.methane(), this.nitrous());
     }
   }
