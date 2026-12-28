@@ -139,7 +139,7 @@ export class Editor {
   }
   // The picked region, or the one the cell is in: what it is like and how the draft would do there
   placeHtml() {
-    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), now = w.land.now(s.b), rich = richIn(now), { less, more } = shifted(w.land.from[s.b.id], now.c), names = l => l.map(i => CHEM[i].name.toLowerCase()).join(', '), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
+    const m = this.m, w = m.world, p = w.player, s = this.plan || w.land.regionAt(p.x, p.y), { at } = this.water(), a = this.cast, f = suited(this.sp.ph, at), now = w.land.now(s.b), rich = richIn(now), { less, more } = shifted(m.initialWater[s.b.id], now.c), names = l => l.map(i => CHEM[i].name.toLowerCase()).join(', '), good = (v, lo, hi) => (v > hi ? 'good' : v < lo ? 'poor' : '');
     let far = ''; if (this.plan) { // to where the region begins, going straight
       const L = Math.hypot(s.x - p.x, s.y - p.y); let d = 0; while (d < L && w.land.regionAt(p.x + (s.x - p.x) * d / L, p.y + (s.y - p.y) * d / L) !== s) d += REGION / 60;
       const g = Math.ceil(d / (swimSpeed(m.sp.ph, this.home.at) * this.home.b.t)); far = `<dt>Distance</dt><dd>${(d / 1000).toFixed(1)} mm${this.home.b.t < 600 ? `, at least ${g} ${g === 1 ? 'generation' : 'generations'}` : ''}</dd>`;

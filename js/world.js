@@ -131,7 +131,7 @@ function between(a, b) {
 }
 
 export class World {
-  constructor(seed, home, x, y, era) {
+  constructor(seed, home, x, y, era, deferWater = false) {
     this.seed = seed;
     this.rng = Rng(hashStr(seed + '/world'));
     this.land = new Land(seed, home);
@@ -147,7 +147,8 @@ export class World {
     this.life = new Map(); // what lives in each biome: those the window has been to, and those the planet has settled since (planet.js)
     this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
-    // Set the era before filling the local grid, so we only sample it once.
+    // A fresh game can fund its founders before filling the grid.
+    this.deferWater = deferWater;
     if (era) this.planet.begin(era);
     const s = this.land.site(0, 0); this.ox = this.oy = NaN; this.focus(x === undefined ? s.x : x, y === undefined ? s.y : y);
   }
@@ -157,7 +158,7 @@ export class World {
     if (Math.abs(x - this.ox - W / 2) <= 30 && Math.abs(y - this.oy - H / 2) <= 20) return;
     const nx = Math.round((x - W / 2) / SLIDE) * SLIDE, ny = Math.round((y - H / 2) / SLIDE) * SLIDE, dx = nx - this.ox, dy = ny - this.oy, jump = !(Math.abs(dx) < W && Math.abs(dy) < H);
     this.ox = nx; this.oy = ny; this.moves++; // drawing code watches this
-    this.layRocks(); this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
+    this.layRocks(); if (!this.deferWater) this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
     const inn = (o, m) => this.inside(o.x, o.y, m);
     this.wells = this.wells.filter(o => inn(o, 0)); this.flakes = this.flakes.filter(o => inn(o, 2)); this.puffs = this.puffs.filter(o => inn(o, 4)); this.virions = this.virions.filter(o => inn(o, 0)); this.cull();
     // Whatever was already living and drifting in the water that has just come into reach
@@ -441,7 +442,7 @@ export class World {
   // the particulate remainder of that same biome inventory.
   populate(ring, remains, preview = false) {
     this.preview = preview;
-    this.ring = ring; this.peopled = true; this.people(); this.settle();
+    this.ring = ring; this.peopled = true; this.people();
     if (!preview) {
       const p = this.planet;
       p.work(1e9);
@@ -451,6 +452,9 @@ export class World {
       if (p.oxicStart && !p.t && !this.life.has('open') && p.near.open)
         p.settling = p.settle('open');
     }
+    // Use the post-founding dissolved concentrations before placing cells.
+    if (this.deferWater) { this.slide(GX, GY); this.deferWater = false; }
+    this.settle();
     // Marine organic reserves were booked as physical patch inventories.
     // Convert just the particulate remainder after paying the founders.
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>

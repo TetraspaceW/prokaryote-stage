@@ -229,6 +229,22 @@ test('player and other cells can compete for the same finite amino acid patch', 
   assert.ok(Math.abs(before - dissolved(w, i) - p.st[i] - competitor.st[i]) < 1e-5);
 });
 
+test('the first grid reflects funded founders and map comparisons survive an editor save', () => {
+  const game = new Game({ seed: 'water', start: 'heterotroph', name: 'test', webSeed });
+  const w = game.world, firstRow = () => w.B.map(grid => grid.slice(0, GX));
+  const before = firstRow();
+  w.rest(0);
+  assert.deepEqual(firstRow(), before);
+
+  game.openEditor();
+  const save = game.save(), oxygen = game.initialWater.open[IX.o2];
+  delete save.parts; // Older saves kept only the parts placed on the cell.
+  save.chem.open[IX.o2] += 0.1;
+  const restored = Game.load(save);
+  assert.equal(restored.initialWater.open[IX.o2], oxygen);
+  assert.equal(restored.world.land.chem.open[IX.o2], save.chem.open[IX.o2]);
+});
+
 test('saves retain the recent debris stock independently of later play', () => {
   const game = new Game({ seed: 'stock', start: 'fermenter', name: 'test', webSeed });
   game.world.recycle(20);
