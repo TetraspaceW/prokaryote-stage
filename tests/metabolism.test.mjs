@@ -608,3 +608,63 @@ test('reserving glucose for growth leaves unrelated water splitting unchanged', 
   close(q[IX.h2], 2);
   close(q.water, -2);
 });
+
+test('respiration can fund upkeep when downstream amino acid synthesis stalls', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  sum.run(RX['h2+no3>h2o+nh3'], 1, 2);
+  sum.run(RX['glc+nh3>aa+h2o'], 0.5, 1);
+  body[IX.aa] = 1;
+  const c = new Float64Array(NF).fill(1), draw = new Float64Array(NF).fill(10);
+  const q = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  const b = new CellBudget(q), here = c.slice();
+  for (const glucose of [1, 0.01, 0]) {
+    here[IX.glc] = glucose;
+    b.evaluate(c, here);
+    const used = -b.net[IX.no3], made = -b.net[IX.glc];
+    close(b.atp, 2 * used + made);
+    close(b.net[IX.h2], -4 * used);
+    close(b.net[IX.nh3], used - 2 * made);
+    close(b.net[IX.aa] + b.rate, 2 * made);
+    close(b.water, 3 * used + 2 * made);
+    close(b.starve, 0);
+    if (glucose === 1) {
+      close(used, 1);
+      close(b.rate, 0.75);
+    } else {
+      close(b.atp, 1);
+      close(b.rate, 0);
+      assert.ok(b.net[IX.nh3] > 0);
+    }
+  }
+  // A trial that restores only nitrate must see the respiratory branch
+  // even when the complete chain stopped at its first missing input.
+  here[IX.no3] = 0;
+  const mask = b.evaluate(c, here);
+  close(b.starve, 0.5);
+  assert.ok(mask & (1 << IX.no3));
+  here[IX.no3] = 1;
+  b.evaluate(c, here, 1 << IX.no3);
+  close(b.net[IX.no3], -0.5);
+  close(b.net[IX.glc], 0);
+  close(b.starve, 0);
+});
+
+test('split respiratory branches share measured extents and fuel transport', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  sum.run(RX['h2+no3>h2o+nh3'], 1, 2);
+  // Half the ammonia is consumed by a second reaction when fully fed.
+  sum.run(RX['glc+nh3>aa+h2o'], 0.25, 1);
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  const here = c.slice();
+  here[IX.glc] = 0;
+  for (const fuel of [0, 1, 2, 4, 8]) {
+    draw[IX.h2] = fuel;
+    const b = new CellBudget(sum.exchange(1, 0, body, 3, 0, 1, { c, draw }));
+    b.evaluate(c, here);
+    const used = Math.min(1, fuel / 4);
+    close(b.net[IX.no3], -used);
+    close(b.net[IX.h2], -4 * used);
+    close(b.net[IX.nh3], used);
+    close(b.starve, 3 - 2 * used);
+  }
+});

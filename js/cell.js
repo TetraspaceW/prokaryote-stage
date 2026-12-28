@@ -540,7 +540,16 @@ const vector = () => new Float64Array(EXTENT + 1);
 // the larger one is still independent. After matching a column, every
 // remaining nonzero entry in it has the same sign, so later additions
 // cannot reintroduce an internal demand. No matching across solvent.
-function pathways(rows) {
+function pathways(rows, upkeep) {
+  // An energy-yielding reaction can still run when a consumer of its
+  // product stalls. Track its fraction in each matched row. Only use
+  // reactions fed entirely from outside, so no internal intermediate
+  // or transport capacity can be spent twice.
+  const donors = !upkeep || rows.length < 2 ? [] : rows.filter(v => v[ATP] > 0 &&
+    v.some((n, i) => i < NF && n > 0 && rows.some(w => w[i] < 0)) &&
+    !v.some((n, i) => i < NF && n < 0 && rows.some(w => w[i] > 0)));
+  if (donors.length) rows = rows.map(v => Float64Array.of(...v, ...donors.map(d => +(v === d))));
+
   for (let i = 0; i <= ATP; i++) {
     if (i === IX.h2o) continue;
     for (;;) {
@@ -555,9 +564,7 @@ function pathways(rows) {
       a[i] = 0;
     }
   }
-  // Any remaining ATP debit has no matching energy source. Starting
-  // reserves can pay for it locally but cannot power a recurring flux.
-  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => {
+  function path(v, sources = []) {
     const inputs = [], flux = [];
     let demand = 0;
     for (let i = 0; i < NF; i++) {
@@ -566,9 +573,17 @@ function pathways(rows) {
       flux.push(term);
       if (v[i] < 0) { inputs.push(term); demand -= v[i]; }
     }
+    const spare = [];
+    for (let j = 0; j < sources.length; j++) {
+      const fraction = v[EXTENT + 1 + j];
+      if (fraction) spare.push(path(sources[j].map(n => fraction * n)));
+    }
     return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
-      water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT] });
-  }));
+      water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT], spare: Object.freeze(spare) });
+  }
+  // Any remaining ATP debit has no matching energy source. Starting
+  // reserves can pay for it locally but cannot power a recurring flux.
+  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => path(v, donors)));
 }
 
 // Only balanced reactions can add to the net chemical change. Include solvent
@@ -616,7 +631,7 @@ export class ReactionSum {
         !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
         body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
     const rows = this.#ordered.map(v => v.map(n => n / span));
-    const paths = pathways(rows);
+    const paths = pathways(rows, upkeep);
     const demand = new Float64Array(NF), imports = new Float64Array(NF);
     for (const path of paths) {
       for (const [i, n] of path.inputs) demand[i] -= n;
@@ -682,13 +697,39 @@ export class CellBudget {
       for (const [i, n] of list) terms.push(i, n);
       return terms.length;
     };
-    const paths = q.paths.map(p => ({
-      fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
+    const packPath = p => ({
+      start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
       atp: p.atp, limited: 0, baseRate: 0, activity: 0,
+      spare: p.spare.map(packPath),
       shared: p.inputs.some(([i]) => q.body[i] > 0),
-    }));
-    this.paths = paths;
+    });
+    this.paths = q.paths.map(packPath);
     this.terms = terms;
+  }
+
+  #activity(path, was, available, trialBit) {
+    const terms = this.terms, draw = this.#draw, { start, fluxStart } = path;
+    // Add collection times weighted by each input's stoichiometry, following
+    // the synthesizing unit approximation [@Kooijman2010]. Transport also caps activity.
+    let time = 0, limited = 0, capacity = 1;
+    for (let k = start; k < fluxStart; k += 2) {
+      const i = terms[k], n = terms[k + 1];
+      // Compare with the actual assay, even for trace substrates.
+      // A required external input cannot be supplied by an empty pool.
+      const have = available[i];
+      if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
+      if (draw) {
+        const supplied = have * draw[i] / this.#demand[i];
+        if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
+      }
+      if (have >= was[i]) time -= n;
+      else {
+        limited |= 1 << i;
+        time -= n / (have / was[i]);
+      }
+    }
+    if (!trialBit) path.limited = limited;
+    return time ? Math.min(capacity, path.demand / time) : 1;
   }
 
   evaluate(was, available, trialBit = 0) {
@@ -696,7 +737,7 @@ export class CellBudget {
     const draw = this.#draw, body = this.#body;
     if (q.died) { this.starve = 1 / q.died; return 0; }
     net.fill(0);
-    let mask = 0, start = 0;
+    let mask = 0;
     let water = 0, atp = 0;
     for (const path of paths) {
       // A Jacobian trial raises one concentration. Even for a species
@@ -705,37 +746,35 @@ export class CellBudget {
       const { fluxStart, end } = path;
       if (!available) x = 1;
       else if (!trialBit || (path.limited & trialBit)) {
-        // Add collection times weighted by each input's stoichiometry, following
-        // the synthesizing unit approximation [@Kooijman2010]. Transport also caps activity.
-        let time = 0, limited = 0, capacity = 1;
-        for (let k = start; k < fluxStart; k += 2) {
-          const i = terms[k], n = terms[k + 1];
-          // Compare with the actual assay, even for trace substrates.
-          // A required external input cannot be supplied by an empty pool.
-          const have = available[i];
-          if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
-          if (draw) {
-            const supplied = have * draw[i] / this.#demand[i];
-            if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
-          }
-          if (have >= was[i]) time -= n;
-          else {
-            limited |= 1 << i;
-            time -= n / (have / was[i]);
-          }
-        }
-        x = time ? Math.min(capacity, path.demand / time) : 1;
+        x = this.#activity(path, was, available, trialBit);
         if (!trialBit) {
           path.baseRate = x;
-          path.limited = limited;
-          mask |= limited;
+          mask |= path.limited;
         }
       }
       path.activity = x;
       for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
-      start = end;
       water += x * path.water;
       atp += x * path.atp;
+    }
+    // An idle respiratory branch can cover maintenance, e.g. nitrate
+    // reduction need not stop when glucose for amino acids runs out.
+    // Book only the unused fraction. Each reaction retains its share
+    // of the transport budget in the complete measured pathway.
+    if (atp < q.upkeep && available) for (const p of paths) {
+      if (p.activity === 1) continue;
+      for (const branch of p.spare) {
+        const unused = this.#activity(branch, was, available, trialBit) - p.activity;
+        mask |= branch.limited;
+        if (unused <= 0) continue;
+        const required = (q.upkeep - atp) / branch.atp;
+        const x = Math.min(unused, required);
+        for (let k = branch.fluxStart; k < branch.end; k += 2) net[terms[k]] += x * terms[k + 1];
+        water += x * branch.water;
+        atp = x === required ? q.upkeep : atp + x * branch.atp;
+        if (atp >= q.upkeep) break;
+      }
+      if (atp >= q.upkeep) break;
     }
     // Deduct maintenance before growth [@Pirt1965]. We convert any remaining
     // deficit into starvation using the ATP cost of a copy. Unpaired ATP-consuming
