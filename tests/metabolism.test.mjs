@@ -367,14 +367,14 @@ test('intracellular glucose feeds fermentation even in glucose-free water', () =
   close(solvent, -6);
 });
 
-// One population without viruses. Exercise the same mortality, dissolved
-// flux and accepted growth accounting as a populated biome.
+// Isolate the ATP budget. Life still accounts for births, starvation
+// and dissolved flux. Planet.deaths would also introduce collisions
+// between cells, which the analytical single-cell answers exclude.
 function population(q, c = new Float64Array(NF).fill(1)) {
   const p = planet(), life = p.lives.open;
   life.pool.c.set(c);
   const s = { pop: 1, mass: Float64Array.from(q.body), ex: { q, c, at: {} } };
   p.world.life = new Map([['open', { list: [s], strains: [] }]]);
-  p.deaths(0.5);
   return { p, life, s };
 }
 
