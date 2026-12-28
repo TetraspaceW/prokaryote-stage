@@ -5,6 +5,7 @@ import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
 import { dress, setNextId, cloneG } from './species.js';
 import { IX, NF } from './chem.js';
+import { infects } from './virus.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
@@ -38,13 +39,20 @@ export class Game {
     const v = w.vents.filter(v => w.inside(v.x, v.y, -20)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]; // beside a chimney, where there are any
     return v ? [v.x + 9, v.y - 7] : [x, y];
   }
-  // Nearest open, comfortable water to a point
+  // Prefer open, comfortable water clear of a matching burst at the birth site.
   settle([x, y]) {
-    const w = this.world; w.focus(x, y); let best = [x, y], bs = -1e9;
-    for (let r = 0; r < 40; r += 4) for (let a = 0; a < 12; a++) {
+    const w = this.world, range = 40;
+    w.focus(x, y);
+    const nearby = w.virions.filter(v => !v.c && infects(v.s.p, this.sp.g));
+    let best = [x, y], bs = -Infinity;
+    for (let r = 0; r < range; r += 4) for (let a = 0; a < 12; a++) {
       const px = x + Math.cos(a * 0.524) * r, py = y + Math.sin(a * 0.524) * r;
       if (w.solids.some(s => Math.hypot(s.x - px, s.y - py) < s.r + 2.5)) continue;
-      const v = Math.min(0.8, comfort(this.sp.ph, w.T(px, py), w.pH(px, py))) * 3 - r * 0.02; if (v > bs) { bs = v; best = [px, py]; }
+      // Travel the full search radius to avoid a burst in equally suitable water.
+      const exposed = nearby.some(q => Math.hypot(q.x - px, q.y - py) < this.sp.ph.L);
+      const distance = r + (exposed ? range : 0);
+      const score = Math.min(0.8, comfort(this.sp.ph, w.T(px, py), w.pH(px, py))) * 3 - distance * 0.02;
+      if (score > bs) { bs = score; best = [px, py]; }
     }
     return best;
   }
@@ -68,9 +76,19 @@ export class Game {
   canWall(t) { return t === 'bare' || t === FIRST_WALL || (this.wallOpen && !!WALLS[t]); }
   get kin() { return this.world.cells.filter(c => c.sp === this.sp && !c.dead); } // in sight: the rest are its population (sp.pop)
 
-  // The player died: carry on as a sister cell if one is alive, otherwise from a spore of the last generation.
+  // A cell already taken over (or with a virus already docking) can burst
+  // before the player has a chance to act. Leave those sisters in the water.
+  successor() {
+    const w = this.world, p = w.player;
+    const docking = new Set();
+    for (const v of w.virions) if (v.c?.sp === this.sp && infects(v.s.p, this.sp.g)) docking.add(v.c);
+    const distance = c => Math.hypot(c.x - p.x, c.y - p.y);
+    return this.kin.filter(c => c.hp > 0 && !c.load && !docking.has(c))
+      .sort((a, b) => distance(a) - distance(b))[0];
+  }
+
   rebirth() {
-    const w = this.world, p = w.player, k = this.kin.sort((a, b) => !!a.load - !!b.load || Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    const w = this.world, k = this.successor();
     this.deaths++;
     if (k) { w.cells = w.cells.filter(c => c !== k); k.hp = Math.max(k.hp, k.sp.ph.hpMax * 0.7); k.atp = Math.max(k.atp, k.sp.ph.atpCap * 0.5); k.thrust = 0; k.hold = null; w.player = k; w.focus(k.x, k.y); return 'sister'; }
     this.spawn(this.lastBirth || this.startSpot()); return 'spore';

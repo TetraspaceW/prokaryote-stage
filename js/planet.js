@@ -48,7 +48,7 @@ import { CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit, M
 import { branch } from './species.js';
 import { Climate, BACKGROUND, MIX, GEO, NA, buffered, perSecond } from './climate.js';
 import { Pool, System, Transfer } from './bulk.js';
-import { decay, burst, poweredBurst, sweeps, grip, LASTS, drift } from './virus.js';
+import { decay, burst, poweredBurst, sweeps, grip, LASTS, PATCHY, drift } from './virus.js';
 
 import { COVER, WATERS } from './hydrology.js';
 import { Inventories } from './reservoirs.js';
@@ -1050,11 +1050,6 @@ class Life {
 // sweeps into one that gets in (virus.js), of those it would meet were they and the cells spread evenly (PATCHY); and how many it
 // bursts into
 const meeting = (p, s, e, area) => ({ beta: sweeps(p, e.ph, e.at) * grip(p, e.active || s.g) * fit(p, e.at.T, e.at.pH) * PATCHY / area, b: burst(p, e.ph, e.at.T, e.at.pH) });
-// Of the meetings that viruses and cells spread evenly through a biome would have, the share they have: viruses burst out of a cell
-// together and stay near where it was, among the cells it grew up with, which they mostly get into or are lost with, so that few reach
-// cells further off. Fitted, so that viruses hold the species they fit at about as many cells to a window full as the window's own
-// viruses leave, a hundred or so, rather than a few
-const PATCHY = 0.1;
 // If no host can support persistent infection, do not let the starting
 // density produce phages forever. Over a brief outbreak, neglect host
 // replacement. Integrated virion exposure is lifetime times the number

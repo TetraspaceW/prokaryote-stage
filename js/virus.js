@@ -21,6 +21,11 @@ const BODY = p => 0.05 + 0.03 * p.size, SPIN = 0.18;
 // or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
 const STANDS = 5;
 const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, how many of a new kind a window holds when it turns up, and new kinds each generation.
+// Most particles stay in clusters near the cell that burst. The planet
+// uses this share for encounters between evenly dispersed cells and viruses.
+// Only this share belongs in a uniform sample of newly visible water.
+// Originally fitted to leave roughly a hundred hosts per window.
+export const PATCHY = 0.1;
 // A new kind starts as a few: it spreads only where enough cells it fits live close together
 const DRIFT = 0.04; // the chance that a burst is of a changed kind
 const costOf = p => ({ aa: 2.2 * p.size, nuc: 0.35 * p.size }); // in units of body (BUILD in cell.js): protein as for complexes in a cell, and a genome
@@ -76,8 +81,11 @@ function arrive(w, r, l, k) {
 }
 
 export const settleViruses = (r, l, k) => { for (let i = 0; i < STRAINS; i++) arrive(null, r, l, k); };
-// Those of a stretch of water that has just come into sight
-export function furnishViruses(w, box, part) { for (const k in w.share) for (const s of w.life.get(k).strains) sow(w, s, s.pop * w.share[k] * part, box); }
+// The window simulates local bursts directly, including all their offspring.
+export function furnishViruses(w, box, part) {
+  for (const k in w.share) for (const s of w.life.get(k).strains)
+    sow(w, s, s.pop * PATCHY * w.share[k] * part, box);
+}
 
 // How exposed a genome is to a biome's viruses
 export const exposure = (l, g) => Math.min(3, l.strains.reduce((s, q) => s + q.pop * grip(q.p, g), 0) / 40);
@@ -144,7 +152,7 @@ export function stepViruses(w, dt) {
   for (const v of w.virions) {
     const p = v.s.p;
     if (v.c) { // on its way in
-      const c = v.c, q = v.at; if (c.dead) v.c = null;
+      const c = v.c, q = v.at; if (c.dead || !infects(p, c.sp.g)) v.c = null;
       else {
         const cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.x = c.x + q[0] * cs - q[1] * sn; v.y = c.y + q[0] * sn + q[1] * cs; v.a = q[2] + c.dir; v.t += dt;
         if (v.t < DOCKING) { keep.push(v); continue; }
@@ -161,10 +169,21 @@ export function stepViruses(w, dt) {
     // the water goes on past the window: as many drift in as drift out
     if (!w.inside(v.x, v.y)) { v.x = X + ((v.x - X) % W + W) % W; v.y = Y + ((v.y - Y) % H + H) % H; if (w.land.regionAt(v.x, v.y).b.id !== v.s.k) continue; }
     for (const s of w.solidsNear(v.x, v.y)) { const dx = v.x - s.x, dy = v.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { v.x = s.x + dx / d * s.r; v.y = s.y + dy / d * s.r; stop(v, dx / d, dy / d); } }
+    // A wall or slime gets one chance to repel a particle per encounter.
+    // A failed particle must move clear before trying that cell again.
+    if (v.repelled) for (const c of v.repelled) {
+      if (c.dead || surface(c, v.x, v.y).gap > BODY(p)) v.repelled.delete(c);
+    }
     for (const c of w.near(v.x, v.y, 3)) {
       if (c.dead) continue; const o = surface(c, v.x, v.y); if (o.gap > 0) continue;
       v.x -= o.nx * o.gap; v.y -= o.ny * o.gap; stop(v, o.nx, o.ny);
-      if (c.load || Math.random() > grip(p, c.sp.g) * good * (c.shield > 0 ? 0.1 : 1)) continue; // slime hides the surface
+      if (c.load || v.repelled?.has(c)) continue;
+      const chance = grip(p, c.sp.g) * good * (c.shield > 0 ? 0.1 : 1);
+      if (!(chance > 0)) continue;
+      if (Math.random() >= chance) {
+        (v.repelled ??= new Set()).add(c);
+        continue;
+      }
       const dx = v.x - c.x, dy = v.y - c.y, cs = Math.cos(c.dir), sn = Math.sin(c.dir); v.c = c; v.t = 0; v.bx = v.by = v.ba = 0; v.at = [dx * cs + dy * sn, dy * cs - dx * sn, Math.atan2(o.ny, o.nx) - c.dir]; break;
     }
     keep.push(v);

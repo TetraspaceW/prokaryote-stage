@@ -27,7 +27,8 @@ test('settlement, newly visible water and edge traffic draw the same local sampl
   const l = w.settlers('open', w.planet.near.open), [a, b] = l.list;
   l.list = [a, b];
   a.pop = 2688; b.pop = 8064;
-  l.strains = [{ k: 'open', pop: 2688 }];
+  // One tenth of these particles reaches the dispersed background.
+  l.strains = [{ k: 'open', pop: 26880 }];
   w.share = { open: 1 };
   w.life.set('open', l);
   w.gather();
@@ -50,7 +51,7 @@ test('settlement, newly visible water and edge traffic draw the same local sampl
   w.trade(); w.cull();
   assert.deepEqual(w.census(), { [a.id]: 32, [b.id]: 96 });
   assert.deepEqual(l.did.get(a), observations);
-  assert.deepEqual([a.pop, b.pop, l.strains[0].pop], [2688, 8064, 2688]);
+  assert.deepEqual([a.pop, b.pop, l.strains[0].pop], [2688, 8064, 26880]);
 });
 
 test('immigration, wells and flakes share the cell sampling fraction without scaling planetary debris', () => {
