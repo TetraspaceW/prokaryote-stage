@@ -209,14 +209,15 @@ respectively, in lit water. Each still competes among eligible fixation
 routes and pays for its own biomass. This ecological choice came from the
 model, so this is a partial test of the geochemistry.
 
-At the oxic start, the first half-million years include one extra
-biological update after a deep-ocean exchange (about 915 years). This
-lets cells respond to the opening food pulse while weathering consumes
-oxygen. Holding founder competition fixed for the entire first interval
-gave a median of 0.588% PAL at the first sample in the original 21 seeds.
-The extra update subdivides the same elapsed time, with the same oxygen
-sources and sinks. When the player starts outside open water, its
-founders are also established before the first oxic solve.
+If life is present and the atmosphere has at least a trace of oxygen
+or a plankton habitat is populated, the first biological update comes
+within one deep-ocean exchange time (about 915 years). This lets cells
+respond to the opening food pulse while weathering consumes oxygen.
+Rapid oxygen changes can shorten steps even during the first interval.
+Holding founder competition fixed for that entire interval gave a median
+of 0.588% PAL at the first sample in the original 21 oxic seeds. When the
+player starts outside open water, its founders are also established
+before the first oxic solve.
 
 Run the same seed names in separate directories. The 2.8 Ga run has
 12 full generations and 20 seconds left over. The 2.2 Ga run has five

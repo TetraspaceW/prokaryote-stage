@@ -2,7 +2,7 @@
 // conversions and reservoir lookups are shared across process definitions.
 import { AtomBalance, CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
-import { MIX, GEO, NA, perSecond, deep } from './climate.js';
+import { MIX, GEO, NA, perSecond, deep, climateReference } from './climate.js';
 import { System, Transfer, Reaction, tolerance } from './bulk.js';
 import { clamp } from './util.js';
 import { HYDROLOGY, INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
@@ -137,7 +137,7 @@ const helpers = {
   ironRate: n => perSecond(FE2, n), nitrogenRate: n => perSecond(IX.n2, n),
 };
 const fixed = mapValues({
-  ...constants, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed, openOxygen: BIOME.open.c[O2],
+  ...constants, ...climateReference, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed, openOxygen: BIOME.open.c[O2],
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
@@ -177,7 +177,7 @@ function readers(p, pool) {
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     incidentUV: () => p.k.incidentUV, uv: q => sky(q).uv, oxygenAvailability: q => sky(q).oxygenAvailability,
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
-    dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : q => q[CO2],
+    dic: pool === p.sea ? () => p.carbonate(p.air.c[CO2]) : q => q[CO2],
     sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
     phosphateFraction: atPH(pH, x => phosphate(x,gamma)),
   };
@@ -338,7 +338,7 @@ function exchange(p,d,b,name) {
     const f = formula.bind({ ...fixed, mixing: () => mixing, sky: () => Number(sky),
       exposure: () => exposure, iceExposure: () => at.air, dissolved: () => dissolved[i] });
     rates[i] = () => nonnegative(f(),d.id);
-    if (law === 'carbonate') eqs[i] = v => p.carbonate(k,v);
+    if (law === 'carbonate') eqs[i] = v => p.carbonate(v);
     else if (law === 'solubility') eqs[i] = i === O2 && d.from === 'air' ?
       v => ratios[i] * p.sky(v).o2 : v => ratios[i] * v;
   }
@@ -349,7 +349,10 @@ function exchange(p,d,b,name) {
     { independent:true, of:d.of, share:p.cover[k] || 0,
       eq: eq && ((i,v) => { refresh(); return eq(i,v); }),
       batch: { refresh, coefficients, eq } });
-  if (d.from === 'air') p.trades.push([k,t]);
+  if (d.from === 'air') {
+    p.trades.push([k,t]);
+    if (d.channels.some(c => c.law === 'carbonate')) p.carbonTrades.push(t);
+  }
   p.flows.push(t);
 }
 
@@ -359,12 +362,9 @@ function exchange(p,d,b,name) {
 function carbonProcess(p,d,name) {
   const c = p.climate, incoming = d.to === 'air';
   const rate = d.k.bind({
-    ...fixed, temperature: () => c.Tm, temperature0: () => c.ref.Tm, ice: () => c.ice,
-    pressure: () => p.air.c[CO2] * MIX(CO2), pressure0: () => c.ref.p,
-    // A fully frozen start has no open area to normalise against. Use
-    // the entire surface as reference so weathering can begin on thaw.
-    free0: () => c.ref.free || 1,
-    deep: () => deep(c.Tm), deep0: () => c.ref.Td,
+    ...fixed, temperature: () => c.Tm, deep: () => deep(c.Tm),
+    ice: () => c.ice, exposedLand: () => p.k.exposedLand,
+    pressure: () => p.air.c[CO2] * MIX(CO2),
   });
   const annual = () => (incoming ? 1 : -1) * nonnegative(rate(),d.id);
   const flux = () => perSecond(CO2,annual()) * AIR;
@@ -499,7 +499,7 @@ function batchTransfers(p,items,b,name,env) {
 }
 
 export function install(p,Life) {
-  for (const k of ['flows','burns','weathering','sourceRates','sinks','escapes','rusting','trades','predictions']) p[k] = [];
+  for (const k of ['flows','burns','weathering','sourceRates','sinks','escapes','rusting','trades','carbonTrades','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
     sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),

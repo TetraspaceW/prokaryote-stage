@@ -10,6 +10,7 @@ import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
 import { fermenter, proposeEnzyme, richWater, webSeed } from './fixtures/cells.mjs';
 import { CHEM, IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
+import { geology } from '../js/geology.js';
 import { System } from '../js/bulk.js';
 
 function close(actual, expected, tolerance = 1e-10) {
@@ -444,6 +445,21 @@ test('ordinary saves preserve fractional populations, body inventory and trace s
   assert.equal(loaded.world.land.chem[k][IX.nuc], 1.23e-23);
 });
 
+test('a reload uses the saved local carbon, atmosphere and ice for pH and weathering', () => {
+  const game = new Game({ seed: 'carbonate', name: 'carbonate', webSeed });
+  const p = game.world.planet, c = p.climate;
+  const before = c.at.open.dpH;
+  p.water.open.c[IX.co2] /= 2;
+  p.air.c[IX.co2] *= 0.75;
+  p.carbon();
+  close(c.at.open.dpH - before, Math.log10(2));
+  const other = Game.load(JSON.parse(JSON.stringify(game.save()))).world.planet;
+  assert.equal(other.acidity(), p.acidity());
+  assert.deepEqual(other.climate.at, c.at);
+  const rates = q => q.bulk.procs.filter(t => t.annual).map(t => t.annual());
+  assert.deepEqual(rates(other), rates(p));
+});
+
 test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', () => {
   const p = planet(), pool = p.water.open, i = IX.nuc;
   const body = new Float64Array(pool.c.length);
@@ -460,9 +476,10 @@ test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', (
   close(pool.c[i], before);
 });
 
-test('marine gas concentrations start at local equilibrium only where exposed to air', () => {
+test('exposed waters equilibrate with air and covered vents share the deep carbon buffer', () => {
   for (const era of ['hadean', 'archean', 'oxic']) {
     const p = planet(era);
+    const i = IX.co2, deep = p.air.amount(i) - p.air.scale(i) * p.air.c[i];
     for (const b of BIOMES) {
       const k = b.id, { marine, sky } = WATERS[k], at = p.climate.at[k];
       const T = Math.max(-1.8, b.T + at.dT);
@@ -471,7 +488,8 @@ test('marine gas concentrations start at local equilibrium only where exposed to
         const equilibrium = solubility(i, T) * ions(i, b.pH + at.dpH) * gas;
         close(p.water[k].c[i], marine && sky ? equilibrium : p.land.from[k][i]);
       }
-      close(p.water[k].c[IX.co2], p.land.from[k][IX.co2]);
+      close(p.water[k].c[i], deep / p.sea.depth);
+      close(at.dpH, p.climate.dpH * geology.climate.habitats[k].pH);
     }
     assert.equal(p.sea.c[IX.o2], 0);
   }

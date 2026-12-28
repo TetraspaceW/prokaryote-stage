@@ -552,6 +552,9 @@ export function contents(c) {
 // draws on the resulting products and remaining uptake capacity once.
 const ATP = CHEM.length, EXTENT = ATP + 1;
 const vector = () => new Float64Array(EXTENT + 1);
+// A subnormal rate can round each stoichiometric coefficient differently.
+// Omit the whole unresolved pathway, including ATP, before it can be used.
+const MIN_NORMAL = Number.MIN_VALUE / Number.EPSILON;
 
 // Match an internal supply against a demand, coupling just the fraction
 // that changes hands. The smaller flow is fully used. The remainder of
@@ -594,14 +597,14 @@ function pathways(rows, upkeep) {
     const spare = [];
     for (let j = 0; j < sources.length; j++) {
       const fraction = v[EXTENT + 1 + j];
-      if (fraction) spare.push(path(sources[j].map(n => fraction * n)));
+      if (fraction * sources[j][EXTENT] >= MIN_NORMAL) spare.push(path(sources[j].map(n => fraction * n)));
     }
     return Object.freeze({ inputs: Object.freeze(inputs), demand, flux: Object.freeze(flux),
       water: v[IX.h2o], atp: v[ATP], extent: v[EXTENT], spare: Object.freeze(spare) });
   }
   // Any remaining ATP debit has no matching energy source. Starting
   // reserves can pay for it locally but cannot power a recurring flux.
-  return Object.freeze(rows.filter(v => v[EXTENT] && v[ATP] >= 0).map(v => path(v, donors)));
+  return Object.freeze(rows.filter(v => v[EXTENT] >= MIN_NORMAL && v[ATP] >= 0).map(v => path(v, donors)));
 }
 
 // Only balanced reactions can add to the net chemical change. Include solvent
@@ -648,7 +651,8 @@ export class ReactionSum {
     if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
         !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
         body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
-    const rows = this.#ordered.map(v => v.map(n => n / span));
+    const rows = [];
+    for (const v of this.#ordered) if (v[EXTENT] / span >= MIN_NORMAL) rows.push(v.map(n => n / span));
     const paths = pathways(rows, upkeep);
     const demand = new Float64Array(NF), imports = new Float64Array(NF);
     for (const path of paths) {

@@ -82,6 +82,8 @@ methane warming while keeping methane chemistry.
   `deep` (K) read `temperature` in K. By default the game searches for the
   CO₂ pressure that gives `startK`. Set `"initialCO2": {"hadean": 0.12}`
   inside `climate` to start that era at a specified pressure instead.
+  These options only set initial conditions. All starts use the same
+  [reference climate for weathering and habitats](../tools/physical-rates.md#climate-and-environmental-feedbacks).
   For each habitat choose a `latitude` in degrees or `"deep": true`.
   The fractions `heat` and `pH` set how much of each change reaches the
   habitat. Use `underIce` for habitats whose base light already includes ice.
@@ -223,7 +225,9 @@ totals take precedence. Changing the stock does not resize the water layers.
 At a new start, deep and surface waters use the same scenario phosphate.
 Marine habitats with direct air exchange start with dissolved gases in
 equilibrium with the initial atmosphere at each site's temperature and pH.
-CO₂ follows the carbonate buffer. Marine surface fixed N initially
+An active `carbonate` exchange also initializes dissolved inorganic carbon
+in covered habitats connected by mixing. Local pH follows the resulting
+concentration before the other gases equilibrate. Marine surface fixed N initially
 equilibrates with atmospheric ammonia.
 At an oxic start the local biome's nitrogen proportions divide this budget
 among ammonia, nitrate and nitrite. The deep sea has its own overrides.
@@ -288,7 +292,10 @@ $$C(p) = N_A p + C_{\rm ref} \sqrt{p/p_{\rm ref}}.$$
 
 The parameters are `climate.airMol`, `climate.carbonateMol` and
 `climate.referenceCO2`. A finite change in storage is $C(p_1) - C(p_0)$.
-Save files keep the underlying concentrations at full precision.
+The second term is the deep ocean's share. Dividing it by deep volume gives
+the concentration used for deep `dic` and the target for `carbonate` exchange.
+Each mixed layer stores its own carbon. Save files keep the underlying
+concentrations at full precision.
 
 This patch adds a water pool and redirects organic subduction to a finite slab.
 
@@ -518,10 +525,13 @@ and climate rates.
   ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`
   and the gas ionization multiplier `dissolved`. The default rain transfer
   divides its rate by `rainArea`, the exposed area relative to the ocean.
-* Climate uses `temperature`,
-  `deep` (both K), `pressure` (CO₂), `ice`, their reference values
-  `temperature0`, `deep0`, `pressure0`, and reference ice-free share `free0`
-  (one for a fully frozen start, so thawed area is relative to the whole surface).
+* Climate fluxes read `temperature`, `deep` (both K), `pressure` (CO₂ in bar),
+  `ice` and `exposedLand`. The reference inputs `temperature0`, `deep0`,
+  `pressure0` and ice-free share `free0` come from one climate calculation
+  at full solar luminosity, `climate.referenceCO2` and zero CH₄ and N₂O.
+  A fully frozen reference uses one for `free0`. Change `constants.referenceCarbon`
+  for volcanic supply and `constants.weatheringMolYear` for the independent
+  silicate weathering rate at reference conditions.
 * Atmospheric `o2` stores the combined O₂ and O₃ inventory in O₂ equivalents.
   The [oxygen–ozone balance](../tools/physical-rates.md#oxygen-ozone-and-shared-uv)
   gives all habitats the same `uv` below the ozone layer. Multiply by

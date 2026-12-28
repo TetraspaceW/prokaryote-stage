@@ -30,11 +30,41 @@ grows logarithmically. Methane and nitrous oxide warming saturate. The
 coefficients are approximations. Each era starts at 10 °C by default,
 so changing the warming terms also changes the opening CO₂ inventory.
 
-Continental and seafloor weathering both use $(p/p_0)^{0.3} e^{0.1(T-T_0)}$
-with CO₂ pressure $p$ and temperature $T$ relative to the era's start.
-Land uses mean surface temperature and scales with ice-free area. Basalt
-uses the deep temperature. This collapses the previous runoff and
-temperature fits into one response per environment.
+All eras share one reference climate. The temperature solver starts on
+the warm branch at 288 K with present solar luminosity, $p_0 = 280$ ppm
+CO₂ and zero CH₄ and N₂O. With the default table it settles at a global
+mean of 288.83 K. Habitat temperature offsets use that reference's
+latitude bands or deep temperature. Changing an era's opening atmosphere
+leaves the reference unchanged.
+
+Assume silicate weathering at this reference balances the model's
+modern volcanic estimate of 7.5 Tmol C/yr ([Gerlach 2011](https://doi.org/10.1029/2011eo240001)). The early
+volcanic supply is independently set to 15 Tmol C/yr. For pressure $p$
+and temperature $T$, the common response is
+
+$$f(p,T,T_0) = (p/p_0)^{0.3} e^{0.1(T-T_0)}.$$
+
+Land gets three quarters of the reference rate, multiplied by $f$ at
+the mean surface temperature and the ratio of current to reference
+ice-free land area. This uses the same land emergence proxy as river
+phosphate. Basalt gets the remaining quarter, multiplied by $f$ at deep
+temperature. It can still consume CO₂ under a frozen surface.
+
+Atmospheric pressure sets the amount of dissolved inorganic carbon in
+the deep ocean, $C_d = C_0\sqrt{p/p_0}$, where $C_0$ is 3.2 × 10¹⁸ mol.
+The [buffered inventory](../data/README.md#reservoirs) already counts
+this carbon. Dividing by deep volume gives the concentration that mineral
+reactions see and that connected waters approach by exchange. The model
+uses one inorganic carbon pool for bicarbonate, carbonate and dissolved
+CO₂, including for cellular uptake. This omits differences in cells'
+ability to use bicarbonate. Local sampling and uptake still limit access.
+Inland waters use the same equilibrium by default.
+
+At fixed alkalinity the model lowers deep pH by half a unit for each
+tenfold pressure increase relative to $p_0$. Each habitat responds to its
+actual dissolved concentration relative to the reference concentration.
+A tenfold decrease raises its pH by one unit times its local sensitivity.
+Both changes are bounded to ±1.5 before local attenuation.
 
 For a free virus the decay multiplier is
 $1 + 6(1-f) + 24L + 8S$, where $f$ is environmental fit, $L$ is local

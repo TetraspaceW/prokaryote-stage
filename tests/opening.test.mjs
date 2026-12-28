@@ -116,8 +116,13 @@ test('a save during startup can prepare its own opening and older saves can rege
   assert.ok(result.h > 0 && result.h < 0.5);
   assert.equal(restored.t, result.h);
   assert.deepEqual(solves, [0.5 - result.h]); // no repeat of the precomputed interval
-  await Promise.resolve();
-  restored.step(0);
+  // A rapid oxygen change can split the remaining time across worker requests.
+  for (let trial = 0; restored.pendingStep && trial < 1024; trial++) {
+    await Promise.resolve();
+    restored.step(0);
+    assert.ok(restored.t >= result.h);
+  }
+  assert.ok(!restored.pendingStep);
   assert.equal(restored.t, 0.5);
   assert.equal(restored.due, 0);
 });

@@ -179,6 +179,7 @@
     "modernUV": 0.001,
     "oxidationHalfPAL": 1e-6,
     "referenceCarbon": 15e12,
+    "weatheringMolYear": 7.5e12,
     "smokerCarbonMolKg": 0.01,
     "ventPhosphateMolKg": 5e-7,
     "organicBurialYears": 4125,
@@ -467,14 +468,14 @@
       "rate": {"type": "climateFlux", "molYear": "max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2)"}
     },
     "landWeathering": {
-      "$comment": "One temperature response for weathering and runoff, simplified from [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",
+      "$comment": "Assume silicate weathering balances modern degassing [@Gerlach2011] at the shared reference climate. Scale land exposure as for river phosphate. One temperature response for weathering and runoff [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",
       "sites": ["air"], "name": "weathering on land", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
-      "rate": {"type": "climateFlux", "molYear": "(1 - floorFraction) * referenceCarbon / free0 * (1 - ice) * (pressure / pressure0)^0.3 * exp(0.1 * (temperature - temperature0))"}
+      "rate": {"type": "climateFlux", "molYear": "(1 - floorFraction) * weatheringMolYear * exposedLand / free0 * (pressure / pressure0)^0.3 * exp(0.1 * (temperature - temperature0))"}
     },
     "basaltWeathering": {
       "$comment": "Temperature-dependent seafloor weathering [@KrissansenTotton2018]. Assume a quarter of reference weathering occurs here.",
       "sites": ["air"], "name": "weathering of the sea floor", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
-      "rate": {"type": "climateFlux", "molYear": "floorFraction * referenceCarbon * (pressure / pressure0)^0.3 * exp(0.1 * (deep - deep0))"}
+      "rate": {"type": "climateFlux", "molYear": "floorFraction * weatheringMolYear * (pressure / pressure0)^0.3 * exp(0.1 * (deep - deep0))"}
     },
     "sedimentarySulfateReduction": {
       "$comment": "Net microbial sulfate reduction with local capture by ferric sediment [@Ozaki2022, eqs. 58, 62–63]. Potential C oxidation relative to burial [@Bowles2014, @Hedges1995]. High-affinity sulfate half-saturation 2.6 µM [@Tarpgaard2011]. Aerobic respiration competes for the same organic matter. See tools/physical-rates.md for assumptions.",

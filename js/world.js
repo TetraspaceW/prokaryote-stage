@@ -360,6 +360,7 @@ export class World {
       if (oldDebris && CLUMPED.includes(FA)) c[FA] /= CLUMPS;
     }
     if (savedTurnover != null) this.planet.restoreBiomass(savedTurnover);
+    this.planet.climate.feel(); // local pH follows the restored dissolved carbon
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is

@@ -16,7 +16,7 @@ const number = x => Number.isFinite(x) && x >= 0;
 const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
 const forcing = ['ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
-const climate = ['ventFlow','temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
+const climate = ['ventFlow','temperature','temperature0','ice','exposedLand','pressure','pressure0','free0','deep','deep0'];
 const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
   'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',

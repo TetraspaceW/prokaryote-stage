@@ -80,6 +80,21 @@ test('a full product store limits the entire reaction, including water', () => {
   assert.equal(r.ran * r.water, -2 * oxygen);
 });
 
+test('an unresolved trace reaction cannot leave a partial carbon flux or ATP credit', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  // Dividing the iron photosystem's 53 smallest quanta by 40 would
+  // round glucose to one and its six CO₂ to eight.
+  sum.run(RX['co2+fe2+h2o>fe3+glc'], 53 * Number.MIN_VALUE, 10);
+  const q = sum.exchange(40, 0, body, 0);
+  assert.equal(q.paths.length, 0);
+  assert.ok(q.every(v => v === 0) && q.water === 0);
+  // Normal trace rates still participate in and pass the atom check.
+  sum.run(RX['ace>ch4+co2'], 1e-290, 1);
+  const trace = sum.exchange(40, 0, body, 0);
+  assert.equal(trace.paths.length, 1);
+  assert.equal(trace[IX.co2], 1e-290 / 40);
+});
+
 test('a worker clone must retain balanced metabolic paths, including solvent', () => {
   const sum = new ReactionSum();
   sum.run(RX['h2o>h2+o2'], 1);
@@ -103,7 +118,8 @@ test('unpaid pool changes and missing stock credits abort the whole step', () =>
       solve(...args);
       if (!args[2]) corrupt(p);
     };
-    assert.throws(() => p.acceptTrial(0.5, 1), /Unbalanced planet step|Invalid inventory/);
+    // A large change in oxygen may trigger a shorter trial before verification.
+    assert.throws(() => p.step(0.5), /Unbalanced planet step|Invalid inventory/);
     assert.deepEqual(snapshot(p), before);
   }
 });

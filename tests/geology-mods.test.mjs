@@ -441,11 +441,17 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
   `);
 });
 
-test('reducing volcanic input cannot turn atmospheric outgassing into a sink', t => {
+test('reducing volcanic input neither reverses outgassing nor rescales weathering', t => {
   fixture(t,{constants:{referenceCarbon:1e10}},`
-    import { definitions } from './js/geology.js';
+    import { definitions, geology } from './js/geology.js';
+    import { climateReference, MIX } from './js/climate.js';
     assert.equal(definitions.find(d => d.id === 'ventCarbon').rate.molYear, 1e10);
     assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 0);
+    p.air.c[IX.co2] = climateReference.pressure0 / MIX(IX.co2);
+    p.climate.T.fill(climateReference.temperature0);
+    p.k.exposedLand = climateReference.free0;
+    const uptake = -p.burns.filter(t => t.annual).reduce((total,t) => total + t.annual(), 0);
+    assert.ok(Math.abs(uptake / geology.constants.weatheringMolYear - 1) < 1e-12);
   `);
 });
 

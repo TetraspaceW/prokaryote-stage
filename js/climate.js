@@ -12,9 +12,8 @@
 // Geology keeps its own clock (GEO): a second of play is a million years. The first cells to keep their genes in DNA begin near the
 // last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago [@Moody2024], half an hour
 // of play before the onset of the Great Oxygenation around 2.43 billion years ago [@Gumsley2017].
-// By default each era starts at 10 °C, with ice on the polar seas, which its sea-ice biome (biomes.js) stands for, as the glacial
-// deposits of 2.9 billion years ago (the Pongola glaciation) show the Archean could have; and with the CO2 the faint Sun needs for that;
-// what changes after that is what each biome feels (at).
+// By default each era starts at 10 °C, with ice on the polar seas and
+// enough CO₂ to compensate for the faint Sun. This sets initial conditions only.
 import { climateModel as model, luminosity } from './geology.js';
 import { clamp } from './util.js';
 import { BIOMES } from './biomes.js';
@@ -81,8 +80,10 @@ export const MIX = i => HOLDS[i] * 0.21 / 0.15 / 4;
 // units. The tangent is useful for Newton steps and instantaneous rates only.
 // Rationalise both the difference and the inverse to keep small changes.
 const B = SEA / NA / Math.sqrt(P0 * MIX(IX.co2));
+const dissolved = c => B * Math.sqrt(c);
 export const carbonate = Object.freeze({
-  amount: c => c + B * Math.sqrt(c),
+  dissolved,
+  amount: c => c + dissolved(c),
   concentration: q => q ? (2 * q / (Math.sqrt(B * B + 4 * q) + B)) ** 2 : 0,
   change: (c, start) => c === start ? 0 : (c - start) * (1 + B / (Math.sqrt(c) + Math.sqrt(start))),
   // At exactly zero use a finite first search direction.
@@ -96,9 +97,9 @@ export const BACKGROUND = model.methane;
 
 // A scenario may specify atmospheric CO₂ directly. Otherwise find the
 // pressure that produces the requested mean temperature at the era's Sun.
-const REFS = {};
-function reference(era) {
-  if (REFS[era]) return REFS[era];
+const openings = {};
+function opening(era) {
+  if (openings[era]) return openings[era];
   const L = luminosity(GEO[era]), m = BACKGROUND[era];
   const bands = (p, limit) => settle(new Float64Array(N).fill(START), L, p, m, limit);
   let p = model.initialCO2[era];
@@ -111,37 +112,47 @@ function reference(era) {
     }
     p = Math.exp((lo + hi) / 2);
   }
-  const T = bands(p,4000);
-  const Tm = mean(T), r = { era, p, T, Tm, Td: deep(Tm), m, free: 1 - iced(T) };
-  return (REFS[era] = r);
+  return (openings[era] = { p, m, T: bands(p,4000) });
 }
+
+// Evaluate the same reference Earth once for all scenarios. Full sunlight,
+// reference CO₂ and no other greenhouse gases. 288 K seeds the warm branch.
+const bands0 = settle(new Float64Array(N).fill(288), 1, P0, 0, 4000);
+const temperature0 = mean(bands0);
+export const climateReference = Object.freeze({
+  pressure0: P0, temperature0, deep0: deep(temperature0), free0: 1 - iced(bands0) || 1,
+});
+const acidityShift = ratio => clamp(-Math.log10(Math.max(ratio, 1e-9)), -1.5, 1.5);
 
 export class Climate {
   constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, air: 1 }])); this.reset(era, t); }
-  // A fresh start of an era, at planet time t. ref: its start, whose CO2 (ref.p) the air starts with; at0: what each biome felt then.
   reset(era, t) {
-    const r = this.ref = reference(era); this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.n = 0; this.T = Float64Array.from(r.T); this.feel(true);
-    this.at0 = Object.fromEntries(Object.entries(this.at).map(([k, v]) => [k, { ...v }])); this.feel();
+    const r = opening(era);
+    this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.n = 0; this.T = r.T.slice();
+    this.feel();
   }
   ago(t) { return GEO[this.era] - (t - this.t0) * GEO.myr; } // millions of years ago
   get Tm() { return mean(this.T); }
   get ice() { return iced(this.T); } // the share of the surface under ice
-  get dpH() { return clamp(-0.5 * Math.log10(this.p / this.ref.p), -1.5, 1.5); } // the sea's pH, against the start, as the air's CO2 has it
+  get dpH() { return acidityShift(Math.sqrt(this.p / P0)); }
   get edge() { for (let i = 0; i < N; i++) if (this.T[i] < TICE) return i ? Math.asin(i / N) * 180 / Math.PI : 0; return 90; } // latitude the ice reaches down to
   // The climate at planet time t, with p of CO2, m of methane and n of nitrous oxide in the air (shares of it)
   settle(t, p, m, n = 0) { this.p = p; this.m = m; this.n = n; settle(this.T, luminosity(this.ago(t)), p, m, 400, n); this.feel(); }
-  // What each biome feels, against the start. Its pH falls by a unit for each tenfold of carbon dissolved in it, as water whose
-  // alkalinity holds still does; at calcite saturation the sea holds carbon as the square root of the air's CO2, so that pH falls half a
-  // unit for each tenfold CO2. carbon(k), if given, is how many times its start's carbon a biome's water holds (planet.js), so that life
-  // that draws its carbon down raises its pH, as photosynthesis does in mats; otherwise, or as the era starts, it is what the air's CO2
-  // leaves it with.
-  feel(start = false) {
-    const r = this.ref, even = Math.sqrt(this.p / r.p), dd = deep(this.Tm) - r.Td;
+  // A tenfold rise in dissolved carbon lowers pH by one at fixed alkalinity.
+  // In the buffered ocean that takes a hundredfold rise in CO₂ pressure.
+  // A habitat can depart from equilibrium, e.g. photosynthesis raises mat pH.
+  feel() {
+    const dd = deep(this.Tm) - climateReference.deep0;
     for (const b of BIOMES) {
-      const f = FEEL[b.id], o = this.at[b.id], ice = f.deep || f.underIce ? 0 : iceOf(band(this.T, f.latitude)), k = this.carbon && !start ? this.carbon(b.id) : even;
-      o.dT = f.heat * (f.deep ? dd : band(this.T, f.latitude) - band(r.T, f.latitude)); o.dpH = f.pH * clamp(-Math.log10(Math.max(k, 1e-9)), -1.5, 1.5); o.light = 1 - (1 - model.iceLight) * ice; o.air = 1 - (1 - model.iceAir) * ice;
+      const f = FEEL[b.id], o = this.at[b.id];
+      const ice = f.deep || f.underIce ? 0 : iceOf(band(this.T, f.latitude));
+      o.dT = f.heat && f.heat * (f.deep ? dd : band(this.T, f.latitude) - band(bands0, f.latitude));
+      o.dpH = f.pH && f.pH * (this.carbon ? acidityShift(this.carbon(b.id)) : this.dpH);
+      o.light = 1 - (1 - model.iceLight) * ice;
+      o.air = 1 - (1 - model.iceAir) * ice;
     }
   }
-  save() { return { era: this.era, t0: Math.round(this.t0), T: Array.from(this.T, v => +v.toFixed(2)) }; }
+  // Ice exposure and weathering must see the same bands across a reload.
+  save() { return { era: this.era, t0: this.t0, T: Array.from(this.T) }; }
   load(d) { this.reset(d.era, d.t0); this.T.set(d.T); this.feel(); }
 }

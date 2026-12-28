@@ -46,7 +46,7 @@ import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
 import { brownian, CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
 import { branch } from './species.js';
-import { Climate, BACKGROUND, MIX, GEO, carbonate, perSecond } from './climate.js';
+import { Climate, MIX, GEO, P0, carbonate, perSecond } from './climate.js';
 import { Pool, Transfer } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses } from './virus.js';
 
@@ -153,7 +153,6 @@ export class Planet {
     this.excreted = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.dead = Object.fromEntries(BIOMES.map(b => [b.id, new Float64Array(NF)]));
     this.climate = new Climate('archean', 0); this.land.clim = this.climate.at; // what the climate does to each biome's warmth, pH and light
-    this.climate.carbon = k => this.land.chem[k][CO2] / this.land.from[k][CO2]; // each biome's pH follows its own carbon
     this.pools(); this.processes(); this.ground();
   }
 
@@ -180,6 +179,8 @@ export class Planet {
       }
     }
     for (const id of ['air','sea','crust','mantle','space']) this[id] = this.reservoirs[id];
+    const referenceDIC = this.carbonate(P0 / MIX(CO2));
+    this.climate.carbon = k => this.water[k].c[CO2] / referenceDIC;
   }
   get crustMol() { return this.inventory.mol.crust ?? {}; }
   get waterMol() { return this.inventory.mol.water.h2o; }
@@ -200,30 +201,35 @@ export class Planet {
       return life.refine(h, this.activityTolerance) && life.subcycle(h, rates);
     };
   }
-  // A biome's water that is even with v of CO2 in the air: its carbonate, which holds dissolved carbon as the square root of the air's CO2
-  carbonate(k, v) { return this.land.from[k][CO2] * Math.sqrt(Math.max(0, v) / this.x0[CO2]); }
+  // The buffered inventory already includes deep dissolved inorganic carbon.
+  // Divide that part by deep volume for speciation and exchange. The mixed
+  // layer has its own inventory, debited or credited by each transfer.
+  carbonate(v) { return carbonate.dissolved(Math.max(0, v)) * this.air.scale(CO2) / this.sea.depth; }
   // Distribute each annual flux to the marine habitats receiving it, by area.
   // The initial concentrations describe a transient, not a maintained state.
   ground() {
-    const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = this.x0 = new Float64Array(NF), s = this.sea.c;
+    const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = new Float64Array(NF), s = this.sea.c;
     this.inventory.reset(c.era, OCEAN_MOLES, WATER_MOLES);
     this.k = {};
     this.forcing();
-    const Ts = Math.max(-1.8, c.ref.Tm - 273.15), even = i => solubility(i, Ts) * ions(i, this.sea.pH); // the sea then
     s.set(from.open); s[CO2] = 0; s[FE2] = ox ? 0 : IRON.start; s[SO4] = ox ? ocean.sulfateStart : 0;
-    x0[CO2] = c.ref.p / MIX(CO2); x0[CH4] = BACKGROUND[c.era] / MIX(CH4); x0[O2] = reservoirs.air[c.era]?.o2 ?? reservoirs.air.initial?.o2 ?? 0;
+    const air = { ...reservoirs.air.initial, ...reservoirs.air[c.era] };
+    x0[CO2] = air.co2 ?? c.p / MIX(CO2);
+    x0[CH4] = air.ch4 ?? c.m / MIX(CH4);
+    x0[O2] = air.o2 ?? 0;
+    c.p = x0[CO2] * MIX(CO2);
     for (const i of GAS) if (i !== CO2) {
       // Limit initial trace gases by geological supply and atmospheric
       // lifetime, rather than outgassing a biome's abundance planet-wide.
       if (i !== CH4 && i !== O2) {
-        x0[i] = s[i] / even(i);
+        x0[i] = s[i] / this.even(i);
         const source = ROCK_MOL_YR[CHEM[i].id];
         if (source && x0[i] > 0) {
           const loss = -this.sinks.reduce((sum, t) => sum + t.pace(i, x0), 0);
           if (loss > 0) x0[i] *= Math.min(1, perSecond(i, source) / loss);
         }
       }
-      s[i] = even(i) * (i === O2 ? this.sky(x0[i]).o2 : x0[i]);
+      s[i] = this.even(i) * (i === O2 ? this.sky(x0[i]).o2 : x0[i]);
     }
     // Older scenarios may specify ammonia-poor deep water separately.
     const ammonia = s[IX.nh3];
@@ -233,9 +239,12 @@ export class Planet {
       const r = reservoirs[pool.id];
       for (const [id,v] of Object.entries({ ...r.initial, ...r[c.era] })) pool.c[IX[id]] = v;
     }
-    // Start exposed marine gases at the same local temperature and pH
-    // equilibrium used by air exchange. CO₂ follows the carbonate buffer
-    // and NH₃ shares a finite fixed nitrogen supply below.
+    // Establish carbonate before pH, since pH affects other gas solubilities.
+    // A covered vent can still exchange carbon via deep water.
+    for (const t of this.carbonTrades) if (t.k(CO2) > 0) t.a.c[CO2] = t.eq(CO2, this.air.c[CO2]);
+    c.feel();
+    // Start exposed marine gases at local equilibrium. NH₃ shares a
+    // finite fixed nitrogen supply below.
     for (const [k, t] of this.trades) if (WATERS[k].marine && WATERS[k].sky && t.eq) {
       for (const i of GAS) if (i !== CO2 && i !== IX.nh3 && t.compounds.includes(i)) {
         t.a.c[i] = t.eq(i, this.air.c[i]);
@@ -524,7 +533,7 @@ export class Planet {
     this.k.incidentUV = incidentUV(age);
     this.k.sea = (1 - land) / (1 - LAND(GEO.hadean));
     // Subaerial volcanism is our proxy for emergence [@Liebmann2022].
-    // Only ice-free land contributes dissolved phosphorus and detrital clay.
+    // Only ice-free land weathers silicate and supplies dissolved phosphorus and detrital clay.
     this.k.exposedLand = land / (LAND(0) || 1) * (1 - this.climate.ice);
   }
   advanceSources(h) {
@@ -541,7 +550,7 @@ export class Planet {
   // opening nutrient pulse has mixed with one deep-ocean volume.
   // Holding the same assays for 500 kyr can miss the food transition.
   openingStep() {
-    const h = this.t === 0 && this.world.life.size && (this.oxicStart || [...this.world.life.keys()].some(plankton))
+    const h = this.t === 0 && this.world.life.size && (this.air.c[O2] >= TRACE_OXYGEN || [...this.world.life.keys()].some(plankton))
       ? Math.min(STEP, DEEP_DEPTH * RENEWAL) : STEP;
     return this.adaptiveStep(h);
   }
@@ -644,7 +653,9 @@ export class Planet {
   // populations or elapsed time. Rejected trials leave the same inputs for
   // the next solve. advanceSources prepares fresh rates and stock limits.
   acceptTrial(h, chemistrySteps, result) {
-    const start = this.t, canRetry = start >= STEP && h > MIN_RETRY_STEP;
+    // A rapid oxygen change also alters carbon turnover and the climate.
+    // Give it the same time resolution even on the very first interval.
+    const start = this.t, canRetry = h > MIN_RETRY_STEP;
     const oxygenBefore = this.air.c[O2];
     if (result?.incomplete) return false;
     // Both local and worker proposals must close against the live inputs.
@@ -755,7 +766,6 @@ export class Planet {
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.births();
     this.carbon(h);
-    this.climate.feel(); // and each biome's pH follows what life did to its carbon
     // A minimum can straddle an evolution-clock boundary. Keep checking
     // for a competitive rebound for one ordinary interval after a fall.
     if (oxygenBefore >= TRACE_OXYGEN && this.air.c[O2] < TRACE_OXYGEN) this.watchOxygenUntil = this.t + STEP;
@@ -791,6 +801,7 @@ export class Planet {
   // Settle climate once with the resulting atmospheric composition.
   carbon() {
     this.climate.settle(this.t, this.air.c[CO2] * MIX(CO2), this.methane(), this.nitrous());
+    this.forcing(); // report exposed land with the new ice cover, including just before a save
   }
   // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, as they
   // starve, and as they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water,
