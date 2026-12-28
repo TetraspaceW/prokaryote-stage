@@ -29,6 +29,18 @@ function spring() {
   return { game, w, host, v, cell };
 }
 
+test('plume water carries free virions out intact and leaves docked virions alone', t => {
+  const { w, v, host } = spring();
+  v.s.k = 'alkaline';
+  const docked = { ...v, c: host, at: [0, 1, 0], t: 0 };
+  w.virions.push(v, docked);
+  t.mock.method(Math, 'random', () => 0);
+  const debris = t.mock.method(w, 'add');
+  stepViruses(w, 0.02);
+  assert.deepEqual(w.virions, [docked]);
+  assert.equal(debris.mock.callCount(), 0);
+});
+
 test('a particle pressed against a cell gets one chance until they separate', t => {
   const { w, host, v } = spring();
   // No random motion. This roll fails against slime and succeeds without it.

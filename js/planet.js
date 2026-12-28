@@ -51,7 +51,7 @@ import { Pool, System, Transfer } from './bulk.js';
 import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses } from './virus.js';
 
 import { COVER, WATERS } from './hydrology.js';
-import { Inventories } from './reservoirs.js';
+import { Inventories, solvent } from './reservoirs.js';
 import { geology, chem, land as LAND, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH, RENEWAL,
   solubility, ions, MOLES_PER_UNIT, globalMol } from './processes.js';
@@ -327,6 +327,51 @@ export class Planet {
       s.mass[i] += amount;
       p.add(i, -amount / (n * HOLDS[i]));
     }
+  }
+  // New residents may be producers. Build their missing bodies by the
+  // same measured metabolism as ordinary offspring. Re-evaluate after
+  // taking intact material first. The budget already deducts the body,
+  // so add the net exchange to water and the one body to standing stock.
+  establish(s, requested) {
+    const want = requested - s.pop;
+    if (!(want > 0)) return;
+    const k = s.home.k, pool = this.water[k], n = this.squaresPerPopulation;
+    const budget = new CellBudget(s.ex.q);
+    const available = pool.c.map((v,i) => v * pool.holds(i) / pool.depth);
+    budget.evaluate(s.ex.c, available);
+    if (!(budget.rate > 0 && Number.isFinite(budget.rate))) return;
+    const mol = this.cover[k] * globalMol / n;
+    // One founding attempt cannot draw on more time than has passed
+    // between arrivals, even when the measured copy rate is near zero.
+    let seconds = want * Math.min(1 / budget.rate, Math.min(this.t, SETTLE) * this.turnover);
+    for (let i = 0; i < NF; i++) if (budget.net[i] < 0)
+      seconds = Math.min(seconds, available[i] * pool.depth * HOLDS[i] * n / -budget.net[i]);
+    if (budget.water < 0) seconds = Math.min(seconds, this.waterMol / (-budget.water * mol));
+    if (!(seconds > 0 && Number.isFinite(seconds))) return;
+    // Do not spend the last maintenance substrate on adding cells that
+    // will starve immediately. Stop when the population can just subsist.
+    const end = new CellBudget(s.ex.q);
+    function supported(t) {
+      const after = available.map((v, i) => Math.max(0, v + t * budget.net[i] / (n * HOLDS[i] * pool.depth)));
+      end.evaluate(s.ex.c, after);
+      return !end.starve;
+    }
+    if (!supported(seconds)) {
+      let low = 0, high = seconds;
+      for (let j = 0; j < 24; j++) {
+        const t = (low + high) / 2;
+        if (supported(t)) low = t; else high = t;
+      }
+      seconds = low;
+      if (!seconds) return;
+    }
+    const count = seconds * budget.rate;
+    this.inventory.commit(this.inventory.accounts[solvent], mol * seconds * budget.water);
+    for (let i = 0; i < NF; i++) {
+      s.mass[i] += count * budget.bodyAt(i);
+      pool.add(i, seconds * budget.net[i] / (n * HOLDS[i]));
+    }
+    s.pop += count;
   }
   // Saves using an earlier stock-to-throughput ratio must return
   // their actual inventory before founding the saved populations anew.
@@ -681,10 +726,15 @@ export class Planet {
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
     // Releases accumulate until the window samples them or the batch ends.
     this.carryReleases = !!this.stepLeft;
-    if (this.stepLeft) {
+    // Reassay after a subdivided interval, once the water has settled.
+    // Refitting the measured pathways on each competition retry lets
+    // changing uptake flip the winner on every subdivision. CellBudget
+    // still evaluates substrate availability, ATP and growth throughout.
+    // Keep the opening pulse's separate deep-ocean mixing checkpoint.
+    if (this.stepLeft ? this.firstInterval : remaining !== STEP) {
       for (const s of this.everyone()) this.freshen(s);
-      return true;
     }
+    if (this.stepLeft) return true;
     // One opportunity per completed planetary interval. A smaller
     // chemistry step, rejected trial or worker retry cannot create strains.
     for (const [id, biome] of this.world.life) if (!this.inView(id))
@@ -720,7 +770,10 @@ export class Planet {
       const duration = h * this.turnover;
       const volume = plankton(k) ? this.world.F[0].length * M3_PER_SQUARE : 0;
       const site = this.near[k], at = site ? w.climate(site.x, site.y, null) : here.length ? here[0].ex.at : null; if (!at) continue;
-      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS);
+      // Exchanging water carries free particles out of the habitat.
+      // Transport removes a whole group at once, unlike individual decay.
+      const washout = WATERS[k].exchangesPerYear * 1e6 * GEO.myr / this.turnover;
+      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS + washout);
       const susceptible = l.strains.map(() => []), held = new Map(), exposed = [];
       const claims = [];
       for (const [s, born, , , starve] of life.going()) {
@@ -751,11 +804,14 @@ export class Planet {
       }
       let share;
       for (const { s, born, starve, fits, j, m, n, potential, fraction, demand, unit } of claims) {
-        share ??= !volume && demand > remaining ? remaining / demand : 1;
+        // Reserve the physical attachment area rather than the number
+        // of births predicted before the chemistry step. Solutes can
+        // recover and yield faster growth during the accepted solve.
+        share ??= volume ? 1 : remaining / demand;
         s.capacity = volume ? Infinity : share * potential;
         s.dying = 0;
         s.phageLimit = false;
-        if (fraction <= share) {
+        if (fraction <= Math.min(1, share)) {
           // A growing host can reach phage equilibrium within this step.
           // Thereafter new hosts replace lysed ones at the same rate.
           s.capacity = n;

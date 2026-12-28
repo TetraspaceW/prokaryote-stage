@@ -573,8 +573,10 @@ export class World {
     let s = this.colonise(k, site, l.list.length ? l.list : null);
     if (!s && l.list.length) return null;
     if (!s) s = this.newKind(this.rng, k, l, site);
+    const requested = !s.mass && BIOME[k].vent ? s.pop : 0;
     l.list.push(s);
     this.planet.freshen(s);
+    if (requested) this.planet.establish(s, requested);
     if (visible) {
       this.gather();
       for (let i = Math.round(this.localCount(s)); i > 0; i--) this.addCell(s);

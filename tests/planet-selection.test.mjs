@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } from '../js/virus.js';
 import { BIOME } from '../js/biomes.js';
+import { WATERS } from '../js/hydrology.js';
 import { World, biota } from '../js/world.js';
 import { ReactionSum, COPY_ATP } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
@@ -388,7 +389,7 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
   v.pop = 1;
   l.strains = [v];
   const site = p.near.open, at = w.climate(site.x, site.y);
-  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS;
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
   const beta = fade / 200;
   for (const s of l.list) {
     const rx = new ReactionSum();
@@ -428,6 +429,28 @@ test('an ATP-rich host still needs capsid material and nucleotides for each phag
   assert.equal(poweredBurst(p, b, 8, ph), 1);
 });
 
+test('attached populations can grow into vacant sites as water replenishes a limiting substrate', () => {
+  for (const k of ['mat', 'alkaline', 'smoker']) {
+    const { p, l, life, s } = setup(k), other = l.list[1];
+    l.strains = [];
+    const h = 1 / p.turnover;
+    life.pool.c[IX.fe2] = 0;
+    p.deaths(h);
+    // No growth at the start. A site reservation is not a new birth.
+    assert.ok(Math.abs(s.capacity + other.capacity - p.sites(k)) < 1e-9);
+    assert.ok(s.capacity > s.pop);
+    const start = s.pop;
+    life.record(null, h);
+    life.commit(l);
+    assert.equal(s.pop, start);
+    // The replenished water supports growth within the same reservation.
+    life.pool.c[IX.fe2] = 1;
+    life.record(null, h);
+    life.commit(l);
+    assert.equal(s.pop, start * Math.exp(0.1));
+  }
+});
+
 test('on a full surface successful reproduction can displace a stagnant resident', () => {
   const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
@@ -440,7 +463,7 @@ test('on a full surface successful reproduction can displace a stagnant resident
   assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
 });
 
-test('competition trials lengthen after a quiet interval and shorten again before renewed displacement', async () => {
+test('competition trials lengthen after a quiet interval and shorten again before renewed displacement', async t => {
   const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   s.pop = other.pop = w.F[0].length / 2;
@@ -452,6 +475,7 @@ test('competition trials lengthen after a quiet interval and shorten again befor
   const worker = new World('worker', 'open').planet;
   p.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
   for (const resident of l.list) resident.ex.g = resident.g;
+  const checks = t.mock.method(p, 'freshen');
   p.step(0.5);
   const h = p.pendingStep.h;
   assert.ok(h > 0 && h <= 0.001);
@@ -474,6 +498,16 @@ test('competition trials lengthen after a quiet interval and shorten again befor
   p.step(0);
   assert.equal(p.pendingStep.h, h);
   assert.equal(p.t, 90 + 4 * h);
+  // Competition can require hundreds of short solves. Reassess the
+  // pathways once the interval ends, while substrate limits stay live.
+  assert.equal(checks.mock.callCount(), 0);
+  p.deaths = () => 0;
+  for (let i = 0; p.pendingStep && i < 32; i++) {
+    await Promise.resolve();
+    p.step(0);
+  }
+  assert.equal(p.t, 90.5);
+  assert.equal(checks.mock.callCount(), p.everyone().length);
 });
 
 test('plankton growth and survival have no extra phosphorus or space ceiling', () => {
@@ -508,7 +542,7 @@ test('phage-limited hosts keep turning over while an uninfected lineage grows', 
   const other = l.list[1], v = l.strains[0];
   l.strains = [v];
   const site = p.near.open, at = w.climate(site.x, site.y);
-  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS;
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
   const sum = new ReactionSum();
   sum.run(RX['ace>ch4+co2'], 1, 10);
   const equilibrium = 60;
@@ -573,4 +607,16 @@ test('bulk encounters use a three-dimensional swept volume for a planktonic host
   assert.ok(volume > 0 && Number.isFinite(volume));
   const wider = { ...s.ph, radius: s.ph.radius * 2 };
   assert.ok(sweptVolume(l.strains[0].p, wider, at) > volume);
+});
+
+test('plume exchange washes out free viruses on the water renewal timescale', () => {
+  const { w, p, l } = setup('alkaline');
+  const v = l.strains[0], site = p.near.alkaline;
+  const at = w.climate(site.x, site.y, null);
+  const decayRate = decay(v.p, at.T, at.pH, at.light, BIOME.alkaline.silt) / LASTS;
+  const h = 1e-6 / WATERS.alkaline.exchangesPerYear;
+  l.list.length = 0;
+  const start = v.pop;
+  p.deaths(h);
+  assert.ok(Math.abs(v.pop / start - Math.exp(-1 - decayRate * h * p.turnover)) < 1e-12);
 });

@@ -6,6 +6,7 @@ import { TAU, clamp } from './util.js';
 import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, laid, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
+import { WATERS } from './hydrology.js';
 
 // How long a loose virus lasts. Out of sunlight, in water it likes, about one generation of the cells it fits, the short end of
 // what is seen at sea, where viruses lose 1 to 3% of their infectivity an hour and their hosts divide about once a day.
@@ -198,7 +199,12 @@ export function stepViruses(w, dt) {
       }
     }
     v.lag = (v.lag || 0) + dt; // water it dislikes breaks it up, as it would any complex. Looked at a few times a second, as there are thousands
-    if (v.good === undefined || v.lag > 0.25) { const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.exp(-v.lag * decay(p, T, w.pH(v.x, v.y), w.light(v.x, v.y), w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
+    if (v.good === undefined || v.lag > 0.25) {
+      // Replacement water carries a free particle away intact. Docked
+      // particles stay with their host. Two full-speed copies per day.
+      const flow = WATERS[v.s.k]?.exchangesPerYear;
+      if (flow && Math.random() < -Math.expm1(-v.lag * flow / (365.25 * 2 * MIN_COPY_SECONDS))) continue;
+      const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.exp(-v.lag * decay(p, T, w.pH(v.x, v.y), w.light(v.x, v.y), w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
       v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.push * kick;
     v.bx = (v.bx || 0) * hold + norm() * k; v.by = (v.by || 0) * hold + norm() * k; v.ba = (v.ba || 0) * hold + norm() * spin;
