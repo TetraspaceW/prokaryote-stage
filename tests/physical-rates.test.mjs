@@ -273,7 +273,13 @@ test('sea-floor removal and mineral precipitation use independent physical rates
   const lifetime = (i, proc = floor) => -years * c[i] / proc.pace(i);
   close(lifetime(IX.glc), 4125);
   close(lifetime(IX.so4, mineral(p,'gypsum precipitation')), 24.92e6);
-  close(lifetime(IX.nh3), 8.9e6);
+  // Fresh mud supply controls ammonium burial. Changing it leaves the
+  // other sea-floor channels alone (full NH₄⁺ balance in nitrogen.test).
+  const ammonium = lifetime(IX.nh3);
+  assert.ok(ammonium > 0 && Number.isFinite(ammonium));
+  p.k.exposedLand /= 2;
+  close(lifetime(IX.nh3), 2 * ammonium);
+  close(lifetime(IX.glc), 4125);
   close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 40000);
   c[IX.o2] = 0;
   close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 160000);
