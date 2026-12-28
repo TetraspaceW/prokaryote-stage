@@ -1,0 +1,59 @@
+// The ordered habitat keys are also the sampling order for land and for
+// local solver processes. Keep them available without loading the cell web.
+import { model, check, fields, record } from './data.js';
+import { IX, RESOURCES } from './molecules.js';
+
+const amount = x => Number.isFinite(x) && x >= 0;
+const fraction = x => amount(x) && x <= 1;
+function water(values, path) {
+  check(record(values), path);
+  for (const [id,n] of Object.entries(values))
+    check(Object.hasOwn(IX,id) && IX[id] < RESOURCES.length && amount(n), path+'.'+id);
+}
+
+export function compileHabitats({ habitats, habitatDefaults:defaults }) {
+  fields(defaults,'habitatDefaults',['water','earlyScale','nitriteFraction']);
+  water(defaults.water,'habitatDefaults.water');
+  water(defaults.earlyScale,'habitatDefaults.earlyScale');
+  check(fraction(defaults.nitriteFraction),'habitatDefaults.nitriteFraction');
+  check(record(habitats) && Object.keys(habitats).length,'habitats');
+  const sites = {};
+  for (const [id,h] of Object.entries(habitats)) {
+    const path = 'habitats.'+id;
+    check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id) && id !== 'carbon',path);
+    fields(h,path,['name','T','pH','light','like','water','rocks'],['early','earlyScale','nitriteFraction','silt','vent']);
+    check(typeof h.name === 'string' && h.name.trim() && !/[<>&"]/.test(h.name),path+'.name');
+    check(Number.isFinite(h.T) && h.T > -273.15 && Number.isFinite(h.pH) &&
+      fraction(h.light) && fraction(h.silt ?? 0),path);
+    check(Array.isArray(h.like) && h.like.length === 3 && h.like.every(fraction),path+'.like');
+    const rock = h.rocks;
+    check(Array.isArray(rock) && rock.length === 4 && rock.slice(0,3).every(amount) && rock[2] >= rock[1]
+      && Array.isArray(rock[3]) && rock[3].length && rock[3].every(k => typeof k === 'string' && /^[a-z]+$/.test(k)),path+'.rocks');
+    if ('vent' in h) {
+      const v = h.vent;
+      fields(v,path+'.vent',['k','p','T','pH'],['enrichment']);
+      if ('enrichment' in v) water(v.enrichment,path+'.vent.enrichment');
+      check(['alk','acid'].includes(v.k) && fraction(v.p) && Number.isFinite(v.T) && Number.isFinite(v.pH),path+'.vent');
+    }
+    for (const key of ['water','early','earlyScale']) if (key in h) water(h[key],path+'.'+key);
+    const { water:local, early, earlyScale, nitriteFraction = defaults.nitriteFraction, ...place } = h;
+    check(fraction(nitriteFraction),path+'.nitriteFraction');
+    const c = Float64Array.from(RESOURCES, ({id}) => local[id] ?? defaults.water[id] ?? 0);
+    const start = c.map((v,i) => {
+      const k = RESOURCES[i].id;
+      return early?.[k] ?? v * (earlyScale?.[k] ?? defaults.earlyScale[k] ?? 1);
+    });
+    // Divide the reference nitrate stock only after deriving the early water.
+    const nitrite = c[IX.no3] * nitriteFraction;
+    c[IX.no2] += nitrite;
+    c[IX.no3] -= nitrite;
+    check(c.every(amount) && start.every(amount),path+'.water');
+    sites[id] = { id, silt:0, ...place, c, start };
+  }
+  return sites;
+}
+
+export const BIOME = compileHabitats(model);
+export const BIOMES = Object.values(BIOME);
+export const SUN = Math.max(...BIOMES.map(b => b.light));
+export const sunlit = light => SUN ? Math.max(0,Math.min(1,light/SUN)) : 0;

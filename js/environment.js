@@ -1,7 +1,7 @@
 // Mod inputs shared by climate, cells and planetary ecology. The equations
 // are compiled once. Only the quantities named here are visible to a mod.
 import { check, fields, record } from './data.js';
-import { BIOME } from './biomes.js';
+import { BIOME } from './habitats.js';
 import { expression } from './expression.js';
 
 const positive = n => Number.isFinite(n) && n > 0;
@@ -12,17 +12,17 @@ function settings(values, path, required, fractions, other) {
   for (const k of fractions) check(fraction(values[k]), path+'.'+k);
 }
 
-export function compileClimate(c) {
+export function compileClimate(c, habitatsById = BIOME) {
   settings(c,'climate',['solarFlux','diffusion','startK','iceK','iceWidthK','referenceCO2','airMol','carbonateMol'],
     ['iceAlbedo','iceLight','iceAir','albedo','polarContrast','scattering'],
-    ['initialCO2','methane','cooling','greenhouse','deep','habitats']);
+    ['initialCO2','methane','acidityShift','cooling','greenhouse','deep','habitats']);
   check(c.albedo >= c.polarContrast / 2 && c.albedo + c.polarContrast <= 1,'climate.albedo');
   const eras = ['hadean','archean','oxic'];
   fields(c.initialCO2,'climate.initialCO2',[],eras);
   for (const p of Object.values(c.initialCO2)) check(positive(p),'climate.initialCO2');
   fields(c.methane,'climate.methane',eras);
   for (const v of Object.values(c.methane)) check(fraction(v),'climate.methane');
-  fields(c.habitats,'climate.habitats',Object.keys(BIOME));
+  fields(c.habitats,'climate.habitats',Object.keys(habitatsById));
   for (const [k,h] of Object.entries(c.habitats)) {
     const path = 'climate.habitats.'+k;
     fields(h,path,['heat','pH'],['deep','latitude','underIce']);
@@ -37,7 +37,8 @@ export function compileClimate(c) {
   });
   const temperature = key => expression(c[key], name => name === 'temperature' ? t => t : undefined);
   return {
-    ...c, cooling:temperature('cooling'), deep:temperature('deep'),
+    ...c, acidityShift:expression(c.acidityShift, k => k === 'ratio' ? v => v : undefined),
+    cooling:temperature('cooling'), deep:temperature('deep'),
     warming(co2,ch4,n2o) {
       const air = { co2, ch4, n2o, referenceCO2:c.referenceCO2 };
       return warming.reduce((total,f) => total + f(air),0);
@@ -45,13 +46,13 @@ export function compileClimate(c) {
   };
 }
 
-export function compileEcology(e) {
+export function compileEcology(e, habitatsById = BIOME) {
   settings(e,'ecology',['squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','phageHalfLife','wallHalfNm'],
     ['sticking','reserveFraction','phageDispersal','phageMutation'],
     ['plankton','maintenance','maintenancePerMass','phageLoss']);
   check(e.reserveFraction < 1,'ecology.reserveFraction');
   for (const key of ['maintenance','maintenancePerMass']) check(Number.isFinite(e[key]) && e[key] >= 0,'ecology.'+key);
-  check(Array.isArray(e.plankton) && e.plankton.every(k => Object.hasOwn(BIOME,k)) &&
+  check(Array.isArray(e.plankton) && e.plankton.every(k => Object.hasOwn(habitatsById,k)) &&
     new Set(e.plankton).size === e.plankton.length,'ecology.plankton');
   const secondsPerTick = 3600 * e.doublingHours / e.copySeconds;
   const phageLoss = expression(e.phageLoss,['fit','light','silt']);

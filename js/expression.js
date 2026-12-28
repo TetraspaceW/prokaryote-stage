@@ -4,7 +4,7 @@ const ops = {
   '*': [2, (a,b) => a*b], '/': [2, (a,b) => a/b],
   '^': [4, (a,b) => a**b],
 };
-const functions = { exp: Math.exp, sqrt: Math.sqrt, log: Math.log, min: Math.min, max: Math.max, tanh: Math.tanh };
+const functions = { exp: Math.exp, sqrt: Math.sqrt, log: Math.log, log10: Math.log10, min: Math.min, max: Math.max, tanh: Math.tanh };
 export const isBuiltin = name => Object.hasOwn(functions, name);
 
 // Only fold literal arithmetic and readers explicitly marked constant.
@@ -22,6 +22,7 @@ function binary(fn, a, b) {
 export function expression(source, variables, indices = null, helpers = {}) {
   if (typeof source !== 'string' || source.length > 1024) throw Error('Expected a short geology expression');
   const tokens = source.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|[a-zA-Z_]\w*|\S/g) || [];
+  const inputs = new Set();
   let pos = 0;
   function fail() { throw Error('Invalid geology expression at token ' + pos + ': ' + source); }
   function expect(symbol) { if (tokens[pos++] !== symbol) fail(); }
@@ -32,6 +33,7 @@ export function expression(source, variables, indices = null, helpers = {}) {
     else if (token === '-') { left = unary(v => -v, parse(3)); }
     else if (Number.isFinite(Number(token))) { left = constant(Number(token)); }
     else if (Array.isArray(variables) && variables.includes(token)) {
+      inputs.add(token);
       const key = indices ? indices[token] : token;
       left = v => v[key];
     }
@@ -52,14 +54,22 @@ export function expression(source, variables, indices = null, helpers = {}) {
       pos++;
       const a = left, b = parse(priority + (op === '^' ? 0 : 1));
       left = binary(fn, a, b);
+      // Structural zero on every finite evaluation, even if another
+      // operand is a live reader. Never short-circuit the actual rate.
+      const az = a.zero || a.constant === 0, bz = b.zero || b.constant === 0;
+      if (op === '*' && (az || bz) || op === '/' && az || (op === '+' || op === '-') && az && bz)
+        left.zero = true;
     }
     return left;
   }
   const evaluate = parse();
   if (pos !== tokens.length) fail();
-  return v => {
+  const checked = v => {
     const result = evaluate(v);
     if (!Number.isFinite(result)) throw Error('Non-finite geology expression: ' + source);
     return result;
   };
+  checked.inputs = [...inputs];
+  checked.zero = evaluate.constant === 0 || !!evaluate.zero;
+  return checked;
 }

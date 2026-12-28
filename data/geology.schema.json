@@ -2,9 +2,43 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Prokaryotic Stage geology model",
   "type": "object", "additionalProperties": false,
-  "required": ["history","climate","ecology","kinetics","groups","ocean","hydrology","reservoirs","constants","processes"],
+  "required": ["habitatDefaults","habitats","photochemistry","history","climate","ecology","kinetics","groups","ocean","hydrology","reservoirs","constants","processes"],
   "properties": {
     "$schema": {"type":"string"},
+    "habitatDefaults": {
+      "type":"object","additionalProperties":false,"required":["water","earlyScale","nitriteFraction"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "water":{"$ref":"#/$defs/composition"},"earlyScale":{"$ref":"#/$defs/composition"},
+        "nitriteFraction":{"$ref":"#/$defs/fraction"}
+      }
+    },
+    "habitats": {
+      "type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+      "additionalProperties":{
+        "type":"object","additionalProperties":false,"required":["name","T","pH","light","like","water","rocks"],
+        "properties":{
+          "name":{"$ref":"#/$defs/text"},"T":{"type":"number","exclusiveMinimum":-273.15},"pH":{"type":"number"},
+          "light":{"$ref":"#/$defs/fraction"},"silt":{"$ref":"#/$defs/fraction"},
+          "like":{"type":"array","minItems":3,"maxItems":3,"items":{"$ref":"#/$defs/fraction"}},
+          "water":{"$ref":"#/$defs/composition"},"early":{"$ref":"#/$defs/composition"},
+          "earlyScale":{"$ref":"#/$defs/composition"},"nitriteFraction":{"$ref":"#/$defs/fraction"},
+          "rocks":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[
+            {"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},
+            {"type":"array","minItems":1,"items":{"type":"string","pattern":"^[a-z]+$"}}
+          ]},
+          "vent":{"type":"object","additionalProperties":false,"required":["k","p","T","pH"],
+            "properties":{"enrichment":{"$ref":"#/$defs/composition"},"k":{"enum":["alk","acid"]},"p":{"$ref":"#/$defs/fraction"},"T":{"type":"number"},"pH":{"type":"number"}}}
+        }
+      }
+    },
+    "photochemistry": {
+      "type":"object","additionalProperties":false,"required":["modernDU","uv","oxygenAvailability"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},"modernDU":{"$ref":"#/$defs/positive"},
+        "uv":{"$ref":"#/$defs/expression"},"oxygenAvailability":{"$ref":"#/$defs/expression"}
+      }
+    },
     "history": {
       "type":"object", "additionalProperties":false, "required":["land","luminosity"],
       "properties":{
@@ -14,7 +48,7 @@
     },
     "climate": {
       "type":"object","additionalProperties":false,
-      "required":["solarFlux","diffusion","startK","iceK","iceWidthK","referenceCO2","airMol","carbonateMol","iceAlbedo","iceLight","iceAir","albedo","polarContrast","scattering","initialCO2","methane","cooling","greenhouse","deep","habitats"],
+      "required":["solarFlux","diffusion","startK","iceK","iceWidthK","referenceCO2","airMol","carbonateMol","iceAlbedo","iceLight","iceAir","albedo","polarContrast","scattering","initialCO2","methane","acidityShift","cooling","greenhouse","deep","habitats"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "solarFlux":{"$ref":"#/$defs/positive"},
@@ -39,6 +73,7 @@
           "type":"object","additionalProperties":false,"required":["hadean","archean","oxic"],
           "properties":{"hadean":{"$ref":"#/$defs/fraction"},"archean":{"$ref":"#/$defs/fraction"},"oxic":{"$ref":"#/$defs/fraction"}}
         },
+        "acidityShift":{"$ref":"#/$defs/expression"},
         "cooling":{"$ref":"#/$defs/expression"},
         "greenhouse":{
           "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
@@ -77,11 +112,12 @@
     "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
     "ocean": {
       "type":"object","additionalProperties":false,
-      "required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","ventKgYear","gasMetresDay","ferrousStart","sulfateStart"],
+      "required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","ventKgYear","referenceOxygen","gasMetresDay","ferrousStart","sulfateStart"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "m3":{"$ref":"#/$defs/positive"}, "area":{"$ref":"#/$defs/positive"}, "mixedMetres":{"$ref":"#/$defs/positive"},
         "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "ventKgYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
+        "referenceOxygen":{"$ref":"#/$defs/positive"},
         "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/number"}
       }
     },
@@ -185,6 +221,7 @@
         {"properties":{"type":{"const":"biomes"},"depth":{"$ref":"#/$defs/positive"},"clumps":{"$ref":"#/$defs/list"},"capacity":{"type":"number","minimum":1}},"required":["depth","clumps","capacity"]},
         {"properties":{
           "type":{"const":"pool"},"depth":{"oneOf":[{"enum":["deepDepth","airDepth"]},{"$ref":"#/$defs/positive"}]},
+          "initialFrom":{"$ref":"#/$defs/id"},
           "pH":{"oneOf":[{"const":"deepPH"},{"$ref":"#/$defs/number"}]},
           "initial":{"$ref":"#/$defs/composition"},"archean":{"$ref":"#/$defs/composition"},"oxic":{"$ref":"#/$defs/composition"},
           "capacity":{"type":"object","additionalProperties":{"$ref":"#/$defs/positive"}}
@@ -238,7 +275,7 @@
         {"properties":{"type":{"const":"stockPower"},"molYear":{"$ref":"#/$defs/number"},"order":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"},"floor":{"$ref":"#/$defs/positive","maximum":1}},"required":["molYear","order","driver","reference","floor"]},
         {"properties":{"type":{"const":"yield"},"kgYear":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"ventFlow"}]},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},
         {"properties":{"type":{"const":"climateFlux"},"molYear":{"$ref":"#/$defs/value"}},"required":["molYear"]},
-        {"properties":{"type":{"const":"biology"}}}
+        {"properties":{"type":{"const":"biology"},"call":{"$ref":"#/$defs/id"}},"required":["call"]}
       ]
     }
   }

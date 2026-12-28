@@ -1,21 +1,6 @@
 // Words for the player, to be written by hand. Comments are facts to write from, not suggested wording.
 // An empty string is simply not shown.
 
-// Biome names. These are placeholders.
-export const PLACES = {
-  shallows: 'Shallows', // 26 °C, pH 7.7, bright. Rich in nitrate and oxygen
-  open: 'Open seawater', // 25 °C, pH 7.4, dim. Nothing stands out
-  mud: 'Warm mud', // 33 °C, pH 6.9, dark. Most sugar and amino acids; acetate, methane
-  mat: 'Sulfur mat', // 35 °C, pH 6.6, nearly dark. Sulfide and nitrate together
-  seep: 'Cold seep', // 8 °C, pH 7.8, dark. Methane and sulfate
-  ice: 'Sea ice', // 4 °C, pH 8, bright. Oxygen and nitrate
-  alkaline: 'Alkaline vents', // 58 °C, pH 8.8, dark. Hydrogen, methane, acetate, ammonia
-  smoker: 'Black smokers', // 78 °C, pH 4.6, dark. Sulfide
-  spring: 'Hot spring', // 56 °C, pH 7.6, bright
-  acid: 'Acidic pool', // 38 °C, pH 2.9, half lit. Sulfate, some sulfide
-  soda: 'Soda lake', // 30 °C, pH 10.2, bright. Carbon dioxide, ammonia
-};
-
 // Starting organisms. Where a blurb and the comment above it disagree, the comment is right
 export const START_TEXT = {
   // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It does not ferment.
