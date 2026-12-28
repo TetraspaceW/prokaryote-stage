@@ -242,7 +242,7 @@ test('deep aerobic recycling shares finite oxygen and returns carbon, nutrients 
   c.fill(0);
   for (const i of food) c[i] = 1e-4;
   c[IX.o2] = 0.001; // less than the 0.00415 needed to oxidise everything
-  const water = p.waterMol, carbon = p.air.c[IX.co2], capacity = p.air.holds(IX.co2);
+  const water = p.waterMol, carbon = p.air.amount(IX.co2);
   const h = 1 / (0.045 * 365.25 * years);
   p.updateSources(h);
   system.step(h);
@@ -257,7 +257,7 @@ test('deep aerobic recycling shares finite oxygen and returns carbon, nutrients 
   close(0.001 - c[IX.o2], 41.5 * used);
   close(c[IX.nh3], 6 * used);
   close(c[IX.pho], used);
-  close((p.air.c[IX.co2] - carbon) * capacity, 37 * used * p.sea.depth);
+  close(p.air.amount(IX.co2) - carbon, 37 * used * p.sea.depth);
   close(p.waterMol - water, 24 * used * p.sea.depth * NA * MIX(IX.o2) / AIR);
 });
 

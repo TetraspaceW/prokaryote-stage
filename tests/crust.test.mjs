@@ -6,7 +6,7 @@ import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, MIX, NA, buffered } from '../js/climate.js';
 import { geology } from '../js/geology.js';
-import { TODAY } from '../js/processes.js';
+import { PlanetSystem, TODAY } from '../js/processes.js';
 import { AIR, AIR_BUF, MODERN_CRUST } from '../js/planet.js';
 
 const mol = (i, amount) => amount * NA * MIX(i) / AIR;
@@ -22,7 +22,7 @@ function cycle(p, h) {
 }
 
 test('at the reference climate, net atmospheric weathering balances the volcanic carbon routed to smokers', () => {
-  const p = planet(), i = IX.co2, before = p.air.c[i], capacity = p.air.holds(i);
+  const p = planet(), i = IX.co2, before = p.air.amount(i);
   const vent = p.water.smoker, source = flow(p, 'smoker volcanic CO2');
   const injected = source.pace(i) * p.cover.smoker;
   assert.ok(injected > 0);
@@ -34,8 +34,8 @@ test('at the reference climate, net atmospheric weathering balances the volcanic
   assert.ok(!system.skipped && vent.c[i] > start);
   close((vent.c[i] - start) * vent.holds(i) * p.cover.smoker, injected * 0.5);
   // Atmospheric weathering responds to the new pressure during the solve.
-  assert.ok(p.air.c[i] < before && netWeathering() > 0);
-  close(mol(i, p.air.c[i] * capacity), mol(i, before * capacity) - netWeathering() * 0.5 * GEO.myr * 1e6);
+  assert.ok(p.air.amount(i) < before && netWeathering() > 0);
+  close(mol(i, p.air.amount(i)), mol(i, before) - netWeathering() * 0.5 * GEO.myr * 1e6);
 });
 
 test('volcanic carbon can reach vents in the same step and is counted once', () => {
@@ -43,12 +43,11 @@ test('volcanic carbon can reach vents in the same step and is counted once', () 
   const source = carbonFlows(p).find(t => t.annual() > 0);
   const transport = p.trades.find(([id]) => id === vent.id)[1];
   p.air.c[i] = vent.c[i] = 0;
-  const capacity = p.air.holds(i);
   const system = new System([vent], [p.air], [source, transport]);
   system.step(h);
   assert.ok(!system.skipped && vent.c[i] > 0);
   const after = p.air.c[i];
-  close(mol(i, after * capacity + vent.c[i] * vent.holds(i) * transport.share), source.annual() * h * 1e6);
+  close(mol(i, p.air.amount(i) + vent.amount(i) * transport.share), source.annual() * h * 1e6);
   p.carbon(h);
   assert.equal(p.air.c[i], after);
 });
@@ -179,7 +178,7 @@ test('buried organics retain carbon, reducing power and nutrients through subduc
   const weather = p.weathering.filter(w => w.id.startsWith('carbonWeathering')).map(w => w.reaction);
   const slab = p.flows.filter(t => t.id?.startsWith('organic carbon subduction'));
   p.air.c[IX.o2] = TODAY;
-  const before = p.waterMol, carbonCapacity = p.air.holds(IX.co2);
+  const before = p.waterMol, carbonBefore = p.air.amount(IX.co2);
   const system = new System([], [p.air, p.sea], [...weather, ...slab]);
   p.updateSources(0.5);
   system.step(0.5);
@@ -187,7 +186,7 @@ test('buried organics retain carbon, reducing power and nutrients through subduc
   p.inventory.settle();
   p.accountWater();
   const change = (pool, i) => mol(i, (pool.c[i] - pool.c0[i]) * pool.holds(i));
-  const oxidised = mol(IX.co2, (p.air.c[IX.co2] - p.air.c0[IX.co2]) * carbonCapacity) / 37;
+  const oxidised = mol(IX.co2, p.air.amount(IX.co2) - carbonBefore) / 37;
   assert.ok(oxidised > 0);
   close(change(p.air, IX.o2), -41.5 * oxidised);
   close(change(p.sea, IX.nh3), 6 * oxidised);
@@ -256,16 +255,14 @@ test('seafloor sulfate reduction pays for pyrite with fresh carbon, dissolved su
   step();
   assert.equal(p.crustMol.pyrite, 0);
   const iron = p.crustMol.ferric = 1e18;
-  // Carbonate buffering sets the capacity for this step at its opening CO₂.
-  const capacity = p.air.holds(IX.co2);
-  const before = { sulfate:so4(), carbon:carbon(), co2:p.air.c[IX.co2] };
+  const before = { sulfate:so4(), carbon:carbon(), co2:p.air.amount(IX.co2) };
   step();
   const deposited = p.crustMol.pyrite;
   assert.ok(deposited > 0);
   close(iron - p.crustMol.ferric, deposited);
   close(before.sulfate - so4(), 2 * deposited);
   close(before.carbon - carbon(), 3.75 * deposited);
-  close(mol(IX.co2, (p.air.c[IX.co2] - before.co2) * capacity), 3.75 * deposited);
+  close(mol(IX.co2, p.air.amount(IX.co2) - before.co2), 3.75 * deposited);
   assert.equal(p.crustMol.organic, 0);
   assert.equal(c[IX.o2], 0);
 });
@@ -326,10 +323,8 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   const inventory = (w, i) => w.c[i] * w.holds(i);
   const released = i => inventory(pool, i) * HOLDS[i] * p.squaresPerPopulation;
   const h = -Math.log(0.75) / p.turnover; // two intervals at hazard 0.5 kill one quarter
-  for (const more of [false, true]) {
-    life.flow((w, i, v) => w.add(i, h * v), false, undefined, h);
-    life.record(null, h, more);
-  }
+  const system = new System([], [pool], [life]);
+  for (const more of [false, true]) system.step(h, more);
   life.commit();
   close(s.pop, 0.75);
   close(released(IX.aa), 0.5);
@@ -358,7 +353,7 @@ test('vent hydrogen transfers two irons from ferrous to ferric and consumes one 
     const p = planet();
     const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
     // Isolate production while retaining the real stock reservations and step commit.
-    p.bulk = new System(Object.values(p.water), p.core, vents);
+    p.bulk = new PlanetSystem(p, vents);
     if (limited === 'iron') p.crustMol.ferrous = 0;
     if (limited === 'water') p.waterMol = 0;
     if (limited === 'scarce water') p.waterMol = 1e17;
@@ -381,7 +376,7 @@ test('vent hydrogen transfers two irons from ferrous to ferric and consumes one 
 test('hydrogen escape only removes atmospheric H₂ and leaves subsequent vent supply unchanged', () => {
   const p = planet();
   const escape = flow(p, 'hydrogen escaping');
-  p.bulk = new System([], p.core, [escape]);
+  p.bulk = new PlanetSystem(p, [escape]);
   const air = p.air.c, before = air[IX.h2] = 0.01;
   const stocks = structuredClone(p.inventory.mol), oxygen = p.oxygen();
   const supply = () => p.burns.filter(r => r.key === geology.processes.hydrogen.reaction).map(r => r.pace(IX.h2));

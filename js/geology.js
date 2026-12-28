@@ -3,7 +3,7 @@ import { catalogue } from './molecules.js';
 import { model as geology, check, fields, record } from './data.js';
 import { compileHydrology, HYDROLOGY } from './hydrology.js';
 import { BIOME } from './biomes.js';
-import { endpoint, stockAt, solvent, validateReservoirs } from './reservoirs.js';
+import { endpoint, routeEquation, stockAt, validateReservoirs } from './reservoirs.js';
 import { compileClimate, compileEcology } from './environment.js';
 import { expression, isBuiltin } from './expression.js';
 
@@ -102,14 +102,7 @@ function definition(id, d, model, groups, chem, reactions, kineticNames) {
     if ('report' in d) check(d.report === 'rust',id+'.report');
     const route = d.route ?? {};
     check(record(route),id+'.route');
-    const side = (terms,sign) => terms.map(([i,n]) => {
-      const c = chem[i], path = route[c.id] ?? (i === IX.h2o ? solvent : 'site');
-      const dest = path === 'carbon' && i === IX.co2 ? { id:path, bulk:true } : at(path,c,sign < 0);
-      check(Number.isSafeInteger(n * (dest.atoms ?? 1)),id+'.route.'+c.id);
-      return { ...dest, i, n:sign*n, compound:c.id };
-    });
-    const terms = result.terms = [...side(rx.re,-1),...side(rx.pr,1)];
-    check(Object.keys(route).every(k => terms.some(t => t.compound === k && text(route[k]))),id+'.route');
+    const terms = result.terms = routeEquation(rx,route,table,chem,id);
     const basis = result.basisTerm = terms.find(t => t.compound === d.basis);
     if ('basis' in d) check(basis,id+'.basis');
     if (type === 'firstOrder') check((basis?.bulk || basis?.stock) && basis.n < 0,id+'.basis');
@@ -230,7 +223,8 @@ function definition(id, d, model, groups, chem, reactions, kineticNames) {
           result.terms.every(t => !t.bulk || t === result.basisTerm),id);
       } else {
         def(['from','to','compound']);
-        check(d.compound === 'co2' && (d.from === 'air' && boundary(d.to) || boundary(d.from) && !table[d.from].escape && d.to === 'air'),id);
+        check(d.compound === 'co2' && (d.from === 'air' && boundary(d.to) || boundary(d.from) && d.to === 'air'),id);
+        result.boundary = at(d.from === 'air' ? d.to : d.from,CHEM[IX.co2],d.to === 'air');
       }
       result.k = formula(r.molYear,[...constants,...climate],id);
       break;

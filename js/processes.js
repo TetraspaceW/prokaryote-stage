@@ -1,13 +1,13 @@
 // Bind data-defined processes to the existing bulk solver. All unit
 // conversions and reservoir lookups are shared across process definitions.
-import { CHEM, IX, HOLDS } from './chem.js';
+import { AtomBalance, CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME, sunlit } from './biomes.js';
 import { MIX, GEO, NA, perSecond, deep } from './climate.js';
-import { Transfer, Reaction } from './bulk.js';
+import { System, Transfer, Reaction, tolerance } from './bulk.js';
 import { clamp } from './util.js';
 import { HYDROLOGY, INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
 import { solvent } from './reservoirs.js';
-import { geology, definitions } from './geology.js';
+import { geology, definitions, chem } from './geology.js';
 
 const { ocean, constants } = geology;
 const { fe2: FE2, o2: O2, h2s: H2S, co2: CO2, pho: PHO } = IX;
@@ -228,15 +228,12 @@ const shareOf = (p,pool) => BIOME[pool.id] ? p.cover[pool.id] || 0 : 1;
 // extent for all other terms. Keep coefficients in reaction units, even
 // when the rate is given per molecule or per atom of the basis.
 function routedReaction(p,d,pool,name,rate,options,maximum) {
-  const share = shareOf(p,pool), excluded = new Set();
-  for (const t of d.terms) if (!t.bulk) excluded.add(t.i);
-  const proc = new Reaction(d.rx,pool,rate,{ ...options, excluded, share });
+  const share = shareOf(p,pool);
+  const proc = new Reaction(d.rx,pool,rate,{ ...options, terms:d.terms, share });
   proc.maximum = maximum;
   proc.id = name;
   proc.area = share;
-  proc.terms = d.terms;
   for (const t of d.terms) {
-    if (t.i === IX.h2o && t.stock !== solvent) proc.water = 0;
     if (!t.stock) continue;
     const mol = t.n * t.atoms * share * globalMol;
     // Aggregate solvent extents with cellular water in patch units
@@ -375,7 +372,7 @@ function carbonProcess(p,d,name) {
   // weathering mod needs the ordinary substrate guard when the air empties.
   const t = d.rx ? routedReaction(p,d,p.air,name,() => -flux() * HOLDS[CO2],
     { perPatch:true, units:d.units, massAction:d.k.used.includes('pressure'), modifiers:[CO2] }) :
-    new Transfer(name,p.air,p.reservoirs[incoming ? d.from : d.to],null,{ of:[CO2], flux, independent:true });
+    new Transfer(name,p.air,p.reservoirs[d.boundary.id],null,{ of:[CO2], flux, independent:true, endpoints:{ [CO2]:d.boundary } });
   t.id = name;
   t.annual = d.rx ? () => Math.max(annual(),-t.limit * globalMol * YEARS(1)) : annual;
   p.flows.push(t);
@@ -424,18 +421,25 @@ function supply(p,d,b,area) {
 
 // A transfer between stocks (e.g. subduction) has no concentration
 // row. Record only the time accepted by System, as for a bulk transfer.
-function stockTransfer(p,d,name) {
-  const factor = forcing(p,d);
-  const t = { id:name, reads:[], outputs:[], moved:new Float64Array(1), limit:Infinity,
-    maximum:() => d.rate.molYear * factor.value / YEARS(1),
-    flow() {},
-    record(_,h,more) { this.moved[0] = (more ? this.moved[0] : 0) + Math.min(this.limit,this.maximum()) * h; },
-  };
-  for (const [term,sign] of [[d.source,-1],[d.sink,1]]) if (term.stock) {
-    const n = sign * term.atoms;
-    p.inventory.bind(term.stock,t,n,() => n * t.moved[0]);
+class StockTransfer {
+  constructor(p, d, name) {
+    const factor = forcing(p,d);
+    this.id = name;
+    this.definition = d;
+    this.reads = [];
+    this.outputs = [];
+    this.moved = new Float64Array(1);
+    this.limit = Infinity;
+    this.maximum = () => d.rate.molYear * factor.value / YEARS(1);
+    for (const [term,sign] of [[d.source,-1],[d.sink,1]]) if (term.stock) {
+      const n = sign * term.atoms;
+      p.inventory.bind(term.stock,this,n,() => n * this.moved[0]);
+    }
   }
-  p.flows.push(t);
+  flow() {}
+  record(_,h,more) {
+    this.moved[0] = (more ? this.moved[0] : 0) + Math.min(this.limit,this.maximum()) * h;
+  }
 }
 
 // Combine only disjoint channels on identical routes. This retains the original
@@ -447,7 +451,7 @@ function batchTransfers(p,items,b,name,env) {
   const localExport = first.from === 'site' && !to.endless;
   const forward = !source && !to.endless && !localExport;
   const a = source || forward ? to : from, other = a === from ? to : from;
-  const rates = [], of = [], reads = new Set(), depends = new Set();
+  const rates = [], of = [], endpoints = [], reads = new Set(), depends = new Set();
   let independent = true;
   for (const { d,area } of items) {
     const indices = source ? [d.i] : d.of;
@@ -466,7 +470,7 @@ function batchTransfers(p,items,b,name,env) {
     for (const i of indices) {
       of.push(i);
       depends.add(i);
-      const endpoint = source ? d.source : d.sinks[i];
+      const endpoint = endpoints[i] = source ? d.source : d.sinks[i];
       let rate = source ? k : () => nonnegative(k(from.c),d.id);
       if (endpoint.stock) {
         const mol = shareOf(p,a) * globalMol * HOLDS[i] * endpoint.atoms;
@@ -484,7 +488,7 @@ function batchTransfers(p,items,b,name,env) {
       rates[i] = rate;
     }
   }
-  const options = { independent, of, reads:[...reads], dependsOn:[...depends], share:b && !source ? p.cover[b.id] || 0 : 1 };
+  const options = { independent, of, endpoints, reads:[...reads], dependsOn:[...depends], share:b && !source ? p.cover[b.id] || 0 : 1 };
   if (source) options.flux = i => rates[i]();
   if (localExport) options.eq = () => 0;
   if (forward) options.flux = i => rates[i]() * from.c[i] * from.holds(i);
@@ -532,7 +536,7 @@ export function install(p,Life) {
       if (d.type === 'climateFlux') carbonProcess(p,d,name);
       else if (d.rx) {
         if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total,b && d.rx.abiotic ? b.id + "'s " + name : name);
-      } else if (d.type === 'flux' && !d.sink.bulk) stockTransfer(p,d,name);
+      } else if (d.type === 'flux' && !d.sink.bulk) p.flows.push(new StockTransfer(p,d,name));
       else if (d.type === 'biology') p.flows.push(p.lives[b.id] = new Life(p,b.id));
       else if (d.type === 'exchange') exchange(p,d,b,name);
       else batchTransfers(p,items,b,name,env);
@@ -541,5 +545,92 @@ export function install(p,Life) {
   const ordered = [...p.flows, ...p.burns];
   p.burns = ordered.filter(t => t instanceof Reaction);
   p.flows = ordered.filter(t => !(t instanceof Reaction));
-  return ordered;
+  return new PlanetSystem(p, ordered);
+}
+
+// System is also used for isolated numerical experiments. The planet has
+// a closed set of operations. Account for every finite destination and
+// convert per-patch rates back to the same total on both sides.
+export class PlanetSystem extends System {
+  constructor(p, operations) {
+    const sites = BIOMES.map(b => p.water[b.id]);
+    const pools = new Set([...sites, ...p.core]);
+    const requirePool = pool => {
+      if (!pools.has(pool)) throw TypeError('Unbound reservoir ' + pool?.id);
+    };
+    const seen = new Set();
+    for (const op of operations) {
+      if (seen.has(op)) throw TypeError('Duplicate operation ' + op.id);
+      seen.add(op);
+      if (op instanceof Reaction && op.terms) {
+        requirePool(op.pool);
+        for (const [i, n, dest] of op.channels) {
+          requirePool(dest);
+          const share = dest === op.pool ? 1 : shareOf(p,op.pool) / shareOf(p,dest);
+          if (n !== op.of(i) / op.units * share) throw TypeError('Unbalanced route ' + op.id);
+        }
+      } else if (op instanceof Transfer) {
+        requirePool(op.a);
+        if (op.b.endless) {
+          if (p.reservoirs[op.b.id] !== op.b || !op.compounds.every(i => op.endpoints?.[i]?.id === op.b.id))
+            throw TypeError('Unbound boundary ' + op.b.id);
+        } else {
+          requirePool(op.b);
+          if (op.share !== shareOf(p,op.a) / shareOf(p,op.b)) throw TypeError('Unbalanced transfer ' + op.id);
+        }
+      } else if (!(op instanceof StockTransfer) && p.lives[op.k] !== op) {
+        throw TypeError('Unknown material operation');
+      }
+    }
+    super(sites, p.core, Object.freeze(operations));
+    this.balance = new AtomBalance(chem);
+    this.offGrid = operations.filter(t => t instanceof Transfer && t.b.endless);
+    this.solid = operations.filter(t => t instanceof StockTransfer);
+    this.accounts = p.inventory.stocks.map(a => {
+      const i = chem.findIndex(m => m.id === a.s.molecule);
+      const units = i >= 0 && a.s.element ? chem[i].a[a.s.element] : 1;
+      return { a, i, units };
+    });
+  }
+
+  // Check the proposal before committing it, including worker results.
+  // Units are molecules per reference patch. Internal exchanges cancel.
+  // Count the actual proposed changes in finite stores, including water.
+  // Only untracked atoms cross a boundary. For instance, burying FeCO₃
+  // charges the crustal Fe stock and exports its C and O to untracked rock.
+  verify(p, before) {
+    const b = this.balance;
+    b.clear();
+    for (let k = 0; k < this.order.length; k++) {
+      const pool = this.order[k], area = shareOf(p,pool);
+      for (let i = 0; i < NF; i++) {
+        const start = pool.level(i, before[k][i]), end = pool.level(i);
+        if (!(end >= 0)) throw RangeError('Invalid inventory in ' + pool.id);
+        const scale = area * HOLDS[i] * pool.scale(i);
+        b.add(i, (end - start) * scale, tolerance(end,start) * scale);
+      }
+    }
+    for (const { a, i, units } of this.accounts) {
+      const change = (a.next - a.mol) / globalMol;
+      const rounding = Number.EPSILON * Math.max(a.mol, a.next) / globalMol;
+      if (i < 0) b.element(a.s.element, change, rounding);
+      else b.add(i, change / units, rounding / units);
+    }
+    function outside(endpoint, i, amount) {
+      if (endpoint.external || endpoint.retained) b.add(i, amount, 0, endpoint.retained);
+    }
+    for (const t of this.offGrid) for (const i of t.compounds)
+      outside(t.endpoints[i], i, -t.moved[i] * HOLDS[i] * shareOf(p,t.a));
+    for (const { definition:d, moved } of this.solid) {
+      outside(d.source, d.i, -moved[0] / globalMol);
+      outside(d.sink, d.i, moved[0] / globalMol);
+    }
+    for (const r of this.reactions) {
+      const extent = r.ran * r.depth * r.area;
+      if (!(extent >= 0 && Number.isFinite(extent))) throw RangeError('Invalid reaction extent ' + r.id);
+      for (const term of r.terms) if (!term.bulk) outside(term, term.i, term.n * extent);
+    }
+    for (const life of Object.values(p.lives)) life.balance(b);
+    b.check('planet step');
+  }
 }

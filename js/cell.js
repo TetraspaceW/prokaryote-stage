@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
+import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
 import { ecology } from './geology.js';
@@ -689,6 +689,25 @@ export function biomass(ph, target = ph) {
 // Scratch for one immutable reaction assay. Rates are per cell per
 // gameplay second. Every solver trial recomputes both the material
 // balance and the ATP balance without touching the standing inventory.
+// Each matched branch can run at an independent rate. Validate them
+// separately, including maintenance bypasses. A structured clone from a
+// worker loses its identity and must pass the same check on the other side.
+const checkedPaths = new WeakSet(), balance = new AtomBalance();
+function checkPath(path) {
+  if (checkedPaths.has(path)) return;
+  // Opposing reactions can cancel an intermediate down to roundoff.
+  // Measure that error against the gross extent before matching.
+  balance.clear(path.extent);
+  for (const [i,n] of path.flux) {
+    if (!Number.isInteger(i) || i < 0 || i >= NF) throw TypeError('Invalid solute in cell pathway');
+    balance.add(i,n);
+  }
+  balance.add(IX.h2o,path.water);
+  balance.check('cell pathway');
+  if (Object.isFrozen(path) && Object.isFrozen(path.flux) && path.flux.every(Object.isFrozen))
+    checkedPaths.add(path);
+}
+
 export class CellBudget {
   // Keep the public assay immutable. Pack its hot coefficients once so
   // repeated Newton trials read only dense numeric storage.
@@ -715,12 +734,15 @@ export class CellBudget {
       for (const [i, n] of list) terms.push(i, n);
       return terms.length;
     };
-    const packPath = p => ({
-      start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
-      atp: p.atp, limited: 0, baseRate: 0, activity: 0,
-      spare: p.spare.map(packPath),
-      shared: p.inputs.some(([i]) => q.body[i] > 0),
-    });
+    const packPath = p => {
+      checkPath(p);
+      return {
+        start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
+        atp: p.atp, limited: 0, baseRate: 0, activity: 0,
+        spare: p.spare.map(packPath),
+        shared: p.inputs.some(([i]) => q.body[i] > 0),
+      };
+    };
     this.paths = q.paths.map(packPath);
     this.terms = terms;
   }

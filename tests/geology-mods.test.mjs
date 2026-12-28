@@ -239,7 +239,7 @@ test('metamorphic degassing uses finite kerogen and credits both atmospheric gas
     const used = rock - p.crustMol.organic;
     assert.ok(Math.abs(used / 2.5e17 - 1) < 1e-10);
     for (const i of [IX.ch4,IX.co2]) {
-      const delta = (p.air.c[i] - p.air.c0[i]) * system.H[i] * HOLDS[i] * globalMol;
+      const delta = (p.air.amount(i) - p.air.amount(i, p.air.c0[i])) * HOLDS[i] * globalMol;
       assert.ok(Math.abs(delta / used - 0.5) < 1e-9);
     }
   `);
@@ -408,7 +408,7 @@ test('local reactions credit a global pool by area and can route water into a se
     system.step(0.5);
     p.inventory.settle(); p.accountWater();
     const used = (0.1 - mud.c[IX.ch4]) * HOLDS[IX.ch4] * p.cover.mud * globalMol;
-    const carbon = air.c[IX.co2] * air.holds(IX.co2) * HOLDS[IX.co2] * globalMol;
+    const carbon = air.amount(IX.co2) * HOLDS[IX.co2] * globalMol;
     assert.ok(used > 0);
     assert.ok(Math.abs(carbon / used - 1) < 1e-7);
     assert.ok(Math.abs(p.inventory.mol.trap.steam / used - 2) < 1e-7);

@@ -260,6 +260,36 @@ its reference. An optional `capacityMol` limits storage. A stock's
 composition must match every compound routed to or from it. For example,
 vivianite deposits three Fe per molecule in `crust.ferrous`.
 
+### How material is accounted for
+
+A transfer moves the same quantity between two endpoints, allowing for
+different areas and depths. A reaction has one rate for the entire balanced
+equation. If one input runs out or a finite stock fills, every term shares
+the limit. Include solvent water in the equation. Its default destination
+is `water.h2o`.
+
+Use a named boundary for exchanges with the outside world. For example,
+hydrogen escape transfers H₂ to `space`. An element-only stock keeps just
+the named atoms. When siderite (FeCO₃) goes to `crust.ferrous`, the stock
+keeps the Fe and the C and O pass into untracked rock. To retain the
+entire mineral for later weathering, give it a stock with
+`"molecule": "siderite"`.
+
+The planet checks the proposed changes to pools, living bodies and finite
+stocks against these boundary flows, element by element, before advancing.
+A discrepancy beyond numerical tolerance rejects the step. Both the
+browser worker and synchronous simulations use this check.
+
+For audits, use `pool.amount(i)` for stored quantity per patch and
+`pool.holds(i)` for its local slope. With default air capacity, total
+buffered carbon at CO₂ pressure $p$ is
+
+$$C(p) = N_A p + C_{\rm ref} \sqrt{p/p_{\rm ref}}.$$
+
+The parameters are `climate.airMol`, `climate.carbonateMol` and
+`climate.referenceCO2`. A finite change in storage is $C(p_1) - C(p_0)$.
+Save files keep the underlying concentrations at full precision.
+
 This patch adds a water pool and redirects organic subduction to a finite slab.
 
 ```json

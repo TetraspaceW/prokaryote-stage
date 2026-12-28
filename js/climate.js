@@ -8,7 +8,7 @@
 //   up a little more. So the planet keeps its own temperature [@Walker1981]. Too cold and CO2 builds up, too warm
 //   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws. The CO2 is the air's
 //   (planet.js), where volcanoes and weathering move it as transfers (bulk.js), at the rates worked out here, and life's breathing
-//   moves it too; the sea's carbonate takes up most of any change (store).
+//   moves it too; the sea's carbonate takes up most of any change (carbonate).
 // Geology keeps its own clock (GEO): a second of play is a million years. The first cells to keep their genes in DNA begin near the
 // last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago [@Moody2024], half an hour
 // of play before the onset of the Great Oxygenation around 2.43 billion years ago [@Gumsley2017].
@@ -18,7 +18,7 @@
 import { climateModel as model, luminosity } from './geology.js';
 import { clamp } from './util.js';
 import { BIOMES } from './biomes.js';
-import { HOLDS } from './chem.js';
+import { HOLDS, IX } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
 export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
@@ -74,12 +74,21 @@ const band = (T, lat) => { const u = clamp(Math.sin(lat * Math.PI / 180) * N - 0
 // pre-industrial CO2, more as the square root of pCO2 at higher (its carbonate saturated). The young mantle was hotter, and breathed out
 // about twice today's 7.5e12 mol a year [@Gerlach2011].
 export const NA = model.airMol; const SEA = model.carbonateMol;
-const store = p => NA + 0.5 * SEA / Math.sqrt(p * P0); // carbon per bar of CO2, at p
 // What share of the air one unit of a compound's concentration is, the same for every compound by the molecule (HOLDS): today's
 // oxygen, 0.15 of concentration, is 21% of the air.
 export const MIX = i => HOLDS[i] * 0.21 / 0.15 / 4;
-// How many times what the air alone holds the air and the sea's carbonate hold together, for CO2 at a share p of the air
-export const buffered = p => store(Math.max(p, 1e-7)) / NA;
+// Carbon inventory is NA p + SEA √(p/P0). Express it in air concentration
+// units. The tangent is useful for Newton steps and instantaneous rates only.
+// Rationalise both the difference and the inverse to keep small changes.
+const B = SEA / NA / Math.sqrt(P0 * MIX(IX.co2));
+export const carbonate = Object.freeze({
+  amount: c => c + B * Math.sqrt(c),
+  concentration: q => q ? (2 * q / (Math.sqrt(B * B + 4 * q) + B)) ** 2 : 0,
+  change: (c, start) => c === start ? 0 : (c - start) * (1 + B / (Math.sqrt(c) + Math.sqrt(start))),
+  // At exactly zero use a finite first search direction.
+  slope: c => 1 + B / (2 * Math.sqrt(c || 1e-7 / MIX(IX.co2))),
+});
+export const buffered = p => carbonate.slope(p / MIX(IX.co2));
 // Mol a year of compound i, as concentration of the air per second of play
 export const perSecond = (i, mol) => mol * GEO.myr * 1e6 / (NA * MIX(i));
 // Era methane background before biological activity [@Kasting2005].

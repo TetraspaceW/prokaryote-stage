@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } from '../js/virus.js';
 import { BIOME } from '../js/biomes.js';
 import { WATERS } from '../js/hydrology.js';
+import { Transfer } from '../js/bulk.js';
 import { World, biota } from '../js/world.js';
 import { ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
@@ -136,9 +137,12 @@ test('an oxygen minimum at an interval boundary keeps the rebound resolved acros
   p.t = 90 - p.stepLeft;
   p.air.c[IX.o2] = 0.001;
   const solve = p.bulk.step.bind(p.bulk);
+  // Force an atmospheric minimum while accounting for the oxygen.
+  const absorb = new Transfer('absorption', p.sea, p.air, null,
+    { of: [IX.o2], flux: () => p.air.amount(IX.o2) });
   p.bulk.step = (...args) => {
     solve(...args);
-    p.air.c[IX.o2] = 0;
+    absorb.run(1);
   };
   p.step(p.stepLeft);
   assert.equal(p.t, 90);
