@@ -681,6 +681,22 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
 | [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
 
+The vents circulate deep water through rock. The model uses [0.5 µmol/L
+of phosphate leaving North Cleft](https://doi.org/10.1029/93JB02509)
+as a proxy for both outlets, approximating one litre as one kilogram.
+At the reference flow this releases 9 million mol P/yr. The intake removes
+phosphate at the deep concentration, so a deep ocean above 0.5 µM loses P
+to the crust. These transfers cross the same geological boundary as river P.
+[Anoxic basalt alteration](https://doi.org/10.1029/2021GL094442) can supply
+phosphorus. The early vent concentrations are uncertain.
+
+The [Snake Pit smoker fluid](https://www.vliz.be/imisdocs/publications/287723.pdf)
+contained 10.63 mmol/L total CO₂. Using 10 mmol/kg as a proxy for volcanic
+delivery through half the vent flow sends 90 billion mol/yr to the smokers.
+The atmosphere receives the remaining 14.91 trillion mol/yr. The split is
+an assumption, since some dissolved carbon can arrive with the source water.
+The reference volcanic budget limits total delivery even in a low-flux mod.
+
 Vent synthesis uses a [fluid throughput of 1.8 × 10¹³ kg/yr](https://www.sciencedirect.com/science/article/pii/0012821X96000970)
 shared over vent area. Nominal product ceilings per kg of processed water are
 [10 µmol acetate](https://www.sciencedirect.com/science/article/pii/S001670370900684X),

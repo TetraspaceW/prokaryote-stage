@@ -136,6 +136,8 @@
     "erosionPgYear": 6.1,
     "modernErosionPgYear": 19,
     "referenceCarbon": 15e12,
+    "smokerCarbonMolKg": 0.01,
+    "ventPhosphateMolKg": 5e-7,
     "organicBurialYears": 4125,
     "floorFraction": 0.25,
     "settlingMetresDay": 5,
@@ -156,6 +158,16 @@
       "$comment": "Modern dissolved river phosphorus [@Zhao2024] scaled to exposed ice-free land, as for the clay supply.",
       "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 28e9, "factor": "exposedLand"}
+    },
+    "ventRecharge": {
+      "$comment": "Hydrothermal circulation takes phosphate with the deep seawater entering the crust. The return flow below is gross effluent. Plume entrainment is a separate exchange.",
+      "from": "sea", "to": "crust", "compound": "pho", "name": "hydrothermal recharge",
+      "rate": {"type": "firstOrder", "lifetimeYears": "1000 * deepVolume / ventFlow"}
+    },
+    "ventPhosphate": {
+      "$comment": "Approximate the 0.5 μmol/L North Cleft fluid end member [@Feely1994, fig. 3] as 0.5 μmol/kg at both vents. Net basalt release in anoxic water is plausible [@Syverson2021]. Applying this modern outlet concentration to early vents is a scenario assumption.",
+      "from": "crust", "to": "site", "compound": "pho", "sites": ["@vents"], "batch": "{site}'s rock",
+      "rate": {"type": "flux", "molYear": "ventFlow * ventPhosphateMolKg"}
     },
     "riverIron": {
       "$comment": "Export the Fe(II) left after terrestrial oxidation. The anoxic limit is consistent with [@Thompson2019, p. 4].",
@@ -380,10 +392,15 @@
       "sites": ["@vents"], "reaction": "h2+n2>nh3",
       "rate": {"type": "yield", "kgYear": "ventFlow", "molKg": 1e-06, "product": "nh3", "factor": "min(1, h2 / hydrogenThreshold)"}
     },
+    "ventCarbon": {
+      "$comment": "Snake Pit smoker fluids contained 10.63 mmol/L total CO₂ [@Truchot1998]. Assume 10 mmol/kg of volcanic input through the smokers and half the total vent flow. Count this against volcanicCarbon. The alkaline fluid is a separate environment.",
+      "from": "mantle", "to": "site", "compound": "co2", "sites": ["smoker"], "name": "smoker volcanic CO2",
+      "rate": {"type": "flux", "molYear": "min(referenceCarbon, ventFlow * smokerCarbonMolKg / 2)"}
+    },
     "volcanicCarbon": {
       "$comment": "Assume twice the modern volcanic CO₂ flux of 7.5 Tmol/yr [@Gerlach2011].",
       "from": "mantle", "to": "air", "name": "volcanic CO2", "compound": "co2",
-      "rate": {"type": "climateFlux", "molYear": "referenceCarbon"}
+      "rate": {"type": "climateFlux", "molYear": "max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2)"}
     },
     "landWeathering": {
       "$comment": "Temperature and runoff terms [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",

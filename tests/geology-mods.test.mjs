@@ -420,6 +420,11 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
     import { WATERS, VENT_FLOW } from './js/hydrology.js';
     import { globalMol, YEARS } from './js/processes.js';
     assert.equal(VENT_FLOW,9e12);
+    import { HOLDS } from './js/chem.js';
+    const carbon = p.flows.find(t => t.id === 'smoker volcanic CO2');
+    const ocean = carbon.pace(IX.co2) * p.cover.smoker * globalMol * HOLDS[IX.co2] * YEARS(1);
+    assert.ok(Math.abs(ocean / 4.5e10 - 1) < 1e-10);
+    assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 15e12 - 4.5e10);
     assert.equal(WATERS.open.exchangesPerYear,0.04);
     const water = p.water.alkaline;
     const plume = p.flows.find(t => t.a === water && t.b === p.sea);
@@ -432,6 +437,14 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
       yieldMolYear += r.rate(r.pool.c) * r.area * globalMol * YEARS(1);
     }
     assert.ok(Math.abs(yieldMolYear / (VENT_FLOW * 0.0002) - 1) < 1e-10);
+  `);
+});
+
+test('reducing volcanic input cannot turn atmospheric outgassing into a sink', t => {
+  fixture(t,{constants:{referenceCarbon:1e10}},`
+    import { definitions } from './js/geology.js';
+    assert.equal(definitions.find(d => d.id === 'ventCarbon').rate.molYear, 1e10);
+    assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 0);
   `);
 });
 

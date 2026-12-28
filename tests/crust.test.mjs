@@ -21,11 +21,21 @@ function cycle(p, h) {
   p.carbon();
 }
 
-test('balanced volcanic and weathering fluxes leave buffered CO₂ unchanged', () => {
-  const p = planet(), before = p.air.c[IX.co2];
-  assert.equal(carbonFlows(p).reduce((sum, t) => sum + t.annual(), 0), 0);
-  cycle(p, 0.5);
-  close(p.air.c[IX.co2], before);
+test('at the reference climate, net atmospheric weathering balances the volcanic carbon routed to smokers', () => {
+  const p = planet(), i = IX.co2, before = p.air.c[i], capacity = p.air.holds(i);
+  const vent = p.water.smoker, source = flow(p, 'smoker volcanic CO2');
+  const injected = source.pace(i) * p.cover.smoker;
+  assert.ok(injected > 0);
+  const netWeathering = () => -carbonFlows(p).reduce((sum, t) => sum + t.annual(), 0);
+  close(netWeathering(), mol(i, injected) / (GEO.myr * 1e6));
+  const system = new System([vent], [p.air], [...carbonFlows(p), source]);
+  const start = vent.c[i];
+  system.step(0.5);
+  assert.ok(!system.skipped && vent.c[i] > start);
+  close((vent.c[i] - start) * vent.holds(i) * p.cover.smoker, injected * 0.5);
+  // Atmospheric weathering responds to the new pressure during the solve.
+  assert.ok(p.air.c[i] < before && netWeathering() > 0);
+  close(mol(i, p.air.c[i] * capacity), mol(i, before * capacity) - netWeathering() * 0.5 * GEO.myr * 1e6);
 });
 
 test('volcanic carbon can reach vents in the same step and is counted once', () => {

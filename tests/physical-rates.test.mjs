@@ -143,8 +143,9 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     assert.equal(rock('shallows').pace(IX.so4), 0);
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
-      const total = Object.entries(p.cover).reduce((a, [k, area]) =>
-        a + area * rock(k).pace(i), 0);
+      // Mantle carbon and crustal inputs can arrive in separate batches.
+      const total = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a
+        ? sum + p.cover[t.a.id] * t.pace(i) : sum, 0);
       close(annual(i, total), mol);
     }
     close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth),
@@ -162,6 +163,27 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
       }
       close(total, OCEAN.ventKgYear * yieldPerKg);
     }
+  }
+});
+
+test('net vent phosphate follows deep-water draw and smoker carbon shares the volcanic budget', () => {
+  const p = planet();
+  const carbon = flow(p, 'smoker volcanic CO2');
+  assert.equal(carbon.a, p.water.smoker);
+  const smoker = annual(IX.co2, carbon.pace(IX.co2) * p.cover.smoker);
+  close(smoker, 9e10);
+  close(flow(p, 'volcanic CO2').annual() + smoker, geology.constants.referenceCarbon);
+
+  const recharge = flow(p, 'hydrothermal recharge');
+  const effluent = ['alkaline', 'smoker'].reduce((sum, k) =>
+    sum + annual(IX.pho, flow(p, k + "'s rock").pace(IX.pho) * p.cover[k]), 0);
+  close(effluent, 9e6);
+  // The crust supplies the difference in nutrient-poor water. In
+  // phosphate-rich water the same circulation is a net sink.
+  const volume = OCEAN.area * OCEAN.mixedMetres;
+  for (const molKg of [0, 5e-7, 1e-6]) {
+    p.sea.c[IX.pho] = 1000 * molKg * volume / annual(IX.pho, years);
+    close(-annual(IX.pho, recharge.pace(IX.pho) * p.sea.depth), molKg * OCEAN.ventKgYear);
   }
 });
 

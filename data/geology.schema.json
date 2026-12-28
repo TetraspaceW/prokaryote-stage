@@ -155,7 +155,7 @@
     "rate":{
       "type":"object","required":["type"],"unevaluatedProperties":false,
       "oneOf":[
-        {"properties":{"type":{"const":"flux"},"molYear":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/expression"},"inputs":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},"override":{"const":"volc"}},"required":["molYear"]},
+        {"properties":{"type":{"const":"flux"},"molYear":{"oneOf":[{"$ref":"#/$defs/number"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/expression"},"inputs":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},"override":{"const":"volc"}},"required":["molYear"]},
         {"properties":{"type":{"const":"exchange"},"equilibrium":{"enum":["equal","solubility","carbonate"]},"perStep":{"$ref":"#/$defs/value"},"overrides":{"type":"object","additionalProperties":{"$ref":"#/$defs/channel"}}},"required":["equilibrium","perStep"]},
         {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
         {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},
