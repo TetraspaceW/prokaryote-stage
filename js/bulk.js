@@ -101,6 +101,23 @@ export class Transfer {
       add(a, i, m); if (!(m < 0 && this.gone && this.gone.has(i))) add(b, i, -m * this.share);
     }
   }
+  // flow() for the solver: what it moves into a goes to row A, and into b to
+  // row B, either of them null for a pool outside the solve.
+  flowTo(A, B) {
+    const { a, b, batch, flux, gone } = this;
+    if (batch) batch.refresh();
+    const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
+    const compounds = this.compounds;
+    for (let j = 0; j < compounds.length; j++) {
+      const i = compounds[j];
+      let m;
+      if (flux) { m = flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
+      else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
+      if (!m) continue;
+      if (A) A[i] += m;
+      if (B && !(m < 0 && gone && gone.has(i))) B[i] += -m * this.share;
+    }
+  }
   // What it moved into a over a step of h, as the step ended
   record(into, h, more) { for (let i = 0; i < NF; i++) this.moved[i] = (more ? this.moved[i] : 0) + (into ? into[i] * h : 0); }
   // Positive relaxation coefficient in pool a with pool b held fixed.
@@ -208,6 +225,13 @@ export class Reaction {
 // cross that entire growth transition, or overstep a limiting substrate.
 // Try a finer local slope if the usual, less noisy estimate stalls.
 const FINE = 1e-11;
+// Call a transfer's rows directly unless its flow has been replaced.
+const TRANSFER_FLOW = Transfer.prototype.flow;
+// A process writes only its outputs. Reset just those entries of a row.
+function clear(row, outputs) {
+  if (outputs.length === NF) row.fill(0);
+  else for (let t = 0; t < outputs.length; t++) row[outputs[t]] = 0;
+}
 const ABS_TOL = 1e-14;
 const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
 // Trial concentrations must support the cubic concentration terms in
@@ -257,7 +281,21 @@ export class System {
           row: at.get(p) * NF + i, n, holds: HOLDS[i], value: 0,
         })) : null;
       const inputs = proc.dependsOn ? ALL.filter(i => proc.dependsOn.includes(i)) : ALL;
-      return { proc, rows, destinations, outputs, channels, inputs, base: adder('base'), trial: adder('trial') };
+      const f = { proc, rows, destinations, outputs, channels, inputs, base: adder('base'), trial: adder('trial'),
+        transfer: proc instanceof Transfer, rowA: null, rowB: null };
+      if (f.transfer) {
+        // Rows in the order flow() would first reach them: a, then b.
+        for (const pool of [proc.a, proc.b]) {
+          const k = at.get(pool);
+          if (k === undefined || destinations.has(pool)) continue;
+          const row = { offset: k * NF, base: new Float64Array(NF), trial: new Float64Array(NF) };
+          destinations.set(pool, row);
+          rows.push(row);
+        }
+        f.rowA = destinations.get(proc.a) ?? null;
+        f.rowB = destinations.get(proc.b) ?? null;
+      }
+      return f;
     });
     // Trials of an independent transfer can perturb all compounds in the
     // same pool together. Each output sees only its own concentration.
@@ -271,6 +309,11 @@ export class System {
     this.leaf = leaves.map(() => ({
       A: new Float64Array(NF * NF), Y: new Float64Array(NF * nc), C: new Float64Array(nc * NF),
       piv: new Int32Array(NF), y: new Float64Array(NF),
+      // Sparsity of the current factors (factor, pattern).
+      sparse: false, m: 0, cols: new Int32Array(nc), cn: 0, ca: new Int32Array(nc * NF), cr: new Int32Array(nc * NF),
+      nf: 0, fk: new Int32Array(NF * NF), fr: new Int32Array(NF * NF), fv: new Float64Array(NF * NF),
+      br: new Int32Array(NF * NF), bv: new Float64Array(NF * NF), bs: new Int32Array(NF), be: new Int32Array(NF),
+      diag: new Float64Array(NF),
     }));
     this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
     this.coreRhs = new Float64Array(nc);
@@ -292,9 +335,14 @@ export class System {
         }
         continue;
       }
-      for (const row of f.rows) row.base.fill(0);
-      f.proc.flow(f.base, false, undefined, h);
-      for (const { offset, base } of f.rows) for (const i of f.outputs) R[offset + i] += base[i];
+      const { rows, outputs } = f, no = outputs.length;
+      for (let q = 0; q < rows.length; q++) clear(rows[q].base, outputs);
+      if (f.transfer && f.proc.flow === TRANSFER_FLOW) f.proc.flowTo(f.rowA && f.rowA.base, f.rowB && f.rowB.base);
+      else f.proc.flow(f.base, false, undefined, h);
+      for (let q = 0; q < rows.length; q++) {
+        const { offset, base } = rows[q];
+        for (let t = 0; t < no; t++) { const i = outputs[t]; R[offset + i] += base[i]; }
+      }
     }
     let worst = 0;
     for (let k = 0; k < order.length; k++) {
@@ -322,7 +370,15 @@ export class System {
   }
   // dF/dc, trying each concentration of each pool a little different in the processes that read it
   jacobian(h, relative = 1e-7, probe = 1e-200) {
-    const { order, J, N, H, original, raised } = this; J.fill(0);
+    const { order, J, N, H, original, raised } = this;
+    // factor() reads only each leaf's own columns and the core's, and
+    // nothing outside those blocks: leave the rest of J alone.
+    const L = this.nl * NF;
+    for (let l = 0; l < this.nl; l++) for (let r = l * NF; r < (l + 1) * NF; r++) {
+      J.fill(0, r * N + l * NF, r * N + (l + 1) * NF);
+      J.fill(0, r * N + L, (r + 1) * N);
+    }
+    J.fill(0, L * N);
     for (let r = 0; r < N; r++) J[r * N + r] = 1;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c, start = k * NF;
@@ -334,8 +390,9 @@ export class System {
         const p = f.proc;
         if (p.independent) {
           c.set(raised);
-          for (const row of f.rows) row.trial.fill(0);
-          p.flow(f.trial);
+          for (let q = 0; q < f.rows.length; q++) clear(f.rows[q].trial, f.outputs);
+          if (f.transfer && p.flow === TRANSFER_FLOW) p.flowTo(f.rowA && f.rowA.trial, f.rowB && f.rowB.trial);
+          else p.flow(f.trial);
           // Use the actual representable increment in the pool's array.
           for (const { offset, base, trial } of f.rows) for (let t = 0; t < f.inputs.length; t++) {
             const i = f.inputs[t], dv = trial[i] - base[i];
@@ -358,8 +415,9 @@ export class System {
               if (dv) J[ch.row * N + col] -= h * dv / d / H[ch.row];
             }
           } else {
-            for (const row of f.rows) row.trial.fill(0);
-            p.flow(f.trial, true, i, h);
+            for (let q = 0; q < f.rows.length; q++) clear(f.rows[q].trial, f.outputs);
+            if (f.transfer && p.flow === TRANSFER_FLOW) p.flowTo(f.rowA && f.rowA.trial, f.rowB && f.rowB.trial);
+            else p.flow(f.trial, true, i, h);
             for (const { offset, base, trial } of f.rows) for (let r = 0; r < f.outputs.length; r++) {
               const n = f.outputs[r], dv = trial[n] - base[n];
               if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
@@ -640,31 +698,131 @@ export class System {
   }
   // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are
   // folded in, S = D - Σ C A⁻¹B (C, how the core feels the leaf)
+  // A leaf block holds a few dozen of its 324 entries and touches only some
+  // core compounds. Visit only the nonzero terms, in the order the dense
+  // loops would, so every nonzero partial sum is the same as theirs.
   factor() {
     const { J, N, nl, nc, S } = this, L = nl * NF;
     for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) S[a * nc + b] = J[(L + a) * N + L + b];
     for (let l = 0; l < nl; l++) {
-      const o = l * NF, { A, Y, C, piv } = this.leaf[l];
-      for (let r = 0; r < NF; r++) { for (let q = 0; q < NF; q++) A[r * NF + q] = J[(o + r) * N + o + q]; for (let b = 0; b < nc; b++) Y[r * nc + b] = J[(o + r) * N + L + b]; }
-      for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) C[a * NF + r] = J[(L + a) * N + o + r];
-      lu(A, NF, piv); luSolve(A, piv, NF, Y, nc);
-      for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) { const Ca = C[a * NF + r]; if (Ca) for (let b = 0; b < nc; b++) S[a * nc + b] -= Ca * Y[r * nc + b]; }
+      const o = l * NF, leaf = this.leaf[l], { A, Y, C, piv, cols } = leaf;
+      let finite = true;
+      for (let r = 0; r < NF; r++) {
+        const row = (o + r) * N;
+        for (let q = 0; q < NF; q++) A[r * NF + q] = J[row + o + q];
+        for (let b = 0; b < nc; b++) { const v = Y[r * nc + b] = J[row + L + b]; if (!Number.isFinite(v)) finite = false; }
+      }
+      let cn = 0;
+      for (let a = 0; a < nc; a++) {
+        const row = (L + a) * N;
+        for (let r = 0; r < NF; r++) {
+          const v = C[a * NF + r] = J[row + o + r];
+          if (v) { leaf.ca[cn] = a; leaf.cr[cn] = r; cn++; }
+          if (!Number.isFinite(v)) finite = false;
+        }
+      }
+      leaf.cn = cn;
+      lu(A, NF, piv);
+      for (let k = 0; k < NF * NF; k++) if (!Number.isFinite(A[k])) finite = false;
+      leaf.sparse = finite;
+      if (!finite) {
+        // Keep the dense arithmetic, including any NaN it propagates.
+        luSolve(A, piv, NF, Y, nc);
+        for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) { const Ca = C[a * NF + r]; if (Ca) for (let b = 0; b < nc; b++) S[a * nc + b] -= Ca * Y[r * nc + b]; }
+        continue;
+      }
+      pattern(A, NF, leaf);
+      // A column of B with no entries stays zero through the solve.
+      let m = 0;
+      for (let b = 0; b < nc; b++) {
+        let any = false;
+        for (let r = 0; r < NF; r++) if (Y[r * nc + b]) { any = true; break; }
+        if (any) cols[m++] = b;
+      }
+      leaf.m = m;
+      sparseSolve(leaf, piv, Y, nc, cols, m);
+      for (let t = 0; t < cn; t++) {
+        const a = leaf.ca[t], r = leaf.cr[t], Ca = C[a * NF + r];
+        for (let j = 0; j < m; j++) { const b = cols[j]; S[a * nc + b] -= Ca * Y[r * nc + b]; }
+      }
     }
     lu(S, nc, this.Sp);
   }
   // Solve J dx = -F with them: each leaf on its own, then the core with what the leaves leave it, then the leaves again
   solve() {
-    const { F, N, nl, nc } = this, L = nl * NF, g = this.coreRhs, dx = this.dx;
+    const { F, nl, nc, leaf: leaves } = this, L = nl * NF, g = this.coreRhs, dx = this.dx;
     for (let a = 0; a < nc; a++) g[a] = F[L + a];
-    this.leaf.forEach(({ A, piv, C, y }, l) => {
-      for (let i = 0; i < NF; i++) y[i] = F[l * NF + i];
-      luSolve(A, piv, NF, y, 1);
-      for (let a = 0; a < nc; a++) { let s = 0; for (let r = 0; r < NF; r++) s += C[a * NF + r] * y[r]; g[a] -= s; }
-    });
+    for (let l = 0; l < nl; l++) {
+      const leaf = leaves[l], { A, piv, C, y } = leaf;
+      let finite = true;
+      for (let i = 0; i < NF; i++) { const v = y[i] = F[l * NF + i]; if (!Number.isFinite(v)) finite = false; }
+      if (leaf.sparse && finite) {
+        sparseSolve(leaf, piv, y, 1, ONE, 1);
+        for (let i = 0; i < NF; i++) if (!Number.isFinite(y[i])) finite = false;
+      } else luSolve(A, piv, NF, y, 1);
+      if (leaf.sparse && finite) {
+        // Each core row subtracts its own sum, accumulated in leaf order.
+        for (let t = 0, cn = leaf.cn; t < cn;) {
+          const a = leaf.ca[t];
+          let s = 0;
+          for (; t < cn && leaf.ca[t] === a; t++) { const r = leaf.cr[t]; s += C[a * NF + r] * y[r]; }
+          g[a] -= s;
+        }
+      } else for (let a = 0; a < nc; a++) { let s = 0; for (let r = 0; r < NF; r++) s += C[a * NF + r] * y[r]; g[a] -= s; }
+    }
     for (let a = 0; a < nc; a++) g[a] = -g[a]; luSolve(this.S, this.Sp, nc, g, 1);
-    for (let a = 0; a < nc; a++) dx[L + a] = g[a];
-    this.leaf.forEach(({ Y, y }, l) => { for (let r = 0; r < NF; r++) { let s = y[r]; for (let b = 0; b < nc; b++) s += Y[r * nc + b] * g[b]; dx[l * NF + r] = -s; } });
+    let finite = true;
+    for (let a = 0; a < nc; a++) { dx[L + a] = g[a]; if (!Number.isFinite(g[a])) finite = false; }
+    for (let l = 0; l < nl; l++) {
+      const leaf = leaves[l], { Y, y, cols } = leaf, m = leaf.sparse && finite ? leaf.m : -1;
+      for (let r = 0; r < NF; r++) {
+        let s = y[r];
+        if (m < 0) for (let b = 0; b < nc; b++) s += Y[r * nc + b] * g[b];
+        else for (let j = 0; j < m; j++) { const b = cols[j]; s += Y[r * nc + b] * g[b]; }
+        dx[l * NF + r] = -s;
+      }
+    }
     return dx;
+  }
+}
+const ONE = Int32Array.of(0);
+// The nonzero multipliers of LU factors, in the order luSolve applies them.
+function pattern(A, n, o) {
+  let f = 0, b = 0;
+  for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) {
+    const v = A[r * n + k];
+    if (v) { o.fk[f] = k; o.fr[f] = r; o.fv[f] = v; f++; }
+  }
+  for (let k = n - 1; k >= 0; k--) {
+    o.bs[k] = b;
+    for (let r = k + 1; r < n; r++) {
+      const v = A[k * n + r];
+      if (v) { o.br[b] = r; o.bv[b] = v; b++; }
+    }
+    o.be[k] = b;
+    o.diag[k] = A[k * n + k];
+  }
+  o.nf = f;
+}
+// luSolve for the listed columns of B (row stride m), skipping the zero
+// multipliers that luSolve itself skips.
+function sparseSolve(o, piv, B, stride, cols, m) {
+  const n = NF, { fk, fr, fv, br, bv, bs, be, diag } = o;
+  for (let k = 0; k < n; k++) {
+    const p = piv[k];
+    if (p !== k) for (let j = 0; j < m; j++) { const q = cols[j], t = B[k * stride + q]; B[k * stride + q] = B[p * stride + q]; B[p * stride + q] = t; }
+  }
+  for (let t = 0, nf = o.nf; t < nf; t++) {
+    const k = fk[t] * stride, r = fr[t] * stride, f = fv[t];
+    for (let j = 0; j < m; j++) { const q = cols[j]; B[r + q] -= f * B[k + q]; }
+  }
+  for (let k = n - 1; k >= 0; k--) {
+    const d = diag[k], row = k * stride;
+    for (let t = bs[k]; t < be[k]; t++) {
+      const r = br[t] * stride, f = bv[t];
+      for (let j = 0; j < m; j++) { const q = cols[j]; B[row + q] -= f * B[r + q]; }
+    }
+    for (let j = 0; j < m; j++) { const q = cols[j]; B[row + q] = d ? B[row + q] / d : 0; }
   }
 }
 // LU factors of the n by n matrix A, in place, with partial pivoting; and solving with them for the m columns of B, in place

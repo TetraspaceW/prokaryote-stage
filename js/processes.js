@@ -115,7 +115,9 @@ const fixed = mapValues({
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
   renewal: RENEWAL, gasVelocity: KX, settlingTime, rainArea: RAIN_AREA,
 }, value => Object.assign(() => value, { constant: value }));
-const concentrations = mapValues(IX, i => q => q[i]);
+// The expression compiler reads a marked concentration directly.
+const concentration = i => Object.assign(q => q[i], { index: i });
+const concentrations = mapValues(IX, concentration);
 
 // The physical-rate diagnostic evaluates the same expression as the solver.
 export function oxygenLoss(fe2, pH) {
@@ -146,7 +148,7 @@ function readers(p, pool) {
     exposedLand: () => p.k.exposedLand, FeCO3: () => FECO3 / gamma ** 2, vivianiteK: () => vivianiteK,
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
-    dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : q => q[CO2],
+    dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : concentration(CO2),
     sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
     phosphateFraction: atPH(pH, x => phosphate(x,gamma)),
   };

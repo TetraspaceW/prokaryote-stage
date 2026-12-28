@@ -857,6 +857,7 @@ class Life {
   #pulse;
   #flux = new Float64Array(NF);
   #available = new Float64Array(NF);
+  #per = new Float64Array(NF); // flux scale for each compound, this evaluation
   // One bit per compound (NF = 18). For larger sets a bit collision
   // only triggers an extra evaluation, never skipping a needed one.
   #limited = 0;
@@ -1038,7 +1039,8 @@ class Life {
       for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
       return;
     }
-    const w = this.pool, scale = h * TURNOVER * this.P.squaresPerFlux;
+    const w = this.pool, scale = h * TURNOVER * this.P.squaresPerFlux, per = this.#per;
+    for (let i = 0; i < NF; i++) per[i] = scale * HOLDS[i];
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
     if (trial) available[compound] = w.c[compound] * w.holds(compound) / w.depth;
@@ -1064,18 +1066,24 @@ class Life {
         continue;
       }
       const mask = ex.evaluate(s.ex.c, available, trialBit);
-      if (!trial) { ex.limited = mask; this.#limited |= mask; }
-      const prev = this.#accepted.get(s);
+      // The booked population and per-cell composition are fixed across
+      // the trials that follow a residual. Read them once, in the residual.
+      if (!trial) {
+        ex.limited = mask; this.#limited |= mask;
+        ex.prev = this.#accepted.get(s);
+        const old = s.replacing?.old, previous = ex.previous ??= new Float64Array(NF);
+        for (let i = 0; i < NF; i++) previous[i] = old ? old[i] : s.mass[i] / s.pop;
+      }
+      const prev = ex.prev, previous = ex.previous;
       const { seconds, retired, pop } = this.census(s, ex.rate, ex.starve, h, prev);
       const change = pop - (prev?.pop ?? s.pop);
-      const old = s.replacing?.old;
       for (let i = 0; i < NF; i++) {
-        const body = ex.bodyAt(i), previous = old ? old[i] : s.mass[i] / s.pop;
+        const body = ex.bodyAt(i);
         // All dead biomass returns to water. Use the net population change
         // and any change of composition to avoid subtracting gross turnover.
-        const stock = retired * (previous - body) - body * change;
+        const stock = retired * (previous[i] - body) - body * change;
         const v = seconds * ex.chemistry[i] + stock;
-        const amount = v ? v / (scale * HOLDS[i]) : 0;
+        const amount = v ? v / per[i] : 0;
         if (!trial) ex.base[i] = amount;
         total[i] += amount;
       }
