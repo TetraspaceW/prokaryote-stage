@@ -57,7 +57,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 ## Climate in [climate.js](js/climate.js)
 
 - Solar evolution, insolation and scattering — [Gough1981](https://doi.org/10.1007/978-94-010-9633-1_4), [North1975](https://doi.org/10.1175/1520-0469(1975)032%3C2033:toebcm%3E2.0.co;2), [Pierrehumbert2010](https://doi.org/10.1017/cbo9780511780783)
-- Infrared cooling and greenhouse forcing — [Williams1997](https://doi.org/10.1006/icar.1997.5759), [Byrne2014](https://doi.org/10.1002/2013gl058456), [Byrne2015](https://doi.org/10.5194/cp-11-559-2015), [Myhre1998](https://doi.org/10.1029/98gl01908)
+- Infrared cooling and greenhouse forcing — [Williams1997](https://doi.org/10.1006/icar.1997.5759), [Byrne2014](https://doi.org/10.1002/2013gl058456), [Byrne2015](https://doi.org/10.5194/cp-11-559-2015), [Myhre1998](https://doi.org/10.1029/98gl01908), [NISTStefanBoltzmann](https://physics.nist.gov/cgi-bin/cuu/Value?sigma)
 - Volcanic carbon, weathering and initial methane — [Gerlach2011](https://doi.org/10.1029/2011eo240001), [Walker1981](https://doi.org/10.1029/jc086ic10p09776), [Berner2001](https://doi.org/10.2475/ajs.301.2.182), [KrissansenTotton2018](https://doi.org/10.1073/pnas.1721296115), [Kasting2005](https://doi.org/10.1016/j.precamres.2005.03.002)
 
 ## Cells, ecology and colour

@@ -157,7 +157,7 @@ export class Planet {
         pool.depth = depths[r.depth] ?? r.depth;
         pool.pH = r.pH === 'deepPH' ? ocean.deepPH : r.pH ?? 7;
         if (r.capacity || id === 'air') pool.room = (i,v) =>
-          (r.capacity?.[CHEM[i].id] ?? 1) * (id === 'air' && i === CO2 ? pool.carbonBuffer ?? buffered(v * MIX(CO2)) : 1);
+          (r.capacity?.[CHEM[i].id] ?? 1) * (id === 'air' && i === CO2 ? buffered(v * MIX(CO2)) : 1);
       } else {
         pool.endless = true; // named finite stocks are handled by inventory
         pool.escape = r.escape;
@@ -659,26 +659,10 @@ export class Planet {
     for (const [id, biome] of this.world.life) if (!this.inView(id))
       coloniseViruses(Rng(this.world.seed + '/phages/' + id + '/' + this.t), biome, id);
   }
-  // The carbon cycle over h seconds, with the climate settling as it goes, in steps that change the air's CO2 by no more than 5%
-  carbon(h) {
-    const c = this.climate, a = this.air.c; let left = h;
-    for (const t of this.carbonFlows) if (t.rx) t.ran = 0;
-    while (left > 1e-9) {
-      const annual = this.carbonFlows.reduce((sum,t) => sum + t.annual(), 0);
-      const buffer = buffered(a[CO2] * MIX(CO2));
-      const net = perSecond(CO2, annual) / buffer;
-      const step = Math.min(left, Math.max(h / 400, 0.05 * a[CO2] / Math.max(1e-30, Math.abs(net)))); left -= step;
-      // The limiter uses the net flux. Apply every flow against the same
-      // capacity, or volcanic input weakens the buffer before weathering
-      // runs and even balanced fluxes can empty the atmosphere.
-      this.air.carbonBuffer = buffer;
-      try {
-        for (const t of this.carbonFlows) t.run(step, true);
-      } finally {
-        this.air.carbonBuffer = undefined;
-      }
-      c.settle(this.t - left, a[CO2] * MIX(CO2), this.methane(), this.nitrous());
-    }
+  // The accepted solve already includes volcanic input and weathering.
+  // Settle climate once with the resulting atmospheric composition.
+  carbon() {
+    this.climate.settle(this.t, this.air.c[CO2] * MIX(CO2), this.methane(), this.nitrous());
   }
   // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, as they
   // starve, and as they die where they cannot live at all (exchange's died); and loose viruses as they break up in the biome's water,
@@ -782,7 +766,6 @@ export class Planet {
   // accepted reaction extents and convert the same way as atmospheric O2.
   accountWater() {
     let net = 0;
-    for (const t of this.carbonFlows) if (t.rx) net += t.depth * t.ran * t.water;
     for (const r of this.burns) net += r.area * r.depth * r.ran * r.water;
     for (const [k, life] of Object.entries(this.lives)) net += (this.cover[k] || 0) * life.water;
     this.inventory.settleWater(net * MOLES_PER_UNIT / AIR);

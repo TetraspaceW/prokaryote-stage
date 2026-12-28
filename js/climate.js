@@ -24,6 +24,7 @@ import { HOLDS } from './chem.js';
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
 export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
 const S0 = 1361, START = 283.15; // sunlight today, W m-2; how warm each era starts out, K
+const SIGMA = 5.670374419e-8; // Stefan–Boltzmann constant, W m⁻² K⁻⁴ [@NISTStefanBoltzmann]
 
 // Infrared to space for a surface temperature T (K) under pCO2 p (bar), with water vapour, from [@Williams1997, eq. A18].
 const WK = [9.468980, -7.714727e-5, -2.794778, -3.244753e-3, -3.547406e-4, 2.212108e-2, 2.229142e-3, 3.088497e-5, -2.789815e-5, -3.442973e-3,
@@ -69,7 +70,10 @@ function settle(T, L, p, m, most = 400, n = 0) {
   const Q = S0 * L / 4, k = 0.3, F = co2Forcing(p) + ch4Forcing(m) + n2oForcing(n) - OFFSET;
   for (let it = 0; it < most; it++) {
     for (let i = 0; i < N; i++) {
-      const R = Q * SUNX[i] * (1 - albedo(i, T[i], p)) - (wk(T[i], P0) - F);
+      // At vanishing CO₂ the logarithmic fit diverges. Assuming no temperature
+      // inversion, a transparent atmosphere gives the most cooling possible.
+      const cooling = Math.min(wk(T[i], P0) - F, SIGMA * T[i] ** 4);
+      const R = Q * SUNX[i] * (1 - albedo(i, T[i], p)) - cooling;
       TA[i] = -k * E[i]; TC[i] = -k * E[i + 1]; TB[i] = 1 + k * (E[i] + E[i + 1]); TR[i] = T[i] + k * R;
     }
     for (let i = 1; i < N; i++) { const w = TA[i] / TB[i - 1]; TB[i] -= w * TC[i - 1]; TR[i] -= w * TR[i - 1]; }

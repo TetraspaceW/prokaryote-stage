@@ -13,12 +13,44 @@ const mol = (i, amount) => amount * NA * MIX(i) / AIR;
 const mineral = (p, name) => p.burns.find(r => r.id === name);
 const flow = (p, name) => p.flows.find(t => t.id === name);
 const close = (v, expected) => assert.ok(Math.abs(v - expected) <= Math.abs(expected) * 1e-8, v + ' vs ' + expected);
+const carbonFlows = p => p.bulk.procs.filter(t => t.annual);
+function cycle(p, h) {
+  const carbon = new System([], [p.air], carbonFlows(p));
+  carbon.step(h);
+  assert.ok(!carbon.skipped);
+  p.carbon();
+}
 
 test('balanced volcanic and weathering fluxes leave buffered CO₂ unchanged', () => {
   const p = planet(), before = p.air.c[IX.co2];
-  assert.equal(p.carbonFlows.reduce((sum, t) => sum + t.annual(), 0), 0);
-  p.carbon(0.5);
+  assert.equal(carbonFlows(p).reduce((sum, t) => sum + t.annual(), 0), 0);
+  cycle(p, 0.5);
   close(p.air.c[IX.co2], before);
+});
+
+test('volcanic carbon can reach vents in the same step and is counted once', () => {
+  const h = 0.5, i = IX.co2, p = planet('oxic'), vent = p.water.alkaline;
+  const source = carbonFlows(p).find(t => t.annual() > 0);
+  const transport = p.trades.find(([id]) => id === vent.id)[1];
+  p.air.c[i] = vent.c[i] = 0;
+  const capacity = p.air.holds(i);
+  const system = new System([vent], [p.air], [source, transport]);
+  system.step(h);
+  assert.ok(!system.skipped && vent.c[i] > 0);
+  const after = p.air.c[i];
+  close(mol(i, after * capacity + vent.c[i] * vent.holds(i) * transport.share), source.annual() * h * 1e6);
+  p.carbon(h);
+  assert.equal(p.air.c[i], after);
+});
+
+test('depleted CO₂ leaves all climate bands above absolute zero without adding carbon', () => {
+  for (const pressure of [0, 9.14e-11]) {
+    const p = planet('oxic');
+    p.air.c[IX.co2] = pressure / MIX(IX.co2);
+    p.carbon();
+    assert.ok(p.climate.T.every(T => T > 0 && Number.isFinite(T)));
+    assert.equal(p.air.c[IX.co2], pressure / MIX(IX.co2));
+  }
 });
 
 test('nearly balanced carbon flows keep late-Earth climate finite', () => {
@@ -30,7 +62,7 @@ test('nearly balanced carbon flows keep late-Earth climate finite', () => {
   p.air.c[IX.ch4] = 2.33e-10 / MIX(IX.ch4);
   p.air.c[IX.n2o] = 0;
   p.climate.settle(p.t - 0.5, 101e-6, p.methane(), p.nitrous());
-  p.carbon(0.5);
+  cycle(p, 0.5);
   assert.ok(p.climate.T.every(Number.isFinite));
   assert.ok(p.climate.p > 0);
   close(p.air.holds(IX.co2), AIR * buffered(p.climate.p));

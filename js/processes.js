@@ -330,22 +330,26 @@ function exchange(p,d,b,name) {
   p.flows.push(t);
 }
 
-// Both the step limiter and the actual buffered transfers consume this list.
+// All carbon fluxes participate in the same implicit solve as gas exchange
+// and metabolism. Weathering sees the trial CO₂ pressure. Temperature
+// and ice are held at their opening values, as for the other processes.
 function carbonProcess(p,d,name) {
   const c = p.climate, incoming = d.to === 'air';
   const rate = d.k.bind({
     ...fixed, temperature: () => c.Tm, temperature0: () => c.ref.Tm, ice: () => c.ice,
-    pressure: () => c.p, pressure0: () => c.ref.p, free0: () => c.ref.free,
+    pressure: () => p.air.c[CO2] * MIX(CO2), pressure0: () => c.ref.p, free0: () => c.ref.free,
     deep: () => deep(c.Tm), deep0: () => c.ref.Td,
   });
   const annual = () => (incoming ? 1 : -1) * nonnegative(rate(),d.id);
   const flux = () => perSecond(CO2,annual()) * AIR;
+  // The default pressure laws vanish with CO₂. A pressure-independent
+  // weathering mod needs the ordinary substrate guard when the air empties.
   const t = d.rx ? routedReaction(p,d,p.air,name,() => -flux() * HOLDS[CO2],
-    { perPatch:true, units:d.units, massAction:true }) :
-    new Transfer(name,p.air,p.reservoirs[incoming ? d.from : d.to],null,{ of:[CO2], flux });
+    { perPatch:true, units:d.units, massAction:d.k.used.includes('pressure'), modifiers:[CO2] }) :
+    new Transfer(name,p.air,p.reservoirs[incoming ? d.from : d.to],null,{ of:[CO2], flux, independent:true });
   t.id = name;
   t.annual = d.rx ? () => Math.max(annual(),-t.limit * globalMol * YEARS(1)) : annual;
-  p.carbonFlows.push(t);
+  p.flows.push(t);
 }
 
 const saturatedPhosphate = (iron, k) => Math.sqrt(k / Math.max(1e-30, iron ** 3));
@@ -463,7 +467,7 @@ function batchTransfers(p,items,b,name,env) {
 }
 
 export function install(p,Life) {
-  for (const k of ['flows','burns','escapedMol','weathering','sourceRates','sinks','escapes','rusting','trades','carbonFlows','predictions']) p[k] = [];
+  for (const k of ['flows','burns','escapedMol','weathering','sourceRates','sinks','escapes','rusting','trades','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
     sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),

@@ -369,7 +369,7 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `stockMonod` | Uses the same stock, driver, reference and budget units as `stockPower`. Set `halfSaturation` to a positive fraction or multiple of the reference concentration. For relative concentration x and half-saturation K the rate factor is (1 + K)x/(x + K), reaching one at the reference and tending to 1 + K at high concentrations. |
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
-| `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The carbon step limiter uses the same fluxes. |
+| `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The bulk solver uses trial CO₂ pressure and the temperature and ice cover at the start of the step. |
 | `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
 
 For all three stock laws with `o2` as driver, the modern budget scales

@@ -151,10 +151,13 @@ test('removing or replacing processes changes the solver, including buffered car
     assert.equal(p.burns.some(r => r.key === 'fe2+h2o>fe3+h2'),false);
     import { definitions, geology } from './js/geology.js';
     const configured = definitions.filter(d => d.type === 'climateFlux').map(d => d.name || d.id);
-    assert.deepEqual(p.carbonFlows.map(t => t.id).sort(), configured.sort());
-    assert.equal(p.carbonFlows.find(t => t.id === 'extraCarbon').annual(), 2 * geology.constants.referenceCarbon);
+    import { System } from './js/bulk.js';
+    const climate = p.bulk.procs.filter(t => t.annual);
+    assert.deepEqual(climate.map(t => t.id).sort(), configured.sort());
+    assert.equal(climate.find(t => t.id === 'extraCarbon').annual(), 2 * geology.constants.referenceCarbon);
     const before = p.air.c[IX.co2];
-    p.carbon(0.1);
+    new System([], [p.air], climate).step(0.1);
+    p.carbon();
     assert.ok(p.air.c[IX.co2] > before);
     p.sea.c[IX.so4] = 0.01;
     assert.ok(Math.abs(p.burns.find(t => t.id === 'gypsum precipitation').pace(IX.so4) + 1000) < 1e-9);
@@ -318,14 +321,34 @@ test('custom pools, external sources, subduction and stock balances survive save
   `);
 });
 
+test('pressure-independent weathering cannot spend absent carbon', t => {
+  fixture(t,{processes:{
+    volcanicCarbon:null, basaltWeathering:null, landWeathering:{rate:{molYear:'referenceCarbon'}},
+  }},`
+    import { System } from './js/bulk.js';
+    const weathering = p.burns.find(t => t.annual);
+    assert.ok(weathering.extent(0.5) > 0);
+    p.air.c[IX.co2] = 0;
+    const carbon = new System([], [p.air], [weathering]);
+    carbon.step(0.5);
+    assert.ok(!carbon.skipped);
+    assert.equal(weathering.ran, 0);
+    assert.equal(p.air.c[IX.co2], 0);
+  `);
+});
+
 test('a finite silicate supply limits buffered climate weathering and both solid products', t => {
   const route = {silicate:'bed.rock',calcite:'bed.chalk',silica:'bed.sand'};
   fixture(t,{reservoirs:{bed:{type:'inventory',stocks:{
     rock:{molecule:'silicate',initialMol:1e15},
     chalk:{molecule:'calcite',initialMol:0},sand:{molecule:'silica',initialMol:0},
   }}},processes:{landWeathering:{route},basaltWeathering:{route}}},`
+    import { System } from './js/bulk.js';
     p.updateSources(0.5);
-    p.carbon(0.5);
+    const carbon = new System([], [p.air], p.bulk.procs.filter(t => t.annual));
+    carbon.step(0.5);
+    assert.ok(!carbon.skipped);
+    p.carbon();
     p.inventory.settle();
     const bed = p.inventory.mol.bed;
     assert.ok(bed.rock < 10);

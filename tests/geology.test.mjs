@@ -93,10 +93,10 @@ test('geological equations conserve each element and keep rocks out of the cell 
 
 test('the solver binds each configured reaction once per site, including buffered carbon', () => {
   const p = planet();
-  const installed = [...p.bulk.procs, ...p.carbonFlows].filter(r => r instanceof Reaction);
+  const installed = p.bulk.procs.filter(r => r instanceof Reaction);
   const expected = definitions.filter(d => d.rx).flatMap(d => d.sites.map(site => [site, d.rx.key]));
   assert.deepEqual(installed.map(r => [r.pool.id, r.key]).sort(), expected.sort());
-  assert.deepEqual(p.carbonFlows.filter(r => r.rx).map(r => r.key).sort(),
+  assert.deepEqual(installed.filter(r => r.annual).map(r => r.key).sort(),
     definitions.filter(d => d.type === 'climateFlux' && d.rx).map(d => d.rx.key).sort());
   assert.deepEqual(Object.keys(p.lives).sort(), Object.keys(p.water).sort());
   for (const flow of p.flows) assert.equal(p.bulk.procs.filter(r => r === flow).length, 1);
