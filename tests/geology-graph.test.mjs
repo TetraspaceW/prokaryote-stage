@@ -4,9 +4,20 @@ import { execFileSync } from 'node:child_process';
 import { model, patch } from '../js/data.js';
 import { analyse } from '../js/geology-graph.js';
 import { compileModel, destination } from '../js/geology-model.js';
+import { labToRGB, linearRGB } from '../js/colour.js';
+import { CHEM } from '../js/molecules.js';
 
 const graph = analyse();
 const binding = (id,site,source=graph) => source.operations.find(o=>o.id===id && o.site===site);
+
+test('SVG dots and gradient stops use portable hex colours matching the molecule palette', () => {
+  for (const m of Object.values(graph.molecules)) assert.match(m.colour,/^#[0-9a-f]{6}$/i);
+  for (const { id,lab } of CHEM) {
+    const actual = linearRGB(graph.molecules[id].colour), expected = labToRGB(lab);
+    // Rounding to an 8-bit sRGB channel costs at most 0.00446 in linear light.
+    assert.ok(actual.every((v,i) => Math.abs(v-expected[i]) < 0.0045),id);
+  }
+});
 
 test('the map can be built without cell chemistry, biology, world or solver modules', () => {
   const cwd = new URL('../',import.meta.url);

@@ -2,7 +2,7 @@
 // is: each pigment's absorbance spectrum is added up, light passes through as 10^-absorbance, and what is left is turned into a colour
 // through the eye's colour matching functions. Pigments mix subtractively, so a cell with two of them goes darker and duller, as a
 // purple bacterium full of carotenoids goes brown.
-import { clamp } from './util.js';
+import { rgbToHex } from './colour.js';
 import { RX, CHEM, neutralAt, movesElectrons } from './chem.js';
 import { rxOf, energyOf } from './parts.js';
 import { CORE } from './biomes.js';
@@ -59,13 +59,12 @@ const linear = T => { // linear sRGB of white light through a filter passing T a
 const WHITE = linear(NM.map(() => 1));
 const spectrum = mix => NM.map(l => mix.reduce((s, [b, w]) => s + w * BANDS[b].reduce((t, [m, sd, h]) => t + h * lobe(l, m, sd, sd), 0), 0));
 const SPECTRA = Object.fromEntries(Object.entries(PIGMENTS).map(([k, v]) => [k, { core: spectrum(v.core), antenna: spectrum(v.antenna) }]));
-const gamma = v => { v = clamp(v); return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)); };
 // A colour past what a screen can show (light through chlorophyll is greener than sRGB's green) is moved towards the grey of the same
 // brightness until it fits, rather than having the channel that went negative cut off, which would push it further from grey
 const hexOf = T => {
   let c = linear(T).map((v, i) => v / WHITE[i]); const Y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], lo = Math.min(...c);
   if (lo < 0) c = c.map(v => Y + (v - Y) * Y / (Y - lo));
-  return '#' + c.map(v => gamma(v).toString(16).padStart(2, '0')).join('');
+  return rgbToHex(c);
 };
 const through = A => A.map(a => 10 ** -a);
 const dim = T => T.reduce((s, t) => s + (1 - t), 0) / T.length; // the share of white light taken out

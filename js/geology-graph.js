@@ -2,6 +2,7 @@
 // reactions as signed hyperedges. A reaction has no unique atom-by-atom
 // assignment of reactants to products. A biology call has no static extent.
 import { model } from './data.js';
+import { labToRGB, rgbToHex } from './colour.js';
 import { compileModel, destination } from './geology-model.js';
 import { RESOURCES } from './molecules.js';
 import { solvent } from './reservoirs.js';
@@ -70,8 +71,10 @@ export function analyse(data = model) {
       water:composition(b.c), early:composition(b.start), vent:b.vent,
       climate:data.climate.habitats[id], ...hydrology.waters[id] };
   }
+  // Standalone SVG readers can render CSS lab() fills and stops as black.
+  // Give every map format the same portable sRGB palette.
   const molecules = Object.fromEntries(chem.map(c => [c.id,{
-    name:c.name, formula:c.short, atoms:c.a, colour:c.col ?? '#a39077',
+    name:c.name, formula:c.short, atoms:c.a, colour:c.lab ? rgbToHex(labToRGB(c.lab)) : '#a39077',
   }]));
   const operations = [];
   for (const { items } of plan) for (const {d,site,empty} of items) {
