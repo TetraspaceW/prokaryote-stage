@@ -102,11 +102,12 @@ test('near capacity a tiny growth rate cannot create more cell time than the hab
   }
 });
 
-test('regrowth from a tiny remnant keeps population and cell time finite', () => {
+test('regrowth from a single cell stays finite even when the growth factor overflows', () => {
   const p = headlessPlanet(), life = p.lives.open;
-  const s = { pop: Math.exp(-715), capacity: 100 };
+  const s = { pop: life.oneCell, capacity: Infinity };
   const step = life.census(s, 1, 0, 715 / p.turnover);
-  assert.ok(Math.abs(step.pop - 1) < 1e-10);
+  assert.ok(Number.isFinite(step.pop));
+  assert.ok(Math.abs(Math.log(step.pop) - Math.log(s.pop) - 715) < 1e-10);
   assert.equal(step.seconds, step.pop);
   assert.equal(step.born, step.pop);
   assert.equal(step.dead, 0);

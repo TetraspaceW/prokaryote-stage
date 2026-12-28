@@ -6,7 +6,7 @@ import { World, biota } from '../js/world.js';
 import { ReactionSum, COPY_ATP } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Selection, TRAITS } from '../js/selection.js';
-import { IX, NF, RX } from '../js/chem.js';
+import { HOLDS, IX, NF, RX } from '../js/chem.js';
 import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 
 function changingPopulation() {
@@ -311,6 +311,44 @@ test('an extinct cohort cannot resume feeding in a later chemistry substep', () 
   life.commit(l);
   assert.equal(s.pop, 0);
   assert.deepEqual(l.did.get(s), { t: 2, up: 0, dead: 120 });
+});
+
+test('only a whole-biome extinction retires a sparse population between steps', () => {
+  const { p, life, s, l } = setup();
+  l.list = [s];
+  assert.ok(life.oneCell < 1e-20 && life.oneCell > 0);
+  assert.ok(p.lives.smoker.oneCell > life.oneCell);
+  const count = 2 * life.oneCell;
+  s.pop = count;
+  s.mass = Float64Array.from(s.ex.q.body, n => count * n);
+  s.dying = 0;
+  s.ex.q = new ReactionSum().exchange(1, 0, s.ex.q.body, 0, 1);
+  const dt = 0.5 / p.turnover;
+  life.record(null, dt);
+  life.commit(l);
+  assert.equal(s.pop, count * Math.exp(-0.5));
+  let iron = 0;
+  life.flow((_, i, v) => { if (i === IX.fe2) iron += v; }, false, undefined, dt);
+  assert.ok(Math.abs(iron * dt * p.squaresPerPopulation * HOLDS[IX.fe2] / s.mass[IX.fe2] - 1) < 1e-12);
+  life.record(null, dt);
+  life.commit(l);
+  assert.equal(s.pop, 0);
+  assert.ok(Math.abs(l.did.get(s).dead / count - 1) <= Number.EPSILON);
+  assert.ok(s.mass.every(n => n === 0));
+});
+
+test('a subnormal saved population cannot seed growth or split a chemistry step', () => {
+  const { p, life, s, l } = setup();
+  l.list = [s];
+  s.pop = 1e-310;
+  s.mass = Float64Array.from(s.ex.q.body, n => s.pop * n);
+  s.dying = 0;
+  life.flow(() => {}, false, undefined, 0.5);
+  assert.equal(life.refine(0.5, p.activityTolerance, life.pool.c), false);
+  life.record(null, 0.5);
+  life.commit(l);
+  assert.equal(s.pop, 0);
+  assert.equal(l.did.get(s).up, 0);
 });
 
 test('density replacement counts as deaths without teaching selection that birth is lethal', () => {

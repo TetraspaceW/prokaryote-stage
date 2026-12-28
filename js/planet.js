@@ -936,6 +936,11 @@ class Life {
       yield [s, ex.rate, ex.net, ex.water, ex.starve];
     }
   }
+  // Density in one patch for a single cell anywhere in this habitat.
+  // Use the whole physical mixed layer, including patches outside the map.
+  get oneCell() {
+    return this.P.world.F[0].length * M3_PER_SQUARE / (this.P.cover[this.k] * ocean.area * ocean.mixedMetres);
+  }
   // Integrate constant per-cell rates over the biological time represented
   // by this chemistry substep. At capacity, further births displace cells.
   // Keep the endpoint separate from gross counts (billions of turnovers).
@@ -943,7 +948,8 @@ class Life {
     const start = a?.pop ?? s.pop;
     const duration = h * this.P.turnover, net = rate - starve - (s.dying ?? 0);
     const limit = s.capacity ?? Infinity;
-    const initial = Math.min(start, limit);
+    const one = this.oneCell;
+    const initial = start < one ? 0 : Math.min(start, limit);
     let pop = initial, seconds = initial * duration, change = initial - start;
     if (initial && net) {
       // Adjacent populations can have the same rounded logarithm.
@@ -974,6 +980,10 @@ class Life {
       change += gain;
       seconds = gain / net + (duration - t) * pop;
     }
+    // A dwindling cohort can no longer reproduce once fewer than one
+    // cell remains across the whole biome. Release its last biomass in
+    // the same stock change used for the chemistry and death ledgers.
+    if (pop < one) { pop = 0; change = -start; }
     const born = rate * seconds, dead = Math.max(0, born - change);
     const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
     const left = Math.min(pop, Math.max(0, old - dead));
@@ -1065,6 +1075,8 @@ class Life {
     const before = this.#available, w = this.pool, one = 1 / (h * this.P.turnover);
     for (let i = 0; i < NF; i++) before[i] = compare[i] * w.holds(i) / w.depth;
     for (const s of this.#active) {
+      // A remnant from an older save returns its mass without feeding.
+      if ((this.#accepted.get(s)?.pop ?? s.pop) < this.oneCell) continue;
       const ex = s.ex.scratch, { supplyATP, rate } = ex;
       if ((s.capacity ?? Infinity) === Infinity && (rate - ex.starve - (s.dying ?? 0)) * (h * this.P.turnover) > 1) return true;
       ex.evaluate(s.ex.c, before);
