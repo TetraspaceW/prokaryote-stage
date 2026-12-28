@@ -604,7 +604,11 @@ export class Planet {
     }
     this.advanceSources(h);
     this.bulk.step(h);
-    if (this.bulk.skipped) throw Error('Incomplete background chemistry');
+    if (this.bulk.skipped) {
+      this.bulk.skipped = 0;
+      this.bulk.h = undefined;
+      return { incomplete: true };
+    }
     return this.solution();
   }
   async waitForOpening(chemistry) {
@@ -619,13 +623,12 @@ export class Planet {
   acceptTrial(h, chemistrySteps, result) {
     const start = this.t, canRetry = start >= STEP && h > MIN_RETRY_STEP;
     const oxygenBefore = this.air.c[O2];
+    if (result?.incomplete) return false;
     if (!result) {
       // The worker already owns a private copy. Locally, preserve the start
-      // across all internal chemistry subdivisions, including local pulses.
-      if (canRetry) {
-        this.backup ??= this.bulk.order.map(() => new Float64Array(NF));
-        this.bulk.order.forEach((p, i) => this.backup[i].set(p.c));
-      }
+      // even in a short step. A failed subdivision can leave partial fluxes.
+      this.backup ??= this.bulk.order.map(() => new Float64Array(NF));
+      this.bulk.order.forEach((p, i) => this.backup[i].set(p.c));
       this.advanceSources(h);
       // Optional chemistry-only convergence checks inside this shared step.
       this.bulk.step(h / chemistrySteps);
@@ -633,8 +636,9 @@ export class Planet {
     }
     const oxygenAfter = result ? result.pools[this.bulk.at.get(this.air)][O2] : this.air.c[O2];
     const scale = Math.max(oxygenBefore, oxygenAfter, TRACE_OXYGEN);
-    if (canRetry && Math.abs(oxygenAfter - oxygenBefore) > OXYGEN_TOLERANCE * scale) {
+    if (this.bulk.skipped || (canRetry && Math.abs(oxygenAfter - oxygenBefore) > OXYGEN_TOLERANCE * scale)) {
       if (!result) {
+        this.bulk.skipped = 0;
         this.t = start;
         this.bulk.order.forEach((p, i) => p.c.set(this.backup[i]));
         for (const life of Object.values(this.lives)) life.record(null, 0, false);
@@ -707,7 +711,11 @@ export class Planet {
     const oxygenBefore = this.air.c[O2], iceBefore = this.stepLimit && this.climate.ice;
     if (!this.acceptTrial(h, chemistrySteps, pending?.result)) {
       this.competitionStep = competitionStep;
-      this.stepLimit = Math.max(h / 4, MIN_RETRY_STEP);
+      // The oxygen accuracy check stops at MIN_RETRY_STEP. A failed
+      // integration must still finish all the time it was asked to cover.
+      this.stepLimit = h > MIN_RETRY_STEP ? Math.max(h / 4, MIN_RETRY_STEP) : h / 4;
+      if (this.t + this.stepLimit === this.t || remaining - this.stepLimit === remaining)
+        throw Error('Incomplete chemistry at the smallest representable interval');
       return true;
     }
     for (const [v, pop] of phages) v.pop = pop;

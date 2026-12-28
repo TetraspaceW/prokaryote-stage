@@ -51,7 +51,10 @@ test('a new metabolism takes effect inside the planetary step, then the normal c
   assert.deepEqual(calls.map(([h]) => h), [0.5]);
 });
 
-test('a rejected oxygen crash spends no stocks, cells, phages or time on either solver', async () => {
+for (const [cause, h, interrupt] of [
+  ['an oxygen crash', 0.5, p => { p.air.c[IX.o2] = 0; }],
+  ['an incomplete short solve', 0.5 / 512, p => { p.bulk.skipped = 1; }],
+]) test(cause + ' spends no stocks, cells, phages or time on either solver', async () => {
   function planet() {
     const w = new World('oxygen-retry', 'open'), p = w.planet;
     p.begin('oxic');
@@ -69,16 +72,21 @@ test('a rejected oxygen crash spends no stocks, cells, phages or time on either 
     assert.ok(hosts[0].aggregation > 0);
     return structuredClone(worker.solveStep(structuredClone(input)));
   } };
-  // Inject a collapse only at the coarse resolution, after real chemistry
-  // has already integrated the rest of the pools and the population.
+  // Interrupt the first trial after real chemistry has changed the pools
+  // and recorded provisional population changes.
+  local.stepLimit = live.stepLimit = h;
   for (const p of [local, worker]) {
     const solve = p.bulk.step.bind(p.bulk);
-    p.bulk.step = (h, ...args) => {
-      solve(h, ...args);
-      if (h === 0.5) p.air.c[IX.o2] = 0;
+    p.bulk.step = (...args) => {
+      const result = solve(...args);
+      if (!args[2]) {
+        p.bulk.step = solve;
+        interrupt(p);
+      }
+      return result;
     };
   }
-  reference.stepLimit = 0.125;
+  reference.stepLimit = h / 4;
   reference.step(0.5);
   local.step(0.5);
   live.step(0.5);
@@ -86,13 +94,14 @@ test('a rejected oxygen crash spends no stocks, cells, phages or time on either 
   live.step(0);
   assert.equal(live.t, 90);
   assert.equal(live.due, 0.5);
-  assert.equal(live.pendingStep.h, 0.125);
+  assert.equal(live.pendingStep.h, h / 4);
   assert.equal(live.world.life.get('open').strains[0].pop, 1);
   for (let i = 0; live.pendingStep && i < 256; i++) {
     await Promise.resolve();
     live.step(0);
   }
   assert.ok(!live.pendingStep);
+  assert.ok(!local.bulk.skipped && !worker.bulk.skipped);
   const state = p => [p.t, p.due, p.bulk.order.map(pool => pool.c), p.inventory.mol, p.dead, p.excreted,
     p.everyone().map(s => [s.pop, s.mass]), p.world.life.get('open').strains.map(v => v.pop)];
   assert.ok(reference.oxygen() > 0);

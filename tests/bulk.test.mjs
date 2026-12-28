@@ -342,3 +342,24 @@ test('a recurring local stall remembers the shorter successful step', () => {
   assert.equal(accepted.reduce((t, [h]) => t + h, 0), 0.5);
   assert.ok(Math.abs(accepted.reduce((x, [, m]) => x + m, 1) - pool.c[0]) < 1e-8);
 });
+
+test('a stalled planetary leaf can backtrack across a steep response before splitting time again', () => {
+  const pool = new Pool('water');
+  pool.c[0] = 1;
+  const sink = x => 2.5 * x * x / (0.01 + x * x);
+  let spent = 0;
+  const system = new System([pool], [], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, -sink(pool.c[0])); },
+    record(into, h) { spent -= into[0] * h; },
+  }]);
+  system.ptc = system.continuing = true;
+  system.refine = () => false;
+  system.maxStep = Infinity;
+  system.substeps = 1;
+  system.rejects = 32;
+  system.step(0.5, true, 1);
+  assert.ok(!system.skipped && spent > 0);
+  assert.ok(Math.abs(pool.c[0] + spent - 1) < 1e-8);
+  assert.ok(Math.abs(spent - 0.5 * sink(pool.c[0])) < 1e-8);
+});

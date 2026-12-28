@@ -479,6 +479,10 @@ export class System {
       // full Newton rescue sequence.
       if (depth && depth < 16 && this.substeps && this.refine && (this.rejects < 32 || this.continuing)
           && n >= 5 && e > UNSETTLED && e > 0.5 * was && this.dominantLeaf(e)) {
+        // Near ATP maintenance, repeated halving can cross the same
+        // growth/starvation boundary thousands of times. Once the stall
+        // persists, backtrack the correction before shortening time again.
+        if (this.continuing && this.ptc && this.retry(h, FINE * ABS_TOL, true)) break;
         this.rejects++;
         if (this.continuing) this.maxStep = h / 2;
         for (const p of order) p.c.set(p.c0);
