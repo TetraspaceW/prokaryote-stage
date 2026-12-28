@@ -228,9 +228,10 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y) { const o = this.land.water(x, y, this.vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
-  // What to expect of a place that may be out of sight: its water as life and rock have left it, with the food in its clumps
-  expect(x, y) { const at = this.climate(x, y); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
+  climate(x, y, vents = this.vents) { const o = this.land.water(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  // A planetary assay sees the habitat's bulk vent supply. Individual plumes
+  // are local features, loaded and unloaded as the camera moves.
+  expect(x, y) { const at = this.climate(x, y, null); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
@@ -466,6 +467,29 @@ export class World {
     return total > budget ? budget / total : 1;
   }
   localCount(s) { return s.pop * this.presence(s) * this.sampleFraction(s.home.k); }
+  // The first accepted census replaces the provisional founder counts.
+  // Sample the missing wild cells once, outside the player's view. Keep
+  // existing individuals, including those of lineages that lost ground.
+  completeOpening() {
+    for (const k of Object.keys(this.share)) if (BIOME[k].vent) {
+      const counts = this.census();
+      const residents = this.wild().filter(s => s.home.k === k);
+      let deficit = 0, missing = 0;
+      const want = residents.map(s => {
+        const gap = this.localCount(s) - (counts[s.id] || 0);
+        deficit += gap;
+        missing += Math.max(0, gap);
+        return Math.max(0, gap);
+      });
+      let left = Math.round(deficit);
+      for (let j = 0; left > 0 && j < residents.length; j++) if (want[j]) {
+        const n = Math.round(left * want[j] / missing);
+        for (let i = 0; i < n; i++) this.addCell(residents[j]);
+        left -= n;
+        missing -= want[j];
+      }
+    }
+  }
   people() {
     if (!this.peopled) return; const was = this.share, share = this.share = {}, sites = this.sites = {}, L = this.land;
     for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].b.id; sites[q] = L.hood[k]; share[q] = (share[q] || 0) + L.W[k] / 9; } }
@@ -1077,8 +1101,9 @@ export class World {
     this.stepFields(dt); if (this.fieldT > 0.2) { this.upwell(this.fieldT); this.restRows(); this.fieldT = 0; }
     // The title is a local aquarium. It has no geological history to run.
     if (!this.preview) {
-      const before = this.planet.t;
+      const before = this.planet.t, opening = this.planet.firstInterval;
       this.planet.step(dt);
+      if (opening && !this.planet.firstInterval) this.completeOpening();
       if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
       this.slow = (this.slow || 0) + dt;
       if (!this.planet.pendingStep && (this.slow > 0.1 || this.planet.settling)) {

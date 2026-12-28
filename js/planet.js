@@ -437,6 +437,7 @@ export class Planet {
     this.advanceSources(h);
     this.deaths(h);
   }
+  get firstInterval() { return this.t < STEP; }
   // At an oxic start the surface food pulse and ferruginous deep water
   // are both transient. Holding founder competition fixed for 500 kyr
   // lets weathering consume the inherited oxygen before cells respond.
@@ -703,7 +704,7 @@ export class Planet {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex && s.pop > 0);
       const duration = h * this.turnover;
       const volume = plankton(k) ? this.world.F[0].length * M3_PER_SQUARE : 0;
-      const site = this.near[k], at = site ? w.climate(site.x, site.y) : here.length ? here[0].ex.at : null; if (!at) continue;
+      const site = this.near[k], at = site ? w.climate(site.x, site.y, null) : here.length ? here[0].ex.at : null; if (!at) continue;
       const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS);
       const susceptible = l.strains.map(() => []), held = new Map(), exposed = [];
       const claims = [];

@@ -438,3 +438,29 @@ test('flakes drift and rotate in still water, with stronger kicks for smaller pi
   w.step(0.02);
   assert.ok(small.bx > 0 && small.bx < speed);
 });
+
+test('vent settlement fills the aggregate wild deficit once, even on an opening reload', () => {
+  const game = new Game({ start: 'acetogen', seed: 'play0', name: 'Test', webSeed });
+  const w = Game.load(JSON.parse(JSON.stringify(game.save()))).world;
+  const before = w.cells.slice(), wild = w.wild();
+  assert.ok(w.planet.firstInterval && wild.length > 1);
+  // A completed census may have a new dominant species. Existing
+  // individuals of other species still occupy the shared sample.
+  const kin = w.cells.filter(c => c.sp.kin);
+  const count = before.length - kin.length;
+  for (const s of wild) s.pop = 0;
+  wild[0].pop = count + 50;
+  w.planet.work = () => {};
+  w.planet.step = () => { w.planet.t += 0.25; };
+  w.step(0.001);
+  assert.equal(w.cells.length, before.length);
+  w.step(0.001);
+  const fresh = w.cells.filter(c => !before.includes(c));
+  assert.equal(fresh.length, Math.round(w.localCount(wild[0])) - count);
+  assert.ok(fresh.length > 0 && fresh.every(c => c.sp === wild[0]));
+  assert.ok(fresh.every(c => Math.hypot(c.x - w.player.x, c.y - w.player.y) > 47));
+  assert.ok(before.every(c => w.cells.includes(c)));
+  wild[0].pop *= 2;
+  w.step(0.001);
+  assert.equal(w.cells.length, before.length + fresh.length);
+});

@@ -38,3 +38,11 @@ test('vent residents compete for wetted rock without changing the volume of the 
   assert.ok(w.disperse(k, w.life.get(k), sites * 0.9, sites));
   assert.ok(!w.disperse(k, w.life.get(k), sites * 0.7, sites));
 });
+
+test('local plumes follow the camera without changing a remote assay', () => {
+  const w = new World('vents', 'alkaline'), v = w.vents[0];
+  const local = w.climate(v.x, v.y), before = w.expect(v.x, v.y);
+  assert.ok(local.T > before.T);
+  w.focus(v.x + 2000, v.y);
+  assert.deepEqual(w.expect(v.x, v.y), before);
+});
