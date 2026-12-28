@@ -26,7 +26,10 @@ Use `tests/geology.test.mjs` for configuration and reaction bindings.
 `tests/geology-mods.test.mjs` exercises full mod loading in isolated
 processes. For a full integration check, run
 `node --test --test-concurrency=4 tests/*.test.mjs`.
-Run planetary ensembles separately when evaluating balance.
+Run planetary ensembles separately when evaluating balance. Preview the
+63-world calibration with `python3 tools/batch.py --era all`. See
+[running planetary batches](tools/compute.md) for local and cloud pilots,
+cost estimates and how to compare the results.
 
 Use small controlled inputs for mechanics such as uptake, mutation and
 turnover. Check conservation, units and behavior as inputs change.

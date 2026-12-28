@@ -2,6 +2,7 @@ import { geologyId, modName } from './geology.mjs';
 // node tools/ensemble.mjs --out /tmp/goe --jobs 8 --chemistry-step 0.5
 // Use --count 4 or --seeds hadean-02,hadean-15 for pilots. Add --analyse
 // with the same options to recompute statistics from completed histories.
+// --plan prints the arguments for each independent planet without running it.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,9 +32,11 @@ const text = { type: 'string' };
 
 export function options(args) {
   const { values: v } = parseArgs({ args, options: {
-    out: text, era: text, home: text, count: text, seeds: text, jobs: text, scale: text, 'chemistry-step': text, analyse: { type: 'boolean' },
+    out: text, era: text, home: text, count: text, seeds: text, jobs: text, scale: text, 'chemistry-step': text,
+    analyse: { type: 'boolean' }, plan: { type: 'boolean' },
   } });
-  if (!v.out) throw Error('Supply --out DIRECTORY');
+  if (v.plan && v.analyse) throw Error('Use either --plan or --analyse');
+  if (!v.plan && !v.out) throw Error('Supply --out DIRECTORY');
   if (v.count != null && v.seeds != null) throw Error('Use either --count or --seeds');
   const era = v.era ?? 'hadean', home = v.home ?? 'shallows';
   if (!eras.includes(era)) throw Error('Use --era ' + eras.join(', '));
@@ -48,7 +51,16 @@ export function options(args) {
   const seeds = v.seeds?.split(',') ?? Array.from({ length: count }, (_, i) => 'hadean-' + String(i + 1).padStart(2, '0'));
   if (seeds.some(s => !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(s) || s === 'summary')) throw Error('Invalid seed name');
   if (new Set(seeds).size !== seeds.length) throw Error('Duplicate seed');
-  return { dir: v.out, era, home, seeds, jobs, scale, chemistryStepMyr, analyseOnly: !!v.analyse };
+  return { dir: v.out, era, home, seeds, jobs, scale, chemistryStepMyr, analyseOnly: !!v.analyse, plan: !!v.plan };
+}
+
+export function planWorlds({ era, home, seeds, scale, chemistryStepMyr }) {
+  const seconds = String(duration(era));
+  return seeds.map(seed => ({
+    era, seed,
+    args: ['--era', era, '--home', home, '--seconds', seconds, '--gen-s', '90', '--ptc', '--trace-o2',
+      '--seeds', seed, '--scale', String(scale), '--chemistry-step', String(chemistryStepMyr)],
+  }));
 }
 
 export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', home = 'shallows' }) {
@@ -238,6 +250,11 @@ export function assess(rows, late) {
 
 async function ensemble(config) {
   const { dir, era, home, seeds, scale, chemistryStepMyr, jobs, analyseOnly } = config;
+  const worlds = planWorlds(config);
+  if (config.plan) {
+    console.log(JSON.stringify(worlds));
+    return;
+  }
   const file = seed => join(dir, seed + '.json');
   const rows = [], late = [], checkpoints = [];
   if (!analyseOnly) {
@@ -252,12 +269,10 @@ async function ensemble(config) {
   async function worker() {
     while (next < seeds.length) {
       controller.signal.throwIfAborted();
-      const i = next++, seed = seeds[i];
+      const i = next++, { seed, args } = worlds[i];
       if (!analyseOnly) {
-        const child = spawn(process.execPath, [join(import.meta.dirname, 'planet.mjs'), file(seed),
-          '--era', era, '--home', home, '--seconds', String(duration(era)), '--gen-s', '90', '--ptc', '--trace-o2',
-          '--seeds', seed, '--scale', String(scale), '--chemistry-step', String(chemistryStepMyr)],
-        { signal: controller.signal, stdio: 'inherit' });
+        const child = spawn(process.execPath, [join(import.meta.dirname, 'planet.mjs'), file(seed), ...args],
+          { signal: controller.signal, stdio: 'inherit' });
         const [code, signal] = await once(child, 'close');
         if (code !== 0) throw Error(seed + ' failed with ' + (signal ?? code));
       }

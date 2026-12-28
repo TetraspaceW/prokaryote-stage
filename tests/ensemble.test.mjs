@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
 import assert from 'node:assert/strict';
-import { assess, measure, minimumOfMedians, options, reservoirDistributions, summarise } from '../tools/ensemble.mjs';
+import { assess, measure, minimumOfMedians, options, planWorlds, reservoirDistributions, summarise } from '../tools/ensemble.mjs';
 
 test('the ensemble can stay elevated while individual histories dip at different times', () => {
   const traces = [[0, 3, 3], [4, 0, 4], [2, 2, 0]];
@@ -27,6 +27,21 @@ test('default calibration uses the historical 21 seeds and caps concurrent jobs'
   assert.throws(() => options([...args, '--count', '0']));
   assert.throws(() => options([...args, '--scale', 'NaN']));
   assert.deepEqual(options([...args, '--seeds', 'b,a']).seeds, ['b', 'a']);
+});
+
+test('batch planning produces independent planet commands in the requested order', () => {
+  const plans = planWorlds(options([
+    '--plan', '--era', 'archean', '--home', 'mat', '--seeds', 'b,a',
+    '--scale', '150', '--chemistry-step', '0.25',
+  ]));
+  assert.deepEqual(plans, ['b', 'a'].map(seed => ({
+    era: 'archean', seed,
+    args: ['--era', 'archean', '--home', 'mat', '--seconds', '1100', '--gen-s', '90',
+      '--ptc', '--trace-o2', '--seeds', seed, '--scale', '150', '--chemistry-step', '0.25'],
+  })));
+  assert.throws(() => options(['--plan', '--analyse']), /either/);
+  assert.throws(() => options(['--plan', '--seeds', 'b,b']), /Duplicate/);
+  assert.throws(() => options([]), /--out/);
 });
 
 function fixture() {

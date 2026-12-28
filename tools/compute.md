@@ -1,0 +1,88 @@
+# Running planetary batches
+
+Each planet runs in a separate Node process. Different seeds and starting
+eras can run concurrently. Within one history, each chemistry
+step needs the previous state. More cores help with a sweep. A single slow
+world still sets a lower bound on the time to finish.
+
+Use [ensemble.mjs](ensemble.mjs) for a single local ensemble. Use
+[batch.py](batch.py) for a shared queue across eras, a bigger machine or
+an occasional burst of cloud CPUs. The batch runner uses the same
+`ensemble.mjs --plan` commands and runs `--analyse` locally in seed order.
+It needs Node and Python 3.11 or later. Only cloud runs need [uv](https://docs.astral.sh/uv/).
+
+## Compare six worlds first
+
+From the repository root, preview the full workload and time two seeds
+from each era. Use a fresh output directory for each run. Follow the bars
+with `tail -f results/compute-pilot.log` in another terminal.
+
+```sh
+mkdir -p results
+python3 tools/batch.py --era all
+python3 tools/batch.py --local --jobs 6 --era all --seeds hadean-01,hadean-18 \
+  --out results/compute-pilot > results/compute-pilot.log 2>&1
+```
+
+With neither `--local` nor `--modal`, the command only previews the workload.
+The local default is eight workers. On a larger CPU host, set `--jobs` to
+the cores allocated to the run. Start with one worker per physical core.
+Each output contains a runnable `model/` snapshot, a `plan.json` with the
+Node version and commands, and a directory per era with the histories,
+`summary.csv` and `summary.json`.
+
+## Modal pilot
+
+Check the workspace's remaining credits and set a [spend limit](https://modal.com/docs/guide/budgets)
+before submitting. Use `uvx --from modal==1.7.1 modal setup` once to sign in.
+Use the same local Node version as the pilot (tested locally with 26.15.0). The
+worker requests the matching `node:<version>-bookworm-slim` image.
+
+**`--modal` uploads code and can incur charges.** The upload includes the
+Python worker, the job arguments, `js/*.js`, the geology and molecule JSON
+tables, the four Node tools for running and analysing planets, and the
+selected `GEOLOGY_MOD` file, including uncommitted edits. Git history and
+past outputs stay local. Keep the launcher running to collect results.
+
+Run the saved pilot snapshot and follow `tail -f results/compute-cloud.log`.
+Use the same `GEOLOGY_MOD` setting for both runs.
+
+```sh
+uv run results/compute-pilot/model/tools/batch.py --modal --jobs 6 \
+  --era all --seeds hadean-01,hadean-18 --out results/compute-cloud \
+  > results/compute-cloud.log 2>&1 &&
+for era in hadean archean oxic; do
+  diff -rq "results/compute-pilot/$era" "results/compute-cloud/$era" || break
+done
+```
+
+Check for differences before mixing results from different hosts. Compare
+elapsed times on the last progress bars and check the billed usage. For a
+full run of the current checkout, follow `tail -f results/compute-full.log`.
+
+```sh
+uv run tools/batch.py --modal --era all --jobs 63 --out results/compute-full \
+  > results/compute-full.log 2>&1
+```
+
+This requests up to 63 concurrent workers. Use `--count` or `--seeds` to
+change the worlds per era, and `--home`, `--scale` and `--chemistry-step`
+as for a single ensemble. On failure, completed histories remain on disk.
+Only interpret summaries from a successful run.
+
+## Cost estimate
+
+The [178× calibration](goe.md) logged 1,488.1 seconds across 21 Hadean
+histories, 590.4 across 21 Archean histories and 349.1 across 21 oxic
+histories. These are sums of local simulation times, excluding process
+startup. The slowest Hadean world took 142.9 seconds.
+
+Each Modal Function requests one physical core and 512 MiB, with a
+15-minute timeout per world and a two-second idle window. At the published
+[Functions rates](https://modal.com/pricing), matching those local times
+would cost about **$0.035** for all 63 worlds before credits,
+`2427.6 × ($0.0000131 + 0.5 × $0.00000222)`. Startup, idle time, retries,
+changes in solver cost and different CPU speeds can change this estimate.
+Modal [bills the higher of request and usage](https://modal.com/docs/guide/resources)
+for CPU and memory. Use `--jobs` to limit concurrency and the workspace
+spend limit to control charges.
