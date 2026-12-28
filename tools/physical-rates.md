@@ -87,6 +87,33 @@ body to its biome's water, including the last cells at extinction. A
 population that dies out partway through a step cannot continue consuming
 resources.
 
+### Shared planetary steps
+
+The evolution clock keeps its 0.5 Myr intervals. Within an interval,
+the [planet](../js/planet.js) advances population, chemistry and climate
+together. A change of genome starts with a short step so that cells can
+replace their inherited machinery before the next assay.
+
+After the opening interval, the solver checks how much feeding space
+residents would lose to competitors at current growth rates, weighted
+by habitat cover. At or above 10⁻⁶ of modern oxygen, displacement of
+more than 0.025% of the total area limits steps to about 977 years.
+The solver keeps checking for a rebound at this sensitivity for 0.5 Myr
+after oxygen falls below that threshold. At sustained trace oxygen the
+corresponding thresholds are 1% and 7,812.5 years. A reduced step limit
+lasts through the rest of the interval. This gives changing food supplies
+a chance to reverse a competitive advantage.
+
+If a trial longer than 3,906.25 years changes atmospheric oxygen by
+more than 25% of the larger endpoint, the solver retries with a quarter
+of the duration, down to 3,906.25 years. The comparison uses at least
+10⁻⁶ of modern oxygen as its scale so that roundoff near zero cannot
+force long runs of tiny steps. This test never clips oxygen values.
+Only accepted steps consume stocks, change phage densities or contribute
+births, deaths and elapsed time. These [numerical checks](../tests/planet-selection.test.mjs)
+bound the cost of retries. Very rapid cycles can still shift in time
+as the resolution changes.
+
 ### Food in swimming water
 
 At concentration `c[i]`, one grid square contains `c[i] × HOLDS[i]`

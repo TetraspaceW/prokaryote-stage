@@ -61,7 +61,15 @@ export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABI
 const { ocean, reservoirs } = geology;
 export const DEPTH = reservoirs.site.depth;
 const SETTLE = 12;
-const STEP = 0.5; // minimum time between planetary updates
+const STEP = 0.5; // ordinary planetary interval, Myr
+// Resolve a change of metabolism within about one deep-ocean exchange.
+// Binary subdivisions keep the end of the interval on the evolution clock.
+const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH * RENEWAL))), 1, 12);
+// Numerical controls for feedback between surface competition and oxygen.
+// Reallocate feeding space at least this often during a rapid turnover.
+const COMPETITION_STEP = STEP / 64, OXIC_COMPETITION_STEP = STEP / 512, MIN_RETRY_STEP = STEP / 128;
+const AREA_TOLERANCE = 0.01, OXIC_AREA_TOLERANCE = 0.00025;
+const OXYGEN_TOLERANCE = 0.25, TRACE_OXYGEN = TODAY * 1e-6;
 export const LOW_IRON = 0.02;
 const OXIC = 0.02;
 const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4, H2 = IX.h2, H2S = IX.h2s, N2 = IX.n2, N2O = IX.n2o, PHO = IX.pho;
@@ -163,7 +171,7 @@ export class Planet {
     if (predictions.length) this.bulk.predict = dx => {
       for (const { pool, predict } of predictions) predict(pool.c, dx, this.bulk.at.get(pool) * NF);
     };
-    this.activityTolerance = 0.1; // maximum fractional change in ATP supply or copying capacity per substep
+    this.activityTolerance = 0.1; // ATP/copy refinement and oxygen/ice response threshold
     const populations = Object.values(lives);
     this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
     this.bulk.subcycle = (pool, h) => lives[pool.id]?.subcycle(h);
@@ -238,6 +246,7 @@ export class Planet {
     if (!s.mass || !s.pop) return;
     s.parentRecord = null;
     s.replacing = { from: parent, left: 1, old: Array.from(s.mass, v => v / s.pop) };
+    this.stepLimit = TRANSITION_STEP;
     s.ex = null;
   }
   // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
@@ -411,8 +420,14 @@ export class Planet {
   // lets weathering consume the inherited oxygen before cells respond.
   // Reassess after one deep-ocean exchange, within the same first step.
   openingStep() {
-    return this.oxicStart && this.t === 0 && this.world.life.size
+    const h = this.oxicStart && this.t === 0 && this.world.life.size
       ? Math.min(STEP, DEEP_DEPTH * RENEWAL) : STEP;
+    return this.adaptiveStep(h);
+  }
+  // Shorten the *whole* update after a genome change. Subdividing only
+  // the chemistry would keep using inherited machinery until births().
+  adaptiveStep(remaining) {
+    return Math.min(remaining, this.stepLimit ?? STEP, this.competitionStep ?? STEP);
   }
   // Run on the worker's disposable copy of a new world. Only the stiff
   // first solve is speculative. The live game commits its fluxes, climate
@@ -453,9 +468,9 @@ export class Planet {
   // only the fixed inputs to that solve, never the local cells or genomes.
   // Keep the elapsed time, phage densities and inventories uncommitted so
   // saving or leaving the game mid-step cannot spend them twice.
-  requestStep(phages, h) {
+  requestStep(phages, h, competitionStep) {
     const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
-    const pending = this.pendingStep = { species, phages };
+    const pending = this.pendingStep = { species, phages, h, competitionStep };
     const { era, t0, T, p, at } = this.climate;
     this.solver.solve({
       h, t: this.t, store: this.store, lifeScale: this.lifeScale,
@@ -478,6 +493,8 @@ export class Planet {
   solveStep(input) {
     const { h, climate: c } = input;
     if (this.climate.era !== c.era) this.begin(c.era);
+    // A rejected solve can be followed by a retry from the same start.
+    if (this.t !== input.t) this.bulk.h = undefined;
     this.t = input.t; this.store = input.store; this.lifeScale = input.lifeScale;
     this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
     for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
@@ -498,17 +515,62 @@ export class Planet {
     this.catchup = 0;
     this.waiting = false;
   }
+  // Check the candidate atmosphere before committing any external fluxes,
+  // populations or elapsed time. Rejected trials leave the same inputs for
+  // the next solve. advanceSources prepares fresh rates and stock limits.
+  acceptTrial(h, chemistrySteps, result) {
+    const start = this.t, canRetry = start >= STEP && h > MIN_RETRY_STEP;
+    const oxygenBefore = this.air.c[O2];
+    if (!result) {
+      // The worker already owns a private copy. Locally, preserve the start
+      // across all internal chemistry subdivisions, including local pulses.
+      if (canRetry) {
+        this.backup ??= this.bulk.order.map(() => new Float64Array(NF));
+        this.bulk.order.forEach((p, i) => this.backup[i].set(p.c));
+      }
+      this.advanceSources(h);
+      // Optional chemistry-only convergence checks inside this shared step.
+      this.bulk.step(h / chemistrySteps);
+      for (let i = 1; i < chemistrySteps && !this.bulk.skipped; i++) this.bulk.step(h / chemistrySteps, true);
+    }
+    const oxygenAfter = result ? result.pools[this.bulk.at.get(this.air)][O2] : this.air.c[O2];
+    const scale = Math.max(oxygenBefore, oxygenAfter, TRACE_OXYGEN);
+    if (canRetry && Math.abs(oxygenAfter - oxygenBefore) > OXYGEN_TOLERANCE * scale) {
+      if (!result) {
+        this.t = start;
+        this.bulk.order.forEach((p, i) => p.c.set(this.backup[i]));
+        for (const life of Object.values(this.lives)) life.record(null, 0, false);
+        this.bulk.h = undefined;
+      }
+      return false;
+    }
+    if (result) {
+      this.advanceSources(h);
+      this.acceptSolution(result);
+    }
+    return true;
+  }
   step(dt, chemistrySteps = 1) {
     this.due += dt;
-    // A worker may still owe the second part of the first half-Myr.
-    const remaining = this.t > 0 && this.t < STEP ? STEP - this.t : STEP;
+    while (this.advance(dt, chemistrySteps)) dt = 0;
+  }
+  // Return true if the same interval needs another trial or substep.
+  advance(dt, chemistrySteps) {
+    // The worker can pause between substeps while the window keeps swimming.
+    const remaining = this.stepLeft || STEP;
     if (this.waiting || this.due < remaining) return;
     if (this.t === 0 && this.settling) {
       this.work(3);
       if (this.settling) return;
     }
-    const interval = this.t === 0 ? this.openingStep() : remaining;
     let pending = this.pendingStep;
+    if (!pending && this.stepLimit === TRANSITION_STEP) {
+      // A division may land just before the next frame's assay budget.
+      for (const s of this.everyone()) if (s.replacing && !s.ex) this.freshen(s);
+    }
+    let h = pending?.h ?? (this.t === 0 ? this.openingStep() : this.adaptiveStep(remaining));
+    let competitionStep = pending?.competitionStep ?? this.competitionStep;
+    const phages = pending?.phages ?? [];
     if (pending) {
       if (!pending.result) return;
       this.pendingStep = null;
@@ -517,33 +579,40 @@ export class Planet {
       const now = this.everyone();
       if (pending.invalid || now.length !== pending.species.length || pending.species.some(
         ({ s, ex, g, pop, mass }, i) => now[i] !== s || ex !== s.ex || g !== s.g || pop !== s.pop || mass !== s.mass)) return;
-    } else if (this.solver || this.opening) {
+    } else {
+      // Repay a synchronous backlog in ordinary intervals spaced across frames.
+      if (!this.solver && !this.opening && !this.stepLeft && this.catchup > 0 && (this.catchup -= dt) > 0) return;
+      const displaced = this.deaths(h, phages);
+      // At appreciable oxygen even a small change of the dominant
+      // producer can reverse the net atmospheric flux.
+      const oxic = this.air.c[O2] >= TRACE_OXYGEN || this.t < this.watchOxygenUntil;
+      const limit = oxic ? OXIC_COMPETITION_STEP : COMPETITION_STEP;
+      if (this.t >= STEP && h > limit && displaced > (oxic ? OXIC_AREA_TOLERANCE : AREA_TOLERANCE)) {
+        // A long extrapolation can hand the entire surface to a transient
+        // winner. Recalculate capacity and viral exposure on the shorter step.
+        h = competitionStep = limit;
+        phages.length = 0;
+        this.deaths(h, phages);
+      }
       // Validate the speculative first step before advancing time. If the
       // player changed its inputs, re-solve on the regular worker too.
-      const phages = [], result = this.opening;
+      const result = this.opening;
       this.opening = null;
-      this.deaths(interval, phages);
-      if (result && this.matchesOpening(result)) pending = { result, phages };
-      else if (this.solver) return this.requestStep(phages, interval);
+      if (result && this.matchesOpening(result)) pending = { result };
+      else if (this.solver) return this.requestStep(phages, h, competitionStep);
     }
-    // If the player started before the worker finished, repay the
-    // elapsed time in ordinary half-Myr steps spaced across frames.
-    if (!pending && this.catchup > 0 && (this.catchup -= dt) > 0) return;
-    const h = pending || this.catchup != null || interval < STEP ? interval : this.due;
+    const oxygenBefore = this.air.c[O2], iceBefore = this.stepLimit && this.climate.ice;
+    if (!this.acceptTrial(h, chemistrySteps, pending?.result)) {
+      this.competitionStep = competitionStep;
+      this.stepLimit = Math.max(h / 4, MIN_RETRY_STEP);
+      return true;
+    }
+    for (const [v, pop] of phages) v.pop = pop;
     this.due -= h;
-    this.catchup = this.due >= STEP && this.t + h >= STEP ? 0.1 : null;
-    if (pending) {
-      this.advanceSources(h);
-      for (const [v, pop] of pending.phages) v.pop = pop;
-      this.acceptSolution(pending.result);
-    } else this.prepareStep(h);
+    this.stepLeft = remaining - h;
+    this.catchup = !this.stepLeft && this.due >= STEP ? 0.1 : null;
+    this.competitionStep = this.stepLeft ? competitionStep : undefined;
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
-    if (!pending) {
-      // A convergence check can subdivide the chemistry without changing the
-      // climate or population clock. Accumulate all accepted fluxes until births.
-      this.bulk.step(h / chemistrySteps);
-      for (let i = 1; i < chemistrySteps && !this.bulk.skipped; i++) this.bulk.step(h / chemistrySteps, true);
-    }
     for (const t of this.escapes) for (const i of MEMORY) if (t.moved[i]) this.store += t.moved[i] * t.share * HOLDS[i] * RED[i] / HOLDS[O2] / AIR; // the crust's store, as concentration of the whole air
     for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.ran;
@@ -552,13 +621,26 @@ export class Planet {
     this.carbon(h);
     for (const { i,mol } of this.escapedMol) this.store -= mol() * RED[i] / (HOLDS[O2] * MOLES_PER_UNIT);
     this.inventory.settle(); this.accountWater(); this.climate.feel(); // and each biome's pH follows what life did to its carbon
+    // A minimum can straddle an evolution-clock boundary. Keep checking
+    // for a competitive rebound for one ordinary interval after a fall.
+    if (oxygenBefore >= TRACE_OXYGEN && this.air.c[O2] < TRACE_OXYGEN) this.watchOxygenUntil = this.t + STEP;
+    if (this.stepLimit) {
+      // Changes in oxygen availability and ice cover affect respiration,
+      // gas exchange and light. Grow cautiously while they are changing
+      // rapidly. Even a persistent transient has a bounded number of solves.
+      const oxygen = this.air.c[O2];
+      const rapid = Math.abs(oxygen - oxygenBefore) > this.activityTolerance * Math.max(oxygen, oxygenBefore, TRACE_OXYGEN)
+        || Math.abs(c.ice - iceBefore) > this.activityTolerance;
+      const hold = rapid && h >= MIN_RETRY_STEP;
+      this.stepLimit = this.stepLeft ? (hold ? h : 2 * h) : undefined;
+    }
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
-    if (this.t < STEP) {
-      // Worker solves keep the unspent part in due until both commits
-      // complete. Synchronous simulations can finish in the same call.
+    // Releases accumulate until the window samples them or the batch ends.
+    this.carryReleases = !!this.stepLeft;
+    if (this.stepLeft) {
       for (const s of this.everyone()) this.freshen(s);
-      this.step(0, chemistrySteps);
+      return true;
     }
   }
   // The carbon cycle over h seconds, with the climate settling as it goes, in steps that change the air's CO2 by no more than 5%
@@ -601,6 +683,7 @@ export class Planet {
   // virus contribution in s.dying to avoid counting starvation twice.
   deaths(h, deferred) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
+    let displaced = 0;
     for (const [k, l] of w.life) {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex);
       // Residents and their potential surviving offspring compete for
@@ -626,6 +709,8 @@ export class Planet {
         });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         s.capacity = share * (s.pop + offspring(s, born, starve));
+        if (rates.length > 1 && s.pop > s.capacity)
+          displaced += this.cover[k] * (s.pop - s.capacity) * feedingSquares(e.ph) / w.F[0].length;
         s.dying = 0;
         if (m && born > starve && n <= s.capacity && (s.pop >= n || (born - starve) * duration >= (Math.log(n) - Math.log(s.pop)))) {
           // A growing host can reach phage equilibrium within this step.
@@ -658,6 +743,7 @@ export class Planet {
       });
       for (const [s, fits] of exposed) for (const [j, m] of fits) s.dying += mean[j] * m.beta;
     }
+    return displaced;
   }
   // Water is a shared solvent, outside the per-cell solute arrays. Use
   // accepted reaction extents and convert the same way as atmospheric O2.
@@ -730,12 +816,20 @@ export class Planet {
     const { crust, water, ...stocks } = this.inventory.mol;
     if (Object.keys(water).length > 1) stocks.water = water;
     const custom = Object.keys(extra).length || Object.keys(stocks).length ? { pools:extra, stocks:structuredClone(stocks) } : {};
+    if (this.stepLeft) custom.stepLeft = this.stepLeft;
+    if (this.stepLimit) custom.stepLimit = this.stepLimit;
+    if (this.competitionStep) custom.competitionStep = this.competitionStep;
+    if (this.watchOxygenUntil > this.t) custom.watchOxygenUntil = this.watchOxygenUntil;
     return { ...custom, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, turnover: TURNOVER, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save(), crust: +(this.store / STORE()).toPrecision(4) };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
     if ((d.modName ?? '') !== modName) throw Error('Save uses different geology');
     this.due = d.due ?? 0;
+    this.stepLeft = d.stepLeft ?? (d.t > 0 && d.t < STEP ? STEP - d.t : 0);
+    this.stepLimit = d.stepLimit;
+    this.competitionStep = d.competitionStep;
+    this.watchOxygenUntil = d.watchOxygenUntil;
     this.catchup = this.due >= STEP ? 0 : null;
     this.lifeScale = d.lifeScale ?? LIFE.scale;
     this.oxicStart = !!d.oxic;
@@ -992,7 +1086,11 @@ class Life {
   // Only accepted substeps reach record(). Newton trials must never
   // change the population or the inventory of solvent.
   record(into, h = 0, more = false) {
-    if (!more) { this.#accepted.clear(); this.water = 0; this.dead.fill(0); this.P.excreted[this.k].fill(0); }
+    if (!more) {
+      this.#accepted.clear(); this.water = 0;
+      // Several substeps can reach the swimming window in one batch.
+      if (!this.P.carryReleases) { this.dead.fill(0); this.P.excreted[this.k].fill(0); }
+    }
     if (!h) return;
     if (this.#pulse) {
       const { local } = this.#pulse;

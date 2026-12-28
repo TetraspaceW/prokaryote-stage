@@ -8,7 +8,143 @@ import { ReactionSum, COPY_ATP } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Selection, TRAITS } from '../js/selection.js';
 import { IX, NF, RX } from '../js/chem.js';
-import { fermenter, richWater } from './fixtures/cells.mjs';
+import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
+
+function changingPopulation() {
+  const w = new World('replacement', 'open'), p = w.planet;
+  p.t = 90;
+  const s = fermenter(w, 'open'), parent = s.g;
+  w.life.set('open', biota({ list: [s] }));
+  p.freshen(s);
+  s.g = enzymeGenome('glc+o2>co2+h2o');
+  p.transition(s, parent);
+  p.freshen(s);
+  // Guarantee that the first accepted interval retires the whole parental
+  // cohort, irrespective of which resources limit the new metabolism.
+  s.ex.q = new ReactionSum().exchange(1, 0.1, s.ex.q.body, 0);
+  return { p, s, parent };
+}
+
+test('a new metabolism takes effect inside the planetary step, then the normal cadence resumes', t => {
+  const { p, s, parent } = changingPopulation();
+  const climate = t.mock.method(p, 'carbon');
+  const births = t.mock.method(p, 'births');
+  const deaths = p.deaths.bind(p), calls = [];
+  p.deaths = (h, deferred) => {
+    calls.push([h, s.ex.active]);
+    return deaths(h, deferred);
+  };
+  p.step(0.5);
+  assert.equal(p.t, 90.5);
+  assert.equal(p.due, 0);
+  assert.ok(!p.bulk.skipped);
+  assert.equal(calls[0][1], parent);
+  assert.ok(calls[0][0] > 0 && calls[0][0] < 0.5);
+  assert.ok(calls.length > 1 && calls.length < 20);
+  assert.ok(calls.slice(1).every(([, active]) => active === s.g));
+  assert.deepEqual(climate.mock.calls.map(c => c.arguments[0]), calls.map(([h]) => h));
+  assert.equal(births.mock.callCount(), calls.length);
+  calls.length = 0;
+  p.step(0.5);
+  assert.deepEqual(calls.map(([h]) => h), [0.5]);
+});
+
+test('a rejected oxygen crash spends no stocks, cells, phages or time on either solver', async () => {
+  function planet() {
+    const w = new World('oxygen-retry', 'open'), p = w.planet;
+    p.begin('oxic');
+    p.t = 90;
+    const s = fermenter(w, 'open'), receptor = s.g.items[0].p;
+    const virus = makePart('virus', { ...s.home, on: receptor.rx, fit: receptor.seed }, w.rng);
+    w.life.set('open', biota({ list: [s], strains: [{ p: virus, k: 'open', pop: 1 }] }));
+    p.freshen(s);
+    return p;
+  }
+  const reference = planet(), local = planet(), live = planet();
+  const worker = new World('worker', 'open').planet;
+  live.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
+  // Inject a collapse only at the coarse resolution, after real chemistry
+  // has already integrated the rest of the pools and the population.
+  for (const p of [local, worker]) {
+    const solve = p.bulk.step.bind(p.bulk);
+    p.bulk.step = (h, ...args) => {
+      solve(h, ...args);
+      if (h === 0.5) p.air.c[IX.o2] = 0;
+    };
+  }
+  reference.stepLimit = 0.125;
+  reference.step(0.5);
+  local.step(0.5);
+  live.step(0.5);
+  await Promise.resolve();
+  live.step(0);
+  assert.equal(live.t, 90);
+  assert.equal(live.due, 0.5);
+  assert.equal(live.pendingStep.h, 0.125);
+  assert.equal(live.world.life.get('open').strains[0].pop, 1);
+  for (let i = 0; live.pendingStep && i < 256; i++) {
+    await Promise.resolve();
+    live.step(0);
+  }
+  assert.ok(!live.pendingStep);
+  const state = p => [p.t, p.due, p.bulk.order.map(pool => pool.c), p.inventory.mol, p.dead, p.excreted,
+    p.everyone().map(s => [s.pop, s.mass]), p.world.life.get('open').strains.map(v => v.pop)];
+  assert.ok(reference.oxygen() > 0);
+  assert.deepEqual(state(local), state(reference));
+  assert.deepEqual(state(live), state(reference));
+});
+
+test('an oxygen minimum at an interval boundary keeps the rebound resolved across a save', () => {
+  const p = new World('minimum', 'open').planet;
+  p.stepLeft = 0.5 / 512;
+  p.t = 90 - p.stepLeft;
+  p.air.c[IX.o2] = 0.001;
+  const solve = p.bulk.step.bind(p.bulk);
+  p.bulk.step = (...args) => {
+    solve(...args);
+    p.air.c[IX.o2] = 0;
+  };
+  p.step(p.stepLeft);
+  assert.equal(p.t, 90);
+  assert.equal(p.stepLeft, 0);
+  const saved = p.save();
+  // The same small competitive shift warrants a fine solve immediately
+  // after a collapse. A persistently anoxic world uses the ordinary step.
+  for (const [elapsed, fine] of [[0, true], [0.5, false]]) {
+    const q = new World('loaded', 'open').planet;
+    q.load(saved);
+    q.t += elapsed;
+    q.deaths = () => 0.001;
+    q.solver = { solve() { return new Promise(() => {}); } };
+    q.step(0.5);
+    assert.equal(q.pendingStep.h < 0.5, fine);
+  }
+});
+
+test('worker and synchronous transitions commit identical budgets and preserve unfinished time', async () => {
+  const a = changingPopulation().p, b = changingPopulation().p;
+  const worker = new World('worker', 'open').planet;
+  b.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
+  a.step(0.5);
+  b.step(0.5);
+  await Promise.resolve();
+  b.step(0);
+  assert.ok(b.t > 90 && b.t < 90.5 && b.pendingStep);
+  const saved = b.save(), restored = new World('loaded', 'open').planet;
+  restored.load(saved);
+  assert.equal(restored.stepLeft, 90.5 - b.t);
+  assert.equal(restored.stepLimit, b.stepLimit);
+  assert.equal(restored.t + restored.due, 90.5);
+  for (let i = 0; b.pendingStep && i < 20; i++) {
+    await Promise.resolve();
+    b.step(0);
+  }
+  assert.equal(b.pendingStep, null);
+  assert.deepEqual(b.save(), a.save());
+  assert.deepEqual(b.dead, a.dead);
+  assert.deepEqual(b.excreted, a.excreted);
+  assert.deepEqual(b.everyone().map(s => [s.pop, s.mass]), a.everyone().map(s => [s.pop, s.mass]));
+});
 
 function setup() {
   const w = new World('selection', 'shallows'), p = w.planet;
@@ -263,4 +399,31 @@ test('in a full patch successful reproduction can displace a stagnant resident',
   assert.ok(s.capacity > s.pop);
   assert.ok(other.capacity < other.pop);
   assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
+});
+
+test('competition shortens the shared step and stays resolved after the initial displacement', async () => {
+  const { w, p, l, s } = setup(), other = l.list[1];
+  l.strains = [];
+  s.pop = other.pop = w.F[0].length / 2;
+  other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
+  p.t = 90;
+  p.air.c[IX.o2] = 0.001;
+  // Use a real capacity calculation, then let the competing population
+  // settle. The next worker request must keep the same time resolution.
+  const worker = new World('worker', 'open').planet;
+  p.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
+  for (const resident of l.list) resident.ex.g = resident.g;
+  p.step(0.5);
+  const h = p.pendingStep.h;
+  assert.ok(h > 0 && h <= 0.001);
+  assert.equal(p.t, 90);
+  assert.equal(p.due, 0.5);
+  await Promise.resolve();
+  p.deaths = () => 0;
+  p.step(0);
+  assert.equal(p.t, 90 + h);
+  assert.equal(p.pendingStep.h, h);
+  const restored = new World('loaded', 'open').planet;
+  restored.load(p.save());
+  assert.equal(restored.adaptiveStep(restored.stepLeft), h);
 });

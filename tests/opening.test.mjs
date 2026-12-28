@@ -175,9 +175,14 @@ for (const start of ['phototroph', 'heterotroph', 'sulfur']) {
         assert.ok(b.world.life.has('open'));
         assert.equal(b.t, a.openingStep());
         assert.equal(b.t + b.due, 0.6);
+      }
+      // A competition transient can require several worker round trips
+      // even after the opening. Compare at the same planetary time.
+      for (let trial = 0; b.pendingStep && trial < 1024; trial++) {
         await Promise.resolve();
         b.step(0);
       }
+      assert.ok(!b.pendingStep);
       a.step(0.5);
       const state = p => [p.t, p.inventory.mol, p.bulk.order.map(pool => pool.c), p.dead,
         p.everyone().map(s => [s.pop, s.mass]), [...p.world.life.values()].map(l => l.strains.map(v => v.pop))];

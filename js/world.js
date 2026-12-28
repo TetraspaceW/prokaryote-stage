@@ -296,6 +296,9 @@ export class World {
       for (let i = 0; i < stock.flake.length; i++) stock.flake[i] = stock.flake[i] * flake + add.flake[i];
     }
     this.scatterFood(this.window(), false);
+    // A worker may have committed just part of the planetary interval.
+    // Its next substep must not release these same cells a second time.
+    this.planet.carryReleases = false;
   }
   scatterFood([x, y, w, h], old) {
     const r = this.rng, c = this.clumps(x + w / 2, y + h / 2, old);
