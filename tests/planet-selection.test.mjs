@@ -10,6 +10,27 @@ import { Selection, TRAITS } from '../js/selection.js';
 import { HOLDS, IX, NF, RX } from '../js/chem.js';
 import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 
+test('a returning trace substrate can restart an inactive metabolic pathway', () => {
+  const w = new World('trace', 'open'), p = w.planet, s = fermenter(w, 'open');
+  const at = richWater();
+  w.expect = () => ({ ...at, c: at.c.slice() });
+  at.c[IX.glc] = 0;
+  p.freshen(s);
+  assert.equal(s.ex.q.rate, 0);
+  at.c[IX.glc] = 1e-14;
+  at.c[IX.fe2] = 0; // unrelated to fermentation or cell construction
+  assert.equal(p.freshen(s), false);
+  at.c[IX.glc] = 0.007;
+  assert.equal(p.freshen(s), true);
+  assert.ok(s.ex.q.rate > 0);
+  assert.ok(s.ex.q[IX.glc] < 0);
+  at.c[IX.glc] *= 1.1;
+  assert.equal(p.freshen(s), false);
+  at.c[IX.glc] = 0;
+  assert.equal(p.freshen(s), true);
+  assert.equal(s.ex.q.rate, 0);
+});
+
 function changingPopulation() {
   const w = new World('replacement', 'open'), p = w.planet;
   p.t = 90;
@@ -489,7 +510,10 @@ test('competition trials lengthen after a quiet interval and shorten again befor
   // settle. The next worker request must keep the same time resolution.
   const worker = new World('worker', 'open').planet;
   p.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
-  for (const resident of l.list) resident.ex.g = resident.g;
+  for (const resident of l.list) {
+    resident.ex.g = resident.g;
+    resident.ex.ph = resident.ph;
+  }
   const checks = t.mock.method(p, 'freshen');
   p.step(0.5);
   const h = p.pendingStep.h;

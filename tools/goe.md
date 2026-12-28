@@ -1804,8 +1804,10 @@ chemistry substeps contribute to mortality, recycling and burial.
 The cell assay samples a division cycle when possible. If measurement
 has yet to begin at 30 s, it samples the next 40 s. The planetary solver
 reuses this exchange and recomputes the limited ATP balance at each
-substep. In `Planet.freshen`, a new genome or a concentration shift of
-at least `0.01 + 0.2 × previous concentration` triggers a new assay.
+substep. In `Planet.freshen`, a new genome or a shift in any substrate
+or building block of at least `1e-12 + 0.2 × previous concentration`
+triggers a new assay. The historical runs below used an absolute term
+of 0.01, large enough to miss the return of a depleted trace nutrient.
 Temperature, pH and illumination alone do not invalidate the sample.
 
 With ATP-based starvation, the 350,000× `hadean-01` runs at 0.5 and

@@ -288,7 +288,11 @@ export class Planet {
   // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
   freshen(s) {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
-    if (e && e.g === s.g && MEMORY.every(i => Math.abs(at.c[i] - e.c[i]) < 0.01 + 0.2 * e.c[i])) return false;
+    // An assay made without a substrate cannot run that pathway when
+    // the substrate returns. Even the initial phosphate concentration is
+    // below the old absolute cutoff. Ignore only numerical noise and
+    // solutes the cell never draws on (use includes all body materials).
+    if (e && e.g === s.g && e.ph.use.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
     const ph = express(active);
