@@ -208,6 +208,7 @@ export class Reaction {
 // cross that entire growth transition, or overstep a limiting substrate.
 // Try a finer local slope if the usual, less noisy estimate stalls.
 const FINE = 1e-11;
+const PROBE_INTERVAL = 8;
 const ABS_TOL = 1e-14;
 const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
 // Trial concentrations must support the cubic concentration terms in
@@ -315,7 +316,18 @@ export class System {
         const r = k * NF + i, error = Math.abs(F[r]);
         if (error <= tolerance(c[i], c0[r])) continue;
         const slope = Math.abs(J[r * (N + 1)]);
-        if (!Number.isFinite(slope) || error > slope * Math.abs(c[i]) * Number.EPSILON) return false;
+        if (!Number.isFinite(slope)) return false;
+        if (error <= slope * Math.abs(c[i]) * Number.EPSILON) continue;
+        if (!this.continuing) return false;
+        // In a tightly coupled reaction, a single ulp of another
+        // substrate can dominate the residual. Propagate the rounding
+        // bound through this whole row, keeping the outer error test.
+        let bound = 0;
+        for (let j = 0; j < order.length; j++) {
+          const v = order[j].c;
+          for (let t = 0; t < NF; t++) bound += Math.abs(J[r * N + j * NF + t] * v[t]);
+        }
+        if (!Number.isFinite(bound) || error > bound * Number.EPSILON) return false;
       }
     }
     return true;
@@ -391,7 +403,12 @@ export class System {
   }
   step(h, more = false, depth = 0, allowLocal = true) {
     const { order, c0, H, F } = this;
-    if (depth === 0) { this.rejects = 0; this.substeps = 0; this.maxStep = Infinity; }
+    if (depth === 0) {
+      this.rejects = this.substeps = 0;
+      this.maxStep = Infinity;
+      this.trend = null;
+      this.continuing = false;
+    }
     // In a stiff transient, use the last successful step size and test a
     // larger one periodically instead of rediscovering the limit each time.
     if (h > this.maxStep) return this.split(h, more, depth);
@@ -400,6 +417,18 @@ export class System {
     for (const r of this.reactions) if (r.budget < Infinity)
       r.limit = Math.max(0,r.budget - (more ? r.ran * r.units : 0)) / h;
     for (let k = 0; k < order.length; k++) { const p = order[k]; (p.c0 ??= new Float64Array(NF)).set(p.c); for (let i = 0; i < NF; i++) { c0[k * NF + i] = p.c[i]; H[k * NF + i] = p.holds(i); } }
+    // A slowly moving balance can be very steep. When subdivisions
+    // keep stalling, extrapolate from the last accepted substep for
+    // the initial guess only. The residual still starts from c0.
+    if (this.trend) {
+      for (let k = 0; k < order.length; k++) {
+        const c = order[k].c;
+        for (let i = 0; i < NF; i++) {
+          const delta = h * this.trend[k * NF + i];
+          if (Math.abs(delta) <= 0.25 * c[i]) c[i] += delta;
+        }
+      }
+    }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
     let n = 0, was = Infinity, e, valid = true, cancel, leaf, revisions = 0;
     for (; n < 16; n++) {
@@ -445,11 +474,13 @@ export class System {
         this.residual(h);
       }
       // Once a transient is underway a stalled local site can often
-      // settle in two shorter steps. Limit speculative splits and keep
-      // the full rescue sequence for deep or persistent failures.
-      if (depth && depth < 16 && this.substeps && this.refine && this.rejects < 32
+      // settle in two shorter steps. In a sustained stall, keep that
+      // smaller limit across siblings. Deep failures still reach the
+      // full Newton rescue sequence.
+      if (depth && depth < 16 && this.substeps && this.refine && (this.rejects < 32 || this.continuing)
           && n >= 5 && e > UNSETTLED && e > 0.5 * was && this.dominantLeaf(e)) {
         this.rejects++;
+        if (this.continuing) this.maxStep = h / 2;
         for (const p of order) p.c.set(p.c0);
         return this.split(h, more, depth);
       }
@@ -485,8 +516,14 @@ export class System {
       // increment scaled by the residual tolerance can reveal a slope
       // hidden by cancellation against a replenishing flux. Only the
       // Jacobian uses this increment, never the acceptance test.
-      settled = (this.refine && this.substeps && this.rejects >= 16 && this.continueGrowth(h))
-        || this.retry(h, FINE * ABS_TOL) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      // For sustained stalls such as alternating growth constraints,
+      // remember the local trend. Try smoothing on the same schedule
+      // as stabilization instead of at every failed subdivision.
+      this.continuing = !!(this.refine && this.substeps && this.rejects >= 16);
+      settled = (this.continuing && this.rejects % PROBE_INTERVAL === 0 && this.continueGrowth(h))
+        || this.retry(h, FINE * ABS_TOL) || (this.ptc && this.stabilize(h))
+        || (depth === 8 && this.continueStep(h))
+        || (depth === 0 && this.ptc && this.retry(h, FINE * ABS_TOL, true));
       // Retain the original relative probe as a fallback when a
       // substrate response is narrower than the usual increment.
       if (!settled && depth === MAX_DEPTH) {
@@ -517,10 +554,16 @@ export class System {
       this.h = undefined;
       return this.step(h, more, depth, allowLocal);
     }
+    if (this.continuing && h) {
+      this.trend ??= new Float64Array(this.N);
+      for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++)
+        this.trend[k * NF + i] = (order[k].c[i] - order[k].c0[i]) / h;
+    }
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the
     // increase until the recursion reaches a larger interval or it fails.
-    if (this.substeps % 32 === 0) this.maxStep *= 2;
+    // Test growth sooner when a single site set a provisional limit.
+    if (this.substeps % (this.continuing ? PROBE_INTERVAL : 32) === 0) this.maxStep *= 2;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
     return F;
@@ -596,7 +639,7 @@ export class System {
   // Near depletion a clipped Newton step can alternate between two concentrations.
   // Retry from the original pools with a fresh Jacobian and backtrack until the
   // residual decreases. Only split the time step if this also fails.
-  retry(h, probe) {
+  retry(h, probe, extend = false) {
     const { order, N } = this, base = new Float64Array(N);
     for (const p of order) p.c.set(p.c0);
     let e = this.residual(h);
@@ -609,7 +652,11 @@ export class System {
       // negative. Clipping that row alone breaks coupled transfer balances.
       let limit = 1;
       for (let i = 0; i < N; i++) if (dx[i] < 0 && base[i] > 1e-25) limit = Math.min(limit, -0.99 * base[i] / dx[i]);
-      for (let scale = limit; scale >= limit / 4096 && scale > 0; scale /= 2) {
+      // Near maintenance a tiny change in ATP can switch a whole
+      // population between growth and starvation. On the final
+      // full-step attempt allow smaller corrections before splitting.
+      const smallest = limit * (extend ? Math.sqrt(Number.EPSILON) : 1 / 4096);
+      for (let scale = limit; scale >= smallest && scale > 0; scale /= 2) {
         for (let k = 0; k < order.length; k++) {
           const c = order[k].c;
           for (let i = 0; i < NF; i++) {
@@ -631,7 +678,7 @@ export class System {
   // settles. Only the original backward Euler residual can accept a step.
   stabilize(h) {
     // Bound the extra work when many subdivisions fail in the same step.
-    if (this.rejects > 16 && this.rejects % 8 !== 0) return false;
+    if (this.rejects > 16 && this.rejects % PROBE_INTERVAL !== 0) return false;
     for (const p of this.order) p.c.set(p.c0);
     for (let n = 0; n < 72; n++) {
       const e = this.residual(h);
