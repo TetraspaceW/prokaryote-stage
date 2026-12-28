@@ -71,7 +71,9 @@ const COMPETITION_STEP = STEP / 64, OXIC_COMPETITION_STEP = STEP / 512, MIN_RETR
 const AREA_TOLERANCE = 0.01, OXIC_AREA_TOLERANCE = 0.00025;
 const OXYGEN_TOLERANCE = 0.25, TRACE_OXYGEN = TODAY * 1e-6;
 export const LOW_IRON = 0.02;
-const OXIC = 0.02;
+// Oxygen in the air at which the news tells of the Great Oxygenation: 1% of today's, the bottom of the 1–10% that tools/goe.md
+// checks oxygen against after the event. Only the news reads it.
+const OXIC = 0.01 * TODAY;
 const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4, H2 = IX.h2, H2S = IX.h2s, N2 = IX.n2, N2O = IX.n2o, PHO = IX.pho;
 const GLC = IX.glc, AA = IX.aa, FA = IX.fa, ACE = IX.ace, NUC = IX.nuc;
 export const MEMORY = [...Array(NF).keys()];
