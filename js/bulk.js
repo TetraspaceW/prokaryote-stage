@@ -818,6 +818,15 @@ export class System {
       this.h = undefined;
       return this.step(h, more, depth, allowLocal);
     }
+    if (!this.conserve(h)) {
+      this.rejects++;
+      this.maxStep = Math.min(this.maxStep, h / 2);
+      this.known = Math.min(this.known, h / 2);
+      this.calm = 0;
+      cancel?.();
+      for (const p of order) p.c.set(p.c0);
+      return this.split(h, more, depth);
+    }
     if (this.continuing && h) {
       this.trend ??= new Float64Array(this.N);
       for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++)
@@ -834,6 +843,31 @@ export class System {
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
     this.couple(false);
     return F;
+  }
+  // An endpoint can be accepted beyond tolerance: near enough to the
+  // implicit one (UNSETTLED) after a stall, or where a single rounding of
+  // one input moves another pool's fluxes by more than its tolerance.
+  // record() books the fluxes of the accepted residual, so the pools
+  // would gain or lose the rest of it. Such an endpoint solves no pool:
+  // move every one to exactly the change those fluxes make, by at most
+  // its residual, unless rounding of its own level explains the residual
+  // (atPrecision): through its own steep flux the implicit level is the
+  // closer one. Split a step that would empty a pool instead.
+  conserve(h) {
+    const { order, F, R, c0, H, J, N } = this, last = order.length * NF;
+    const own = r => Math.abs(F[r]) <= Math.abs(J[r * (N + 1)] * order[Math.floor(r / NF)].level(r % NF)) * Number.EPSILON;
+    let loose = false;
+    for (let r = 0; r < last && !loose; r++)
+      loose = Math.abs(F[r]) > tolerance(order[Math.floor(r / NF)].level(r % NF), c0[r]) && !own(r);
+    if (!loose) return true;
+    for (let r = 0; r < last; r++) if (!own(r) && c0[r] + h * R[r] / H[r] < -tolerance(0, c0[r])) return false;
+    for (let r = 0; r < last; r++) {
+      if (!F[r] || own(r)) continue;
+      const pool = order[Math.floor(r / NF)], i = r % NF;
+      writeLevel(pool, i, Math.max(0, c0[r] + h * R[r] / H[r]));
+      F[r] = pool.level(i) - c0[r] - h * R[r] / H[r];
+    }
+    return true;
   }
   couple(on) {
     if (!this.coupled.length || (!on && !this.coupling)) return;

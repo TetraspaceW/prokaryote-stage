@@ -29,6 +29,8 @@ export class Life {
   // only triggers an extra evaluation, never skipping a needed one.
   #limited = 0;
   #active = [];
+  // Whether the last flow() was a residual that record() can book.
+  #fresh = false;
   // Newton solves of the coupled bulk system (couple) carry each attached
   // population's log change as an unknown. #round marks one solve attempt.
   #round = 0;
@@ -65,6 +67,12 @@ export class Life {
     const p = this.pool, available = this.#available;
     for (let i = 0; i < NF; i++) available[i] = p.amount(i) / p.depth;
     return available;
+  }
+  *#booked() {
+    for (const s of this.#active) {
+      const ex = s.ex.scratch;
+      yield [s, ex.bookedRate, ex.booked, ex.bookedWater, ex.bookedStarve];
+    }
   }
   *going() {
     const available = this.#concentrations();
@@ -412,6 +420,7 @@ export class Life {
     const active = this.#active, trialBit = trial ? 1 << compound : 0;
     if (!trial) {
       this.#limited = 0;
+      this.#fresh = true;
       active.length = 0;
       for (const s of this.P.living(this.k, false)) {
         if (!(s.ex && s.mass && (this.#accepted.get(s)?.pop ?? s.pop) > 0)) continue;
@@ -432,6 +441,10 @@ export class Life {
       // the trials that follow a residual. Read them once, in the residual.
       if (!trial) {
         ex.limited = mask; this.#limited |= mask;
+        // What record() books if the solver accepts this point: the
+        // pools' balance holds these rates, wherever the pools end up.
+        (ex.booked ??= new Float64Array(NF)).set(ex.net);
+        ex.bookedRate = ex.rate; ex.bookedStarve = ex.starve; ex.bookedWater = ex.water;
         ex.prev = this.#accepted.get(s);
         const old = s.replacing?.old, previous = ex.previous ??= new Float64Array(NF);
         for (let i = 0; i < NF; i++) previous[i] = old ? old[i] : s.mass[i] / s.pop;
@@ -480,6 +493,8 @@ export class Life {
       // Several substeps can reach the swimming window in one batch.
       if (!this.P.carryReleases) { this.dead.fill(0); this.P.excreted[this.k].fill(0); }
     }
+    const fresh = this.#fresh;
+    this.#fresh = false;
     if (!h) return;
     if (this.#pulse) {
       const { local } = this.#pulse;
@@ -488,7 +503,10 @@ export class Life {
       this.#pulse = null;
       return;
     }
-    for (const [s, rate, net, water, starve] of this.going()) {
+    // Book the rates of the residual the solver accepted. An endpoint
+    // accepted beyond tolerance has its pools moved to exactly what these
+    // fluxes did (System.conserve), and must not be evaluated anew there.
+    for (const [s, rate, net, water, starve] of fresh ? this.#booked() : this.going()) {
       let a = this.#accepted.get(s);
       // Book the population the solved chemistry was balanced against.
       const ex = s.ex.scratch;
