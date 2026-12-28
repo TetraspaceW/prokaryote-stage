@@ -1,17 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { World } from '../js/world.js';
+import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
-import { MIX, NA } from '../js/climate.js';
+import { GEO, MIX, NA } from '../js/climate.js';
+import { geology } from '../js/geology.js';
+import { TODAY } from '../js/processes.js';
 import { AIR, AIR_BUF, TURNOVER, MODERN_CRUST } from '../js/planet.js';
 
-function planet(era = 'hadean') {
-  const p = new World('hadean-01', 'shallows').planet;
-  p.begin(era);
-  return p;
-}
 const mol = (i, amount) => amount * NA * MIX(i) / AIR;
 const mineral = (p, name) => p.burns.find(r => r.id === name);
 const flow = (p, name) => p.flows.find(t => t.id === name);
@@ -111,8 +108,9 @@ test('subducted pyrite leaves the weatherable stock and stays in the mantle on r
 
 test('seafloor sulfate reduction pays for pyrite with fresh carbon, dissolved sulfate and finite iron', () => {
   const p = planet(), c = p.sea.c;
-  const reactions = p.burns.filter(r => r.id === 'Sedimentary sulfate reduction');
-  assert.equal(reactions.length, 5);
+  const reduction = geology.processes.sedimentarySulfateReduction;
+  const reactions = p.burns.filter(r => r.id === reduction.name);
+  assert.deepEqual(reactions.map(r => r.key).sort(), Object.values(reduction.reactions).sort());
   const system = new System([], [p.air, p.sea], reactions);
   c.fill(0);
   c[IX.so4] = 0.02;
@@ -271,17 +269,18 @@ test('save and restore inventories independently, with era defaults for older sa
 
 test('era starts use one volcanic history and newly buried material changes the inherited stocks', () => {
   const h = planet(), a = planet('archean'), o = planet('oxic');
-  assert.equal(a.climate.ago(0), 2800);
-  assert.equal(o.climate.ago(0), 2200);
+  assert.equal(a.climate.ago(0), GEO.archean);
+  assert.equal(o.climate.ago(0), GEO.oxic);
   assert.equal(h.oxygen(), 0);
   assert.equal(a.oxygen(), 0);
-  assert.equal(o.oxygen(), 0.016);
+  const openingOxygen = geology.reservoirs.air.oxic.o2 / TODAY;
+  assert.equal(o.oxygen(), openingOxygen);
   assert.ok(a.crustMol.organic > 0 && a.crustMol.organic < o.crustMol.organic);
   assert.ok(o.crustMol.pyrite > a.crustMol.pyrite && o.crustMol.pyrite < MODERN_CRUST.pyrite);
   assert.ok(o.k.crust < a.k.crust && a.k.crust < h.k.crust);
-  assert.ok(o.k.sea < 0.4);
-  h.t = 2000;
-  a.t = 600;
+  assert.ok(o.k.sea < h.k.sea);
+  h.t = (GEO.hadean - GEO.oxic) / GEO.myr;
+  a.t = (GEO.archean - GEO.oxic) / GEO.myr;
   for (const p of [h, a, o]) p.advanceSources(0.5);
   assert.equal(h.k.sea, o.k.sea);
   assert.equal(a.k.sea, o.k.sea);
@@ -291,7 +290,7 @@ test('era starts use one volcanic history and newly buried material changes the 
   const pyrite = o.crustMol.pyrite;
   o.step(0.5);
   assert.ok(o.crustMol.pyrite < pyrite);
-  assert.ok(o.oxygen() < 0.016);
+  assert.ok(o.oxygen() < openingOxygen);
 });
 
 test('loading an oxygen-depleted save does not restore the opening oxygen stock', () => {
@@ -303,7 +302,7 @@ test('loading an oxygen-depleted save does not restore the opening oxygen stock'
   restored.load(p.save());
   assert.equal(restored.oxygen(), 0);
   assert.equal(restored.sea.c[IX.so4], 0);
-  close(restored.k.crust, 0.1);
+  close(restored.k.crust, geology.history.crustFraction.oxic / 2);
   restored.begin('hadean');
   assert.equal(restored.oxicStart, false);
   assert.deepEqual(restored.sea.c, planet().sea.c);

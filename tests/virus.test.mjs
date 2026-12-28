@@ -5,9 +5,10 @@ import { express, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 import { release, stepViruses } from '../js/virus.js';
+import { webSeed } from './fixtures/cells.mjs';
 
 function spring() {
-  const game = new Game({ seed: 'spring', start: 'phototroph', bare: true });
+  const game = new Game({ seed: 'spring', start: 'phototroph', bare: true, webSeed });
   const w = game.world, r = Rng(12), at = { T: 57, pH: 7.6 };
   const receptor = makePart('movement', { ...at, kind: 'archaellum', size: 1.7 }, r);
   game.g.items.push({ p: receptor, s: 0.6 });

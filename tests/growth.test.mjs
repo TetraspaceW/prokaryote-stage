@@ -1,24 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IX, NF } from '../js/chem.js';
-import { STARTS } from '../js/parts.js';
-import { biomass, contents, express, forecast, live, newCell, timeFor } from '../js/cell.js';
+import { IX, NF, RX } from '../js/chem.js';
+import { STARTS, WALLS } from '../js/parts.js';
+import { biomass, contents, express, forecast, live, newCell, timeFor, BUILD, MIN_COPY_SECONDS } from '../js/cell.js';
 import { appraise, newSpecies, mutate } from '../js/species.js';
 import { traits, TRAITS } from '../js/selection.js';
 import { Rng } from '../js/util.js';
+import { enzymeGenome, richWater } from './fixtures/cells.mjs';
 
-function setup(id) {
-  const start = STARTS.find(s => s.id === id);
-  const items = start.put.map(([i, s]) => ({ p: start.parts[i], s, x: 0, y: 0 }));
-  const { T, pH } = start.parts[0];
-  return { g: { items, wall: start.wall, extra: 0 }, at: { T, pH, light: 1, c: Array(NF).fill(1) } };
-}
+const acetogen = () => enzymeGenome('co2+h2>ace+h2o');
+const wall = { type: 'peptidoglycan', nm: 20 };
 
 test('zero demand needs no supply and negative ATP cannot pay for a copy', () => {
   assert.equal(timeFor(0, 0), 0);
   assert.equal(timeFor(1, -1), Infinity);
   assert.equal(timeFor(1, 0.0001), 10000);
-  const { g, at } = setup('acetogen');
+  const g = acetogen(), at = richWater();
   at.c[IX.h2] = 0;
   const a = appraise(g, at);
   assert.ok(a.atp < 0);
@@ -27,44 +24,46 @@ test('zero demand needs no supply and negative ATP cannot pay for a copy', () =>
 });
 
 test('only the wall needs glucose to copy an acetogen', () => {
-  const { g, at } = setup('acetogen');
+  const g = acetogen(), at = richWater();
   at.c[IX.glc] = at.c[IX.fe2] = at.c[IX.fe3] = 0;
   const ph = express(g);
   assert.equal(ph.cost.glc, 0);
-  assert.equal(ph.cost.parts.complexes, g.items.reduce((n, it) => n + 2.2 * it.p.size, 0));
+  const doubled = express({ ...g, items: [...g.items, { ...g.items[0], s: 0 }] });
+  assert.ok(ph.cost.parts.complexes > 0);
+  assert.equal(doubled.cost.parts.complexes, 2 * ph.cost.parts.complexes);
+  assert.equal(doubled.cost.aa - ph.cost.aa, ph.cost.parts.complexes);
   const cell = newCell({ g, ph }, 0, 0, () => 0.5);
   cell.st[IX.glc] = 0;
   const env = { ...at, conc: i => at.c[i], avail: i => at.c[i], give() {} };
-  for (let i = 0; i < 300 && cell.grow < 1; i++) live(cell, env, 0.2);
+  for (let t = 0; t < 2 * MIN_COPY_SECONDS && cell.grow < 1; t += 0.2) live(cell, env, 0.2);
   assert.equal(cell.grow, 1);
   assert.equal(cell.gGlc, 0);
 
-  g.wall = { type: 'peptidoglycan', nm: 20 };
+  g.wall = wall;
   const walled = express(g);
-  assert.equal(walled.cost.glc, walled.sh.P * 20 * 0.034 * 0.5);
+  assert.ok(walled.cost.parts.wall > 0);
+  assert.equal(walled.cost.glc, walled.cost.parts.wall * WALLS[wall.type].glc);
+  const thin = express({ ...g, wall: { ...wall, nm: wall.nm / 2 } });
+  assert.equal(walled.cost.glc, 2 * thin.cost.glc);
   assert.equal(appraise(g, at).t, Infinity);
 });
 
 test('copy time follows trace building blocks down to zero', () => {
-  for (const key of ['aa', 'glc', 'nuc']) {
-    const { g, at } = setup('acetogen');
-    if (key === 'glc') g.wall = setup('fermenter').g.wall;
-    at.c[IX[key]] = 1e-8;
+  for (const { k: key, i } of BUILD) {
+    const g = acetogen(), at = richWater();
+    if (key === 'glc') g.wall = wall;
+    at.c[i] = 1e-8;
     const t = appraise(g, at).t;
     assert.ok(Number.isFinite(t) && t > 0);
-    at.c[IX[key]] /= 2;
-    assert.equal(appraise(g, at).t, 2 * t);
-    at.c[IX[key]] = 0;
-    assert.equal(appraise(g, at).t, Infinity);
+    at.c[i] /= 2;
+    assert.equal(appraise(g, at).t, 2 * t, key);
+    at.c[i] = 0;
+    assert.equal(appraise(g, at).t, Infinity, key);
   }
-  const { g, at } = setup('phototroph');
-  g.items = g.items.filter(({ p }) => p.rx !== 'glc>co2+fa+h2o');
-  at.c[IX.fa] = 0;
-  assert.equal(appraise(g, at).t, Infinity);
 });
 
 test('acetate feeds membrane growth only through a fatty acid complex', () => {
-  const { g, at } = setup('acetogen');
+  const g = acetogen(), at = richWater();
   at.c[IX.fa] = 0;
   const env = { ...at, conc: i => at.c[i], avail: i => at.c[i], give() {} };
   const run = () => {
@@ -77,31 +76,33 @@ test('acetate feeds membrane growth only through a fatty acid complex', () => {
   g.items.push({ ...g.items[0], p: { ...g.items[0].p, rx: 'ace>co2+fa+h2o' } });
   assert.ok(run().gFa > 0);
   assert.ok(Number.isFinite(appraise(g, at).t));
-  const ph = express(setup('heterotroph').g);
+  const ph = express(enzymeGenome('glc+o2>co2+h2o'));
   assert.ok(!ph.use.includes(IX.ace) && !ph.makes.includes(IX.ace));
 });
 
-test('starter cells need no iron for growth and release only stored iron', () => {
-  for (const { id } of STARTS) {
-    const { g, at } = setup(id);
+test('starter cells use iron only as an enzyme substrate and release only stored iron', () => {
+  for (const start of STARTS) {
+    const items = start.put.map(([i, s]) => ({ p: start.parts[i], s, x: 0, y: 0 }));
+    const { T, pH } = start.parts[0];
+    const g = { items, wall: start.wall, extra: 0 }, at = { ...richWater(), T, pH };
     const { ph, t } = appraise(g, at);
-    at.c[IX.fe2] = at.c[IX.fe3] = 0;
-    assert.equal(appraise(g, at).t, t);
     const cell = newCell({ g, ph }, 0, 0);
     const { body } = biomass(ph);
     for (const i of [IX.fe2, IX.fe3]) {
-      assert.ok(!ph.use.includes(i));
+      const substrate = items.some(({ p }) => p.rx && RX[p.rx].reL.some(([j]) => j === i));
+      assert.equal(ph.use.includes(i), substrate);
+      if (!substrate) at.c[i] = 0;
       assert.equal(cell.st[i], 0);
       assert.equal(body[i], 0);
       cell.st[i] = 0.5;
       assert.equal(contents(cell)[i], 0.5);
     }
+    assert.equal(appraise(g, at).t, t);
   }
 });
 
 test('iron oxidation still requires ferrous iron and produces rust', () => {
-  const { g, at } = setup('acetogen');
-  g.items = g.items.map(it => ({ ...it, p: { ...it.p, rx: 'fe2+h2o+o2>fe3' } }));
+  const g = enzymeGenome('fe2+h2o+o2>fe3'), at = richWater();
   const { ph, t } = appraise(g, at);
   assert.ok(ph.use.includes(IX.fe2));
   assert.ok(ph.makes.includes(IX.fe3));
@@ -111,7 +112,7 @@ test('iron oxidation still requires ferrous iron and produces rust', () => {
 });
 
 test('forecast requires every unfinished component and cannot grow in solute-free water', () => {
-  const { g, at } = setup('acetogen');
+  const g = acetogen(), at = richWater();
   assert.ok(Number.isFinite(forecast(g, at).t));
   assert.equal(forecast(g, { ...at, c: new Float64Array(NF) }).t, Infinity);
   at.c[IX.nuc] = 0;
@@ -121,14 +122,14 @@ test('forecast requires every unfinished component and cannot grow in solute-fre
 });
 
 test('founders can still be chosen when all copy times are infinite', () => {
-  const { at } = setup('acetogen');
+  const at = richWater();
   at.c.fill(0);
   const sp = newSpecies(Rng('empty'), at, 1, {}, g => -appraise(g, at).t);
   assert.equal(appraise(sp.g, at).t, Infinity);
 });
 
 test('an explicit zero growth multiplier pauses copying', () => {
-  const { g, at } = setup('acetogen');
+  const g = acetogen(), at = richWater();
   const cell = newCell({ g, ph: express(g) }, 0, 0, () => 0.5);
   const env = { ...at, conc: () => 1, avail: () => 1, give() {} };
   live(cell, env, 0.2, { growth: 0 });
@@ -138,8 +139,7 @@ test('an explicit zero growth multiplier pauses copying', () => {
 });
 
 test('respiration can evolve from photosynthetic products in anoxic water', () => {
-  const { g, at } = setup('phototroph');
-  g.items = g.items.filter(({ p }) => p.rx === 'co2+h2o>glc+o2').slice(0, 1);
+  const g = enzymeGenome('co2+h2o>glc+o2', { source: 'light' }), at = richWater();
   at.c.fill(0);
   at.c[IX.co2] = 1;
   const respiration = 'glc+o2>co2+h2o';

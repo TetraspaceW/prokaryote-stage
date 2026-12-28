@@ -5,6 +5,7 @@ import { IX, NF } from '../js/chem.js';
 import { BUILD, exchange } from '../js/cell.js';
 import { appraise, newSpecies, mutate, branch } from '../js/species.js';
 import { World, biota } from '../js/world.js';
+import { fermenter, proposeEnzyme, richWater } from './fixtures/cells.mjs';
 
 for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85], ['fe2', 28, 7.6, 0.85]]) {
   test('a primary producer can grow on minerals and fatty acids using ' + donor, () => {
@@ -35,28 +36,34 @@ for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85],
 test('a biome selects its first wild founder without drawing from the initial organic pool', () => {
   const w = new World('founders', 'open');
   w.planet.begin('hadean');
+  const food = [...BUILD.map(b => b.i), IX.ace];
+  for (const i of food) w.land.chem.open[i] = 0.5;
   const before = w.land.chem.open.slice();
+  w.expect = () => ({ ...richWater(), c: w.land.chem.open.slice() });
+  const assays = [], worth = w.worth.bind(w);
+  w.worth = (l, at, sp) => {
+    assays.push(food.map(i => at.c[i]));
+    return worth(l, at, sp);
+  };
   const l = w.settlers('open', w.planet.near.open);
   assert.deepEqual(w.land.chem.open, before);
-  const first = l.list[0].g.items.map(({ p }) => p.rx);
-  assert.ok(first.includes('glc+nh3>aa+h2o'));
-  assert.ok(first.includes('co2+glc+nh3+pho>h2o+nuc'));
-  assert.ok(l.list.slice(1).every(s => s.g.items.length === 2));
+  assert.deepEqual(assays[0], food.map(() => 0));
+  assert.ok(assays.length > 1);
+  for (const c of assays.slice(1)) assert.deepEqual(c, food.map(() => 0.5));
+  for (const { i } of BUILD) assert.ok(l.list[0].ph.makes.includes(i));
 });
 
 test('dispersal conserves area-weighted bodies and does not charge the destination twice', () => {
   const w = new World('disperse', 'open'), p = w.planet;
-  const source = w.settlers('open', p.near.open);
+  const a = fermenter(w, 'open');
+  const source = biota({ list: [a] });
   w.life.set('open', source);
-  const [a] = source.list;
-  source.list.length = 1;
+  w.expect = richWater;
+  p.water.open.c.fill(1);
   p.freshen(a);
   const before = a.mass.slice(), n = a.pop;
   const k = 'shallows', site = p.near[k];
   const water = p.water[k].c.slice();
-  const at = w.expect(site.x, site.y);
-  at.c.fill(1);
-  w.expect = () => at;
   const target = biota();
   w.life.set(k, target);
   const receptor = a.g.items.find(i => i.p.rx).p;
@@ -87,7 +94,7 @@ test('a phototroph can switch donors without duplicating its reaction centre', (
   const sp = newSpecies(rng, at, 0, {}, worth, true), before = sp.g;
   c[IX.h2s] = 0;
   assert.equal(exchange(before, at).rate, 0);
-  assert.ok(mutate(sp, rng, at, 0, worth, 256));
+  assert.ok(mutate(sp, proposeEnzyme('co2+h2o>glc+o2'), at, 0, worth, 1));
   assert.equal(sp.g.items.length, before.items.length);
   assert.equal(before.items[0].p.rx, 'co2+h2o+h2s>glc+so4');
   assert.equal(sp.g.items[0].p.rx, 'co2+h2o>glc+o2');
@@ -98,8 +105,7 @@ test('a phototroph can switch donors without duplicating its reaction centre', (
 
 test('a failed mutation cannot split off an identical planetary competitor', () => {
   const w = new World('no-change', 'open');
-  const [sp] = w.settlers('open', w.planet.near.open).list;
-  const at = w.expect(sp.home.x, sp.home.y);
+  const sp = fermenter(w, 'open'), at = richWater();
   const trySplit = required => branch(sp, Rng('no-change'), at, 1, sp.home, [sp.name], () => 0, required);
   assert.equal(trySplit(true), null);
   assert.deepEqual(trySplit(false).g, sp.g);
@@ -107,20 +113,30 @@ test('a failed mutation cannot split off an identical planetary competitor', () 
 
 test('a producer competes on its own carbon supply without changing the water', () => {
   const w = new World('competition', 'open');
-  const l = w.settlers('open', w.planet.near.open);
+  const l = biota();
   const at = { c: new Float64Array(NF).fill(0.5), T: 28, pH: 7.6, light: 0.85 };
   const bare = { ...at, c: new Float64Array(NF) };
   for (const key of ['co2', 'h2s', 'nh3', 'pho', 'fe3', 'fa']) bare.c[IX[key]] = 0.5;
   const s = newSpecies(Rng('founderh2s'), bare, 0, { k: 'open' }, g => -appraise(g, bare).t, true);
+  l.list.push(s);
   const judge = w.worth(l, { ...at, c: at.c }, s);
   assert.ok(judge(s.g) > 0);
-  assert.ok(judge({ ...s.g, items: s.g.items.slice(1) }) <= 0);
+  const items = s.g.items.filter(({ p }) => p.rx !== 'co2+h2o+h2s>glc+so4');
+  assert.ok(judge({ ...s.g, items }) <= 0);
   assert.ok(at.c.every(x => x === 0.5));
 });
 
 test('established communities can start with water-splitting founders and fund their biomass', () => {
   for (const era of ['hadean', 'archean', 'oxic']) {
-    const w = new World('hadean-02', 'shallows', 0, 0, era), p = w.planet;
+    const w = new World('founding', 'open', 0, 0, era), p = w.planet;
+    // Give every era a lit site with water as the only available donor.
+    // The opening era decides whether the water-splitting route is offered.
+    w.expect = () => {
+      const at = richWater();
+      at.c[IX.h2] = at.c[IX.h2s] = at.c[IX.fe2] = 0;
+      return at;
+    };
+    for (const { i } of BUILD) p.water.open.c[i] = 1;
     const l = w.settlers('open', p.near.open);
     const producers = l.list.filter(s => s.g.items.some(i => i.p.rx === 'co2+h2o>glc+o2'));
     if (era === 'hadean') assert.equal(producers.length, 0);

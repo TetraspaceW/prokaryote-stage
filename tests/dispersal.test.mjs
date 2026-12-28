@@ -2,20 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, biota } from '../js/world.js';
 import { Rng } from '../js/util.js';
+import { fermenter, richWater } from './fixtures/cells.mjs';
 
 function setup(source = 'open', target = 'shallows') {
   const w = new World('disperse', 'open'), p = w.planet;
-  const l = w.settlers(source, p.near[source]), a = l.list[0];
-  l.list.length = 1;
-  w.life.set(source, l);
+  const a = fermenter(w, source);
+  w.life.set(source, biota({ list: [a] }));
+  w.expect = richWater;
+  p.water[source].c.fill(1);
   p.freshen(a);
   const habitat = biota();
   const resident = { pop: 1, name: 'resident', home: { k: target } };
   habitat.list.push(resident);
   w.life.set(target, habitat);
-  const site = p.near[target], at = w.expect(site.x, site.y);
-  at.c.fill(1);
-  w.expect = () => at;
   w.newKind = () => assert.fail('immigration into occupied water needs a donor');
   w.rng = Object.assign(() => 0, Rng('immigrant'));
   return { w, p, a, habitat, resident, source, target };
@@ -31,7 +30,7 @@ test('a surviving resident can share vacant patches with a migrant paid for by i
   assert.ok(Math.abs((n - a.pop) * p.cover[source] - b.pop * p.cover[target]) < 1e-10);
   for (const [i, amount] of before.entries())
     assert.ok(Math.abs((amount - a.mass[i]) * p.cover[source] - b.mass[i] * p.cover[target]) < 1e-10);
-  assert.ok(!w.disperse(target, habitat, w.F[0].length - 100));
+  assert.ok(!w.disperse(target, habitat, w.F[0].length - 1));
   assert.equal(habitat.list.length, 2);
 });
 

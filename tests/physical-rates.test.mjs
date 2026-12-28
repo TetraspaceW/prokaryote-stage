@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { System } from '../js/bulk.js';
-import { World } from '../js/world.js';
+import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, NA, MIX } from '../js/climate.js';
 import { MODERN_CRUST, AIR, AIR_BUF, ABIOTIC, ROCK_MOL_YR, OCEAN, ions, solubility } from '../js/planet.js';
 import { BIOME } from '../js/biomes.js';
+import { geology, land } from '../js/geology.js';
+import { WATERS } from '../js/hydrology.js';
 
 const years = GEO.myr * 1e6;
 const annual = (i, amount) => amount * NA * MIX(i) / AIR / years;
 const close = (v, expected, tol = 1e-8) =>
   assert.ok(Math.abs(v - expected) <= tol * Math.abs(expected), v + ' vs ' + expected);
-function planet(seed = 'hadean-01', era = 'hadean') {
-  const p = new World(seed, 'shallows').planet;
-  p.begin(era);
-  return p;
-}
 const reaction = (p, w, key) => p.burns.find(r => r.pool === w && r.key === key);
 const mineral = (p, id) => p.burns.find(r => r.id === id);
 const flow = (p, id) => p.flows.find(t => t.id === id);
@@ -41,7 +38,7 @@ test('atmospheric lifetimes include ozone, and oxidation stops without oxygen', 
 });
 
 test('oxidative weathering couples modern fluxes to atmospheric O2 and routes products once', () => {
-  const p = planet(undefined, 'oxic');
+  const p = planet('oxic');
   Object.assign(p.crustMol, MODERN_CRUST);
   p.updateSources(0);
   close(AIR_BUF.o2, 0.15 * NA * MIX(IX.o2) / ((68e12 / 12 + 0.65e12 * 3.75 + 1e12) * years));
@@ -69,7 +66,7 @@ test('oxidative weathering couples modern fluxes to atmospheric O2 and routes pr
 });
 
 test('weathering accounts for solvent from accepted extents across substeps', () => {
-  const p = planet(undefined, 'oxic'), before = p.waterMol;
+  const p = planet('oxic'), before = p.waterMol;
   p.air.c[IX.o2] = 0.15;
   const system = new System([], [p.air, p.sea], p.weathering.map(w => w.reaction));
   system.step(0.25);
@@ -99,7 +96,7 @@ test('precipitation accounts for hydration and solvent on accepted balances, wei
 });
 
 test('trace oxygen limits all three weathering pathways together', () => {
-  const p = planet(undefined, 'oxic'), start = 0.15e-10;
+  const p = planet('oxic'), start = 0.15e-10;
   p.air.c[IX.o2] = start;
   const reactions = p.weathering.map(w => w.reaction);
   const system = new System([], [p.air, p.sea], reactions);
@@ -123,8 +120,7 @@ test('lightning fixes mol N, rain deposits the inventory once, both independent 
     }
     const rain = p.flows.filter(t => t.id?.endsWith("'s rain"));
     const destinations = rain.map(t => t.a.id);
-    for (const id of ['alkaline', 'smoker', 'seep']) assert.ok(!destinations.includes(id));
-    for (const id of ['open', 'soda', 'spring', 'acid']) assert.ok(destinations.includes(id));
+    assert.deepEqual(destinations.sort(), Object.keys(WATERS).filter(k => WATERS[k].sky).sort());
     const removed = rain.reduce((v, t) => v + t.share * t.pace(IX.no3), 0);
     close(years * 365.25 * c[IX.no3] * AIR / removed, 5);
   } finally { AIR_BUF.o2 = before; }
@@ -134,7 +130,7 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
   for (const id of ['hadean-01', 'hadean-16']) {
     // Evaluate the tabulated rates at their reference inventories and
     // submarine fraction. The Paleoproterozoic has different stocks.
-    const p = planet(id);
+    const p = planet('hadean', id);
     Object.assign(p.crustMol, MODERN_CRUST);
     p.updateSources(0);
     const rock = k => flow(p, k + "'s rock");
@@ -149,7 +145,8 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
         a + area * rock(k).pace(i), 0);
       close(annual(i, total), mol);
     }
-    close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth), 7e11);
+    close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth),
+      geology.processes.hydrothermalIron.rate.molYear);
     for (const [key, yieldPerKg] of Object.entries(ABIOTIC)) {
       let total = 0;
       for (const r of p.burns.filter(r => r.key === key)) {
@@ -161,7 +158,7 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
         r.pool.c[IX.h2] = 0;
         assert.equal(rates(r)[i], 0);
       }
-      close(total, 1.8e13 * yieldPerKg);
+      close(total, OCEAN.ventKgYear * yieldPerKg);
     }
   }
 });
@@ -266,14 +263,16 @@ test('air exchange follows changes in water temperature and pH between solves', 
 
 test('continental emergence changes submarine inputs independently of atmospheric oxygen', () => {
   const p = planet();
-  for (const [age, fraction] of [[4200, 1], [2400, 0.55 / 0.8], [1700, 0.3 / 0.8]]) {
+  const reference = geology.processes.hydrothermalIron.rate.molYear;
+  for (const age of [GEO.hadean, 2400, 1700]) {
+    const fraction = (1 - land(age)) / (1 - land(GEO.hadean));
     for (const oxygen of [0, 0.15]) {
       p.air.c[IX.o2] = oxygen;
       p.t = (GEO.hadean - age) / GEO.myr - 0.5;
       p.step(0.5);
       close(p.k.sea, fraction);
       const iron = flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth;
-      close(annual(IX.fe2, iron), 7e11 * fraction);
+      close(annual(IX.fe2, iron), reference * fraction);
     }
   }
 });

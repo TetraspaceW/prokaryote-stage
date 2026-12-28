@@ -4,7 +4,7 @@ import { Pool, System, Transfer } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { RX, IX, HOLDS, NF } from '../js/chem.js';
 import { TURNOVER } from '../js/planet.js';
-import { World } from '../js/world.js';
+import { headlessPlanet } from './fixtures/planet.mjs';
 
 test('a requested split rolls back all pools and records only accepted time', () => {
   const a = new Pool('source'), b = new Pool('destination');
@@ -26,7 +26,7 @@ test('a requested split rolls back all pools and records only accepted time', ()
 // Until then, metabolic consumption and burial are both first-order
 // losses. Their combined half-life predicts how long the cell lives.
 function transient(tolerance) {
-  const p = new World('transient', 'shallows').planet, life = p.lives.open, pool = life.pool;
+  const p = headlessPlanet(), life = p.lives.open, pool = life.pool;
   p.lifeScale = 350000;
   pool.c.fill(1);
   const sum = new ReactionSum(), body = new Float64Array(NF);
@@ -94,7 +94,7 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
 });
 
 test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
-  const life = new World('near-capacity', 'shallows').planet.lives.spring;
+  const life = headlessPlanet().lives.spring;
   const s = { pop: 246.4802187412357, capacity: 246.48021874123572 };
   for (const [h, expected] of [[0.5, s.capacity], [0.5 / 2 ** 40, s.pop]]) {
     const step = life.census(s, 8.63e-27, 0, h);
@@ -104,7 +104,7 @@ test('near capacity a tiny growth rate cannot create more cell time than the hab
 });
 
 test('regrowth from a tiny remnant keeps population and cell time finite', () => {
-  const life = new World('regrowth', 'shallows').planet.lives.open;
+  const life = headlessPlanet().lives.open;
   const s = { pop: Math.exp(-715), capacity: 100 };
   const step = life.census(s, 1, 0, 715 / TURNOVER);
   assert.ok(Math.abs(step.pop - 1) < 1e-10);
@@ -114,7 +114,7 @@ test('regrowth from a tiny remnant keeps population and cell time finite', () =>
 });
 
 test('a change in allocation at stable ATP supply does not cause repeated time splits', () => {
-  const p = new World('allocation', 'shallows').planet, life = p.lives.open;
+  const p = headlessPlanet(), life = p.lives.open;
   const pool = life.pool, sum = new ReactionSum(), body = new Float64Array(NF);
   // Acetate can either supply ATP or become a daughter. Both concentrations
   // support the entire reaction, but at the lower one it has to slow to

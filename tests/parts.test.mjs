@@ -4,6 +4,7 @@ import { CHEM, IX, RX, REACTIONS, energyAt } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { facts, makePart, socketName } from '../js/parts.js';
 import { Rng } from '../js/util.js';
+import { webSeed } from './fixtures/cells.mjs';
 
 const enzyme = (rx, source) => makePart('enzyme', { rx, source, T: 25, pH: 7, ring: 1 }, Rng(42));
 
@@ -77,14 +78,15 @@ test('catalogue reactions have usable names', () => {
 });
 
 test('loading a save refreshes enzyme names even without a web tile', () => {
-  const game = new Game({ start: 'phototroph', seed: 'naming', name: 'Test' });
+  const game = new Game({ start: 'phototroph', seed: 'naming', name: 'Test', webSeed });
   const save = JSON.parse(JSON.stringify(game.save()));
-  const part = save.base.i.find(it => it.p.rx === 'co2+h2o>glc+o2').p;
-  delete part.id;
+  const part = enzyme('co2+h2o>glc+o2', 'light');
   part.source = 'atp';
+  save.base.i.push({ p: part, s: 0.25 });
   const loaded = Game.load(save);
-  const enzyme = loaded.sp.g.items.find(it => it.p.rx === part.rx && it.p.source === 'atp');
-  assert.equal(enzyme.p.name, 'Oxygen-evolving glucose synthase');
+  const restored = loaded.sp.g.items.at(-1).p;
+  assert.equal(restored.id, undefined);
+  assert.equal(restored.name, 'Oxygen-evolving glucose synthase');
 });
 
 test('systematic names put the donor first and omit ambiguous pairs', () => {

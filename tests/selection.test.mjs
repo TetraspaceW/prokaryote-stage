@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { Selection, TRAITS } from '../js/selection.js';
 
 const traits = rate => TRAITS.map(t => t === 'formula' ? rate : Number(t === 'base'));
+const mortality = new Selection().die.prior[TRAITS.indexOf('base')];
 
 test('selection subtracts mortality from signed growth directly', () => {
   const judge = new Selection().judge();
+  assert.ok(mortality > 0);
   for (const rate of [0.5, 0.005, 0, -0.1, -0.2]) {
-    assert.equal(judge(traits(rate)), rate - 0.07);
+    assert.equal(judge(traits(rate)), rate - mortality);
   }
 });
 
@@ -35,7 +37,7 @@ test('rank-deficient biological observations preserve the ridge posterior after 
     total = 0.85 * total + 1;
   }
   // Rank-one data only update the direction spanned by x.
-  for (const [g, w, residual] of [[s.die, t / 0.1, 0.1 - 0.07], [s.grow, 1 / (0.04 * (1 + 4 / t)), 1 - x[1]]]) {
+  for (const [g, w, residual] of [[s.die, t / 0.1, 0.1 - mortality], [s.grow, 1 / (0.04 * (1 + 4 / t)), 1 - x[1]]]) {
     const expected = residual / (norm2 + 1 / (w * total * g.sd ** 2));
     g.mean().forEach((v, i) => close(v, g.prior[i] + x[i] * expected));
   }
@@ -62,7 +64,9 @@ test('five-digit legacy normal equations retain resolved information after migra
   ];
   const s = new Selection({ m: [...legacy(25, 1 - x[1]), ...legacy(t / 0.1, 0.1 - 0.07)] });
   const expected = new Selection();
-  expected.learn([observation]);
+  // The saved right-hand sides used the old prior, even if today's one changes.
+  expected.grow.see(x, 1, 25);
+  expected.die.see(x, mortality + (0.1 - 0.07), t / 0.1);
   for (const probe of [x, traits(0), traits(1)]) close(s.judge()(probe), expected.judge()(probe), 1e-4);
   assert.deepEqual(new Selection(s.save()).save(), s.save());
 });

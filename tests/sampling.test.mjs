@@ -4,17 +4,19 @@ import { World, biota, W, H, GX, GY } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { CLUMPED, CLUMPS, TURNOVER } from '../js/planet.js';
-import { STARTS, makePart } from '../js/parts.js';
+import { BARE_WALL, makePart, placeCost } from '../js/parts.js';
+import { neighbours, unlockCost } from '../js/web.js';
+import { Rng } from '../js/util.js';
 import { PATCHY } from '../js/virus.js';
 import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '../js/cell.js';
+import { enzymeGenome, fermenter, webSeed } from './fixtures/cells.mjs';
 
 const dissolved = (w, i) => w.F[i].reduce((n, v) => n + v * HOLDS[i], 0);
 
 test('equal concentrations give the same inventory and uptake across biomes', () => {
-  const game = new Game({ seed: 'volume', start: 'phototroph', bare: true });
-  const w = game.world;
+  const w = new World('volume', 'open'), g = enzymeGenome('glc>ch4+co2');
   const reference = { T: 26, pH: 7.6, light: 0.8, c: new Float64Array(NF).fill(0.125) };
-  const draw = exchange(game.g, reference).draw;
+  const draw = exchange(g, reference).draw;
   for (const [k, { x, y }] of Object.entries(w.planet.near)) {
     w.focus(x, y);
     const env = w.envAt(x, y);
@@ -28,7 +30,7 @@ test('equal concentrations give the same inventory and uptake across biomes', ()
       assert.equal(env.avail(i), amount, k);
     }
     const at = { ...w.expect(x, y), ...reference };
-    assert.deepEqual(exchange(game.g, at).draw, draw, k);
+    assert.deepEqual(exchange(g, at).draw, draw, k);
   }
 });
 
@@ -68,8 +70,8 @@ test('sampling a dense biome preserves species ratios, area shares and sparse ne
 
 test('settlement, newly visible water and edge traffic draw the same local sample', () => {
   const w = new World('sampling', 'open');
-  const l = w.settlers('open', w.planet.near.open), [a, b] = l.list;
-  l.list = [a, b];
+  const a = fermenter(w, 'open', -1), b = fermenter(w, 'open', -2);
+  const l = biota({ list: [a, b] });
   // Give each entry path the same half-sized sample, independent of the population cap.
   w.sampleFraction = () => 0.5;
   a.pop = 64; b.pop = 192;
@@ -172,16 +174,20 @@ test('new water remembers recent debris even when the dissolved pool is empty', 
 });
 
 test('player and other cells can compete for the same finite amino acid patch', () => {
-  const game = new Game({ seed: 'race', start: 'heterotroph', name: 'test' });
-  const w = game.world, p = w.player, i = IX.aa;
+  const w = new World('race', 'open'), i = IX.aa;
+  const p = w.player = newCell(fermenter(w, 'open'), 0, 0, w.rng);
   w.land.regionAt = () => ({ b: { id: 'open' } });
   w.F[i].fill(0);
   w.wells.length = w.flakes.length = 0;
   w.planet.dead.open[i] = 1000 / (w.planet.squaresPerFlux * HOLDS[i]);
-  w.recycle(0.5);
+  w.scatterFood(w.window(), false);
   const well = w.wells.find(a => a.i === i);
   assert.ok(well);
+  const stored = () => w.wells.reduce((total, a) => total + a.left, 0);
+  const initial = stored();
   w.upwell(0.2);
+  const released = initial - stored();
+  assert.ok(released > 0);
   p.x = well.x; p.y = well.y;
   // Overlapping releases can exceed the display range. They still
   // belong to the patch, even when a cell starts feeding.
@@ -190,7 +196,7 @@ test('player and other cells can compete for the same finite amino acid patch', 
   const competitor = newCell(p.sp, p.x, p.y, w.rng);
   competitor.dir = p.dir;
   const before = dissolved(w, i);
-  assert.ok(Math.abs(before - 36 - 4.4 * w.wells.length) < 1e-5);
+  assert.ok(Math.abs(before - 36 - released) < 1e-5);
   for (const cell of [competitor, p]) {
     cell.st[i] = 0;
     live(cell, w.envAt(cell.x, cell.y, cell), 0.1, { growth: 0 });
@@ -200,7 +206,7 @@ test('player and other cells can compete for the same finite amino acid patch', 
 });
 
 test('saves retain the recent debris stock independently of later play', () => {
-  const game = new Game({ seed: 'stock', start: 'fermenter', name: 'test' });
+  const game = new Game({ seed: 'stock', start: 'fermenter', name: 'test', webSeed });
   game.world.recycle(20);
   const saved = game.save();
   const loaded = Game.load(JSON.parse(JSON.stringify(saved)));
@@ -208,11 +214,15 @@ test('saves retain the recent debris stock independently of later play', () => {
   game.world.recycle(20);
   assert.deepEqual(loaded.world.remains, saved.remains);
   delete saved.remains;
+  saved.chem.mud[IX.aa] = 0.01;
   assert.ok(Game.load(saved).world.remains.mud.flake[0] > 0);
 });
 
 test('an older vent save converts only the releases added after its initial stock', () => {
-  const g = new Game({ seed: 'stock', start: 'acetogen', name: 'test' }), w = g.world;
+  const g = new Game({ seed: 'stock', start: 'acetogen', name: 'test', webSeed, bare: true }), w = g.world;
+  // Keep the original stock intact before any withdrawals to fund the founders.
+  w.populate(0, undefined, true);
+  w.planet.lifeScale = 17;
   w.planet.t = 45;
   w.recycle(45);
   const saved = g.save(), local = w.remains.alkaline, stock = saved.remains.alkaline;
@@ -224,13 +234,12 @@ test('an older vent save converts only the releases added after its initial stoc
     }
   }
   const result = Game.load(saved).world.remains.alkaline;
-  // The original water predates a small withdrawal to fund the founders.
   for (const kind of ['well', 'flake']) local[kind].forEach((v, j) =>
-    assert.ok(Math.abs(result[kind][j] - v / 2 - (j + 3)) < 1e-6));
+    assert.ok(Math.abs(result[kind][j] - v / 2 - (j + 3)) < 1e-10));
 });
 
 test('missing copy progress on load cannot poison the next resource update', () => {
-  const game = new Game({ seed: 'play0', start: 'acetogen', name: 'test' });
+  const game = new Game({ seed: 'progress', start: 'acetogen', name: 'test', webSeed });
   const saved = game.save();
   delete saved.p.gFa;
   delete saved.p.gNuc;
@@ -245,19 +254,25 @@ test('missing copy progress on load cannot poison the next resource update', () 
 });
 
 test('resuming an edited protocell with a zero-duration frame keeps stores and rates finite', () => {
-  const game = new Game({ seed: 'play0', webSeed: 512, start: 'acetogen', name: 'test' });
+  const game = new Game({ seed: 'edited', webSeed, start: 'acetogen', name: 'test' });
   const ready = game.world.player;
   for (const b of BUILD) ready[b.g] = ready.sp.ph.cost[b.k];
   ready.grow = 1;
   assert.ok(game.divide());
-  // This web offers nitrate assimilation and acetate–sulfate respiration side by side.
-  for (const [id, s] of [['1,0', 0.3], ['-1,1', 0.8]]) {
+  // Supply the two enzymes from the original regression case, independent of web generation.
+  const reactions = ['glc+no3>aa+co2+h2o', 'ace+so4>co2+h2o+h2s'];
+  const tiles = neighbours(game.web, '0,0').filter(t => !game.web.unlocked[t.part.id]);
+  for (const [i, rx] of reactions.entries()) {
+    const tile = tiles[i], { id } = tile.part;
+    tile.part = { ...makePart('enzyme', { ...game.sp.home, rx, ring: tile.ring }, Rng(rx)), id };
+    game.mp = unlockCost(game.web, id) + placeCost(tile.part);
     assert.ok(game.unlock(id));
-    assert.ok(game.place(game.web.tile(id).part, { s }));
+    assert.ok(game.place(tile.part, { s: i ? 0.8 : 0.3 }));
   }
   game.closeEditor();
   const saved = JSON.parse(JSON.stringify(game.save()));
   const w = Game.load(saved).world, p = w.player;
+  assert.deepEqual(p.sp.g.items.slice(-2).map(it => it.p.rx), reactions);
   w.step(0);
   assert.deepEqual(Array.from(p.st), saved.p.st);
   for (let i = 0; i < 12; i++) w.step(1 / 60);
@@ -267,8 +282,8 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
 });
 
 test('lysis splits structure but leaves stores dissolved, including partial copies', () => {
-  const w = new World('fragments', 'open'), start = STARTS.find(s => s.id === 'heterotroph');
-  const g = { wall: start.wall, extra: 0, items: start.put.map(([i, s]) => ({ p: start.parts[i], s })) };
+  const w = new World('fragments', 'open');
+  const g = enzymeGenome('glc+o2>co2+h2o', { wall: { type: 'peptidoglycan', nm: 10 } });
   const cell = w.player = newCell({ g, ph: express(g) }, w.ox + W / 2, w.oy + H / 2, w.rng);
   for (const b of BUILD) {
     w.F[b.i].fill(0);
@@ -293,7 +308,7 @@ test('each digestive puff dissolves all matching flakes it encounters into share
   for (const [agent, k, i] of [['lipase', 'membrane', IX.fa], ['nuclease', 'dna', IX.nuc],
     ['protease', 'protein', IX.aa], ['glycosidase', 'sugar', IX.glc]]) {
     const p = makePart('secretion', { agent, T: 25, pH: 7 }, w.rng);
-    const g = { items: [{ p, s: 0 }], wall: STARTS[0].wall, extra: 0 };
+    const g = { items: [{ p, s: 0 }], wall: BARE_WALL, extra: 0 };
     const owner = newCell({ g, ph: express(g) }, x, y, w.rng);
     w.F[i].fill(0);
     w.flakes.length = 0;
@@ -328,8 +343,11 @@ test('overflow and drifting flakes retain their nutrients without an enzyme', ()
   w.preview = true;
   w.F[IX.fa].fill(0); w.B[IX.fa].fill(0);
   for (let n = 0; n < 300; n++) w.spawnFlake(x, y, 'membrane', 0.2);
+  const full = w.flakes.length;
+  assert.ok(full > 0 && full < 300);
   w.spawnFlake(x, y, 'dna', 1);
-  assert.equal(w.flakes.length, 160);
+  assert.equal(w.flakes.length, full);
+  assert.equal(w.flakes.filter(f => f.k === 'dna').reduce((sum, f) => sum + f.m, 0), 1);
   w.step(0.05);
   assert.equal(dissolved(w, IX.fa), 0);
   assert.ok(Math.abs(w.flakes.reduce((s, f) => s + f.m, 0) - 61) < 1e-8);
@@ -358,7 +376,7 @@ test('biological acetate exports make patch material only after commit, even wit
 });
 
 test('old saves divide nucleotide patches and retain the total fatty acid inventory', () => {
-  const saved = new Game({ seed: 'earlier', start: 'fermenter', name: 'test' }).save();
+  const saved = new Game({ seed: 'earlier', start: 'fermenter', name: 'test', webSeed }).save();
   delete saved.localReleases;
   for (const k of Object.keys(saved.remains)) {
     saved.remains[k] = { well: [1, 2, 6], flake: [3, 4] };

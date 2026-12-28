@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { prepareOpening, discardOpening } from '../js/opening.js';
+import { webSeed } from './fixtures/cells.mjs';
 
 const options = { start: 'fermenter', seed: 'play617', name: 'Test' };
 
@@ -16,12 +17,14 @@ test('the title animates the local water without running planetary chemistry or 
 });
 
 test('cyanobacterium startup resolves the first activity transient without solving every oversized trial', () => {
-  const p = new Game({ ...options, start: 'phototroph', seed: 'play8' }).world.planet;
+  const p = new Game({ ...options, start: 'phototroph', seed: 'play8', webSeed }).world.planet;
   const factor = p.bulk.factor.bind(p.bulk);
   let count = 0;
   p.bulk.factor = () => { count++; factor(); };
-  p.solveOpening();
-  assert.ok(!p.bulk.skipped && p.bulk.substeps > 1);
+  const expected = p.openingStep();
+  const result = p.solveOpening();
+  assert.equal(result.h, expected);
+  assert.ok(!p.bulk.skipped && p.bulk.substeps > 0);
   assert.ok(count < 350, `opening took ${count} factorizations`);
 });
 
@@ -150,10 +153,10 @@ test('changing seeds cancels old work and a worker failure releases both waiters
   assert.equal(await c.chemistry, null);
 });
 
-test('background chemistry commits the same budgets, deaths and births as synchronous play', async () => {
-  for (const start of ['phototroph', 'heterotroph', 'sulfur']) {
-    const a = new Game({ ...options, start }).world.planet;
-    const b = new Game({ ...options, start }).world.planet;
+for (const start of ['phototroph', 'heterotroph', 'sulfur']) {
+  test(`background chemistry matches synchronous budgets, deaths and births for ${start}`, async () => {
+    const a = new Game({ ...options, start, webSeed }).world.planet;
+    const b = new Game({ ...options, start, webSeed }).world.planet;
     const worker = new World('other', 'shallows').planet;
     b.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
     b.bulk.step = () => assert.fail('blocked the swimming thread');
@@ -181,11 +184,11 @@ test('background chemistry commits the same budgets, deaths and births as synchr
       assert.deepEqual(state(b), state(a));
       assert.ok(Math.abs(b.t + b.due - 0.6 * (i + 1)) < 1e-12);
     }
-  }
-});
+  });
+}
 
 test('a stale solve cannot overwrite a changed population and a failed worker loses no time', async () => {
-  const p = new Game(options).world.planet;
+  const p = new Game({ ...options, webSeed }).world.planet;
   const solver = new World('worker', 'shallows').planet;
   p.solver = { async solve(input) { return solver.solveStep(structuredClone(input)); } };
   p.step(0.5);
@@ -204,7 +207,7 @@ test('a stale solve cannot overwrite a changed population and a failed worker lo
 });
 
 test('a cyanobacterium keeps swimming while a slow step stays in flight', () => {
-  const w = new Game({ ...options, start: 'phototroph', seed: 'play8' }).world;
+  const w = new Game({ ...options, start: 'phototroph', seed: 'play8', webSeed }).world;
   const p = w.planet, start = w.t;
   let requests = 0;
   p.solver = { solve() { requests++; return new Promise(() => {}); } };

@@ -6,12 +6,8 @@ import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
 import { AIR, TURNOVER, WATER_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
 import { World } from '../js/world.js';
-
-function planet() {
-  const p = new World('hadean-16', 'shallows').planet;
-  p.begin('hadean');
-  return p;
-}
+import { headlessPlanet as planet } from './fixtures/planet.mjs';
+import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 
 function close(a, b, tol = 1e-11) {
   assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), a + ' vs ' + b);
@@ -383,9 +379,7 @@ function population(q, c = new Float64Array(NF).fill(1)) {
 }
 
 test('a light-powered water splitter survives measurement but starves in bulk', () => {
-  const enzyme = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15,
-    rx: 'h2o>h2+o2', rate: 2, source: 'light', cx: 2.92 };
-  const g = { items: [{ p: enzyme, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
+  const g = enzymeGenome('h2o>h2+o2', { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
   const c = new Float64Array(NF).fill(0.1);
   const q = exchange(g, { c, T: 25, pH: 8, light: 1 });
   assert.equal(q.died, 0);
@@ -490,9 +484,12 @@ test('trace input limitation uses the measured concentration and still requires 
 });
 
 test('a real assay cannot repeatedly withdraw more glucose than transport supplies', () => {
-  const p = planet(), w = p.world, life = p.lives.open;
-  const s = w.settlers('open', p.near.open).list[0];
+  const w = new World('assay', 'open'), p = w.planet, life = p.lives.open;
+  const s = fermenter(w, 'open');
+  w.expect = richWater;
+  life.pool.c.fill(1);
   p.freshen(s);
+  assert.ok(s.pop > 0 && s.mass[IX.aa] > 0);
   p.living = () => [s];
   const { ph, q } = s.ex, at = w.expect(s.home.x, s.home.y);
   const i = IX.glc, draw = drawRate(ph, i, cruise(ph, at));
@@ -510,9 +507,8 @@ test('a real assay cannot repeatedly withdraw more glucose than transport suppli
 });
 
 test('a fermenter can earn ATP without constructing a genome or reporting a birth', () => {
-  const p = { type: 'enzyme', size: 2.6, T: 25, Tw: 19, pH: 8, pHw: 1.15, rx: 'glc>ch4+co2', rate: 2, cx: 2.92 };
-  const g = { items: [{ p, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 };
-  const c = new Float64Array(NF).fill(1), at = { c, T: 25, pH: 8, light: 1 };
+  const g = enzymeGenome('glc>ch4+co2', { wall: { type: 'peptidoglycan', nm: 4 } });
+  const at = richWater(), { c } = at;
   const ph = express(g), all = { ...ph, use: Array.from({ length: NF }, (_, i) => i) };
   const fed = exchange(g, at);
   // Following every solute in the pond gives the same assay as following

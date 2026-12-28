@@ -3,17 +3,23 @@ import assert from 'node:assert/strict';
 import { decay, LASTS, poweredBurst } from '../js/virus.js';
 import { BIOME } from '../js/biomes.js';
 import { TURNOVER } from '../js/planet.js';
-import { World } from '../js/world.js';
-import { ReactionSum } from '../js/cell.js';
+import { World, biota } from '../js/world.js';
+import { ReactionSum, COPY_ATP } from '../js/cell.js';
+import { makePart } from '../js/parts.js';
+import { Selection, TRAITS } from '../js/selection.js';
 import { IX, NF, RX } from '../js/chem.js';
+import { fermenter, richWater } from './fixtures/cells.mjs';
 
 function setup() {
   const w = new World('selection', 'shallows'), p = w.planet;
-  const l = w.settlers('open', p.near.open);
+  w.expect = richWater;
+  const l = biota({ list: [fermenter(w, 'open', -1), fermenter(w, 'open', -2)] });
   w.life.set('open', l);
-  l.list.length = 2;
   const life = p.lives.open;
   for (const s of l.list) {
+    const receptor = s.g.items[0].p;
+    const virus = makePart('virus', { ...s.home, on: receptor.rx, fit: receptor.seed }, w.rng);
+    l.strains.push({ p: virus, k: 'open', pop: 1 });
     const body = new Float64Array(NF);
     body[IX.fe2] = 1;
     s.pop = 120;
@@ -21,7 +27,7 @@ function setup() {
     s.ex = { q: new ReactionSum().exchange(1, 0.1, body, 0), c: new Float64Array(NF).fill(1) };
     s.dying = 0.05;
   }
-  life.pool.c[IX.fe2] = 1;
+  life.pool.c.fill(1);
   return { w, p, l, life, s: l.list[0] };
 }
 
@@ -46,7 +52,7 @@ test('offscreen selection receives committed copies, deaths and cell-minutes onc
   assert.equal([...l.did.values()].reduce((sum, d) => sum + d.up, 0), 2 * did.up);
 });
 
-test('headless biomes learn from extinct and surviving species before mutation', () => {
+test('headless biomes learn from extinct and surviving species before mutation', t => {
   const { w, p, l, life, s } = setup();
   l.list[1].capacity = 120;
   // One species loses its whole population in the accepted step.
@@ -56,16 +62,22 @@ test('headless biomes learn from extinct and surviving species before mutation',
   p.births();
   assert.equal(s.pop, 0);
   assert.equal(l.did.get(s).dead, 120);
+  // One cell-minute before extinction, plus the entire surviving cohort.
+  assert.equal(l.did.get(s).t, 1);
+  assert.equal(l.did.get(l.list[1]).t, 120 * 0.5 * TURNOVER / 60);
+  const committed = structuredClone([...l.did.values()]);
+  const learn = t.mock.method(l.sel, 'learn');
   const catchUp = w.catchUp.bind(w);
   let checked = false;
   w.catchUp = biome => {
     assert.equal(biome.list.includes(s), false);
     assert.equal(biome.did.size, 0);
-    // One cell-minute before extinction, plus the entire surviving cohort.
-    const minutes = 120 * 0.5 * TURNOVER / 60;
-    // The squared first pivot is the accumulated intercept weight.
-    assert.ok(Math.abs(biome.sel.grow.R[0][0] ** 2 / (5 + 25 / (1 + 4 / minutes)) - 1) < 1e-14);
-    assert.ok(Math.abs(biome.sel.die.R[0][0] ** 2 / ((1 + minutes) * 10) - 1) < 1e-14);
+    assert.equal(learn.mock.callCount(), 1);
+    const [observations] = learn.mock.calls[0].arguments;
+    assert.deepEqual(observations.map(o => o.did), committed);
+    const expected = new Selection();
+    expected.learn(observations);
+    assert.deepEqual(biome.sel.save(), expected.save());
     checked = true;
     return catchUp(biome);
   };
@@ -93,10 +105,12 @@ test('visible biomes retain only their local cell observations', () => {
 test('repeated mutation contests use the same learned growth and mortality weights', () => {
   const { w, l, s } = setup();
   const at = w.expect(s.home.x, s.home.y);
+  const before = w.worth(l, at, s)(s.g);
   l.did.set(s, { t: 10, up: 6, dead: 1 });
   w.learn(l);
   const score = w.worth(l, at, s)(s.g);
   assert.ok(Number.isFinite(score));
+  assert.notEqual(score, before);
   assert.equal(w.worth(l, at, s)(s.g), score);
 });
 
@@ -137,15 +151,15 @@ test('biological reproduction fills finite habitat and continues replacing cells
   const d = l.did.get(s);
   assert.equal(s.pop, 240);
   assert.equal(s.mass[IX.fe2], 240);
-  assert.ok(d.up > 1e10);
+  // After one doubling, every additional birth displaces a resident.
+  const replacements = 240 * 0.1 * (0.5 * TURNOVER - Math.log(2) / 0.1);
+  assert.ok(Math.abs(d.dead / replacements - 1) < 1e-12);
   assert.equal(d.up - d.dead, 120);
   assert.ok(Math.abs(d.up / d.t - 6) < 1e-12);
 });
 
 test('free phages without hosts decay on biological time', () => {
-  const w = new World('decay', 'shallows'), p = w.planet;
-  const l = w.settlers('open', p.near.open);
-  w.life.set('open', l);
+  const { p, l } = setup();
   l.list.length = 0;
   assert.ok(l.strains.some(v => v.pop > 0));
   p.deaths(0.5);
@@ -173,9 +187,11 @@ test('density replacement counts as deaths without teaching selection that birth
   const did = l.did.get(s);
   assert.equal(did.dead, did.up);
   assert.equal(did.displaced, did.dead);
-  const x = Array(13).fill(0);
-  x[0] = 1;
+  const x = TRAITS.map(k => Number(k === 'base'));
   l.sel.learn([{ x, did }]);
+  const noDeaths = new Selection();
+  noDeaths.learn([{ x, did: { ...did, displaced: 0, dead: 0 } }]);
+  assert.deepEqual(l.sel.save(), noDeaths.save());
   assert.ok(l.sel.judge()(x) > 0);
 });
 
@@ -218,9 +234,11 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
 test('phage burst is capped by ATP available after host upkeep', () => {
   const p = { hold: 40, size: 0.5 };
   const q = { upkeep: 1 };
-  assert.equal(poweredBurst(p, { q, atp: 1 }, 8), 1);
-  assert.equal(poweredBurst(p, { q, atp: 1.2 }, 8), 3);
-  assert.equal(poweredBurst(p, { q, atp: 5 }, 8), 8);
+  const perParticle = COPY_ATP * (2.2 + 0.35) * p.size;
+  const burst = n => poweredBurst(p, { q, atp: q.upkeep + n * perParticle / p.hold }, 8);
+  assert.equal(burst(0), 1);
+  assert.equal(burst(3.5), 3);
+  assert.equal(burst(10), 8);
 });
 
 test('an ATP-rich host still needs capsid material and nucleotides for each phage', () => {

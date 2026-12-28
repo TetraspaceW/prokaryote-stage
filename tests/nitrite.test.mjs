@@ -6,6 +6,7 @@ import { express, live, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 import { Game } from '../js/game.js';
+import { webSeed } from './fixtures/cells.mjs';
 
 const first = 'nh3+o2>h2o+no2', second = 'no2+o2>no3';
 
@@ -38,7 +39,7 @@ test('nitrite released into water by one cell feeds the next', () => {
 });
 
 test('saves retain nitrite and older inventories load with zero nitrite', () => {
-  const game = new Game({ start: 'sulfur', seed: 'nitrite', name: 'Test' });
+  const game = new Game({ start: 'sulfur', seed: 'nitrite', name: 'Test', webSeed });
   game.world.planet.sea.c[IX.no2] = 0.02;
   game.world.land.chem.mat[IX.no2] = 0.03;
   game.world.player.st[IX.no2] = 0.01;

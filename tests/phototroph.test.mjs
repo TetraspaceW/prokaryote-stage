@@ -5,15 +5,17 @@ import { IX, NF } from '../js/chem.js';
 import { appraise } from '../js/species.js';
 import { express, live, newCell } from '../js/cell.js';
 import { Rng } from '../js/util.js';
+import { webSeed } from './fixtures/cells.mjs';
 
-const options = { start: 'phototroph', seed: 'play8', name: 'Test' };
+const options = { start: 'phototroph', seed: 'membrane', name: 'Test', webSeed };
 const lipids = 'glc>co2+fa+h2o';
 
 test('the starting photosynthesizer pays for membrane growth from its own sugar', () => {
   const { g, sp } = new Game({ ...options, bare: true });
   const c = new Float64Array(NF).fill(1);
   c[IX.fa] = c[IX.ace] = c[IX.glc] = c[IX.aa] = 0;
-  const at = { c, T: 26, pH: 7.6, light: 1 };
+  const { T, pH } = sp.home;
+  const at = { c, T, pH, light: 1 };
   assert.ok(Number.isFinite(appraise(g, at).t));
   const without = { ...g, items: g.items.filter(i => i.p.rx !== lipids) };
   assert.equal(appraise(without, at).t, Infinity);

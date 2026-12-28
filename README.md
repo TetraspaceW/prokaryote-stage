@@ -13,6 +13,26 @@ When adding a source, give it a stable key such as `Millero1987` in
 `REFERENCES.bib`, link it under the relevant process in `REFERENCES.md`,
 and cite the author and year beside the assumption it informs.
 
+## Testing during development
+
+Run the affected file directly, for example `node tests/growth.test.mjs`.
+To run a single case, put the filter before the filename.
+
+```sh
+node --test-name-pattern='parental metabolism' tests/reservoirs.test.mjs
+```
+
+Use `tests/geology.test.mjs` for configuration and reaction bindings.
+`tests/geology-mods.test.mjs` exercises full mod loading in isolated
+processes. For a full integration check, run
+`node --test --test-concurrency=4 tests/*.test.mjs`.
+Run planetary ensembles separately when evaluating balance.
+
+Use small controlled inputs for mechanics such as uptake, mutation and
+turnover. Check conservation, units and behavior as inputs change.
+Keep historical save and scientific reference checks explicit. When a
+test needs an actual game, map or worker, exercise that path directly.
+
 ## Geology mods
 
 Serve this directory as a static site, including `data/` and `mods/`.

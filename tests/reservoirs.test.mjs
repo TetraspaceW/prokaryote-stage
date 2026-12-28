@@ -2,21 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
+import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { AIR, OCEAN, IRON, LIFE, TURNOVER, KX, RENEWAL, oxygenLoss, solubility } from '../js/planet.js';
 import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
 import { BIOMES } from '../js/biomes.js';
-import { ReactionSum } from '../js/cell.js';
+import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
+import { fermenter, proposeEnzyme, richWater, webSeed } from './fixtures/cells.mjs';
 import { CHEM, IX, HOLDS, RX } from '../js/chem.js';
 import { MIX, NA, GEO } from '../js/climate.js';
 import { System } from '../js/bulk.js';
 
 function close(actual, expected, tolerance = 1e-10) {
   assert.ok(Math.abs(actual - expected) <= tolerance * Math.abs(expected), actual + ' vs ' + expected);
-}
-function planet() {
-  const p = new World('hadean-01', 'shallows').planet;
-  p.begin('hadean');
-  return p;
 }
 
 test('the marine surface and deep sea hold one ocean, with inland water counted separately', () => {
@@ -42,7 +39,8 @@ test('map seeds and home regions determine where to swim, independently of plane
   assert.deepEqual(Object.keys(WATERS).sort(), BIOMES.map(b => b.id).sort());
   assert.ok(a.planet.cover.open > 0.8);
   for (const biome of BIOMES) assert.ok(a.planet.cover[biome.id] > 0);
-  a.populate(0);
+  // Only the map's footprint matters here. No need to simulate a generation.
+  a.populate(0, null, true);
   assert.ok(a.share.soda > 0.5);
   assert.ok(a.planet.cover.soda < 0.0001);
 });
@@ -222,7 +220,7 @@ test('shorter chemistry steps accumulate flux on the same planet clock', () => {
 test('a limited founder can only metabolise with the cells it can build', () => {
   const p = planet(), life = p.lives.open, pool = life.pool;
   p.lifeScale = 350000;
-  close(p.squaresPerPopulation / p.squaresPerFlux, GEO.myr * 1e6 * 365.25 * 2 * 45);
+  close(p.squaresPerPopulation / p.squaresPerFlux, GEO.myr * 1e6 * 365.25 * 2 * MIN_COPY_SECONDS);
   const body = new Float64Array(pool.c.length), sum = new ReactionSum();
   body[IX.fe2] = 4;
   sum.run(RX['h2o>h2+o2'], 1);
@@ -322,12 +320,15 @@ test('gross production replaces standing biomass once across accepted substeps',
 });
 
 test('a mutation uses parental metabolism until production replaces the last old cell', () => {
-  const p = planet(), w = p.world, life = p.lives.open;
-  const s = w.settlers('open', p.near.open).list[0];
+  const w = new World('turnover', 'open'), p = w.planet, life = p.lives.open;
+  const s = fermenter(w, 'open');
+  w.expect = richWater;
+  life.pool.c.fill(1);
   p.freshen(s);
   const { g, pop } = s, at = w.expect(s.home.x, s.home.y);
   const water = life.pool.c.slice(), mass = s.mass.slice();
-  assert.ok(w.mutate(s, at, 1, candidate => candidate.items.length));
+  w.rng = proposeEnzyme('glc+o2>co2+h2o');
+  assert.ok(w.mutate(s, at, 1, candidate => candidate.items.length, 1));
   p.freshen(s);
   assert.deepEqual(s.mass, mass);
   assert.deepEqual(life.pool.c, water);
@@ -357,7 +358,7 @@ test('a mutation uses parental metabolism until production replaces the last old
 });
 
 test('a pending phenotype survives save and load without enabling its machinery', () => {
-  const game = new Game({ seed: 'test', name: 'test' });
+  const game = new Game({ seed: 'test', name: 'test', webSeed });
   const before = game.sp.g.extra;
   game.openEditor();
   game.g.extra += 1;
@@ -407,7 +408,7 @@ test('production, turnover and death conserve each element across biomass and wa
 });
 
 test('ordinary saves preserve fractional populations, body inventory and trace solutes', () => {
-  const game = new Game({ seed: 'inventory', name: 'inventory' });
+  const game = new Game({ seed: 'inventory', name: 'inventory', webSeed });
   game.sp.pop /= 7;
   game.sp.mass = game.sp.mass.map(n => n / 7);
   const k = game.sp.home.k;

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { IX, NF } from '../js/chem.js';
 import { express, exchange, cyclicATP, CellBudget, share } from '../js/cell.js';
 import { SUN } from '../js/biomes.js';
+import { enzymeGenome } from './fixtures/cells.mjs';
 
-const enzyme = { type: 'enzyme', size: 2, T: 25, Tw: 19, pH: 8, pHw: 1.15, rate: 2, source: 'light', cx: 2.92 };
-const genome = rx => ({ items: [{ p: { ...enzyme, rx }, s: 0.5 }], wall: { type: 'peptidoglycan', nm: 4 }, extra: 0 });
+const genome = rx => enzymeGenome(rx, { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
 
 test('carbon fixation and cyclic flow cannot both spend the same light', () => {
   for (const rx of ['co2+h2o>glc+o2', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc']) {

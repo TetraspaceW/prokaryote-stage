@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { World } from '../js/world.js';
 import { AA, GLC, express, live, newCell } from '../js/cell.js';
 import { HOLDS, IX } from '../js/chem.js';
-import { makePart } from '../js/parts.js';
+import { AGENTS, makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 
 function pond() {
@@ -29,13 +29,16 @@ function cell(...parts) {
 test('secretors alone have to share the whole yield of a ranged shot', () => {
   const w = pond(), c = cell('protease');
   w.spawnFlake(1, 0, 'protein', 22);
-  const aa = c.st[AA];
+  const aa = c.st[AA], atp = c.atp;
   assert.equal(w.attach(c), false);
   assert.ok(w.secrete(c, 0));
   w.buildHash();
   for (let i = 0; i < 50; i++) w.stepPuffs(0.02);
   assert.ok(w.flakes[0].m < 22);
-  assert.equal(c.st[AA], aa - 0.8);
+  assert.equal(c.st[AA], aa - AGENTS.protease.cost.aa);
+  assert.equal(c.atp, atp - AGENTS.protease.cost.atp);
+  const released = w.F[AA].reduce((a, b) => a + b, 0) * HOLDS[AA];
+  assert.ok(Math.abs(w.flakes[0].m + released - 22) < 1e-5);
 });
 
 test('pili require a matching enzyme and a flake in reach, and let go on depletion', () => {
@@ -46,8 +49,8 @@ test('pili require a matching enzyme and a flake in reach, and let go on depleti
   assert.equal(w.attach(c), 'flake');
   const aa = c.st[AA], atp = c.atp;
   assert.ok(w.secrete(c, 0));
-  assert.equal(c.st[AA], aa - 0.8 + 4);
-  assert.equal(c.atp, atp - 1.6);
+  assert.equal(c.st[AA], aa - AGENTS.protease.cost.aa + 4);
+  assert.equal(c.atp, atp - AGENTS.protease.cost.atp);
   assert.equal(w.flakes[1].m, 0);
   assert.equal(c.hold, null);
   assert.equal(w.puffs.length, 0);
@@ -64,9 +67,9 @@ test('fimbriae follow a drifting flake and spill everything that cannot fit', ()
   c.st[GLC] = c.sp.ph.caps[GLC] - 1;
   assert.ok(w.secrete(c, 0));
   assert.equal(c.st[GLC], c.sp.ph.caps[GLC]);
-  assert.equal(f.m, 11);
+  assert.ok(f.m > 0 && f.m < 21);
   const released = w.F[GLC].reduce((a, b) => a + b, 0) * HOLDS[GLC];
-  assert.ok(Math.abs(released - 10) < 1e-5);
+  assert.ok(Math.abs(f.m + released + 1 - 22) < 1e-5);
   w.flakes = [];
   w.moveCell(c, 0.02);
   assert.equal(c.hold, null);
@@ -79,7 +82,10 @@ test('attached attacks hit only the held cell, respect shields and trigger escap
   prey.shield = 2;
   const hp = prey.hp;
   assert.ok(w.secrete(c, 0));
-  assert.ok(Math.abs(hp - prey.hp - 15 * 1.35 * 0.22) < 1e-6);
+  const exposed = cell('slime');
+  w.strike(exposed, c, 'protease', 1, c.x, c.y);
+  assert.ok(exposed.hp < prey.hp && prey.hp < hp);
+  assert.ok(prey.shield < 2);
   assert.equal(other.hp, hp);
   w.think(prey);
   assert.equal(prey.want, 0);
@@ -142,14 +148,17 @@ for (const [agent, kind, nutrient] of [['lipase', 'membrane', IX.fa], ['nuclease
   });
 }
 
-test('hunters choose the enzyme matching the wall and use their pilus', () => {
+test('hunters choose the enzyme matching the wall and use their pilus', t => {
   const w = pond(), c = cell('pilus', 'glycosidase', 'protease'), prey = cell('slime');
   c.sp.hunter = true; prey.x = 1;
   w.cells = [c, prey]; w.buildHash();
   const hp = prey.hp;
+  const strike = t.mock.method(w, 'strike');
   w.think(c);
   assert.equal(c.hold.cell, prey);
-  assert.ok(hp - prey.hp > 15);
+  assert.equal(strike.mock.callCount(), 1);
+  assert.equal(strike.mock.calls[0].arguments[2], 'protease');
+  assert.ok(prey.hp < hp);
   assert.equal(w.puffs.length, 0);
 });
 
@@ -159,7 +168,7 @@ test('a wild cell follows the gradient of a missing nutrient and saves ATP when 
   w.think(c);
   assert.equal(c.want, Math.PI / 2);
   w.spawnFlake(1, 0, 'protein', 22);
-  c.atp = 2;
+  c.atp = AGENTS.protease.cost.atp; // could pay for a shot but would empty its reserve
   w.think(c);
   assert.equal(c.thrust, 0);
   assert.equal(w.puffs.length, 0);

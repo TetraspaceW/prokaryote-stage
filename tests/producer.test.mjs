@@ -5,6 +5,7 @@ import { exchange, express, BUILD } from '../js/cell.js';
 import { Rng } from '../js/util.js';
 import { newSpecies, appraise, mutate } from '../js/species.js';
 import { World } from '../js/world.js';
+import { proposeEnzyme } from './fixtures/cells.mjs';
 
 const lipids = 'ace>co2+fa+h2o';
 
@@ -51,14 +52,7 @@ test('a compatible donor substitution competes once, and must improve fitness', 
   assert.equal(centre.rx, 'co2+h2o+h2s>glc+so4');
   // Force a new enzyme proposal. The target is a compatible centre,
   // even though a random item could be a biosynthesis enzyme.
-  const proposal = () => {
-    const rng = Rng('donor');
-    let n = 0;
-    return Object.assign(() => n++ === 0 ? 0 : 0.9, rng, {
-      weighted: items => items.includes('enzyme') ? 'enzyme' : items.find(r => r.key === 'co2+h2o>glc+o2'),
-      pick: items => items.at(-1),
-    });
-  };
+  const proposal = () => proposeEnzyme('co2+h2o>glc+o2');
   assert.equal(mutate(s, proposal(), at, 0, () => 1, 1), null);
   assert.equal(s.g, original);
   c[IX.h2s] = 0;
