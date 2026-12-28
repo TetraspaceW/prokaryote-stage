@@ -38,6 +38,13 @@ test needs an actual game, map or worker, exercise that path directly.
 
 ## Geology mods
 
+Open the [planetary cycles map](http://localhost:8000/geology.html) or
+follow the link in the game's Guide. Pick a compound, reservoir or arrow
+to see the equations, rate laws and routes in the selected model. For an
+offline copy, run `node tools/geology-map.mjs /tmp/planet.html`. The
+[static analysis guide](data/README.md#inspect-a-model-without-running-a-planet)
+also covers JSON export and biology callbacks.
+
 Serve this directory as a static site, including `data/` and `mods/`.
 There is no build step. For local play run `python3 -m http.server 8000`
 and open [the default game](http://localhost:8000/) or the

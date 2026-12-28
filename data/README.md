@@ -23,6 +23,74 @@ For an example that changes the source reservoir too, see
 [constant-mantle](../mods/constant-mantle.json). It replaces serpentinization
 with an external mantle H₂ supply. The submarine factor still applies.
 
+## Inspect a model without running a planet
+
+Visit [geology.html](../geology.html) on the same server as the game.
+The Guide carries your current mods across. Try
+[a mantle source and metamorphic degassing](../geology.html?geology=constant-mantle,metamorphism).
+Select an arrow for its processes, a reservoir for its connections or
+the oxygen–ozone symbol for the rules that read UV. The filters work
+together. For example, select hydrogen and alkaline vents to trace which
+processes supply and consume H₂ there.
+
+The Node command can also write a self-contained interactive page or
+the graph as JSON. Without a filename it writes JSON to standard output.
+
+```sh
+node tools/geology-map.mjs /tmp/planet.html
+GEOLOGY_MOD=constant-mantle node tools/geology-map.mjs /tmp/mantle.json
+```
+
+[analyse()](../js/geology-graph.js) takes the merged model from
+[data.js](../js/data.js). It uses the [same compiler](../js/geology-model.js)
+as the game to expand groups, reaction families, mixture components and
+stock routes. It balances only the equations the file requests. No cell
+web, world, solver or time step is needed.
+
+* `nodes` lists the reservoirs and individual habitats. `processes`
+  retains the source rules. Each entry in `operations` binds one expanded
+  rule to a site. Batching in the live solver can combine several entries.
+* Reaction terms have a compound, signed coefficient `n` and full
+  reservoir or stock `path`. Negative terms supply the reaction. Positive
+  terms receive its products. `retained` identifies element-only stocks.
+  `site` controls the rate. The map uses `at` to position the conversion,
+  for example at the rock for weathering driven by atmospheric CO₂.
+* Transfers have a source and destination per compound. Exchange runs
+  both ways. The map hides channels the expression proves are zero, such
+  as direct gas exchange without sky exposure. The JSON keeps these
+  channels with `zero: true`. A visible channel may still have zero flow.
+* The cross-section groups routes by physical layer. Select an arrow
+  or open a row for the exact routes, including solvent. Additional
+  reservoirs and routes can extend the drawing. Dot sizes compare the
+  same compound across habitat reference waters. Local reactions remain
+  in the list even when no material crosses a layer.
+* Reference rates are configured budgets before allocation, feedback
+  and inventory limits. Net fluxes, actual concentrations, populations
+  and time series require a run.
+
+### Biology callbacks
+
+The default process declaration is
+
+```json
+{"sites":["@biomes"],"rate":{"type":"biology","call":"population"}}
+```
+
+Each habitat needs one binding. You can split the sites across several
+rules as long as their sets are disjoint and cover all habitats. A call
+selects a named JavaScript factory from [biology.js](../js/biology.js).
+The game invokes the factory once per habitat with `(planet, id)` and
+uses its returned operation for subsequent solver trials. The graph
+retains the call name without predicting what the cells will exchange.
+
+When embedding the engine, pass your own factory table as the second
+argument to `new Planet(world, calls)`. A custom implementation can
+extend `Life`. It must bind to the requested water pool, support trial
+flow and refinement, record accepted changes, account for atoms in
+`balance`, and support worker snapshots and commit. Register the same
+factories in the main thread and worker. An unknown call fails on
+installation. JSON cannot load JavaScript or supply a function body.
+
 ## Selection and reproducibility
 
 Names use letters, digits, underscores and hyphens. Objects merge recursively,
@@ -77,6 +145,11 @@ methane warming while keeping methane chemistry.
   dependencies through the names, including changes to the trial atmosphere.
   The defaults share `gasOxidation` across three gases and `oxygenAccess`
   between respiration and phosphate burial.
+* **Photochemistry** sets the reference ozone column `modernDU` and the
+  expressions for `uv` and `oxygenAvailability`. Both read `incidentUV`,
+  `ozone` in modern columns, `freeOxygen` and `freeToday` in units of the
+  modern total oxygen inventory, and named constants. The engine solves
+  the conserving O₂–O₃ partition before evaluating the two laws.
 * **Climate** adds the `greenhouse` terms in W/m². Each sees `co2`, `ch4`,
   `n2o` and `referenceCO2` in bar equivalents. Both `cooling` (W/m²) and
   `deep` (K) read `temperature` in K. By default the game searches for the
@@ -87,6 +160,9 @@ methane warming while keeping methane chemistry.
   For each habitat choose a `latitude` in degrees or `"deep": true`.
   The fractions `heat` and `pH` set how much of each change reaches the
   habitat. Use `underIce` for habitats whose base light already includes ice.
+  `acidityShift` gives the pH change as a function of `ratio`, the local
+  dissolved inorganic carbon relative to its reference level. The global
+  fallback uses the square root of relative CO₂ pressure.
 * **Ecology** defines the patch census through `squareM3` and `bodyUnitMol`.
   A full-speed copy takes `copySeconds` of cell time and `doublingHours` of
   biological time. Turnover, plankton collisions and phage transport use
@@ -177,9 +253,26 @@ vent habitat drops from 720 to 360 pool volumes per year.
 
 ### Habitat settings
 
-`hydrology.habitats` has one row per biome in [biomes.js](../js/biomes.js).
-The process definitions use these settings to select sites and calculate
-rates.
+The ordered `habitats` table in [geology.json](geology.json) defines each
+biome once. It supplies the name, reference temperature `T` in °C, pH,
+light, silt, local water and scenery. `like` gives its preferred heat,
+sun and acidity on the map. `rocks` gives the count per square, the
+minimum and maximum sizes, and the list of rock types to sample. A
+`vent` entry specifies chimney type, probability and local shifts in
+temperature and pH. Its optional `enrichment` gives the local plume
+increments by compound. It only affects the swimming sample. Global
+sources still need a process with a material route. Keep the order for reproducible seeded maps.
+
+Missing water concentrations fall back to `habitatDefaults.water` and
+then zero. Explicit zero overrides a default. Early water uses `early`
+where supplied, otherwise the reference amount times `earlyScale` for
+that compound (default one). Only the oxic reference then splits the
+`nitriteFraction` of nitrate into nitrite. The marine initialization
+rules below still apply. `ocean.referenceOxygen` fixes the unit of
+dissolved oxygen independently of edits to any habitat.
+
+Give each habitat a matching row in `climate.habitats` and
+`hydrology.habitats`. The latter controls site selection and exchange.
 
 | Field | Meaning |
 |---|---|
@@ -222,6 +315,9 @@ stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
 ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
+Water pools can use `initialFrom` to copy a habitat's starting composition
+once, before gas equilibration and pool overrides. The default deep sea
+uses `open`. The copy is an initial condition and creates no ongoing flow.
 At a new start, deep and surface waters use the same scenario phosphate.
 Marine habitats with direct air exchange start with dissolved gases in
 equilibrium with the initial atmosphere at each site's temperature and pH.
@@ -231,7 +327,7 @@ concentration before the other gases equilibrate. Marine surface fixed N initial
 equilibrates with atmospheric ammonia.
 At an oxic start the local biome's nitrogen proportions divide this budget
 among ammonia, nitrate and nitrite. The deep sea has its own overrides.
-Marine food in [biomes.js](../js/biomes.js) describes the finite organic
+Marine food in `habitats` describes the finite organic
 stock in a swimming patch, measured in cell units. The same conversion as
 living biomass (10 amol per unit in 1 nL per square) gives the starting
 bulk concentrations. Founders draw their bodies from this stock. Later
@@ -375,7 +471,7 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 ### Routes and chemistry
 
-* A `site` endpoint expands over `sites`. Use biome IDs from [biomes.js](../js/biomes.js),
+* A `site` endpoint expands over `sites`. Use biome IDs from `habitats`,
   groups such as `@vents`, or `@biomes` for every biome. Use `@marine` for
   habitats connected to the deep sea and `@exposed` for those open to
   the sky. Reactions can also run in any global concentration pool.
@@ -478,7 +574,7 @@ applies the actual step duration. All rates must be finite and nonnegative.
 | `extent` | Use `perStep` in Fe²⁺ concentration units per simulation second for a reaction or mineral. The optional `basis` counts units of one species. Otherwise the rate counts whole balanced reactions. |
 | `yield` | Multiply fluid throughput `kgYear` by `molKg` of the selected `product` and a local `factor`. Use a number or `"ventFlow"` to share `ocean.ventKgYear` with plume entrainment. Distribute over the sites' total area. |
 | `climateFlux` | Evaluate the CO₂ `molYear` expression for a transfer or a weathering reaction consuming atmospheric CO₂. The bulk solver uses trial CO₂ pressure and the temperature and ice cover at the start of the step. |
-| `biology` | Connect every biome to the existing population model once. Cell metabolism stays in the biology code. |
+| `biology` | Bind a [JavaScript callback](#biology-callbacks) by name using `call`. Each habitat has one population ledger. |
 
 For all three stock laws with `o2` as driver, the modern budget scales
 with `constants.erosionPgYear / constants.modernErosionPgYear`. Set these
@@ -501,7 +597,7 @@ can remove just the glucose pathway with
 ### Expressions
 
 Use numbers, parentheses, `+ - * / ^`, unary minus, `exp`, `log` (natural),
-`sqrt`, `tanh`, and two-argument `min` and `max`. Expressions are limited to 1024
+`log10`, `sqrt`, `tanh`, and two-argument `min` and `max`. Expressions are limited to 1024
 characters. The parser permits only the variables and functions for that
 context. Numeric entries in `constants` are available to chemistry, exchange
 and climate rates.
