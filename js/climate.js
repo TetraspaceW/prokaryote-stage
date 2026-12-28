@@ -3,7 +3,7 @@
 //   the Sun, cooled by infrared, and sharing heat with its neighbours by diffusion; ice reflects sunlight, so a planet that cools
 //   far enough can freeze over and stay frozen until it warms well past where it froze. The Sun shone fainter in the past
 //   [@Gough1981]. Infrared cooling includes water vapour [@Williams1997]. CO2 and methane forcings use line-by-line
-//   calculations [@Byrne2014, @Byrne2015], including sunlight absorbed by methane. Nitrous oxide follows [@Myhre1998].
+//   calculations [@Byrne2014, @Byrne2015], including sunlight absorbed by methane. Nitrous oxide follows [@Myhre1998, @Byrne2014].
 //   Carbon: volcanoes breathe out CO2; rain weathers silicate rock, faster the warmer and wetter it is and the more CO2 there is,
 //   and the rivers carry it to the sea, where it settles as limestone; seawater reacting with the hot rock of the sea floor takes
 //   up a little more. So the planet keeps its own temperature [@Walker1981]. Too cold and CO2 builds up, too warm
@@ -46,8 +46,16 @@ const ch4Forcing = m => {
   const l = Math.log10(m); for (let i = 1; i < CH4F.length; i++) if (l <= CH4F[i][0]) { const [a, fa] = CH4F[i - 1], [b, fb] = CH4F[i]; return fa + (fb - fa) * (l - a) / (b - a); }
   return CH4F[CH4F.length - 1][1];
 };
-// Nitrous oxide forcing in W/m² follows the square root of concentration in ppb [@Myhre1998].
-const n2oForcing = n => 0.12 * Math.sqrt(Math.max(0, n) * 1e9);
+// At trace concentrations use the square-root law [@Myhre1998]. It
+// overestimates forcing as bands saturate. Join the high-concentration
+// increment [@Byrne2014, table 2] continuously at 2.5 ppm. As for CH₄,
+// hold forcing at the upper end of the published fit (100 ppm) outside
+// its range. This approximation leaves the gas inventory untouched.
+const n2oForcing = n => {
+  if (n <= 2.5e-6) return 0.12 * Math.sqrt(Math.max(0, n) * 1e9);
+  const u = Math.log(Math.min(n, 1e-4) / 2.5e-6);
+  return 0.12 * Math.sqrt(2500) + 3 * u + 0.5469 * u * u;
+};
 
 // The energy balance model: N bands of equal area, from the equator (x = sin latitude = 0) to the pole; the hemispheres alike.
 const N = 18, X = Float64Array.from({ length: N }, (_, i) => (i + 0.5) / N), P2 = x => (3 * x * x - 1) / 2;

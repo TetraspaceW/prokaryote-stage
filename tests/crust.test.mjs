@@ -53,6 +53,19 @@ test('depleted CO₂ leaves all climate bands above absolute zero without adding
   }
 });
 
+test('a large nitrous oxide pulse leaves finite climate and weathering without consuming gas', () => {
+  const p = planet('hadean');
+  p.t = 13;
+  const before = p.climate.Tm;
+  p.air.c[IX.n2o] = 0.002 / MIX(IX.n2o);
+  for (let i = 0; i < 4; i++) {
+    p.carbon();
+    assert.ok(p.climate.Tm > before);
+    assert.ok(carbonFlows(p).every(t => Number.isFinite(t.annual())));
+    assert.equal(p.air.c[IX.n2o], 0.002 / MIX(IX.n2o));
+  }
+});
+
 test('nearly balanced carbon flows keep late-Earth climate finite', () => {
   // Rounded hadean-118 state at +931.5 Myr. Bulk chemistry has changed
   // atmospheric CO₂ since the preceding climate solution.
