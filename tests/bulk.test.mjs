@@ -254,3 +254,15 @@ test('discarding a failed reaction trial never books NaN solvent', () => {
   r.record(null, 0, false);
   assert.equal(r.ran, 0);
 });
+
+test('an empty pool can balance a stiff sink against supply without exhausting the split budget', () => {
+  const pool = new Pool('trace'), steps = [];
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) { add(pool, 0, 1 - 1e60 * pool.c[0]); },
+    record(_, h) { steps.push(h); },
+  }]);
+  system.step(1);
+  assert.deepEqual(steps, [1]);
+  assert.ok(Math.abs(pool.c[0] * 1e60 - 1) < 1e-10);
+});

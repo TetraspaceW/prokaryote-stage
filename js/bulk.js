@@ -481,14 +481,15 @@ export class System {
       return this.step(h, more, depth, false);
     }
     if (!settled && (!refine || depth === MAX_DEPTH)) {
-      settled = this.retry(h) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
-      // A near-empty pool can turn one ulp of flux noise into an
-      // enormous derivative (e.g. dividing by 1e-200). If the ordinary
-      // solves still fail at maximum depth, retry with the probe
-      // scaled to the absolute concentration tolerance. This changes
-      // only the Jacobian, never the concentrations or acceptance test.
+      // The relative probe vanishes in exhausted pools. An absolute
+      // increment scaled by the residual tolerance can reveal a slope
+      // hidden by cancellation against a replenishing flux. Only the
+      // Jacobian uses this increment, never the acceptance test.
+      settled = this.retry(h, FINE * ABS_TOL) || (this.ptc && this.stabilize(h)) || (depth === 8 && this.continueStep(h));
+      // Retain the original relative probe as a fallback when a
+      // substrate response is narrower than the usual increment.
       if (!settled && depth === MAX_DEPTH) {
-        settled = this.retry(h, FINE * ABS_TOL);
+        settled = this.retry(h);
         // A sudden release into an exhausted pool can cross the entire
         // substrate response below ABS_TOL. Try a secant across that
         // range and require the full residual tolerance on this last try.
