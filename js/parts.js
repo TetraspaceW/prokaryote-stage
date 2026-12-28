@@ -131,8 +131,14 @@ export function makePart(type, o, rng) {
 }
 
 export const rxOf = p => RX[p.rx];
-// What a complex's reaction needs, at the temperature the complex likes best, wherever it is: the water's own temperature only changes how well it works
-export const energyOf = p => energyAt(rxOf(p), p.T);
+// The catalogue shows the price at the enzyme's optimum. In a cell,
+// the same ambient thermodynamic bound applies to every enzyme. Signed
+// costs are positive for purchases and negative for yields. Keep any
+// extra cost or lost yield of the evolved coupling, so opposite reactions
+// with different optima cannot bank ATP from a closed cycle.
+export function energyOf(p, T = p.T, nominal = energyAt(rxOf(p), p.T)) {
+  return T === p.T ? nominal : Math.max(nominal, energyAt(rxOf(p), T));
+}
 function namingOf(p) {
   const r = rxOf(p);
   return r.ligase && p.source === 'atp' && energyOf(p) > 0 ? r.ligase : r;

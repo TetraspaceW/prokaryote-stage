@@ -32,7 +32,20 @@ export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b =
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
 // so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
-export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
+export const byLight = (p, T = p.T) => p.source === 'light' && !neutralAt(rxOf(p), p.T) &&
+  (T === p.T || !neutralAt(rxOf(p), T));
+
+// Keep the genome's nominal yield for the catalogue. The pond assay,
+// swimming cell and selection forecast use the same price in this water.
+export function enzymeAt(e, T = e.p.T) {
+  const { p, rx, rate, i, wanted } = e;
+  const E = energyOf(p, T, e.E);
+  const light = E > 0 && byLight(p, T);
+  if (e.E === E && e.light === light) return e;
+  const cyclic = light && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
+  return { p, rx, i, rate, wanted, E, light, cyclic,
+    atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
+}
 // Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
 // Here a complete photosystem shares pigment and reaction centre capacity
 // between carbon fixation and ATP production. Water splitting alone cannot cycle.
@@ -45,24 +58,29 @@ export const payment = p => (byLight(p) ? 'light' : 'ATP');
 // it, as each complex likes best), cold slows reaction centres and so cuts what they can use (fit), but catching light is not chemistry:
 // only heat and pH, unfolding the pigment's proteins, cut what it catches (intact). extra: a reaction centre not in the cell, shared out
 // as though one were added.
-export const share = (ph, light, at, extra) => {
+export const share = (ph, light, at, extra, priced) => {
   const like = p => (at ? fit(p, at.T, at.pH) : 1), whole = p => (at ? intact(p, at.T, at.pH) : 1);
   let need = 0, ant = 0;
   const add = (p, rate, E, norm) => { need += rate * like(p) * E / norm; ant += CORE * rate * whole(p); };
-  for (const e of ph.enz) if (e.E > 0 && byLight(e.p)) add(e.p, e.rate, e.E, e.rx.norm);
-  if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) add(extra, extra.rate * ph.boost, energyOf(extra), rxOf(extra).norm);
+  for (const e of priced || (at ? ph.enz.map(e => enzymeAt(e, at.T)) : ph.enz))
+    if (e.light) add(e.p, e.rate, e.E, e.rx.norm);
+  if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) {
+    const rx = rxOf(extra), T = at?.T ?? extra.T, E = energyOf(extra, T);
+    if (E > 0 && byLight(extra, T)) add(extra, extra.rate * ph.boost, E, rx.norm);
+  }
   for (const a of ph.ants) ant += a.ant * whole(a.p);
   return need > 0 ? clamp(caught(light, ant) / need) : 1;
 };
-// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf).
+// Use the same water temperature when estimating the cost of adding a complex.
 // ph: the cell, whose pigment a reaction centre shares, in water at as for share; without it, a reaction centre has only its own core.
 export const drive = (p, light, ph, at) => {
-  if (!byLight(p)) return 1;
-  return ph ? share(ph, light, at, p) : lit(rxOf(p), light, energyOf(p)) * CORE;
+  const T = at?.T ?? p.T;
+  if (!byLight(p, T)) return 1;
+  return ph ? share(ph, light, at, p) : lit(rxOf(p), light, energyOf(p, T)) * CORE;
 };
-export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
+export const driven = (p, T = p.T) => p.type === 'enzyme' && energyOf(p, T) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
-export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light, ph, at) : 1);
+export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p, at.T) ? drive(p, at.light, ph, at) : 1);
 // How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
 // dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
 export const pigmented = (p, at) => Math.min(fit(p, at.T, at.pH), sunlit(at.light) * intact(p, at.T, at.pH));
@@ -201,9 +219,8 @@ export function express(g) {
   g.items.forEach((it, i) => {
     const p = it.p; size += p.size; aa += 2.2 * p.size;
     if (p.type === 'enzyme') {
-      const rx = rxOf(p), E = energyOf(p);
-      const cyclic = E > 0 && byLight(p) && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
-      ph.enz.push({ p, rx, cyclic, rate: p.rate * boost, i, E, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ });
+      const rx = rxOf(p);
+      ph.enz.push(enzymeAt({ p, rx, rate: p.rate * boost, i }));
       rx.reL.forEach(x => use.add(x[0])); rx.prL.forEach(x => makes.add(x[0]));
     } else if (p.type === 'movement') {
       const n = rim(sh, sOf.get(i)); // pushes best from the back; tufts elsewhere still bundle
@@ -324,7 +341,7 @@ export const MIN_COPY_SECONDS = 45;
 // they spend only what is left once the cell has grown. Stopping below it would hold the store where the cell cannot grow, making
 // building blocks it has no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
-const buys = e => e.E > 0 && !byLight(e.p);
+const buys = e => e.E > 0 && !e.light;
 // What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
 // takes in is used as fast as it arrives, and its level then shows nothing of either
 const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
@@ -340,7 +357,7 @@ function watch(c, e, j, q, short, thrift, ext, cycle, a, dt) {
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle + ext * (buys(e) ? -e.price : e.atp)) / dt }, r = run.enz[j];
-  if (!r) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
+  if (!r || ('want' in r) !== ('want' in q)) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
 function adaptation(ph, env) {
@@ -348,7 +365,8 @@ function adaptation(ph, env) {
   // can sit in cold water as long as what still works there keeps it fed.
   let cf = 0, ci = 0, cw = 0;
   for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
-  return { comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env) };
+  const enzymes = ph.enz.map(e => enzymeAt(e, env.T));
+  return { enzymes, comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env, null, enzymes) };
 }
 
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
@@ -389,7 +407,7 @@ export function live(c, env, dt, o = {}) {
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   const pool = habitat.pool, throttle = 1 - Math.pow(atpFull, 5) * 0.96;
   for (let j = 0; j < ph.enz.length; j++) {
-    const e = ph.enz[j], rx = e.rx, cached = env.enzymes?.[j];
+    const e = habitat.enzymes[j], rx = e.rx, cached = env.enzymes?.[j];
     const buy = cached ? cached.buy : buys(e), like = cached ? cached.like : fit(e.p, env.T, env.pH);
     const push = e.E <= 0 ? 1 : buy ? spare : pool;
     const k = e.rate * like * push;
@@ -479,7 +497,7 @@ export function live(c, env, dt, o = {}) {
 export const feedingSquares = ph => ph ? Math.max(1, ph.L / 2.5) : 1;
 function pond(ph, at, v, dt, assay = false) {
   const habitat = adaptation(ph, at);
-  const enzymes = ph.enz.map(e => ({
+  const enzymes = habitat.enzymes.map(e => ({
     buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
     storage: e.rx.prL.map(([i]) => i).filter(i => ph.keep[i] && (BLOCKS.has(i) || ph.M[i])),
   }));
