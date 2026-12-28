@@ -9,7 +9,7 @@
       "type":"object", "additionalProperties":false, "required":["land","luminosity","crustOxygenMol"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
-        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"},
+        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"incidentUV":{"$ref":"#/$defs/expression"},"crustOxygenMol":{"$ref":"#/$defs/positive"},
         "crustFraction":{"type":"object","propertyNames":{"enum":["archean","oxic"]},"additionalProperties":{"type":"number","minimum":0,"maximum":1}}
       }
     },
@@ -41,7 +41,7 @@
     },
     "constants": {
       "type":"object",
-      "required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","sideritePK","vivianitePK","rustPartitionPerUM","erosionPgYear","modernErosionPgYear"],
+      "required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","sideritePK","vivianitePK","rustPartitionPerUM","erosionPgYear","modernErosionPgYear","ozoneHalfPAL","oxidationHalfPAL","modernUV"],
       "properties":{
         "$comment":{"type":"string"},
         "settlingMetresDay":{"$ref":"#/$defs/positive"},
@@ -50,6 +50,9 @@
         "sideritePK":{"$ref":"#/$defs/positive"},
         "vivianitePK":{"$ref":"#/$defs/positive"},
         "rustPartitionPerUM":{"$ref":"#/$defs/positive"},
+        "ozoneHalfPAL":{"$ref":"#/$defs/positive"},
+        "oxidationHalfPAL":{"$ref":"#/$defs/positive"},
+        "modernUV":{"type":"number","exclusiveMinimum":0,"maximum":1},
         "modernErosionPgYear":{"$ref":"#/$defs/positive"}
       },
       "additionalProperties":{"$ref":"#/$defs/number"}

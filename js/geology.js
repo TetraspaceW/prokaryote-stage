@@ -16,7 +16,7 @@ const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
 const forcing = ['crust','ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
 const climate = ['ventFlow','temperature','temperature0','ice','pressure','pressure0','free0','deep','deep0'];
-const kinetic = ['pH','depth','sunlight','airOxygen','dic','sulfideIons','carbonateFraction',
+const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
   'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
   'exposedLand','receivingVolume'];
@@ -228,7 +228,7 @@ function definition(id, d, model, groups, chem, reactions) {
 export function compile(model) {
   fields(model,'model',['groups','history','ocean','hydrology','molecules','reservoirs','constants','processes'],['$schema']);
   const { groups, history, molecules, reservoirs, constants, processes } = model;
-  fields(history,'history',['land','luminosity','crustOxygenMol'],['crustFraction']);
+  fields(history,'history',['land','luminosity','crustOxygenMol'],['crustFraction','incidentUV']);
   if ('crustFraction' in history) {
     fields(history.crustFraction,'crustFraction',[],['archean','oxic']);
     for (const v of Object.values(history.crustFraction)) check(number(v) && v <= 1,'crustFraction');
@@ -241,6 +241,9 @@ export function compile(model) {
   }
   for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(BIOME,id)),k);
   check(number(constants.erosionPgYear),'erosionPgYear');
+  check(positive(constants.ozoneHalfPAL),'ozoneHalfPAL');
+  check(positive(constants.oxidationHalfPAL),'oxidationHalfPAL');
+  check(positive(constants.modernUV) && constants.modernUV <= 1,'modernUV');
   for (const k of ['modernErosionPgYear','settlingMetresDay','hydrogenMolM3','pyriteConstant','sideritePK','vivianitePK','rustPartitionPerUM']) check(positive(constants[k]),k);
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,'deepVolume',...Object.keys(IX)].includes(k),k);
@@ -311,9 +314,11 @@ export function compile(model) {
   }
   check(definitions.filter(d => d.type === 'biology').length === 1,'population binding');
   const land = expression(history.land,['ageMa']), sun = expression(history.luminosity,['ageMa']);
+  const uv = expression(history.incidentUV ?? '1',['ageMa']);
   return { hydrology, definitions, chem, reactions,
     land(ageMa) { const x = land({ ageMa }); check(x >= 0 && x < 1, 'land fraction'); return x; },
     luminosity(ageMa) { const x = sun({ ageMa }); check(x > 0, 'luminosity'); return x; },
+    incidentUV(ageMa) { const x = uv({ ageMa }); check(x >= 0, 'incident UV'); return x; },
   };
 }
-export const { definitions, chem, reactions, land, luminosity } = compile(geology);
+export const { definitions, chem, reactions, land, luminosity, incidentUV } = compile(geology);

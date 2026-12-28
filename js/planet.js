@@ -27,8 +27,8 @@
 //   as it does today; and burns sulfide in water, plus methane and hydrogen in air. Sunlight rusts a little ferrous iron too,
 //   making hydrogen; vent rock makes a little acetate, amino acids, lipids, methane and ammonia (ABIOTIC); and lightning fixes
 //   nitrogen as nitrate, with the air's oxygen, or without it, CO2's.
-//   Ozone, which oxygen in the air makes, shades the ultraviolet that breaks up ammonia and nitrous oxide and rusts iron (shade), and
-//   that lets oxygen burn methane in the air (burnsMethane). Each biome's pH follows the carbon dissolved in it (climate.js), so life that draws
+//   Atmospheric O₂ and O₃ share one inventory. Ozone screens the UV that breaks up ammonia and nitrous oxide, rusts iron and
+//   helps oxidise methane, hydrogen and sulfide in air. Each biome's pH follows the carbon dissolved in it (climate.js), so life that draws
 //   it down raises the pH, and with it how fast iron rusts and how much ammonia and sulfide water holds.
 // The Archean sea starts rich in ferrous iron. Marine waters exchange iron with the deep sea. Both precipitation
 // and oxidation draw it down, while hydrothermal sources and iron reducers replenish it. Oxygen can accumulate
@@ -52,9 +52,9 @@ import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, d
 
 import { COVER, WATERS } from './hydrology.js';
 import { Inventories, solvent } from './reservoirs.js';
-import { geology, chem, land as LAND, modName } from './geology.js';
+import { geology, chem, land as LAND, incidentUV, modName } from './geology.js';
 import { install, AIR, TODAY, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, DEEP_DEPTH, RENEWAL,
-  solubility, ions, MOLES_PER_UNIT, globalMol } from './processes.js';
+  solubility, ions, MOLES_PER_UNIT, globalMol, photochemistry } from './processes.js';
 export { AIR, MODERN_CRUST, ROCK_MOL_YR, OCEAN_MOLES, WATER_MOLES, IRON, solubility, ions };
 export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABIOTIC } from './processes.js';
 
@@ -221,7 +221,7 @@ export class Planet {
           if (loss > 0) x0[i] *= Math.min(1, perSecond(i, source) / loss);
         }
       }
-      s[i] = even(i) * x0[i];
+      s[i] = even(i) * (i === O2 ? this.sky(x0[i]).o2 : x0[i]);
     }
     // Older scenarios may specify ammonia-poor deep water separately.
     const ammonia = s[IX.nh3];
@@ -264,8 +264,17 @@ export class Planet {
   // Methane and nitrous oxide in the air, as shares of it
   methane() { return this.air.c[CH4] * MIX(CH4); }
   nitrous() { return this.air.c[N2O] * MIX(N2O); }
-  // Oxygen in the air, of today's
+  // Oxygen inventory in PAL, including ozone. The atmosphere equilibrates
+  // during every trial, including retries and finite differences. All water
+  // and air reactions at that trial share one transmitted UV calculation.
   oxygen() { return this.air.c[O2] / TODAY; }
+  #sky;
+  sky(total = this.air.c[O2]) {
+    const incident = this.k.incidentUV;
+    if (this.#sky?.total !== total || this.#sky.incident !== incident)
+      this.#sky = photochemistry(total, incident);
+    return this.#sky;
+  }
   // The player's kind, once it has a home biome to live in out of sight
   kin() { const s = this.world.species.find(q => q.kin); return s && s.home && s.home.k in BIOME ? s : null; }
   // Who lives in a biome, all of it, out of sight: what the window shows is only a sample of it
@@ -504,7 +513,8 @@ export class Planet {
   // fraction, so the same geological date has the same vent activity.
   forcing() {
     this.k.crust = clamp(this.store / STORE());
-    const land = LAND(this.climate.ago(this.t));
+    const age = this.climate.ago(this.t), land = LAND(age);
+    this.k.incidentUV = incidentUV(age);
     this.k.sea = (1 - land) / (1 - LAND(GEO.hadean));
     // Subaerial volcanism is our proxy for emergence [@Liebmann2022].
     // Only ice-free land contributes dissolved phosphorus and detrital clay.

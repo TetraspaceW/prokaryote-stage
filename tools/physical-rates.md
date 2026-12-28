@@ -278,12 +278,59 @@ simulation resolves daily variability.
 | Pathway | Reference and implementation |
 |---|---|
 | O₂ weathering | [Three coupled rock oxidation pathways](#oxidative-weathering) consume 9.10 Tmol O₂/yr at modern oxygen and reference inventories. |
-| Atmospheric oxidation | Normalize the existing [Goldblatt oxygen dependence](https://www.gfy.ku.dk/~kaas/Bornoecourse/Material/Goldblattetal2006.pdf) at modern O₂. Use [9.1 years for methane](https://www.ipcc.ch/report/ar6/wg1/chapter/chapter-5/), [8.3 years for hydrogen chemistry](https://assets.publishing.service.gov.uk/media/624eca7fe90e0729f4400b99/atmospheric-implications-of-increased-hydrogen-use.pdf#page=53) and [3 days for sulfide](https://wwwn.cdc.gov/Tsp/PHS/PHS.aspx?phsid=387&toxid=67). The CH₄ and H₂S values are whole-atmosphere benchmarks used as proxies. All three share the same oxygen dependence. This first-order approximation omits the full methane dependence and radical network. |
-| Photolysis and escape | [NH₃ photolysis](https://public.websites.umich.edu/~atreya/Articles/1979_Ammonia_Photolysis.pdf#page=6) uses a nominal 10 years without UV shielding. Keep the existing ozone dependence, 0.12 years for unshielded N₂O, 27,000 years for upper-atmosphere CH₄ photolysis and 27,000 years for H₂ escape. |
+| Atmospheric oxidation | At modern oxygen and UV use [9.1 years for methane](https://www.ipcc.ch/report/ar6/wg1/chapter/chapter-5/), [8.3 years for hydrogen chemistry](https://assets.publishing.service.gov.uk/media/624eca7fe90e0729f4400b99/atmospheric-implications-of-increased-hydrogen-use.pdf#page=53) and [3 days for sulfide](https://wwwn.cdc.gov/Tsp/PHS/PHS.aspx?phsid=387&toxid=67). The CH₄ and H₂S values are whole-atmosphere benchmarks used as proxies. |
+| Photolysis and escape | At unit UV use [10 years for NH₃](https://public.websites.umich.edu/~atreya/Articles/1979_Ammonia_Photolysis.pdf#page=6), 0.12 years for N₂O and 27,000 years for upper-atmosphere CH₄ photolysis. H₂ escape has a separate 27,000-year lifetime. |
 | Rainout | Five days for soluble non-gases, an effective [aerosol lifetime](https://www.nescaum.org/documents/memo3-traject.pdf#page=12). The global loss is distributed over biome areas once. |
 | Lightning | [5 Tg N/yr](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2026JD046484) in the oxygen pathway at modern O₂. Retain the primitive estimate of 6.7 × 10⁷ mol N atoms/yr at 0.1 bar CO₂. Both are divided by two to obtain N₂ molecules. Neither depends on the rock sink. |
 
 The runner's `--ch4` argument uses simulated seconds. `--kox` multiplies modern atmospheric oxidation rates and defaults to 1.
+
+### Oxygen, ozone and shared UV
+
+Air stores one inventory for $3\,\mathrm{O_2}\rightleftharpoons 2\,\mathrm{O_3}$.
+Each solver trial partitions it algebraically. Let $x$ be the total in
+present atmospheric levels (PAL), $f$ the free molecular oxygen in the
+same units, and $z$ the ozone column relative to 300 Dobson units (DU).
+One DU is $2.69\times10^{20}$ molecules per square metre
+([NASA Ozone Watch](https://ozonewatch.gsfc.nasa.gov/facts/dobson_SH.html)).
+Across Earth's surface this puts $a\simeq 2.76\times10^{-6}$ PAL of
+oxygen into one modern ozone column.
+
+$$
+x=f+a z,\qquad
+\underbrace{I\left(1+\frac{K}{1-a}\right)\frac{f}{K+f}}_{\text{ozone production}}
+=\underbrace{z}_{\text{ozone loss}},\qquad U=I\exp(-\tau z).
+$$
+
+Production saturates as incoming photons become limiting. Loss is
+proportional to the column. Both terms use the same arbitrary time unit,
+which cancels at steady state. The normalisation gives $z=1$ at $x=I=1$.
+The [implementation](../js/processes.js) solves for the positive free O₂
+concentration, including when oxygen is scarce. Only free O₂ equilibrates
+with the water. The solver debits the total inventory once per accepted
+reaction or transfer. Ozone has no separate save slot.
+
+* $I$ is `history.incidentUV`, fixed at one by default. The game keeps UV
+  separate from bolometric luminosity. The effective optical depth
+  $\tau=-\ln(\text{modernUV})$ keeps the previous assumption of 0.001
+  transmission through a modern ozone column.
+* $K=$ `ozoneHalfPAL` is 0.02. This simple column model gives about 102 DU
+  at 1% PAL. [Ji et al. (2023)](https://doi.org/10.1098/rsos.230056)
+  compare model estimates of 66 to 124 DU at that oxygen level.
+* NH₃ and N₂O photolysis use $U$. Iron photooxidation also scales with
+  local light. Direct methane photolysis high in the atmosphere uses $I$.
+* For CH₄, H₂ and H₂S, $F_i=(N_i/t_i)(U/U_0) A(f)/A(1-a)$, where
+  $A(f)=f/(f+K_o)$, $U_0=$ `modernUV` and $t_i$ is the modern lifetime.
+  At low oxygen the supply of O₂ limits oxidation. At higher oxygen,
+  shielding reduces the UV that drives radical production. This is a
+  one-band proxy for the pathways in [Jaziri et al. (2022), section 3](https://doi.org/10.5194/cp-18-2421-2022).
+  The common $K_o=$ `oxidationHalfPAL` of $10^{-6}$ PAL and the extension
+  to H₂ and H₂S are scenario assumptions. Neither was fitted to GOE dates.
+
+`tools/planet.mjs` snapshots report `sky.o2` (free O₂ in game units),
+`sky.ozoneDU`, `sky.uv` and `sky.incidentUV`. For continuity with saved
+histories, `air.o2`, `Planet.oxygen()` and GOE traces count total oxygen
+equivalents. The empirical rock and lightning laws also use that inventory.
 
 ### Atmospheric oxygen budget at high biological production
 
@@ -299,9 +346,9 @@ chemistry or vertical mixing.
 
 [Goldblatt et al. (2006)](https://doi.org/10.1038/nature05169), equations
 9–10, give an O₂ sink of Ψ(O) M^0.7 mol/yr and half that CH₄ loss, with O
-and M in mol. The game's [burnsMethane](../js/planet.js) uses the same
-polynomial in log₁₀(O), normalized to modern conditions. It uses a
-first-order methane lifetime and shares the normalized factor with H₂
+and M in mol. Revision `c1c5cca` used the same
+polynomial in log₁₀(O), normalized to modern conditions. It used a
+first-order methane lifetime and shared the normalized factor with H₂
 and H₂S. The paper gives a range of 10⁸–10²⁰ mol O₂. Both inventories
 at 2.33 Gya (1.41 and 1.65 × 10⁹ mol) are inside it. That range applies
 to the methane fit only.
@@ -322,12 +369,13 @@ net air–water inputs. Recalculate methane photolysis internally.
 | CH₄ input | 0.125181 | 0.204978 |
 | H₂S input | 0.047903 | 0.081117 |
 | Full simulation O₂ at 2.33 Gya (PAL) | 3.792 × 10⁻¹¹ | 4.429 × 10⁻¹¹ |
-| Steady O₂ with current rates (PAL) | 3.794 × 10⁻¹¹ | 4.421 × 10⁻¹¹ |
+| Steady O₂ with c1c5cca rates (PAL) | 3.794 × 10⁻¹¹ | 4.421 × 10⁻¹¹ |
 | Only replace methane oxidation with the published fit | 4.283 × 10⁻¹¹ | 5.389 × 10⁻¹¹ |
 | Only divide H₂ oxidation rate by 10 | 3.310 × 10⁻¹⁰ | 3.669 × 10⁻¹⁰ |
 | Only divide H₂ oxidation rate by 100 | 2.434 × 10⁻⁹ | 2.691 × 10⁻⁹ |
 
-To reproduce the steady states, convert inputs F to mol/yr. For a trial
+To reproduce these historical steady states, use the code at `c1c5cca`
+and convert inputs F to mol/yr. For a trial
 oxygen level p in PAL, let k = `burnsMethane(0.15 * p)`. Use O = 3.717 ×
 10¹⁹ p mol for the published fit. Solve for methane M, hydrogen H and
 their oxidation rates B and D in mol of gas per year.
@@ -338,7 +386,7 @@ their oxidation rates B and D in mol of gas per year.
 - F(H₂) + 4 M / 27000 = D + H / 27000.
 - Bisect p between 10⁻¹¹ and 10⁻⁶ until F(O₂) = 2 B + D / 2 + 2 F(H₂S).
 
-At unchanged baseline inventories the game's methane O₂ sink is
+At unchanged baseline inventories the methane O₂ sink in `c1c5cca` was
 10.1–11.3 times the published fit. After rebalancing, slower oxidation
 leaves more methane for photolysis. Each CH₄ then yields four H₂, which
 together can consume the same two O₂ as direct methane oxidation. In the

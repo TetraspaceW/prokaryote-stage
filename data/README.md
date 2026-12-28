@@ -423,6 +423,8 @@ and climate rates.
 
 * History uses `ageMa` in millions of years before present. The default
   `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
+  `incidentUV` is a nonnegative expression for incoming ultraviolet light
+  relative to today. It defaults to `"1"` independently of total luminosity.
 * A `flux` can bind opening stock balances to variables in its `factor`
   with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
@@ -441,13 +443,21 @@ and climate rates.
 * Climate uses `temperature`,
   `deep` (both K), `pressure` (CO₂), `ice`, their reference values
   `temperature0`, `deep0`, `pressure0`, and reference ice-free share `free0`.
+* Atmospheric `o2` stores the combined O₂ and O₃ inventory in O₂ equivalents.
+  The [oxygen–ozone balance](../tools/physical-rates.md#oxygen-ozone-and-shared-uv)
+  gives all habitats the same `uv` below the ozone layer. Multiply by
+  `sunlight` for local illumination. Use `incidentUV` above the layer.
+  For oxygen-dependent gas oxidation, `uv / modernUV * oxygenAvailability`
+  gives the rate relative to modern air. The solver recalculates both
+  factors from the atmospheric oxygen in each trial, even in water reactions.
 * Kinetic expressions read compound IDs in local simulation units, `pH`,
   `depth`, `sunlight`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,
   `phosphateFraction` and `oxygenEquilibrium`. See the default expressions
   for saturation constants, conversion factors and thresholds. Use
   `yearsRate(years)` for an inverse lifetime, `ironRate` or `nitrogenRate`
-  for mol/year conversions, `clamp01` for fractions, and `shade` or
-  `oxidation` for the model's oxygen response curves.
+  for mol/year conversions and `clamp01` for fractions. Legacy helpers
+  `shade(o2)` and `oxidation(o2)` evaluate the new balance at unit incident
+  UV for an explicit atmospheric inventory.
 
 The [molecule schema](molecules.schema.json) and [geology schema](geology.schema.json)
 describe the two default files. Run

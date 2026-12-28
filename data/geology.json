@@ -14,6 +14,7 @@
     "$comment": "Land volcanism end members [@Kump2007] and timing proxy [@Liebmann2022]. Solar evolution [@Gough1981]. Crustal oxygen equivalent [@Catling2014]. Later reducing capacity assumes 2e21 mol O₂ equivalents lost to H escape by 2.4 Ga [@Pope2012]. See tools/goe.md for interpolation and uncertainties.",
     "land": "0.2 + 0.5 / (1 + exp((ageMa - 2400) / 20))",
     "luminosity": "1 / (1 + 0.4 * ageMa / 4570)",
+    "incidentUV": "1",
     "crustOxygenMol": 2.5e+21,
     "crustFraction": {"archean": 0.38, "oxic": 0.20}
   },
@@ -72,7 +73,7 @@
       }
     },
     "air": {
-      "$comment": "1.6% PAL is a Proterozoic scenario [@Liu2021]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
+      "$comment": "Air o2 counts the oxygen in O₂ and O₃ together, in O₂ equivalents. 1.6% PAL is a Proterozoic scenario [@Liu2021]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
       "type": "pool", "depth": "airDepth", "oxic": {"o2": 0.0024}
     },
     "water": {"type": "inventory", "stocks": {
@@ -139,6 +140,9 @@
     "$comment": "Use average Phanerozoic erosion as a proxy for pre-glacial rock exposure, relative to the modern 18–20 Pg/yr [@Ozaki2019Fe, supplement p. 18].",
     "erosionPgYear": 6.1,
     "modernErosionPgYear": 19,
+    "ozoneHalfPAL": 0.02,
+    "modernUV": 0.001,
+    "oxidationHalfPAL": 1e-6,
     "referenceCarbon": 15e12,
     "smokerCarbonMolKg": 0.01,
     "ventPhosphateMolKg": 5e-7,
@@ -326,33 +330,34 @@
       "rate": {"type": "firstOrder", "lifetimeYears": 27000}
     },
     "sulfideOxidation": {
-      "$comment": "Modern atmospheric lifetime proxy [@ATSDR2016]. Applying the methane O₂ dependence to H₂S is an assumption.",
+      "$comment": "Modern atmospheric lifetime proxy [@ATSDR2016]. Shared UV and oxygen limitation for H₂S is a model assumption.",
       "sites": ["air"], "reaction": "h2s+o2>so4", "basis": "h2s", "massAction": true,
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(3 / 365.25) * oxidationScale * oxidation(o2)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(3 / 365.25) * oxidationScale * uv / modernUV * oxygenAvailability"}
     },
     "methaneOxidation": {
-      "$comment": "Modern lifetime [@Canadell2021] scaled by the O₂ term alone from [@Goldblatt2006, eqs. 9–10].",
+      "$comment": "Modern lifetime [@Canadell2021]. Transmitted UV stands in for radical production [@Jaziri2022, section 3]. The oxygen half-saturation is a scenario assumption.",
       "sites": ["air"], "reaction": "ch4+o2>co2+h2o", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(9.1) * oxidationScale * oxidation(o2)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(9.1) * oxidationScale * uv / modernUV * oxygenAvailability"}
     },
     "hydrogenOxidation": {
-      "$comment": "Modern chemical lifetime [@Warwick2022]. Applying the methane O₂ dependence to H₂ is an assumption.",
+      "$comment": "Modern chemical lifetime [@Warwick2022]. Shared UV and oxygen limitation for H₂ is a model assumption.",
       "sites": ["air"], "reaction": "h2+o2>h2o", "basis": "h2", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(8.3) * oxidationScale * oxidation(o2)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(8.3) * oxidationScale * uv / modernUV * oxygenAvailability"}
     },
     "methanePhotolysis": {
+      "$comment": "Direct methane photolysis occurs high in the atmosphere [@Ji2023]. Use incident UV above the shield.",
       "sites": ["air"], "reaction": "ch4+h2o>co2+h2", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "lifetimeYears": 27000, "override": "ch4"}
+      "rate": {"type": "firstOrder", "lifetimeYears": 27000, "factor": "incidentUV", "override": "ch4"}
     },
     "ammoniaPhotolysis": {
       "$comment": "Nominal unshielded NH₃ lifetime [@Kuhn1979].",
       "sites": ["air"], "reaction": "nh3>h2+n2", "basis": "nh3", "massAction": true,
-      "rate": {"type": "firstOrder", "lifetimeYears": 10, "factor": "shade(o2)"}
+      "rate": {"type": "firstOrder", "lifetimeYears": 10, "factor": "uv"}
     },
     "nitrousPhotolysis": {
-      "$comment": "Assume 0.12 yr unshielded. Only the ozone shielding uses [@Kasting1980, @Segura2003].",
+      "$comment": "Assume 0.12 yr unshielded and attenuate with the same ozone column as ammonia [@Ji2023].",
       "sites": ["air"], "reaction": "n2o>n2+o2", "basis": "n2o", "massAction": true,
-      "rate": {"type": "firstOrder", "lifetimeYears": 0.12, "factor": "shade(o2)"}
+      "rate": {"type": "firstOrder", "lifetimeYears": 0.12, "factor": "uv"}
     },
     "oxygenLightning": {
       "$comment": "Modern lightning source of 5 Tg N/yr [@Schumann2007, @Pickering2026]. Divide by two to count N₂ molecules.",
@@ -377,7 +382,7 @@
     "photoIron": {
       "$comment": "Use the UV oxidation capacity of siderite [@Kim2013] as an upper bound for dissolved Fe(II) photochemistry.",
       "sites": ["@biomes"], "reaction": "fe2+h2o>fe3+h2", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * sunlight * shade(airOxygen) * min(1, fe2 / 0.4) / 2"}
+      "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * sunlight * uv * min(1, fe2 / 0.4) / 2"}
     },
     "acetateSynthesis": {
       "$comment": "Vent acetate concentration [@Lang2010] used as a yield ceiling per kg of fluid.",

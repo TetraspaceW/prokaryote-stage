@@ -62,6 +62,7 @@ for (const seed of SEEDS) {
   if (!(P.activityTolerance > 0 && P.activityTolerance <= 1)) throw Error('Use --activity-tolerance in (0, 1]');
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(s => s.pop > 0 && f(s)).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
   const snap = gen => ({
+    sky: { o2: P.sky().o2, ozoneDU: P.sky().ozoneDU, uv: P.sky().uv, incidentUV: P.sky().incident },
     t: P.t, gen, waterMol: P.waterMol, crustMol: { ...P.crustMol }, air: Object.fromEntries(MEMORY.filter(i => CHEM[i].gas).map(i => [CHEM[i].id, r3(P.air.c[i])])), fe2: P.sea.c[IX.fe2], red: r3(P.red), into: r3(P.into ? P.into[IX.o2] : 0), rust: r3(P.rusted || 0), crust: r3(P.k.crust), sea: r3(P.k.sea),
     climate: { ago: Math.round(P.climate.ago(P.t)), T: +(P.climate.Tm - 273.15).toFixed(2), co2: +P.climate.p.toPrecision(4), ch4: +P.climate.m.toPrecision(3), ice: +P.climate.ice.toFixed(3), edge: Math.round(P.climate.edge), dT: Object.fromEntries(Object.entries(P.climate.at).map(([k, v]) => [k, +v.dT.toFixed(2)])) },
     b: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, r3(w.land.chem[b.id][i])]))])),

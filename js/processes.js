@@ -57,21 +57,40 @@ export const AIR_BUF = { o2: weatheringLifetime, ch4: YEARS(overridden('ch4')?.l
 // AIR_BUF remains the modern reference, independent of the scenario.
 const erosion = constants.erosionPgYear / constants.modernErosionPgYear;
 export const scaleWeathering = (v, driver) => driver === 'o2' ? v * erosion * weatheringLifetime / AIR_BUF.o2 : v;
-// Approximate the ozone column from photochemical models [@Kasting1980, @Segura2003].
-// At 0.001 and 0.01 present-day O₂, take about 20% and 50% of today's ozone.
-// Assume the modern column transmits one thousandth of the incident UV.
-const column = x => 1.15 * Math.sqrt(x) / (Math.sqrt(x) + 0.15);
-export const shade = o2 => Math.exp(-Math.log(1000) * column(Math.max(0, o2) / TODAY));
-// Normalise the O₂ polynomial for methane loss [@Goldblatt2006, eqs. 9–10]
-// to modern air and extrapolate linearly to zero below its domain. We reuse it
-// for H₂ and H₂S. See [@Laakso2015, §6.3.7] and [@Wogan2022] for coupled
-// photochemistry omitted by these first-order sinks.
-const GLW = [0.0030, -0.1655, 3.2305, -25.8343, 71.5398];
-const omega = w => GLW.reduce((a, k) => a * w + k, 0);
-const modern = omega(Math.log10(3.7e19));
+// One air inventory counts both sides of 3 O₂ ⇌ 2 O₃ in O₂ equivalents.
+// 300 Dobson units today, 2.69e20 molecules/m² per DU [@NASADobson].
+// Spread the column over the whole planet, including land.
+const MODERN_DU = 300;
+const molPerDU = 2.69e20 * 5.1e14 / 6.02214076e23;
+const ozoneCost = 1.5 * MODERN_DU * molPerDU / (TODAY * NA * MIX(O2));
+const freeToday = 1 - ozoneCost;
+const { ozoneHalfPAL, oxidationHalfPAL, modernUV } = constants;
+const opticalDepth = -Math.log(modernUV);
+
+// Fast photostationary balance. Formation needs incident UV and free O₂
+// and saturates as the available photons are absorbed. Loss is first order
+// in the ozone column z. The assumed half-saturation gives ~102 DU at
+// 1% PAL, within the range of models compared by Ji et al. [@Ji2023].
+export function photochemistry(total, incident = 1) {
+  const x = Math.max(0, total) / TODAY;
+  const production = incident * (1 + ozoneHalfPAL / freeToday);
+  // x = free + ozoneCost * z, z = production * free / (free + K).
+  // Use the positive root without subtracting nearly equal terms at low O₂.
+  const b = ozoneHalfPAL + ozoneCost * production - x;
+  const root = Math.sqrt(b * b + 4 * ozoneHalfPAL * x);
+  const free = b >= 0 ? 2 * ozoneHalfPAL * x / (root + b) : (root - b) / 2;
+  const z = production * free / (free + ozoneHalfPAL);
+  const uv = incident * Math.exp(-opticalDepth * z);
+  const oxygenAvailability = (1 + oxidationHalfPAL / freeToday) * free / (free + oxidationHalfPAL);
+  return Object.freeze({ total, incident, o2:free * TODAY, ozoneDU:z * MODERN_DU, uv, oxygenAvailability });
+}
+
+// Keep the original single-argument expression helpers for mods and
+// diagnostics at unit incident UV. Live rates share the planet's trial sky.
+export const shade = o2 => photochemistry(o2).uv;
 export function burnsMethane(o2) {
-  const mol = Math.max(0, o2) / TODAY * 3.7e19;
-  return Math.min(1, mol / 1e8) * 10 ** (omega(Math.log10(clamp(mol, 1e8, 1e20))) - modern);
+  const sky = photochemistry(o2);
+  return sky.uv / modernUV * sky.oxygenAvailability;
 }
 // Reference chemical lifetimes in modern air. --kox multiplies these rates.
 // The default cold-water reactions omit direct uncatalysed CH₄ and H₂ oxidation
@@ -138,6 +157,8 @@ function atPH(pH, calculate) {
 
 function readers(p, pool) {
   const b = BIOME[pool.id], c = p.climate;
+  // pace() can probe an alternative air inventory, including at startup.
+  const sky = pool === p.air ? q => p.sky(q[O2]) : () => p.sky();
   const pH = b ? () => b.pH + c.at[b.id].dpH : pool === p.sea || pool === p.air ? () => p.acidity() : () => pool.pH;
   // A seawater Fe²⁺ activity coefficient [@VandeVelde2021, table 3].
   // Approximate inland solutions and molecular H₂S as ideal.
@@ -147,6 +168,7 @@ function readers(p, pool) {
     ...fixed, ...concentrations, FeS: () => FES / gamma, pH, depth: () => pool.depth, oxidationScale: () => BURN.air,
     exposedLand: () => p.k.exposedLand, FeCO3: () => FECO3 / gamma ** 2, vivianiteK: () => vivianiteK,
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
+    incidentUV: () => p.k.incidentUV, uv: q => sky(q).uv, oxygenAvailability: q => sky(q).oxygenAvailability,
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
     dic: pool === p.sea ? () => p.carbonate('open', p.air.c[CO2]) : q => q[CO2],
     sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
@@ -160,10 +182,11 @@ function dependencies(p, pool, k) {
   const reads = [], modifiers = [];
   for (const key of k.used) {
     if (Object.hasOwn(IX,key)) modifiers.push(IX[key]);
-    if (key === 'airOxygen' || key === 'dic' && pool === p.sea) {
+    const atmosphere = key === 'airOxygen' || key === 'uv' || key === 'oxygenAvailability';
+    if (atmosphere || key === 'dic' && pool === p.sea) {
       if (pool !== p.air && !reads.includes(p.air)) reads.push(p.air);
     }
-    if (key === 'airOxygen') modifiers.push(O2);
+    if (atmosphere && !modifiers.includes(O2)) modifiers.push(O2);
     if (key === 'dic') modifiers.push(CO2);
   }
   return { reads, modifiers };
@@ -321,7 +344,8 @@ function exchange(p,d,b,name) {
       exposure: () => exposure, iceExposure: () => at.air, dissolved: () => dissolved[i] });
     rates[i] = () => nonnegative(f(),d.id);
     if (law === 'carbonate') eqs[i] = v => p.carbonate(k,v);
-    else if (law === 'solubility') eqs[i] = v => ratios[i] * v;
+    else if (law === 'solubility') eqs[i] = i === O2 && d.from === 'air' ?
+      v => ratios[i] * p.sky(v).o2 : v => ratios[i] * v;
   }
   const eq = eqs.length ? (i,v) => eqs[i] ? eqs[i](v) : v : null;
   // Bulk evaluation refreshes the whole table once for all compounds.
