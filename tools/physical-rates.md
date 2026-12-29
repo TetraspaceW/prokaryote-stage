@@ -75,71 +75,91 @@ $1 + 6(1-f) + 24L + 8S$, where $f$ is environmental fit, $L$ is local
 light and $S$ is silt. Each hazard adds to the same decay rate. The
 swimming game and population model use this rule together.
 
-## Rapid food depletion during settlement
+## What one cell can do
 
-New founders can exhaust a lake's food before the end of the first
-half-million-year interval. Near starvation the implicit solver could
-alternate between a growing population and a dying one. Each retry
-refactored the matrices for all the oceans, the atmosphere and the
-other habitats.
+The [pond assay](../js/cell.js) runs the same uptake, enzymes, maintenance
+and copying as a swimming cell. It holds temperature, pH, light and
+swimming effort steady. The cell starts with empty food stores so that
+newborn reserves cannot sustain a lineage. Water next to the membrane
+can still run short as the cell feeds.
 
-When one disconnected water body dominates a stalled solve,
-[the solver](../js/bulk.js) tries
-[short biological steps](../js/planet.js) in that habitat. It integrates
-the population and material exchanges together, using the trial
-atmosphere to estimate local gas exchange and rain. The global solve
-still books these transfers once. It must converge with the integrated
-biological flux and reproduce the predicted substrate concentrations
-within the local tolerance.
+The assay samples a full division cycle when possible. Otherwise it
+counts 40 seconds of activity after 30 seconds of settling. If a full
+ATP store has suppressed respiration enough to predict starvation,
+it gives the cell time to spend the reserve and samples again.
 
-Oxygen can turn the sulfide that cells release back into sulfate, feeding
-the same population again. If the local estimate misses such a source,
-the solver subtracts the previous biological contribution from the
-coupled rates and replays the population from its original stocks. It
-checks convergence again after each correction. After four unsuccessful
-corrections it discards the trial and retries with coupled steps.
+The [cell budget](../js/flux.js) adds up how far each reaction ran
+and applies its chemical equation once. It records what actually left
+the cell separately. A store that filled up, or passed to a daughter,
+cannot feed a neighbour. The budget seeks the measured releases within
+the available food and energy, then favours maintenance and finally
+copies. Each reaction can slow independently. Its inputs, outputs,
+water and energy change together.
 
-In three captured acid spring intervals from `hadean-08`, ending at
-1,531.5, 1,534.5 and 1,537.5 Myr, this reduced whole-planet matrix
-factorizations from 1,293, 1,072 and 1,062 to 7, 6 and 6 respectively.
-The largest change in an atmospheric oxygen endpoint was about 1.7%.
-The [recycling test](../tests/metabolism.test.mjs) checks the material
-budget. Changing the integration order can still affect survival near
-starvation and alter later evolution.
+## How a habitat shares food
 
-After subdivision starts, the first Newton prediction can show that
-the interval is still too long to resolve the change in activity. The
-solver can then halve it immediately. It makes this check at every
-substep, because halving tries each longer interval before the shorter
-ones it accepts. The check evaluates the cells at the start of the
-substep in budgets of their own. The fluxes that the next Jacobian
-starts from are left as they were, so continuing needs no second
-residual. Later in the transient it can
-also split a stalled site before trying more expensive methods. It
-retains the full fallback for a coupled failure, deep recursion or
-repeated stalls. After a rejection, ordinary Newton iterations need
-convergence or a residual consistent with floating-point precision.
-This prevents a small concentration error from hiding alternation
-between survival and starvation.
+At the start of a chemistry substep, [each lineage](../js/biology.js)
+works out what it can do in the opening water. A stock smaller than one
+molecule across the entire habitat counts as unavailable for feeding.
+The stock stays in the water.
 
-Successive whole steps often repeat the same change, so when the step
-length repeats Newton's method starts from the change the last step made.
-This moves only the first trial point, never the equations or the
-acceptance tests. An iteration that twice fails to halve an error beyond
-the fallback limit, including one alternating between two values, hands
-over to the rescues and splits after six iterations. The largest substep
-carries over from one whole step to the next. It halves after every
-failure and doubles after eight substeps settle.
+The census predicts two outcomes for the same interval. In a feeding
+patch the cells run their metabolism and can reproduce. Elsewhere they
+rest or starve at the opening rate, without running reactions or copying
+themselves. Both groups suffer losses to infection and crowding. Dead
+bodies recycle locally. A compound completely supplied by recycling
+needs no extra draw from the water.
 
-For the `play8` cyanobacterium this cut the first step from 419 to 247
-matrix factorizations with the same 63 accepted substeps. In a captured
-interval ending at 1,149 Myr in `hadean-20` it cut the count from 969 to
-188. The two calculations differed in atmospheric oxygen by about
-3 × 10⁻⁹ relative. Starting all habitats simultaneously in the ensemble
-can still require over a thousand factorizations in the first step.
-Checking at every substep cut the first 0.6 Myr of the oxic
-`hadean-05` opening from 2,097 residuals and 804 factorizations to
-1,526 and 607, with 230 accepted substeps instead of 228.
+For each remaining import, divide the planned per-cell uptake by the
+membrane's collection rate per unit concentration. This gives the water
+concentration needed to support the plan. The smallest ratio of available
+to required concentration, capped at one, sets the fraction of patches
+that can feed. For example, if the water supplies only half the required
+acetate, half the patches can run the plan. They also account for half
+its births, solvent use and exports.
+
+If some cells run short of ATP, others may still reproduce fast enough
+to replace them. Such a patch keeps feeding on its current diet. If
+energy losses exceed births and the reference water supports net growth,
+use the reference diet as the feeding case. Interpolate between the two
+net rates to find the supply at which births just cover losses. Only the
+food above that threshold supports feeding patches. For example, if
+the threshold is at half the assay supply, a supply of three
+quarters can support half the patches. A [recovery test](../tests/integration.test.mjs)
+checks the surviving cells and methane against the acetate actually used.
+
+The [water solver](../js/bulk.js) finds these fractions together with
+mixing, weathering and reactions. It never awards the first species in
+the list first access to the food. A reaction that returns a limiting
+substrate can sustain more activity during the same interval. A pathway
+that needs a new substrate or a different allocation can start at the
+next substep.
+
+When a trial jumps from starvation to full feeding, the next correction
+can send it straight back. In a stalled solve the planet tries the
+limiting food halfway between the two thresholds. This changes only the
+guess. The solved water still has to pay for every reaction and birth.
+
+When the remaining ATP supply still covers upkeep and the planned
+births, a loss of surplus energy needs no extra update. A large fall
+that threatens those births triggers a shorter step. For a population
+already maintaining itself without growth, shorter steps can locate
+the onset of starvation. The [pulse and recycling tests](../tests/metabolism.test.mjs)
+compare these outcomes with finer time steps.
+
+A trial changes no living population. The accepted census counts deaths
+across all patches before retiring parent bodies. It uses the same body
+composition for the water balance, the inventory check and the population
+passed on to evolution. A [two-habitat test](../tests/integration.test.mjs)
+follows oxygen from the shallows through the air to a spring, where
+respiration continues after the producer disappears.
+
+Each habitat interacts with its own water and the shared reservoirs.
+The solver stores just those derivatives for each habitat, plus the full
+rows for shared reservoirs. During backtracking, an error in one pool can
+rule out a trial. Only a full balance can accept one. If the next interval
+has the same length, the solver uses the sum of the accepted transfers as
+its first guess. It recomputes the balance from the new starting water.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
@@ -157,10 +177,10 @@ The player runs at game speed.
 
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
-The integral of living cells over time sets metabolic exchange, solvent
-use and the cell-minutes recorded for selection. Each death returns the full
-body to its biome's water, including the last cells at extinction. A
-population that dies out partway through a step cannot continue consuming
+The time lived by feeding cells sets metabolic exchange and solvent
+use. The cell-minutes recorded for selection include resting cells too.
+Each death returns the full body to its biome's water, including the
+last cells at extinction. Once a population dies out, it stops consuming
 resources.
 
 ### Shared planetary steps
@@ -177,15 +197,24 @@ so a run of short steps neither hastens nor slows a takeover. Growth rates
 are re-evaluated at every step, so changing food supplies can still
 reverse a competitive advantage from one step to the next.
 
-If a trial longer than 3,906.25 years changes atmospheric oxygen by
-more than 25% of the larger endpoint, the solver retries with a quarter
-of the duration, down to 3,906.25 years. The comparison uses at least
-10⁻⁶ of modern oxygen as its scale so that roundoff near zero cannot
-force long runs of tiny steps. This test never clips oxygen values.
-Only accepted steps consume stocks, change phage densities or contribute
-births, deaths and elapsed time. These [numerical checks](../tests/planet-selection.test.mjs)
-bound the cost of retries. Very rapid cycles can still shift in time
-as the resolution changes.
+During the first interval, a planet with at least 10⁻⁶ of today's
+oxygen starts with updates of at most 125,000 years. This resolves
+the consumption of inherited oxygen as deep water mixes.
+
+If a trial longer than 125,000 years changes atmospheric oxygen by
+more than 25% of the larger endpoint, the planet retries at 125,000
+years. For an ordinary 0.5 Myr interval this gives four updates of the
+biosphere, atmosphere and climate. Use at least 10⁻⁶ of modern oxygen
+as the comparison scale so noise near zero cannot force retries. The
+test never clips oxygen.
+
+Chemistry can still take smaller steps to balance the water. After a
+failed solve or a change of genome, successful short updates double
+in length up to 125,000 years. The usual clock returns at the next
+interval. Only accepted updates change stocks, phages, births, deaths
+or elapsed time. The [worker tests](../tests/planet-selection.test.mjs)
+check this schedule and the rollback of rejected trials. Fast pulses
+can shift in time or disappear at this resolution.
 
 ### Food in swimming water
 
@@ -194,6 +223,12 @@ dissolved units of compound `i` in every biome. The same conversion
 applies to uptake, spills, and the water sampled in growth and evolution
 calculations. Starting concentrations still vary by habitat. Chemistry,
 circulation, uptake and recycling change them as the world evolves.
+
+A [swimmer](../js/world.js) senses concentrations along its body. Each
+covered square receives a share of the cell's releases proportional to
+the length of the body over it. At maximum uptake the most covered
+square empties. A square with half as much coverage gives up half of
+its own dissolved stock.
 
 The dissolved concentration describes what remains after uptake. Cells
 in the live window can also intercept fresh debris. Each accepted
@@ -252,9 +287,22 @@ The effective removal probability per encounter is provisionally 0.1.
 [Modern picocyanobacteria aggregate under some culture conditions](https://doi.org/10.3389/fmicb.2019.01864),
 including interactions with other species. [Experiments with diatoms](https://doi.org/10.3354/meps159075)
 illustrate how much sticking depends on species and conditions. The model
-assumes a common efficiency and only counts encounters within a lineage.
-The survival of aggregated cells, fragmentation, mixed aggregates and
-differences among ancient habitats are unresolved.
+assumes a common efficiency. The survival of aggregated cells, fragmentation
+and differences among ancient habitats are unresolved.
+
+All plankton share the sampled volume `V`. With abundances `Nᵢ` and
+total `N`, use one effective patch volume `V × Σ(Nᵢ/N)²` for the
+[population calculation](../js/planet.js). At a common temperature,
+summing the initial losses across lineages now gives the collision
+rate for `N²/V`. Splitting a culture into two equal lineages gives
+each half the volume and leaves total losses unchanged. The quadratic
+loss still falls most heavily on abundant lineages, allowing rarer
+competitors to establish.
+
+This approximation holds the effective volume fixed during one
+planetary step. The next step measures it again from the new populations.
+Changes in their relative abundance between measurements can change
+the timing and strength of a bloom.
 
 With `k` the effective encounter coefficient, population `N` follows
 `dN/dt = rN − kN²`, where `r` is per-cell growth net of starvation and
@@ -304,6 +352,7 @@ body paid for by its donor.
 Before drawing a new patch, project the funded founders through one
 population interval in the starting water. Let strains seek uncovered
 hosts in that projection, then project again with those strains present.
+Both projections use the same cell budgets because no food has moved.
 Return excess bodies and pay for any increase in the standing population.
 Only the actual assembly and disassembly exchanges affect the water.
 Neither projection advances planetary time or runs geological reactions.
@@ -314,11 +363,15 @@ its ordinary schedule.
 The game and ensemble runner spread metabolic measurements across
 ten groups. With a stable community each group checks its water once
 per 5 Myr. New or changed machinery is assessed as soon as possible.
+Within a group the cell gets a new measurement if the temperature, pH
+or light at its home changed, or if a relevant solute changed by at
+least 20% plus a 10⁻¹² concentration allowance for numerical noise.
 Reassessing every species together at a nutrient minimum can suppress
 the whole community for the next measurement cycle, even if nutrients
 return earlier. Solver retries no longer trigger these measurements.
-Uptake, ATP, growth and deaths still respond to the available substrates
-on every chemistry trial.
+Each substep checks uptake and ATP against the opening water. The
+[feeding fraction](#how-a-habitat-shares-food) responds to each trial
+concentration as the water balance settles.
 
 After each completed 0.5 Myr interval, every biome samples one uncovered
 wild host by abundance, if any exist. A strain on a related receptor can

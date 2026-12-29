@@ -356,18 +356,12 @@ function exchange(p,d,b,name) {
       v => ratios[i] * p.sky(v).o2 : v => ratios[i] * v;
   }
   const eq = eqs.length ? (i,v) => eqs[i] ? eqs[i](v) : v : null;
-  // The same laws as a table for the solver's inner loop (Transfer.flowInto):
-  // 1 solubility (ratios[i] v), 2 carbonate (p.carbonate), 3 any other law
-  // of eqs (the air's oxygen, through the sky), else v itself.
-  const kinds = new Int8Array(NF);
-  for (const { i,law } of d.channels) kinds[i] = law === 'carbonate' ? 2 :
-    law !== 'solubility' ? 0 : i === O2 && d.from === 'air' ? 3 : 1;
   // Bulk evaluation refreshes the whole table once for all compounds.
   // Direct rate queries still see the latest temperature, pH and ice.
   const t = new Transfer(name,pool,p.reservoirs[d.from],i => { refresh(); return coefficients[i] ?? 0; },
     { independent:true, of:d.of, share:p.cover[k] || 0,
       eq: eq && ((i,v) => { refresh(); return eq(i,v); }),
-      batch: { refresh, coefficients, eq, eqs, kinds, ratios, carbonate: v => p.carbonate(v) } });
+      batch: { refresh, coefficients, eq } });
   if (d.from === 'air') {
     p.trades.push([k,t]);
     if (d.channels.some(c => c.law === 'carbonate')) p.carbonTrades.push(t);
@@ -539,7 +533,7 @@ export function install(p,biology) {
     } else if (d.type === 'flux' && !d.sink.bulk) p.flows.push(new StockTransfer(p,d,name));
     else if (d.type === 'biology') {
       const life = biology[d.rate.call](p,b.id);
-      const methods = ['flow','record','balance','commit','refine','subcycle','going','opening','matches','acceptOpening'];
+      const methods = ['flow','record','balance','commit','forecast','refine','going','opening','matches','acceptOpening'];
       if (life?.k !== b.id || life.pool !== pool || !Number.isFinite(life.water) ||
         !methods.every(k => typeof life[k] === 'function'))
         throw TypeError('Invalid biology binding '+d.rate.call+' for '+b.id);
@@ -590,6 +584,10 @@ export class PlanetSystem extends System {
       }
     }
     super(sites, p.core, Object.freeze(operations));
+    // Every operation here reads all pools it changes. Transfers read
+    // both endpoints, reactions include all routed pools, and each
+    // population acts only in its own water. Preserve process order.
+    this.screens = this.readers;
     this.balance = new AtomBalance(chem);
     this.offGrid = operations.filter(t => t instanceof Transfer && t.b.endless);
     this.solid = operations.filter(t => t instanceof StockTransfer);

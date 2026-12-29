@@ -1,9 +1,33 @@
 # Running planetary batches
 
+For routine edits, start with `node tests/integration.test.mjs`.
+It exercises the population and chemistry rules in small systems.
+To see them working together on a populated planet, run a short opening.
+
+```sh
+node tools/planet.mjs --era oxic --seeds hadean-01 --seconds 15
+```
+
+Here `--seconds` measures game time. Each second represents one million
+years. This opening covers the early fall in oxygen. A full history is
+needed to measure recovery or score the late atmosphere.
+
+On a four-CPU Linux host with Node 24.22.3 and other simulations paused,
+the integration checks took 1.15 seconds and this opening took 3.42 seconds
+of wall time. Both are medians of three fresh processes including startup.
+The opening includes the expensive initial oxygen pulse. The cost of later
+steps depends on which populations survive and how fast the chemistry changes.
+
 Each planet runs in a separate Node process. Different seeds and starting
 eras can run concurrently. Within one history, each chemistry
 step needs the previous state. More cores help with a sweep. A single slow
 world still sets a lower bound on the time to finish.
+
+The [63-world study](goe.md#oxygen-across-63-worlds) took 3 hours
+54 minutes to collect the final history. The four local workers shared
+four CPUs with other experiments and paused for timing checks. This
+measures that workload under contention. To budget a dedicated run,
+time a small pilot on the intended host.
 
 Use [ensemble.mjs](ensemble.mjs) for a single local ensemble. Use
 [batch.py](batch.py) for a shared queue across eras, a bigger machine or
@@ -20,13 +44,15 @@ with `tail -f results/compute-pilot.log` in another terminal.
 ```sh
 mkdir -p results
 python3 tools/batch.py --era all
-python3 tools/batch.py --local --jobs 6 --era all --seeds hadean-01,hadean-18 \
+python3 tools/batch.py --local --era all --seeds hadean-01,hadean-18 \
   --out results/compute-pilot > results/compute-pilot.log 2>&1
 ```
 
-With neither `--local` nor `--modal`, the command only previews the workload.
-The local default is eight workers. On a larger CPU host, set `--jobs` to
-the cores allocated to the run. Start with one worker per physical core.
+With neither `--local` nor `--modal`, the command previews a local run.
+It defaults to the CPUs Node can use, up to eight workers. Use `--jobs`
+to share that budget across concurrent batches. With `--era all`, the
+runner queues one seed across all three eras before the next seed.
+Use `--count 1` for just the first seed in each era.
 Each output contains a runnable `model/` snapshot, a `plan.json` with the
 Node version and commands, and a directory per era with the histories,
 `summary.csv` and `summary.json`.
@@ -94,7 +120,13 @@ change the worlds per era, and `--home`, `--scale` and `--chemistry-step`
 as for a single ensemble. On failure, completed histories remain on disk.
 Only interpret summaries from a successful run.
 
-## Cost estimate
+## Historical cost estimate
+
+Time a local pilot before budgeting a large run. The figures below use
+an earlier version of the model. On the simplified branch, seed 01 used
+371, 91 and 48 CPU seconds in planetary steps alone for the Hadean,
+Neoarchean and oxic starts respectively. These exclude startup, founding
+and evolution between steps. Other seeds can take substantially longer.
 
 The [178× calibration](goe.md) logged 1,488.1 seconds across 21 Hadean
 histories, 590.4 across 21 Archean histories and 349.1 across 21 oxic

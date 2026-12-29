@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { World, biota, W, H, GX, GY, swimmers } from '../js/world.js';
+import { World, biota, W, H, GS, GX, GY, swimmers } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { WATERS } from '../js/hydrology.js';
@@ -13,6 +13,63 @@ import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '
 import { enzymeGenome, fermenter, webSeed } from './fixtures/cells.mjs';
 
 const dissolved = (w, i) => w.F[i].reduce((n, v) => n + v * HOLDS[i], 0);
+
+test('the short survey selects the nearest site of each kind, including ties', () => {
+  const { land, planet } = new World('hadean-01', 'shallows');
+  assert.ok(land.sites.size < 33 * 33);
+  const closest = {};
+  for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
+    const site = land.site(i, j), k = site.b.id, other = closest[k];
+    if (!other || i * i + j * j < other.i ** 2 + other.j ** 2) closest[k] = site;
+    if (i > -16) assert.notEqual(site.b, land.site(i - 1, j).b);
+    if (j > -16) assert.notEqual(site.b, land.site(i, j - 1).b);
+  }
+  assert.deepEqual(planet.near, closest);
+});
+
+test('a spill in a corner diffuses across two edges and loses only the background mixing share', () => {
+  const w = new World('diffusion', 'open');
+  const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-7, x + ' vs ' + y);
+  for (const [i, mobility, mixing] of [[IX.h2, 3, 0.035], [IX.fe2, 1, 0.02], [IX.glc, 1, 0.004]]) {
+    w.B[i].fill(0);
+    w.F[i].fill(0);
+    w.add(i, w.ox, w.oy, HOLDS[i]);
+    const h = 0.5, d = 0.16 * mobility * h, left = Math.exp(-mixing * h);
+    w.mix(i, h);
+    assert.ok(w.F[i].every(v => v >= 0));
+    close(w.F[i][0], (1 - 2 * d) * left);
+    close(w.F[i][1], d * left);
+    close(w.F[i][GX], d * left);
+    close(dissolved(w, i) / HOLDS[i], left);
+  }
+});
+
+test('sliding the window preserves overlapping patches and fills only incoming strips', () => {
+  const w = new World('slide', 'open'), i = IX.glc;
+  const c = new Float64Array(NF).fill(0.5);
+  w.land.water = (x, y) => ({ c, T: x, pH: y, light: 0, silt: 0 });
+  for (const [dx, dy] of [[8, -8], [-8, 0], [0, 8], [-8, 8], [GX, GY]]) {
+    for (let k = 0; k < GX * GY; k++) {
+      w.F[i][k] = k + 1;
+      w.B[i][k] = k + 2;
+    }
+    w.ox += GS * dx;
+    w.oy += GS * dy;
+    w.slide(dx, dy);
+    for (let y = 0; y < GY; y++) for (let x = 0; x < GX; x++) {
+      const k = y * GX + x, old = (y + dy) * GX + x + dx;
+      const kept = x + dx >= 0 && x + dx < GX && y + dy >= 0 && y + dy < GY;
+      assert.equal(w.F[i][k], kept ? old + 1 : 0.5);
+      assert.equal(w.B[i][k], kept ? old + 2 : 0.5);
+    }
+  }
+  w.F[i][0] = 0.25;
+  w.F[i][1] = 0.75;
+  c[i] = 1;
+  w.rewater();
+  assert.equal(w.F[i][0], 0.75);
+  assert.equal(w.F[i][1], 1.25);
+});
 
 test('equal concentrations give the same inventory and uptake across biomes', () => {
   const w = new World('volume', 'open'), g = enzymeGenome('glc>ch4+co2');
@@ -49,6 +106,27 @@ test('concentrated water keeps every compound through deposits and empty transfe
     env.give(i, unit);
     assert.ok(Math.abs(dissolved(w, i) / unit - 6) < 1e-6);
   }
+});
+
+test('a diagonal rod near an edge draws from the same squares whichever end leads', () => {
+  const w = new World('diagonal', 'open'), i = IX.aa;
+  const x = w.ox + 0.67 * GS, y = w.oy + 5.32 * GS;
+  const c = { dir: 0.88, grow: 0.4, sp: { ph: { sh: { l: 9, r: 0.5 } } } };
+  const field = w.F[i], forward = w.envAt(x, y, c);
+  field.fill(0);
+  forward.give(i, 12 * HOLDS[i]);
+  const deposits = field.filter(v => v > 0), peak = Math.max(...deposits);
+  assert.ok(deposits.length >= 4);
+  assert.ok(Math.abs(dissolved(w, i) / HOLDS[i] - 12) < 1e-6);
+  const expected = deposits.reduce((sum, v) => sum + v * v / peak, 0);
+  c.dir += Math.PI;
+  const reversed = w.envAt(x, y, c);
+  assert.ok(Math.abs(forward.conc(i) - reversed.conc(i)) < 1e-12);
+  assert.ok(Math.abs(reversed.avail(i) / HOLDS[i] - expected) < 1e-6);
+  reversed.give(i, -reversed.avail(i));
+  assert.ok(field.every(v => v >= 0));
+  assert.ok(field.filter(v => v > 0).length < deposits.length);
+  assert.ok(Math.abs(dissolved(w, i) / HOLDS[i] - (12 - expected)) < 1e-6);
 });
 
 test('one withdrawal debits the whole footprint or leaves it untouched', () => {

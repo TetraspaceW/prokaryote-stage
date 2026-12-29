@@ -1,18 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Rng } from '../js/util.js';
-import { IX, NF } from '../js/chem.js';
+import { IX, NF, HOLDS } from '../js/chem.js';
 import { MIN_COPY_SECONDS, ReactionSum, biomass, cruise, cruiseCost, drawRate, exchange, express,
-  exchangePhenotype, live, newCell, pond, unlaid } from '../js/cell.js';
+  exchangePhenotype, feedingSquares, live, newCell, unlaid, waterRate, enzymeAt } from '../js/cell.js';
 import { newSpecies, mutate } from '../js/species.js';
 import { BARE_WALL, makePart } from '../js/parts.js';
 import { SUN } from '../js/biomes.js';
 import { enzymeGenome } from './fixtures/cells.mjs';
 
-// The assay as live() runs it for a cell in a pond. exchangePhenotype keeps
-// the cell in local variables and must give the same numbers exactly.
+// Use the swimming interface, all solutes and an explicit refill after
+// each tick. This exercises uptake and enzyme pricing independently of
+// the pond's precomputed habitat and reduced set of channels.
 function reference(ph, at, recipe) {
-  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt, true), c = newCell({ g: ph.g, ph }, 0, 0, () => 0.5);
+  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at);
+  const c = newCell({ g: ph.g, ph }, 0, 0, () => 0.5);
+  const local = at.c.slice(), q = HOLDS.map(n => n * feedingSquares(ph));
+  const back = q.map((n, i) => Math.exp(-waterRate(ph, i, v) * dt / n));
+  const env = { ...at, conc: i => local[i], avail: i => local[i] * q[i],
+    give(i, n) { if (n < 0) local[i] = Math.max(0, local[i] + n / q[i]); } };
+  const throttles = ph.enz.map(e => enzymeAt(e, at.T)).some(e => !e.wanted && (e.E <= 0 || e.light));
   c.st.fill(0);
   const { body, copyATP } = recipe || biomass(ph);
   const draw = new Float64Array(NF);
@@ -30,15 +37,21 @@ function reference(ph, at, recipe) {
     }
     if (!reactions && t >= t0) count(t);
     live(c, env, dt, { work, reactions });
+    for (let i = 0; i < NF; i++) local[i] = at.c[i] + (local[i] - at.c[i]) * back[i];
     if (c.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
     if (t + dt === 70 && !whole && c.atp > ph.atpCap * 0.7 && ph.keepUp + work > 0 &&
-        env.habitat.enzymes.some((e, j) => !e.wanted && !env.enzymes[j].buy) && finish().starve) {
+        throttles && finish().starve) {
       t0 = 70 + dt * Math.min(4096, Math.ceil(2 * ph.atpCap / ((ph.keepUp + work) * dt)));
       end = t0 + 40;
       reactions = null;
     }
   }
-  return finish();
+  const measured = finish();
+  // The full swimmer can also have incidental leakage of an unused
+  // solute. The assay never samples those channels. Their net flux,
+  // all reactions and every actual input or product must still agree.
+  const release = measured.release.map((v, i) => ph.assayInputs.includes(i) ? v : 0);
+  return Object.assign(measured.slice(), measured, { release });
 }
 
 function water(r, light) {
@@ -47,7 +60,7 @@ function water(r, light) {
   return { c, T: 5 + r() * 70, pH: 5 + r() * 5, light };
 }
 
-test('the pond assay matches live() exactly across genomes and waters', () => {
+test('the pond assay agrees with a swimmer in replenished water across genomes and habitats', () => {
   const r = Rng('assay equivalence');
   let cases = 0, grew = 0, died = 0;
   for (let n = 0; n < 24; n++) {
@@ -87,8 +100,6 @@ test('cyclic phototrophs and ATP-paid enzymes take the same paths as live()', ()
   }
 });
 
-// Every assay starts unhurt in unchanging water, so a cell starves to death or
-// not at all: it never heals, and assay() keeps live()'s mending by inspection.
 test('ATP-limited purchases and starvation take the same paths as live()', () => {
   // An ATP-paid aa synthase that a fermenter feeds runs into its reserve.
   const enzyme = ([rx, source, size, rate, s]) => ({ p: makePart('enzyme', { rx, source, T: 25, pH: 8, size, rate }, Rng(rx)), s });

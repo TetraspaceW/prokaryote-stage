@@ -2,8 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Pool, System, Transfer } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
+import { AVOGADRO } from '../js/molecules.js';
+import { globalMol } from '../js/processes.js';
 import { RX, IX, HOLDS, NF } from '../js/chem.js';
 import { headlessPlanet } from './fixtures/planet.mjs';
+
+test('the inherited oxygen pulse gets short updates only during the first interval', () => {
+  const p = headlessPlanet('oxic');
+  const oxygen = p.air.c[IX.o2];
+  assert.ok(oxygen > 0);
+  assert.equal(p.adaptiveStep(0.5), 0.125);
+  p.t = 0.25;
+  assert.equal(p.adaptiveStep(0.25), 0.125);
+  p.air.c[IX.o2] = 0;
+  assert.equal(p.adaptiveStep(0.25), 0.25);
+  p.air.c[IX.o2] = oxygen;
+  p.t = 0.5;
+  assert.equal(p.adaptiveStep(0.5), 0.5);
+});
 
 test('a requested split rolls back all pools and records only accepted time', () => {
   const a = new Pool('source'), b = new Pool('destination');
@@ -92,34 +108,51 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
   assert.equal(system.atPrecision(), false);
 });
 
-test('a food probe changes cell-time only once an attached population fills its space', () => {
+test('probing food can change the feeding fraction but cannot book a trial population', () => {
   const p = headlessPlanet(), life = p.lives.seep, pool = life.pool;
-  const sum = new ReactionSum(), body = new Float64Array(NF);
   pool.c.fill(1);
+  const sum = new ReactionSum(), body = new Float64Array(NF);
   body[IX.fe2] = 1;
   sum.run(RX['ace>ch4+co2'], 1, 2);
   const q = sum.exchange(1, 0.02, body, 1, 0, 10);
   const s = { pop: 1, capacity: 2, mass: body, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
   const h = 0.5;
-  // Just above maintenance. An ordinary Jacobian probe spans hundreds
-  // of potential doublings, but holds the solver's population fixed.
-  for (const full of [false, true]) {
-    life.couple(true);
-    pool.c[IX.ace] = 0.5 + (full ? 1e-7 : 1 / (h * p.turnover));
-    life.flow(() => {}, false, undefined, h);
-    const ex = s.ex.scratch;
-    const start = life.census(s, ex.rate, ex.starve, h);
-    assert.equal(start.pop === s.capacity, full);
-    pool.c[IX.ace] += 1e-7;
-    let methane = 0;
-    life.flow((_, i, v) => { if (i === IX.ch4) methane += v; }, true, IX.ace, h);
-    const probe = life.census(s, ex.rate, ex.starve, h);
-    assert.equal(probe.pop, s.capacity);
-    const seconds = full ? probe.seconds : start.seconds;
-    const released = methane * h * p.squaresPerPopulation * HOLDS[IX.ch4] / pool.depth;
-    assert.ok(Math.abs(released / (seconds * ex.chemistry[IX.ch4]) - 1) < 1e-12);
+  life.forecast(h);
+  const ex = s.ex.scratch, fed = life.census(s, ex.rate, ex.starve, h);
+  assert.equal(fed.pop, 2);
+  function methane(acetate, trial) {
+    pool.c[IX.ace] = acetate;
+    let released = 0;
+    life.flow((_, i, v) => { if (i === IX.ch4) released += v; }, trial, IX.ace, h);
+    return released * h * p.squaresPerPopulation * HOLDS[IX.ch4] / pool.depth;
   }
+  const full = fed.seconds * ex.chemistry[IX.ch4];
+  assert.ok(Math.abs(methane(0.5, false) / full - 0.5) < 1e-12);
+  assert.ok(Math.abs(methane(2, true) / full - 1) < 1e-12);
+  assert.equal(methane(0, true), 0);
+  assert.equal(life.opening().rows[0].accepted, undefined);
+  assert.equal(s.pop, 1);
+  life.record(null, h);
+  const a = life.opening().rows[0].accepted;
+  assert.equal(a.born, fed.born / 2);
+  assert.equal(a.pop, 1.5);
+  life.commit();
+  assert.equal(s.pop, 1.5);
+});
+
+test('less than one molecule in a habitat cannot fund a bloom or erase the trace stock', () => {
+  const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+  const i = IX.ace, body = new Float64Array(NF);
+  body[i] = 1;
+  const one = w.depth / (w.holds(i) * HOLDS[i] * p.volume('open') * globalMol * AVOGADRO);
+  w.c[i] = 2 * one;
+  const q = new ReactionSum().exchange(1, 0.1, body, 0);
+  p.living = () => [{ pop: 1, mass: body, ex: { q, c: w.c.slice() } }];
+  assert.equal([...life.going()][0][1], 0.1);
+  w.c[i] = one / 2;
+  assert.equal([...life.going()][0][1], 0);
+  assert.equal(w.c[i], one / 2);
 });
 
 test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
@@ -185,22 +218,20 @@ test('an accuracy check leaves the fluxes that Jacobian trials start from', () =
   const s = { pop: 1, capacity: 1, mass: body, dying: 0, ex: { q, c } };
   p.living = () => [s];
   // The substep started with more acetate than its endpoint has.
-  pool.c0 = c.slice();
-  pool.c0[IX.ace] = 2;
   pool.c.set(c);
+  pool.c[IX.ace] = 2;
+  life.forecast(0.5);
+  pool.c[IX.ace] = 1;
   const fluxes = (trial, compound) => {
     const out = new Float64Array(NF);
     life.flow((_, i, v) => { out[i] += v; }, trial, compound, 0.5);
     return out;
   };
   fluxes(false);
-  assert.ok(s.ex.scratch.limited & (1 << IX.fe2));
-  const expected = fluxes(true, IX.fe2);
-  fluxes(false);
-  // Activity changes little enough for the solver to continue with this
-  // residual: the trial must not see the start of the substep.
+  assert.equal(life.unchanged(IX.ace), false);
+  const expected = fluxes(true, IX.ace);
   assert.equal(life.refine(0.5, 0.1), false);
-  assert.deepEqual(fluxes(true, IX.fe2), expected);
+  assert.deepEqual(fluxes(true, IX.ace), expected);
 });
 
 test('a release into a depleted pool can cross a sharp substrate response', () => {
@@ -307,4 +338,224 @@ test('aggregation integrates cell-time for rare founders, stalled cells and satu
     assert.equal(step.intrinsic, step.dead);
     assert.ok(Math.abs((step.born - step.dead) - step.change) < 1e-12 * (pop + step.born));
   }
+});
+
+test('two consumers share a finite meal regardless of which lineage is listed first', () => {
+  function compete(order) {
+    const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+    w.c.fill(0);
+    w.c[IX.ace] = 1;
+    // At full activity, over half a Myr each cell could take all the acetate.
+    p.lifeScale = 2 * p.world.F[0].length * HOLDS[IX.ace];
+    const species = order.map(([rx, pop]) => {
+      const sum = new ReactionSum(), body = new Float64Array(NF);
+      sum.run(RX[rx], rx === 'ace>glc' ? 1 / 3 : 1);
+      return { pop, mass: body, ex: { q: sum.exchange(1, 0, body, 0), c: w.c.slice() } };
+    });
+    p.living = () => species;
+    const system = new System([], [w], [life]);
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    life.commit();
+    const fraction = i => w.amount(i) * HOLDS[i] / (w.depth * HOLDS[IX.ace]);
+    const food = fraction(IX.ace), methane = fraction(IX.ch4), glucose = fraction(IX.glc);
+    assert.ok(Math.abs(food + methane + 3 * glucose - 1) < 1e-8);
+    return [food, methane, glucose];
+  }
+  const ferment = ['ace>ch4+co2', 1], build = ['ace>glc', 2];
+  const [, alone] = compete([ferment]);
+  const shared = compete([ferment, build]);
+  assert.deepEqual(shared, compete([build, ferment]));
+  const [food, methane, glucose] = shared;
+  assert.ok(food > 0 && methane > 0 && glucose > 0 && methane < alone);
+  assert.ok(Math.abs(methane - food) < 1e-8);
+  assert.ok(Math.abs(3 * glucose - 2 * methane) < 1e-8);
+});
+
+test('the last cell is counted across feeding and resting patches together', () => {
+  for (const share of [0.05, 0.15]) {
+    const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+    const one = life.oneCell, h = 1 / p.turnover;
+    const body = new Float64Array(NF);
+    body[IX.fe2] = 1;
+    w.c.fill(1);
+    const q = new ReactionSum().exchange(1, 2, body, 0);
+    const s = { pop: 2 * one, capacity: 4 * one, dying: 1, mass: body.map(n => n * 2 * one), ex: { q, c: w.c.slice() } };
+    p.living = () => [s];
+    life.forecast(h);
+    w.c[IX.fe2] = share;
+    let iron = 0;
+    life.flow((_, i, v) => { if (i === IX.fe2) iron += v; }, false, undefined, h);
+    life.record(null, h);
+    const { born, dead } = life.opening().rows[0].accepted;
+    life.commit();
+    // Fed patches fill up, while the resting population decays exponentially.
+    const survivors = 4 * share + (1 - share) * 2 / Math.E;
+    assert.ok(Math.abs(s.pop / one - (survivors < 1 ? 0 : survivors)) < 1e-12);
+    assert.ok(Math.abs((s.pop + dead - born) / one - 2) < 1e-12);
+    assert.ok(Math.abs((s.mass[IX.fe2] + iron * h * p.squaresPerPopulation * HOLDS[IX.fe2]) / one - 2) < 1e-12);
+  }
+});
+
+test('oxygen from the shallows lets a distant community respire through a shared sky', () => {
+  const p = headlessPlanet(), { shallows, spring } = p.lives;
+  const sky = new Pool('sky'), a = shallows.pool, b = spring.pool;
+  a.c.fill(0); b.c.fill(0);
+  a.c[IX.co2] = b.c[IX.glc] = 1;
+  const resident = rx => {
+    const sum = new ReactionSum(), body = new Float64Array(NF);
+    sum.run(RX[rx], 1);
+    return { pop: 1, mass: body, ex: { q: sum.exchange(1, 0, body, 0), c: new Float64Array(NF).fill(1) } };
+  };
+  p.world.life.set('shallows', { list: [resident('co2+h2o>glc+o2')] });
+  p.world.life.set('spring', { list: [resident('glc+o2>co2+h2o')] });
+  const air = water => new Transfer('oxygen', water, sky, 10, { of: [IX.o2] });
+  const system = new System([a, b], [sky], [shallows, spring, air(a), air(b)]);
+  // Each patch gets the same area. Only O₂ can leave its water.
+  const step = () => {
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    shallows.commit(); spring.commit();
+    const oxygen = a.c[IX.o2] + sky.c[IX.o2] + b.c[IX.o2];
+    assert.ok(Math.abs(oxygen - (1 - a.c[IX.co2] - b.c[IX.co2])) < 1e-8);
+    return oxygen;
+  };
+  const first = step();
+  assert.ok(b.c[IX.o2] > 0 && sky.c[IX.o2] > 0);
+  assert.equal(b.c[IX.co2], 0); // no oxygen at the beginning of this interval
+  p.world.life.delete('shallows');
+  assert.ok(step() < first); // respiration outlasts the producer
+  assert.ok(b.c[IX.glc] < 1 && b.c[IX.co2] > 0);
+});
+
+function partiallyFedPatch() {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 2;
+  sum.run(RX['glc+nh3>aa+h2o'], 1, 4);
+  sum.transfer(IX.aa, 0);
+  const c = new Float64Array(NF).fill(1), draw = new Float64Array(NF);
+  draw[IX.glc] = 1; draw[IX.nh3] = 2;
+  const q = sum.exchange(1, 1, body, 2, 0, 1, { c, draw });
+  const s = { pop: 1, capacity: 1, mass: body.slice(), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  // 0.6 glucose supplies material for 0.6 copies and earns 2.4 ATP.
+  // Maintenance costs 2, leaving enough for 0.4 net copies.
+  pool.c.fill(1);
+  pool.c[IX.glc] = 0.6 * pool.depth / pool.scale(IX.glc);
+  return { p, life, pool };
+}
+
+test('a growing patch keeps feeding when some cells cannot pay for a full copy', () => {
+  const { p, life, pool } = partiallyFedPatch();
+  const [[, rate, , , starve]] = life.going();
+  assert.ok(Math.abs(rate - 0.6) < 1e-12);
+  assert.ok(Math.abs(starve - 0.2) < 1e-12);
+  const h = 0.5;
+  life.forecast(h);
+  let spent = 0;
+  life.flow((_, i, v) => { if (i === IX.glc) spent -= v; }, false, undefined, h);
+  life.record(null, h);
+  const { born, pop } = life.opening().rows[0].accepted;
+  assert.equal(pop, 1);
+  assert.ok(Math.abs(born / (h * p.turnover) - rate) < 1e-12);
+  assert.ok(Math.abs(spent * h * p.squaresPerPopulation * HOLDS[IX.glc] / pool.depth / born - 1) < 1e-12);
+});
+
+test('a growing patch with partial ATP support stops as its finite meal falls below upkeep', () => {
+  for (const parts of [1, 2, 512]) {
+    const { p, life, pool } = partiallyFedPatch();
+    p.lifeScale = 8 * p.world.F[0].length * HOLDS[IX.glc];
+    p.activityTolerance = 0.05;
+    pool.c[IX.nh3] = 10;
+    const system = new System([], [pool], [life]);
+    system.refine = p.bulk.refine;
+    for (let i = 0; i < parts; i++) system.step(0.5 / parts, i > 0);
+    assert.ok(!system.skipped);
+    const { born, pop } = life.opening().rows[0].accepted;
+    const left = pool.amount(IX.glc) / pool.depth;
+    // At 0.5 glucose the two ATP earned just pay for maintenance.
+    assert.equal(pop, 0);
+    assert.ok(Math.abs(left - 0.5) < 0.01);
+    assert.ok(Math.abs(0.6 - left - born / (p.squaresPerPopulation * HOLDS[IX.glc])) < 1e-8);
+  }
+});
+
+test('returning food must cover maintenance before a starving population can recover', () => {
+  for (const [inflow, fraction] of [[0, 0], [0.125, 0], [1, 0.5], [2, 1]]) {
+    const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+    const sum = new ReactionSum(), body = new Float64Array(NF);
+    body[IX.aa] = 1;
+    sum.run(RX['ace>ch4+co2'], 1, 4);
+    pool.c.fill(0);
+    pool.c[IX.aa] = pool.c[IX.ace] = 1;
+    const s = { pop: 1, capacity: 1, mass: body.slice(),
+      ex: { q: sum.exchange(1, 0.2, body, 2, 0, 10), c: pool.c.slice() } };
+    p.world.life.set('spring', { list: [s] });
+    // One full patch consumes one unit per interval. It earns four
+    // ATP at the reference concentration of one and needs two to live.
+    p.lifeScale = 2 * p.world.F[0].length * HOLDS[IX.ace];
+    pool.c[IX.ace] = 0.25;
+    const supply = new Transfer('inflow', pool, new Pool('upstream', undefined, { endless: true }),
+      0, { of: [IX.ace], flux: () => 2 * inflow });
+    const system = new System([], [pool], [life, supply]);
+    system.refine = p.bulk.refine;
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    life.commit();
+    assert.ok(Math.abs(s.pop - fraction) < 1e-8);
+    assert.ok(Math.abs(s.mass[IX.aa] - fraction) < 1e-8);
+    const spent = 0.25 + inflow - pool.c[IX.ace];
+    assert.ok(Math.abs(spent - fraction) < 1e-8);
+    assert.ok(Math.abs(spent * HOLDS[IX.ace] - pool.c[IX.ch4] * HOLDS[IX.ch4]) < 1e-8);
+  }
+});
+
+test('falling energy supply matters only when it threatens the planned births', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 10);
+  pool.c.fill(1);
+  const s = { pop: 1, capacity: 1, mass: body.slice(),
+    ex: { q: sum.exchange(1, 0.02, body, 1, 0, 10), c: pool.c.slice() } };
+  p.world.life.set('spring', { list: [s] });
+  life.forecast(0.5);
+  // Upkeep and maximum growth cost 1.2 ATP. Even a 75% drop
+  // leaves 2.5 available. A further drop can force starvation.
+  for (const [food, split] of [[0.25, false], [0.05, true]]) {
+    pool.c[IX.ace] = food;
+    life.flow(() => {}, false, undefined, 0.5);
+    assert.equal(life.refine(0.5, 0.1), split);
+  }
+});
+
+test('two returning substrates can restart feeding in a single coupled solve', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.run(RX['glc+o2>co2+h2o'], 1, 4);
+  const q = sum.exchange(1, 0.2, body, 2, 0, 10);
+  const both = [IX.glc, IX.o2];
+  pool.c.fill(0);
+  pool.c[IX.aa] = 1;
+  for (const i of both) pool.c[i] = q.imports[i] / HOLDS[i];
+  const c = pool.c.slice();
+  const s = { pop: 1, capacity: 1, mass: body.slice(), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  p.lifeScale = 2 * p.world.F[0].length;
+  // The opening supplies one quarter of either substrate. A full
+  // interval brings another ration of glucose and a little more oxygen.
+  for (const i of both) pool.c[i] *= 0.25 / pool.scale(i);
+  const supply = new Transfer('inflow', pool, new Pool('upstream', undefined, { endless: true }),
+    0, { of: both, flux: i => 2 * c[i] * (i === IX.glc ? 1 : 1.1) });
+  const system = new System([], [pool], [life, supply]);
+  system.refine = p.bulk.refine;
+  system.retry = () => assert.fail('missed the partial feeding range');
+  system.step(0.5);
+  assert.equal(system.substeps, 1);
+  life.commit();
+  assert.ok(Math.abs(s.pop - 0.5) < 1e-8);
+  assert.ok(Math.abs(pool.amount(IX.glc) / c[IX.glc] - 0.75) < 1e-8);
+  assert.ok(Math.abs(pool.amount(IX.o2) / c[IX.o2] - 0.85) < 1e-8);
 });

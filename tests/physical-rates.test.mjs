@@ -286,21 +286,37 @@ test('UV photooxidation is bounded by the incident light and conserves iron', ()
 
 test('planetary rate dependencies reproduce the full chemistry Jacobian', () => {
   const p = planet(), system = p.bulk;
-  const full = system.order.flatMap(pool => {
-    const readers = system.procs.flatMap((proc, j) => proc.reads.includes(pool) ? [j] : []);
-    return Array(NF).fill(readers);
-  });
-  const sparse = system.by;
+  // Probe every input of every pool independently. Forward only the
+  // public flow callback, without any declared sparsity or batching.
+  const { order, nl, N } = system;
+  // Putting every pool in the core gives a dense reference matrix.
+  const full = new System([], order, system.procs.map(proc => ({
+    reads: order, flow: proc.flow.bind(proc),
+  })));
   for (const level of [0, 0.03, 0.8]) {
     for (const pool of system.order) pool.c.fill(level);
     system.step(0);
-    system.residual(0.25);
-    system.by = full;
-    system.jacobian(0.25);
-    const expected = system.J.slice();
-    system.by = sparse;
-    system.jacobian(0.25);
-    assert.deepEqual(system.J, expected);
+    full.H.set(system.H);
+    full.c0.set(system.c0);
+    for (const solver of [system, full]) {
+      solver.residual(0.25);
+      solver.jacobian(0.25);
+    }
+    assert.deepEqual(system.R, full.R);
+    const dense = new Float64Array(N * N);
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      if (r < nl * NF && c < nl * NF && Math.floor(r / NF) !== Math.floor(c / NF)) continue;
+      dense[r * N + c] = system.J[system.jacobianIndex(r, c)];
+    }
+    assert.deepEqual(dense, full.J);
+    // A single-pool rejection needs every incoming flux, including
+    // reactions running elsewhere that route products to this pool.
+    for (let k = 0; k < order.length; k++) {
+      system.residual(0.25, k);
+      const row = v => v.slice(k * NF, (k + 1) * NF);
+      assert.deepEqual(row(system.R), row(full.R));
+      assert.deepEqual(row(system.F), row(full.F));
+    }
   }
 });
 

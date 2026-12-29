@@ -65,9 +65,9 @@ const ASSAY_GROUPS = 10; // spread one sweep over ten accepted intervals
 // Resolve a change of metabolism within about one deep-ocean exchange.
 // Binary subdivisions keep the end of the interval on the evolution clock.
 const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH * RENEWAL))), 1, 12);
-// The oxygen accuracy check retries a trial with a quarter of its length,
-// down to this interval.
-const MIN_RETRY_STEP = STEP / 128;
+// A rapid oxygen change gets four updates per planetary interval.
+// The chemistry solver can still divide each update for convergence.
+const RAPID_STEP = STEP / 4;
 const OXYGEN_TOLERANCE = 0.25, TRACE_OXYGEN = TODAY * 1e-6;
 export const LOW_IRON = 0.02;
 // Only the news uses this threshold of 1% of today's atmospheric oxygen.
@@ -114,14 +114,21 @@ export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps
 // The player's lineage can recruit up to one representative per window
 // while visible, provided its home water can supply the missing biomass.
 export const KIN_FEW = 1;
-// The map locates representative habitat for the ecology. Hydrology sets planetary areas.
+// Search the same 33 × 33 region in order of distance. Stable sorting
+// keeps the original i, j tie break. Hydrology sets planetary areas.
+const SURVEY = [];
+for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) SURVEY.push({ i, j, d: i * i + j * j });
+SURVEY.sort((a, b) => a.d - b.d);
 function survey(land) {
   const near = {};
-  for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
-    const s = land.site(i, j), b = s.b.id, d = i * i + j * j;
-    if (!near[b] || d < near[b].d) near[b] = { s, d };
+  let missing = BIOMES.length;
+  for (const { i, j } of SURVEY) {
+    const s = land.site(i, j);
+    if (near[s.b.id]) continue;
+    near[s.b.id] = s;
+    if (--missing === 0) break;
   }
-  return Object.fromEntries(Object.entries(near).map(([k, v]) => [k, v.s]));
+  return near;
 }
 
 // Outside the implicit solve, only founding and disbanding a cohort
@@ -194,19 +201,13 @@ export class Planet {
   set waterMol(value) { this.inventory.mol.water.h2o = value; }
   processes(calls = biology) {
     this.bulk = install(this, calls);
-    const { lives, predictions } = this;
+    const { predictions } = this;
     this.bulk.ptc = true; // same fallback as the calibration ensemble
     if (predictions.length) this.bulk.predict = dx => {
       for (const { pool, predict } of predictions) predict(pool.c, dx, this.bulk.at.get(pool) * NF);
     };
-    this.activityTolerance = 0.1; // ATP/copy refinement and oxygen/ice response threshold
-    const populations = Object.values(lives);
-    this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
-    this.bulk.subcycle = (pool, h) => lives[pool.id]?.subcycle(h);
-    this.bulk.revisePulse = (pool, h, rates) => {
-      const life = lives[pool.id];
-      return life.refine(h, this.activityTolerance) && life.subcycle(h, rates);
-    };
+    this.activityTolerance = 0.1; // ATP and growth refinement within an update
+    this.bulk.refine = h => this.bulk.populations.some(life => life.refine(h, this.activityTolerance));
   }
   // Equilibrium DIC at a given atmospheric pressure. The water layers
   // themselves carry all dissolved carbon, so air holds gas only.
@@ -341,10 +342,13 @@ export class Planet {
     // the substrate returns. Even the initial phosphate concentration is
     // below the old absolute cutoff. Ignore only numerical noise and
     // solutes that affect neither uptake, inhibition nor efflux.
-    if (e && e.g === s.g && e.ph.assayInputs.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
+    if (e?.at && e.g === s.g && e.at.T === at.T && e.at.pH === at.pH && e.at.light === at.light &&
+        e.ph.assayInputs.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
-    const ph = express(active);
+    // Changing the water reprices reactions, but the machinery being
+    // measured still belongs to the same genome.
+    const ph = e?.active === active ? e.ph : s.ph?.g === active ? s.ph : express(active);
     // A mixed cohort must still support the parent until the switch.
     if (r && !r.recipe) {
       // Older saves stored the incoming composition directly. Finish that
@@ -510,22 +514,22 @@ export class Planet {
     this.world.life.set(k, l);
     if (this.world.preview) return;
     for (const s of l.list) this.fundFounder(s, STEP);
-    const life = this.lives[k], local = [[k, l]];
-    const forecast = () => {
+    // Introducing phages changes competition, but the water and cell
+    // budgets are the same for both forecasts.
+    const life = this.lives[k], active = hostsIn(life);
+    const forecast = deferred => {
+      this.#compete(k, l, active, STEP, deferred);
       const hosts = [];
-      for (const [s, born, , , starve] of life.going()) {
-        if (s.kin) continue;
-        const { pop } = life.census(s, born, starve, STEP);
+      for (const { s, rate, starve } of active) if (!s.kin) {
+        const { pop } = life.census(s, rate, starve, STEP);
         hosts.push({ s, pop, ex: s.ex });
       }
       return hosts;
     };
-    this.deaths(STEP, [], local);
-    const r = Rng(this.world.seed + '/phages/' + k + '/founders'), hosts = forecast();
+    const r = Rng(this.world.seed + '/phages/' + k + '/founders'), hosts = forecast([]);
     // Each arrival covers a previously uncovered host. Give each such
     // niche a chance to establish, including rare competitors.
     for (let i = 0; i < hosts.length; i++) if (!coloniseViruses(r, l, k, hosts)) break;
-    this.deaths(STEP, null, local);
     const residents = forecast();
     // Return excess material before any lineage draws on it. Founders
     // have a single, known composition and no outstanding replacement.
@@ -585,8 +589,8 @@ export class Planet {
     const l = this.everyone();
     // Refit a rotating share of the measured pathways. Refitting every
     // lineage together at a nutrient minimum holds the whole community
-    // at low production even after nutrients return. CellBudget still
-    // checks uptake, ATP and material balances on every chemistry trial.
+    // at low production even after nutrients return. Each chemistry
+    // substep checks the measured pathways against its opening water.
     const group = Math.round(this.t / STEP) % ASSAY_GROUPS;
     for (let n = 0; n < l.length && performance.now() < end; n++) {
       this.turn = (this.turn + 1) % l.length;
@@ -649,7 +653,10 @@ export class Planet {
   // Shorten the *whole* update after a genome change. Subdividing only
   // the chemistry would keep using inherited machinery until births().
   adaptiveStep(remaining) {
-    return Math.min(remaining, this.stepLimit ?? STEP);
+    // Inherited oxygen can turn over during the opening pulse. Start
+    // on the rapid clock instead of discarding a long first trial.
+    const initial = this.firstInterval && this.air.c[O2] >= TRACE_OXYGEN;
+    return Math.min(remaining, this.stepLimit ?? (initial ? RAPID_STEP : STEP));
   }
   // Run on the worker's disposable copy of a new world. Only the stiff
   // first solve is speculative. The live game commits its fluxes, climate
@@ -714,11 +721,11 @@ export class Planet {
   // Worker only. Keep the solver and its matrix storage across requests.
   solveStep(input) {
     const { h, climate: c } = input;
-    if (this.climate.era !== c.era) this.begin(c.era);
     // A rejected solve can be followed by a retry from the same start.
     if (this.t !== input.t) this.bulk.h = undefined;
     this.t = input.t; this.lifeScale = input.lifeScale;
-    this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
+    // The snapshot already supplies the era, reservoirs and funded populations.
+    this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
     for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
     for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
     this.bulk.order.forEach((pool, i) => pool.c.set(input.pools[i]));
@@ -747,7 +754,7 @@ export class Planet {
   acceptTrial(h, chemistrySteps, result) {
     // A rapid oxygen change also alters carbon turnover and the climate.
     // Give it the same time resolution even on the very first interval.
-    const start = this.t, canRetry = h > MIN_RETRY_STEP;
+    const start = this.t, canRetry = h > RAPID_STEP;
     const oxygenBefore = this.air.c[O2];
     if (result?.incomplete) return false;
     // Both local and worker proposals must close against the live inputs.
@@ -822,11 +829,9 @@ export class Planet {
       if (result && this.matchesOpening(result)) pending = { result };
       else if (this.solver) return this.requestStep(phages, h);
     }
-    const oxygenBefore = this.air.c[O2], iceBefore = this.stepLimit && this.climate.ice;
     if (!this.acceptTrial(h, chemistrySteps, pending?.result)) {
-      // The oxygen accuracy check stops at MIN_RETRY_STEP. A failed
-      // integration must still finish all the time it was asked to cover.
-      this.stepLimit = h > MIN_RETRY_STEP ? Math.max(h / 4, MIN_RETRY_STEP) : h / 4;
+      // Only a failed chemistry solve can need less than a quarter.
+      this.stepLimit = h > RAPID_STEP ? RAPID_STEP : h / 4;
       if (this.t + this.stepLimit === this.t || remaining - this.stepLimit === remaining)
         throw Error('Incomplete chemistry at the smallest representable interval');
       return true;
@@ -842,16 +847,9 @@ export class Planet {
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.births();
     this.carbon(h);
-    if (this.stepLimit) {
-      // Changes in oxygen availability and ice cover affect respiration,
-      // gas exchange and light. Grow cautiously while they are changing
-      // rapidly. Even a persistent transient has a bounded number of solves.
-      const oxygen = this.air.c[O2];
-      const rapid = Math.abs(oxygen - oxygenBefore) > this.activityTolerance * Math.max(oxygen, oxygenBefore, TRACE_OXYGEN)
-        || Math.abs(c.ice - iceBefore) > this.activityTolerance;
-      const hold = rapid && h >= MIN_RETRY_STEP;
-      this.stepLimit = this.stepLeft ? (hold ? h : 2 * h) : undefined;
-    }
+    // Grow back from a short transition or failed solve. Stay on the
+    // finer clock until the next ordinary interval.
+    if (this.stepLimit) this.stepLimit = this.stepLeft ? Math.min(2 * h, RAPID_STEP) : undefined;
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
     // Releases accumulate until the window samples them or the batch ends.
@@ -887,113 +885,108 @@ export class Planet {
   // outbreaks for the same host and changes in food during infection.
   // Starvation follows the ATP balance of each chemistry substep. Store only the
   // virus contribution in s.dying to avoid counting starvation twice.
-  deaths(h, deferred, communities = this.world.life) {
+  deaths(h, deferred) {
+    for (const [k, l] of this.world.life) this.#compete(k, l, hostsIn(this.lives[k]), h, deferred);
+  }
+  #compete(k, l, active, h, deferred) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
-    for (const [k, l] of communities) {
-      const life = this.lives[k], here = this.living(k).filter(s => s.ex && s.pop > 0);
-      const duration = h * this.turnover;
-      const volume = plankton(k) ? this.world.F[0].length * M3_PER_SQUARE : 0;
-      const site = this.near[k], at = site ? w.climate(site.x, site.y, null) : here.length ? here[0].ex.at : null; if (!at) continue;
-      // Exchanging water carries free particles out of the habitat.
-      // Transport removes a whole group at once, unlike individual decay.
-      const washout = WATERS[k].exchangesPerYear * 1e6 * GEO.myr / this.turnover;
-      const fade = l.strains.map(v => decay(v.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS + washout);
-      const susceptible = l.strains.map(() => []), held = new Map(), exposed = [];
-      const claims = [];
-      for (const [s, born, , , starve] of life.going()) {
-        const e = s.ex, fits = [];
-        l.strains.forEach((v, j) => {
-          if (!v.pop) return;
-          let m = e.meets.get(v);
-          if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area, volume)));
-          // Cache only the well-fed maximum. ATP supply varies with the water.
-          if (m.beta) {
-            const b = poweredBurst(v.p, e.scratch, m.b, e.ph);
-            const copying = born > 0 ? b : poweredBurst(v.p, e.scratch, m.b, e.ph, true);
-            fits.push([j, { beta: m.beta, b, copying }]);
-          }
-        });
-        const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
-        // Residents and their potential surviving offspring compete for
-        // attachment space. Use the initial rates just to allocate space,
-        // claiming at the same pace on any step (claim). Life.census still
-        // requires paid births and recycles displaced cells.
-        const potential = s.pop * (1 + claim(Math.max(0, born - starve), h, this.turnover));
-        // Solve the same loss law in the worker and on the main thread.
-        // A phage can hold n hosts only if they replace aggregation losses.
-        s.aggregation = volume ? aggregation(e.at?.T ?? at.T) / volume : 0;
-        const growth = m ? born - starve - n * s.aggregation : 0;
-        const fraction = growth > 0 ? n / potential : Infinity;
-        claims.push({ s, growth, fits, j, m, n, potential, fraction });
+    const duration = h * this.turnover, site = this.near[k];
+    const at = site ? w.climate(site.x, site.y, null) : active[0]?.s.ex.at;
+    if (!at) return;
+    // In shared water the initial collision loss scales as (Σ N)² / V.
+    // Use the mean volume occupied by a randomly chosen cell's lineage.
+    // Then Σ N² / patch equals that loss, while the individual censuses
+    // remain independent and a rare lineage can still establish.
+    const volume = plankton(k) ? w.F[0].length * M3_PER_SQUARE : 0;
+    const total = volume ? active.reduce((n, { s }) => n + s.pop, 0) : 0;
+    const patch = total ? volume * active.reduce((sum, { s }) => sum + (s.pop / total) ** 2, 0) : 0;
+    // Keep each strain's susceptible hosts and equilibrium together.
+    const washout = WATERS[k].exchangesPerYear * 1e6 * GEO.myr / this.turnover;
+    const strains = l.strains.map(virus => ({
+      virus, hosts: [], target: 0,
+      fade: decay(virus.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS + washout,
+    }));
+    const claims = [];
+    for (const { s, rate, starve } of active) {
+      const e = s.ex, fits = [];
+      let limiting, n = Infinity;
+      for (const strain of strains) {
+        const { virus, fade } = strain;
+        if (!virus.pop) continue;
+        let m = e.meets.get(virus);
+        if (!m) e.meets.set(virus, (m = meeting(virus.p, s, e, area, volume)));
+        if (!m.beta) continue;
+        // Cache only the well-fed maximum. The ATP budget changes with the water.
+        const b = poweredBurst(virus.p, e.scratch, m.b, e.ph);
+        const copying = rate > 0 ? b : poweredBurst(virus.p, e.scratch, m.b, e.ph, true);
+        const match = { strain, beta: m.beta, b, copying };
+        fits.push(match);
+        const threshold = b > 1 ? fade / (m.beta * (b - 1)) : Infinity;
+        if (threshold < n) { limiting = match; n = threshold; }
       }
-      // Only surface residents compete for attachment space. Reserve
-      // space for phage-limited hosts before sharing out the rest.
-      const budget = this.sites(k);
-      let remaining = budget, demand = 0;
-      if (!volume) {
-        claims.sort((a, b) => a.fraction - b.fraction);
-        for (let i = claims.length - 1; i >= 0; i--) {
-          const c = claims[i];
-          c.unit = feedingSquares(c.s.ex.ph);
-          c.demand = demand += c.unit * c.potential;
-        }
-      }
-      let share;
-      for (const { s, growth, fits, j, m, n, potential, fraction, demand, unit } of claims) {
-        // Reserve the physical attachment area rather than the number
-        // of births predicted before the chemistry step. Solutes can
-        // recover and yield faster growth during the accepted solve.
-        share ??= volume ? 1 : remaining / demand;
-        s.capacity = volume ? Infinity : share * potential;
-        s.dying = 0;
-        s.phageLimit = false;
-        s.invasion = null;
-        if (fraction <= Math.min(1, share)) {
-          // A growing host can reach phage equilibrium within this step.
-          // Thereafter new hosts replace lysed ones at the same rate.
-          s.capacity = n;
-          s.phageLimit = true;
-          if (!volume) remaining = Math.max(0, remaining - n * unit);
-          share = undefined;
-          held.set(j, Math.max(held.get(j) || 0, growth / m.beta));
-        } else {
-          // Food can recover during the solve. Reserve the threshold
-          // a strain could enforce once its host starts copying again.
-          // This only constrains new growth. It neither kills existing
-          // hosts nor credits progeny until the census confirms lysis.
-          for (const [i, f] of fits) if (f.copying > 1) {
-            const onset = fade[i] / (f.beta * (f.copying - 1));
-            const cap = Math.max(s.pop, onset);
-            if (cap < s.capacity && (!volume || growth > 0)) {
-              s.capacity = cap;
-              s.invasion = { virus: l.strains[i], beta: f.beta };
-            }
-          }
-          // A strain may invade the combined cohort even if each host
-          // separately is below threshold. Each lysis uses one virion.
-          for (const [i, f] of fits) if (f.b > 1) susceptible[i].push([f.beta, s.pop * (f.b - 1)]);
-          if (fits.length) exposed.push([s, fits]);
-        }
-      }
-      // A fading strain cannot infect at its initial density for half a
-      // million years. Average its exponential approach to equilibrium.
-      const mean = l.strains.map((v, j) => {
-        const target = held.get(j) ?? 0, excess = v.pop - target;
-        const x = fade[j] * duration;
-        // Treat the burst cascade as brief relative to a geological
-        // step. All progeny then decay for the same interval.
-        if (!held.has(j) && susceptible[j].length) {
-          const particles = outbreak(v.pop, susceptible[j], -Math.expm1(-x) / fade[j]);
-          const pop = particles * Math.exp(-x);
-          if (deferred) deferred.push([v, pop]); else v.pop = pop;
-          return particles * (x ? -Math.expm1(-x) / x : 1);
-        }
-        const pop = target + excess * Math.exp(-x);
-        if (deferred) deferred.push([v, pop]); else v.pop = pop;
-        return target + excess * (x ? -Math.expm1(-x) / x : 1);
-      });
-      for (const [s, fits] of exposed) for (const [j, m] of fits) s.dying += mean[j] * m.beta;
+      // Only surviving offspring claim space. A phage can hold n hosts
+      // only if the hosts also replace their aggregation losses.
+      const net = rate - starve;
+      const potential = s.pop * (1 + claim(Math.max(0, net), h, this.turnover));
+      s.aggregation = patch ? aggregation(e.at?.T ?? at.T) / patch : 0;
+      const growth = limiting ? net - n * s.aggregation : 0;
+      const fraction = growth > 0 ? n / potential : Infinity;
+      claims.push({ s, growth, fits, limiting, n, potential, fraction });
     }
+    // Reserve attachment space for phage-limited hosts first. Each
+    // remaining host gets a share proportional to its potential.
+    let remaining = this.sites(k), share;
+    if (!volume) {
+      let demand = 0;
+      claims.sort((a, b) => a.fraction - b.fraction);
+      for (let i = claims.length - 1; i >= 0; i--) {
+        const c = claims[i];
+        c.unit = feedingSquares(c.s.ex.ph);
+        demand += c.unit * c.potential;
+        c.demand = demand;
+      }
+    }
+    for (const { s, growth, fits, limiting, n, potential, fraction, demand, unit } of claims) {
+      share ??= volume ? 1 : remaining / demand;
+      s.dying = 0;
+      s.invasion = null;
+      s.phageLimit = fraction <= Math.min(1, share);
+      if (s.phageLimit) {
+        // Once in equilibrium, new hosts replace lysed ones.
+        s.capacity = n;
+        if (!volume) remaining = Math.max(0, remaining - n * unit);
+        share = undefined;
+        const { strain, beta } = limiting;
+        strain.target = Math.max(strain.target, growth / beta);
+        continue;
+      }
+      s.capacity = volume ? Infinity : share * potential;
+      for (const { strain, beta, b, copying } of fits) {
+        // Reserve a threshold if food returns. Only observed lysis
+        // in the accepted census can subsequently pay for new phages.
+        if (copying > 1 && (!volume || growth > 0)) {
+          const cap = Math.max(s.pop, strain.fade / (beta * (copying - 1)));
+          if (cap < s.capacity) {
+            s.capacity = cap;
+            s.invasion = { virus: strain.virus, beta };
+          }
+        }
+        // Several hosts together may support a brief outbreak.
+        if (b > 1) strain.hosts.push([beta, s.pop * (b - 1)]);
+      }
+    }
+    for (const strain of strains) {
+      const { virus, target, fade, hosts } = strain;
+      // A brief burst precedes decay. Average the exponential approach
+      // to equilibrium over this whole interval for the exposed hosts.
+      const x = fade * duration, lost = -Math.expm1(-x);
+      const initial = !target && hosts.length ? outbreak(virus.pop, hosts, lost / fade) : virus.pop;
+      const excess = initial - target, pop = target + excess * Math.exp(-x);
+      strain.mean = target + excess * (x ? lost / x : 1);
+      if (deferred) deferred.push([virus, pop]); else virus.pop = pop;
+    }
+    for (const { s, fits } of claims) if (!s.phageLimit)
+      for (const { strain, beta } of fits) s.dying += strain.mean * beta;
   }
   // Water is a shared solvent, outside the per-cell solute arrays. Use
   // accepted reaction extents and convert the same way as atmospheric O2.
@@ -1113,6 +1106,12 @@ export class Planet {
     this.climate.n = this.nitrous();
     this.updateSources(0);
   }
+}
+
+// Host competition needs only birth and energy loss rates from the
+// habitat's full exchange. Keep each measurement with its host.
+function hostsIn(life) {
+  return Array.from(life.going(), ([s, rate, , , starve]) => ({ s, rate, starve }));
 }
 
 // Use the same dispersed fraction as the swimming sample. Plankton

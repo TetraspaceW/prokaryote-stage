@@ -113,7 +113,7 @@ test('a save during startup can prepare its own opening and older saves can rege
   const worker = new World('restored', 'open').planet;
   const solves = [];
   restored.solver = { async solve(input) {
-    solves.push(input.h);
+    solves.push([input.t, input.h]);
     return structuredClone(worker.solveStep(structuredClone(input)));
   } };
   await restored.waitForOpening(Promise.resolve(result));
@@ -122,14 +122,21 @@ test('a save during startup can prepare its own opening and older saves can rege
   restored.step(0.05);
   assert.ok(result.h > 0 && result.h < 0.5);
   assert.equal(restored.t, result.h);
-  assert.deepEqual(solves, [0.5 - result.h]); // no repeat of the precomputed interval
-  // A rapid oxygen change can split the remaining time across worker requests.
+  // Resume at the end of the paid opening on the rapid oxygen clock.
+  assert.deepEqual(solves, [[result.h, 0.125]]);
   for (let trial = 0; restored.pendingStep && trial < 1024; trial++) {
     await Promise.resolve();
     restored.step(0);
     assert.ok(restored.t >= result.h);
   }
   assert.ok(!restored.pendingStep);
+  let covered = result.h;
+  for (const [start, h] of solves) {
+    assert.equal(start, covered);
+    assert.ok(h > 0 && h <= 0.125);
+    covered += h;
+  }
+  assert.equal(covered, 0.5);
   assert.equal(restored.t, 0.5);
   assert.equal(restored.due, 0);
 });
@@ -166,11 +173,12 @@ test('changing seeds cancels old work and a worker failure releases both waiters
   assert.equal(await c.chemistry, null);
 });
 
-for (const start of ['phototroph', 'heterotroph', 'sulfur']) {
+for (const start of ['acetogen', 'phototroph', 'heterotroph', 'sulfur']) {
   test(`background chemistry matches synchronous budgets, deaths and births for ${start}`, async () => {
     const a = new Game({ ...options, start, webSeed }).world.planet;
     const b = new Game({ ...options, start, webSeed }).world.planet;
     const worker = new World('other', 'shallows').planet;
+    worker.ground = () => assert.fail('rebuilt starting reservoirs for an existing world');
     b.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
     b.bulk.step = () => assert.fail('blocked the swimming thread');
     for (let i = 0; i < 4; i++) {

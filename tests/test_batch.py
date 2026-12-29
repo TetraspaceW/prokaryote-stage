@@ -10,6 +10,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import batch
 
 
+class SchedulingTests(unittest.TestCase):
+    def test_local_plan_rotates_eras_and_respects_the_cpu_budget(self):
+        def plan(command, **_):
+            if "-p" in command:
+                return "24.22.3 2\n"
+            era = command[command.index("--era") + 1]
+            return json.dumps([dict(era=era, seed=s) for s in ("one", "two")])
+
+        expected = [(era, s) for s in ("one", "two") for era in batch.ERAS]
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(batch.os.environ, GEOLOGY_MOD=""), \
+                patch.object(batch.subprocess, "check_output", plan), patch("builtins.print"):
+            for flags, workers in [([], 2), (["--jobs", "4"], 4)]:
+                out = Path(tmp, str(workers))
+                args = ["batch.py", "--local", "--era", "all", "--out", str(out), *flags]
+                with patch.object(sys, "argv", args), patch.object(batch, "local_results", return_value=[]) as run:
+                    with self.assertRaisesRegex(SystemExit, "Missing 6 histories"):
+                        batch.main()
+                tasks, _, _, jobs = run.call_args.args
+                self.assertEqual(jobs, workers)
+                self.assertEqual([(t["era"], t["seed"]) for t in tasks], expected)
+
+
 class ReuseTests(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
