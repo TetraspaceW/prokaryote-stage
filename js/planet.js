@@ -714,11 +714,11 @@ export class Planet {
   // Worker only. Keep the solver and its matrix storage across requests.
   solveStep(input) {
     const { h, climate: c } = input;
-    if (this.climate.era !== c.era) this.begin(c.era);
     // A rejected solve can be followed by a retry from the same start.
     if (this.t !== input.t) this.bulk.h = undefined;
     this.t = input.t; this.lifeScale = input.lifeScale;
-    this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
+    // The snapshot already supplies the era, reservoirs and funded populations.
+    this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
     for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
     for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
     this.bulk.order.forEach((pool, i) => pool.c.set(input.pools[i]));

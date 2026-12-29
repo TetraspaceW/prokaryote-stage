@@ -173,11 +173,12 @@ test('changing seeds cancels old work and a worker failure releases both waiters
   assert.equal(await c.chemistry, null);
 });
 
-for (const start of ['phototroph', 'heterotroph', 'sulfur']) {
+for (const start of ['acetogen', 'phototroph', 'heterotroph', 'sulfur']) {
   test(`background chemistry matches synchronous budgets, deaths and births for ${start}`, async () => {
     const a = new Game({ ...options, start, webSeed }).world.planet;
     const b = new Game({ ...options, start, webSeed }).world.planet;
     const worker = new World('other', 'shallows').planet;
+    worker.ground = () => assert.fail('rebuilt starting reservoirs for an existing world');
     b.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
     b.bulk.step = () => assert.fail('blocked the swimming thread');
     for (let i = 0; i < 4; i++) {
