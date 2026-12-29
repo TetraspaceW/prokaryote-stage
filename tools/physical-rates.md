@@ -133,9 +133,9 @@ The player runs at game speed.
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
 The time lived by feeding cells sets metabolic exchange and solvent
-use. The cell-minutes recorded for selection include resting cells too. Each death returns the full
-body to its biome's water, including the last cells at extinction. A
-population that dies out partway through a step cannot continue consuming
+use. The cell-minutes recorded for selection include resting cells too.
+Each death returns the full body to its biome's water, including the
+last cells at extinction. Once a population dies out, it stops consuming
 resources.
 
 ### Shared planetary steps
@@ -305,8 +305,9 @@ per 5 Myr. New or changed machinery is assessed as soon as possible.
 Reassessing every species together at a nutrient minimum can suppress
 the whole community for the next measurement cycle, even if nutrients
 return earlier. Solver retries no longer trigger these measurements.
-Uptake, ATP, growth and deaths still respond to the available substrates
-on every chemistry trial.
+Each substep checks uptake and ATP against the opening water. The
+[feeding fraction](#how-a-habitat-shares-food) responds to each trial
+concentration as the water balance settles.
 
 After each completed 0.5 Myr interval, every biome samples one uncovered
 wild host by abundance, if any exist. A strain on a related receptor can

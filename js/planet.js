@@ -579,8 +579,8 @@ export class Planet {
     const l = this.everyone();
     // Refit a rotating share of the measured pathways. Refitting every
     // lineage together at a nutrient minimum holds the whole community
-    // at low production even after nutrients return. CellBudget still
-    // checks uptake, ATP and material balances on every chemistry trial.
+    // at low production even after nutrients return. Each chemistry
+    // substep checks the measured pathways against its opening water.
     const group = Math.round(this.t / STEP) % ASSAY_GROUPS;
     for (let n = 0; n < l.length && performance.now() < end; n++) {
       this.turn = (this.turn + 1) % l.length;

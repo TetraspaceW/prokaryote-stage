@@ -382,3 +382,34 @@ test('the last cell is counted across feeding and resting patches together', () 
     assert.ok(Math.abs((s.mass[IX.fe2] + iron * h * p.squaresPerPopulation * HOLDS[IX.fe2]) / one - 2) < 1e-12);
   }
 });
+
+test('oxygen from the shallows lets a distant community respire through a shared sky', () => {
+  const p = headlessPlanet(), { shallows, spring } = p.lives;
+  const sky = new Pool('sky'), a = shallows.pool, b = spring.pool;
+  a.c.fill(0); b.c.fill(0);
+  a.c[IX.co2] = b.c[IX.glc] = 1;
+  const resident = rx => {
+    const sum = new ReactionSum(), body = new Float64Array(NF);
+    sum.run(RX[rx], 1);
+    return { pop: 1, mass: body, ex: { q: sum.exchange(1, 0, body, 0), c: new Float64Array(NF).fill(1) } };
+  };
+  p.world.life.set('shallows', { list: [resident('co2+h2o>glc+o2')] });
+  p.world.life.set('spring', { list: [resident('glc+o2>co2+h2o')] });
+  const air = water => new Transfer('oxygen', water, sky, 10, { of: [IX.o2] });
+  const system = new System([a, b], [sky], [shallows, spring, air(a), air(b)]);
+  // Each patch gets the same area. Only O₂ can leave its water.
+  const step = () => {
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    shallows.commit(); spring.commit();
+    const oxygen = a.c[IX.o2] + sky.c[IX.o2] + b.c[IX.o2];
+    assert.ok(Math.abs(oxygen - (1 - a.c[IX.co2] - b.c[IX.co2])) < 1e-8);
+    return oxygen;
+  };
+  const first = step();
+  assert.ok(b.c[IX.o2] > 0 && sky.c[IX.o2] > 0);
+  assert.equal(b.c[IX.co2], 0); // no oxygen at the beginning of this interval
+  p.world.life.delete('shallows');
+  assert.ok(step() < first); // respiration outlasts the producer
+  assert.ok(b.c[IX.glc] < 1 && b.c[IX.co2] > 0);
+});
