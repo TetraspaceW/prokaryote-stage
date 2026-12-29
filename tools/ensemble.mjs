@@ -77,6 +77,7 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
   const { fractionInBand, ...excursions } = persistence(latePAL);
   const common = {
     ...result, ...excursions, era, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
+    everInBand: run.oxygen.some(x => inBand(x / TODAY)),
     peakMa: startMa - run.oxygen.indexOf(peak) / 2,
     pal2200: run.oxygen[2 * (startMa - 2200)] / TODAY,
   };
@@ -251,17 +252,26 @@ export function summarise(rows, range) {
   if (rows.some(r => (r.era ?? 'hadean') !== era)) throw Error('Mixed eras');
   const stats = oxygenSummary(rows, era), { abundance } = stats;
   const span = era === 'oxic' ? '2200to1700' : '2220to1700';
+  // Qualify on the full history, then rank by time in the common late
+  // window. A world that oxygenated early and collapsed can score zero.
+  const fraction = 'fractionInBand' + span;
+  const ranked = rows.filter(r => r.everInBand).map(r => ({ seed: r.seed, fractionInBand: r[fraction] }))
+    .sort((a, b) => a.fractionInBand - b.fractionInBand || a.seed.localeCompare(b.seed));
+  const complete = rows.every(r => typeof r.everInBand === 'boolean' && Number.isFinite(r[fraction]));
+  abundance.oxygenatedWorlds = complete ? ranked.length : null;
+  abundance.neverInBand = rows.filter(r => r.everInBand === false).map(r => r.seed);
+  abundance.persistenceRanking = ranked;
   abundance.requiredFractionInBand = requiredFraction;
-  abundance.worldsPersistentAtEnd = rows.filter(r =>
-    r['fractionInBand' + span] >= requiredFraction && inBand(r.finalPAL)).length;
+  abundance.medianFractionInBand = complete ? distribution(ranked.map(r => r.fractionInBand)).median : null;
+  abundance.oxygenTargetsMet &&= abundance.medianFractionInBand >= requiredFraction;
+  abundance.worldsPersistentAtEnd = rows.filter(r => r[fraction] >= requiredFraction && inBand(r.finalPAL)).length;
   if (range) {
     stats['minMedianPAL' + span] = range.min / TODAY;
     stats['maxMedianPAL' + span] = range.max / TODAY;
     abundance.medianAlwaysInBand = inBand(range.min / TODAY) && inBand(range.max / TODAY);
-    abundance.medianFractionInBand = range.fractionInBand;
+    abundance.medianCurveFractionInBand = range.fractionInBand;
     abundance.longestMedianDipMyr = range.longestBelowBandMyr;
     abundance.longestMedianOvershootMyr = range.longestAboveBandMyr;
-    abundance.oxygenTargetsMet &&= range.fractionInBand >= requiredFraction;
   }
   const sulfate = stats.archeanSulfate = sulfateSummary(rows, era);
   abundance.medianTargetsMet = abundance.oxygenTargetsMet && (!sulfate.applicable || sulfate.medianBelowLimit === true);

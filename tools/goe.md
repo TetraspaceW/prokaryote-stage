@@ -60,20 +60,34 @@ median. Its final O₂ still counts. The report also lists the actual worlds
 at the middle date ranks and counts how many individual histories meet the
 timing and both O₂ abundance criteria.
 
-For persistence, take the median across worlds at each 0.5 Myr sample
-from 2.22 to 1.7 Gya (2.20 to 1.7 Gya for the Paleoproterozoic start).
-It must spend **at least 90% of that interval** in the band. This permits
-up to 52 Myr outside it, or 50 Myr for the younger start. The median at
-**1.7 Gya must still be in the band**. Neither allowance affects GOE
-dating. The 90% tolerance is a modelling choice.
+For persistence, include a world if **any recorded sample** in its full
+history was in the 1–20% PAL band, including the starting sample. A trace
+rise alone does not count. A jump from below to above the band with no
+sample inside it does not count either. This filter applies only to
+persistence. GOE dating, abundance, final oxygen and sulfate keep their
+original populations.
 
-Each sample represents half a Myr, except for the first and last, which
-represent a quarter Myr each. The ensemble report gives the fraction
-in range, the longest dip below 1% PAL and the longest overshoot above
-20% PAL. The former strict check remains as `abundance.medianAlwaysInBand`.
-Since the world at the median can change, `abundance.worldsPersistentAtEnd`
-also counts histories that individually meet both persistence and final
-oxygen criteria. The CSV gives each world's fraction and longest excursions.
+For each eligible world, measure its fraction of time in the band from
+2.22 to 1.7 Gya (2.20 to 1.7 Gya for the Paleoproterozoic start). A world
+that oxygenated earlier and then collapsed can therefore score zero.
+Rank these fractions and require their **median to be at least 90%**.
+Average the middle two for an even count. No eligible worlds means the
+check fails. The median at **1.7 Gya must still be in the band** across
+all worlds. The 90% tolerance allows up to 52 Myr out of range, or 50 Myr
+for the younger start.
+
+Samples represent half a Myr each except for the first and last in the
+window, which represent a quarter Myr each. The CSV records each world's
+`everInBand`, fraction and longest excursions. In the JSON report,
+`abundance.persistenceRanking` lists the eligible seeds in ascending order,
+`neverInBand` lists the exclusions and `medianFractionInBand` gives the
+score. `worldsPersistentAtEnd` counts worlds meeting both the time and
+endpoint criteria individually.
+
+The median O₂ curve can switch worlds between samples. Its time in range
+(`medianCurveFractionInBand`), longest dip and overshoot, and continuous
+coverage (`medianAlwaysInBand`) remain diagnostics. Older reports below
+used the curve for persistence unless otherwise stated.
 
 ### Archean sulfate
 

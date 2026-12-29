@@ -381,7 +381,7 @@ test('oxygen persistence tolerates 10% out of band but still requires an in-band
   }
 });
 
-test('persistence scores the median at each time, even when different worlds dip', () => {
+test('staggered dips cannot hide poor persistence behind a steady median curve', () => {
   const late = [], rows = [1, 2, 3].map(i => {
     const data = later('oxic', 500, 'open'), run = data.runs[0];
     run.seed = 's' + i;
@@ -392,11 +392,70 @@ test('persistence scores the median at each time, even when different worlds dip
   });
   const { abundance } = assess(rows, late);
   assert.equal(abundance.worldsPersistentAtEnd, 0);
-  assert.equal(abundance.medianFractionInBand, 1);
-  assert.equal(abundance.medianTargetsMet, true);
+  assert.equal(abundance.medianCurveFractionInBand, 1);
+  assert.equal(abundance.medianFractionInBand, 0.85);
+  assert.equal(abundance.medianTargetsMet, false);
   assert.throws(() => assess(rows, late.slice(1)), /Missing oxygen/);
   late[0].pop();
   assert.throws(() => assess(rows, late), /Invalid oxygen/);
+});
+
+test('the median world can pass even when the median curve spends too long out of range', () => {
+  const late = [], rows = [0, 1, 2].map(i => {
+    const data = later('oxic', 500, 'open'), run = data.runs[0];
+    run.seed = 's' + i;
+    run.oxygen.fill(0.05 * TODAY);
+    if (i === 0) run.oxygen.fill(0, 100, 300);
+    else run.oxygen.fill(0, 100 * i, 100 * (i + 1));
+    late.push(run.oxygen);
+    return measure(data, run.seed, data);
+  });
+  const { abundance } = assess(rows, late);
+  assert.equal(abundance.medianCurveFractionInBand, 0.8);
+  assert.equal(abundance.medianFractionInBand, 0.9);
+  assert.equal(abundance.medianTargetsMet, true);
+});
+
+test('rank only worlds that entered the inclusive O₂ band, including early collapses', () => {
+  const late = [], rows = [0.04, 1e-9, 0.20, 0.21, 0.01, 0.12].map((level, i) => {
+    const data = fixture(), run = data.runs[0];
+    run.seed = 's' + i;
+    run.oxygen.fill(level * TODAY, 2 * (4200 - 2285));
+    if (i === 2) run.oxygen.fill(0, 2 * (4200 - 2220)); // reached 20% only before the scoring window
+    if (i === 0 || i === 5) run.oxygen.fill(0, 4000, i === 0 ? 4260 : 4104);
+    late.push(run.oxygen.slice(2 * (4200 - 2220)));
+    return measure(data, run.seed, data);
+  });
+  const { abundance, finalPAL, worlds } = assess(rows, late);
+  assert.equal(worlds, 6);
+  assert.equal(finalPAL.n, 6); // only the persistence ranking is conditional
+  assert.equal(abundance.oxygenatedWorlds, 4);
+  assert.deepEqual(abundance.neverInBand, ['s1', 's3']);
+  assert.deepEqual(abundance.persistenceRanking, [
+    { seed: 's2', fractionInBand: 0 },
+    { seed: 's0', fractionInBand: 0.75 },
+    { seed: 's5', fractionInBand: 0.9 },
+    { seed: 's4', fractionInBand: 1 },
+  ]);
+  assert.equal(abundance.medianFractionInBand, 0.825);
+  assert.equal(abundance.medianTargetsMet, false);
+  const empty = summarise([rows[1], rows[3]]).abundance;
+  assert.equal(empty.oxygenatedWorlds, 0);
+  assert.equal(empty.medianFractionInBand, null);
+  assert.equal(empty.oxygenTargetsMet, false);
+  const missing = summarise([rows[4], { ...rows[1], everInBand: undefined }]).abundance;
+  assert.equal(missing.medianFractionInBand, null);
+  assert.equal(missing.medianTargetsMet, false);
+});
+
+test('an in-band starting sample counts even if a world falls below the band immediately', () => {
+  const data = later('oxic', 500, 'open'), run = data.runs[0];
+  run.oxygen.fill(0);
+  run.oxygen[0] = 0.01 * TODAY;
+  const row = measure(data, run.seed, data);
+  assert.equal(row.everInBand, true);
+  assert.equal(row.midpointMa, null);
+  assert.equal(summarise([row]).abundance.medianFractionInBand, 0.25 / 500);
 });
 
 test('a Paleoproterozoic rebound is never counted as the GOE', () => {
