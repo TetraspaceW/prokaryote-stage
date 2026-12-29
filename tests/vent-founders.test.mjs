@@ -35,12 +35,16 @@ for (const k of ['alkaline', 'smoker']) {
 
 test('alternative hydrogen acceptors support distinct, self-feeding vent lineages', () => {
   const w = new World('vents', 'smoker'), p = w.planet;
-  const acceptors = ['o2', 'so4', 'no3'];
-  const at = minerals('smoker', ...acceptors);
-  w.expect = () => ({ ...at, c: at.c.slice() });
-  const assays = w.settlers('smoker', p.near.smoker).list.map(s => exchange(s.g, at));
-  for (const key of acceptors) {
-    assert.ok(assays.some(q => q.rate > 0 && q[IX.h2] < 0 && q[IX.co2] < 0 && q[IX[key]] < 0), key);
+  // Test competition in both waters. A sulfate reducer that feeds itself
+  // in anoxia need not also tolerate a concentrated supply of oxygen.
+  for (const oxic of [true, false]) {
+    const at = minerals('smoker', 'so4', 'no3');
+    if (oxic) at.c[IX.o2] = 0.5;
+    w.expect = () => ({ ...at, c: at.c.slice() });
+    const assays = w.settlers('smoker', p.near.smoker).list.map(s => exchange(s.g, at));
+    for (const key of [oxic ? 'o2' : 'so4', 'no3']) {
+      assert.ok(assays.some(q => q.rate > 0 && q[IX.h2] < 0 && q[IX.co2] < 0 && q[IX[key]] < 0), key);
+    }
   }
 });
 
