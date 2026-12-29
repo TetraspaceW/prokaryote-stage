@@ -209,8 +209,9 @@ export class Life {
     for (const { s, share, minimum } of this.#plan.rows) {
       if ((this.#accepted.get(s)?.pop ?? s.pop) < this.oneCell) continue;
       const { q, scratch: opening } = s.ex;
-      if (share && !s.aggregation && (s.capacity ?? Infinity) === Infinity && opening.rate - opening.starve - (s.dying ?? 0) > one) return true;
-      if (minimum || share >= 1 - tolerance || !q.upkeep || opening.starve > 0) continue;
+      const growth = opening.rate - opening.starve;
+      if (share && !s.aggregation && (s.capacity ?? Infinity) === Infinity && growth - (s.dying ?? 0) > one) return true;
+      if (minimum || share >= 1 - tolerance || !q.upkeep || growth < 0) continue;
       // A severe loss of energy can end a feeding pulse in mid-step.
       // Recheck the solved water in a separate budget. Scale the error
       // by the ATP for growth, with one copy as the short-step floor.

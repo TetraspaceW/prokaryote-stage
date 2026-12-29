@@ -428,7 +428,7 @@ test('oxygen from the shallows lets a distant community respire through a shared
   assert.ok(b.c[IX.glc] < 1 && b.c[IX.co2] > 0);
 });
 
-test('a growing patch keeps feeding when some cells cannot pay for a full copy', () => {
+function partiallyFedPatch() {
   const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
   const sum = new ReactionSum(), body = new Float64Array(NF);
   body[IX.aa] = 2;
@@ -443,6 +443,11 @@ test('a growing patch keeps feeding when some cells cannot pay for a full copy',
   // Maintenance costs 2, leaving enough for 0.4 net copies.
   pool.c.fill(1);
   pool.c[IX.glc] = 0.6 * pool.depth / pool.scale(IX.glc);
+  return { p, life, pool };
+}
+
+test('a growing patch keeps feeding when some cells cannot pay for a full copy', () => {
+  const { p, life, pool } = partiallyFedPatch();
   const [[, rate, , , starve]] = life.going();
   assert.ok(Math.abs(rate - 0.6) < 1e-12);
   assert.ok(Math.abs(starve - 0.2) < 1e-12);
@@ -455,6 +460,25 @@ test('a growing patch keeps feeding when some cells cannot pay for a full copy',
   assert.equal(pop, 1);
   assert.ok(Math.abs(born / (h * p.turnover) - rate) < 1e-12);
   assert.ok(Math.abs(spent * h * p.squaresPerPopulation * HOLDS[IX.glc] / pool.depth / born - 1) < 1e-12);
+});
+
+test('a growing patch with partial ATP support stops as its finite meal falls below upkeep', () => {
+  for (const parts of [1, 2, 512]) {
+    const { p, life, pool } = partiallyFedPatch();
+    p.lifeScale = 8 * p.world.F[0].length * HOLDS[IX.glc];
+    p.activityTolerance = 0.05;
+    pool.c[IX.nh3] = 10;
+    const system = new System([], [pool], [life]);
+    system.refine = p.bulk.refine;
+    for (let i = 0; i < parts; i++) system.step(0.5 / parts, i > 0);
+    assert.ok(!system.skipped);
+    const { born, pop } = life.opening().rows[0].accepted;
+    const left = pool.amount(IX.glc) / pool.depth;
+    // At 0.5 glucose the two ATP earned just pay for maintenance.
+    assert.equal(pop, 0);
+    assert.ok(Math.abs(left - 0.5) < 0.01);
+    assert.ok(Math.abs(0.6 - left - born / (p.squaresPerPopulation * HOLDS[IX.glc])) < 1e-8);
+  }
 });
 
 test('returning food must cover maintenance before a starving population can recover', () => {
