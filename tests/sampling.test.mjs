@@ -397,6 +397,40 @@ test('lysis splits structure but leaves stores dissolved, including partial copi
   }
 });
 
+test('an interrupted engulf releases its prey, a finished one spends the body once', () => {
+  for (const end of ['predator', 'prey', 'meal']) {
+    const w = new World('engulf', 'open', 0, 0), large = fermenter(w, 'open'), small = fermenter(w, 'open', -2);
+    large.g.items = Array.from({ length: 12 }, (_, i) => ({ ...large.g.items[0], s: i / 12 }));
+    large.ph = express(large.g);
+    const p = w.player = newCell(large, 0, 0, w.rng);
+    w.buildHash();
+    const q = newCell(small, 0.6, 0, w.rng);
+    w.cells.push(q); // arrives between the previous frame and the button press
+    for (const field of w.F) field.fill(0);
+    const food = contents(q), before = p.st.slice();
+    assert.equal(w.engulf(), 'ok');
+    w.digest(p, 0.9);
+    assert.equal(w.prey, q);
+    if (end === 'predator') w.lyse(p);
+    if (end === 'prey') w.lyse(q);
+    w.digest(p, 1);
+    assert.ok(!w.prey);
+    if (end === 'predator') {
+      assert.ok(!q.dead);
+      q.x = w.ox - 20;
+      w.cull();
+      assert.ok(!w.cells.includes(q));
+    } else {
+      w.lyse(q);
+      assert.equal(small.deaths, 1);
+      assert.equal(w.eaten, end === 'meal' ? 1 : 0);
+      if (end === 'prey') assert.deepEqual(p.st, before);
+      else for (let i = 0; i < NF; i++)
+        assert.ok(Math.abs(p.st[i] - before[i] + dissolved(w, i) - food[i]) < 1e-6);
+    }
+  }
+});
+
 test('each digestive puff dissolves all matching flakes it encounters into shared water', () => {
   const w = new World('enzymes', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
   w.flow = () => [0, 0];

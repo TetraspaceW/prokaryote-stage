@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
-import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
+import { contents, exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, founderScore, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { FLAKE, flakeEnzyme, appetite, flakeFood, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
 import { Selection, traits } from './selection.js';
@@ -192,9 +192,10 @@ export class World {
     this.people();
   }
   inside(x, y, m = 0) { return x > this.ox - m && y > this.oy - m && x < this.ox + W + m && y < this.oy + H + m; }
-  // Relatives left behind stay where they are, asleep, until the window comes back; everyone else is let go
+  // Only the player engulfs. The meal owns both the tether and its visual progress.
+  get prey() { return this.player?.meal?.o; }
   cull() {
-    const gone = c => !c.held && !this.inside(c.x, c.y, 2); // back among the rest of their kind, whom the window does not show
+    const gone = c => c !== this.prey && !this.inside(c.x, c.y, 2); // back among the rest of their kind, whom the window does not show
     if (this.cells.some(gone)) this.cells = this.cells.filter(c => !gone(c));
   }
   // The water goes on past the window, so for cells that swim out others swim in: as many as left if their kind is as common out
@@ -202,7 +203,7 @@ export class World {
   trade() {
     let n = null; const r = this.rng;
     for (const c of this.cells.slice()) {
-      if (c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
+      if (c.dead || c === this.prey || this.inside(c.x, c.y, 2)) continue;
       n = n || this.census(); const s = c.sp, k = this.localCount(s) / n[s.id];
       for (let i = Math.floor(k + r()); i > 0; i--) {
         const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
@@ -900,14 +901,21 @@ export class World {
     if (c.hp <= 0 && by && by.sp !== c.sp) c.killer = by;
   }
 
-  lyse(c) {
-    if (c.dead) return;
+  // Digestion and lysis compete for one body and one death record.
+  #takeBody(c) {
+    if (c.dead) return null;
+    if (c === this.player || c === this.prey) this.player.meal = null;
     if (c !== this.player) this.record(this.lifeOf(c), c.sp).dead++;
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
+    return release(this, c);
+  }
+
+  lyse(c) {
+    const body = this.#takeBody(c);
+    if (!body) return;
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
     // Convert both the body and its unfinished copy to compound units before splitting.
-    const body = release(this, c);
     for (const b of BUILD) {
       const amount = (body[b.k] + c[b.g]) / b.per;
       this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, amount * (1 - FLAKED));
@@ -949,27 +957,41 @@ export class World {
   release(c) { c.hold = null; }
 
   // Gifts of the late stage: a soft-walled cell can wrap itself around a smaller one.
-  engulf(c) {
-    const ph = c.sp.ph; if (c.meal || c.atp < 6) return 'tired';
-    let best = null, bd = 1e9;
-    for (const o of this.near(c.x, c.y, reachOf(c) + this.longest + 1)) { if (o === c || o.dead || o.sp === c.sp) continue; const d = between(c, o)[2] - ph.sh.r - o.sp.ph.sh.r; if (d < bd) { bd = d; best = o; } }
+  engulf() {
+    const c = this.player;
+    if (!c || c.dead || c.meal || c.atp < 6) return 'tired';
+    const ph = c.sp.ph;
+    let best = null, bd = Infinity;
+    // A button press can fall between ticks. Use the current occupants,
+    // including recent arrivals, even if the previous tick indexed others.
+    for (const o of this.cells) {
+      if (o.dead || o.sp === c.sp) continue;
+      const d = between(c, o)[2] - ph.sh.r - o.sp.ph.sh.r;
+      if (d < bd) { bd = d; best = o; }
+    }
     if (!best || bd > 0.9) return 'none';
     if (best.sp.ph.V > ph.V * 0.85) return 'big';
     if (c.sp.g.wall.nm > 14) return 'wall';
-    c.atp -= 5; c.meal = { o: best, t: 0 }; best.held = true; c.hold = null; return 'ok';
+    c.atp -= 5; c.meal = { o: best, t: 0 }; c.hold = null; return 'ok';
   }
   digest(c, dt) {
-    const m = c.meal; if (!m) return; m.t += dt / 1.8; const o = m.o, k = Math.min(1, dt * 5);
-    if (o.dead) { c.meal = null; return; }
-    o.x += (c.x - o.x) * k; o.y += (c.y - o.y) * k; o.sunk = clamp(m.t);
-    if (m.t >= 1) {
-      const co = release(this, o); this.record(this.lifeOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
-      for (let i = 0; i < NF; i++) { // everything it was made of and carried; what does not fit spills out
-        const b = BUILD.find(b => b.i === i), got = o.st[i] + (b ? (co[b.k] + o[b.g]) / b.per : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
-        c.st[i] += take; if (got > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, got - take);
-      }
-      this.say('gulp', c.x, c.y);
+    const m = c.meal;
+    if (!m || c.hp <= 0) return;
+    const o = m.o, k = Math.min(1, dt * 5);
+    o.x += (c.x - o.x) * k; o.y += (c.y - o.y) * k;
+    m.t += dt / 1.8;
+    if (m.t < 1) return;
+    const body = this.#takeBody(o);
+    if (!body) return;
+    this.eaten++;
+    this.cells = this.cells.filter(q => q !== o);
+    const food = contents(o, body);
+    for (let i = 0; i < NF; i++) {
+      const take = Math.min(food[i], Math.max(0, c.sp.ph.caps[i] - c.st[i]));
+      c.st[i] += take;
+      if (food[i] > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, food[i] - take);
     }
+    this.say('gulp', c.x, c.y);
   }
 
   // Brownian motion as short random pushes and twists, smooth over LAG so that it jiggles instead of flickering
@@ -1232,7 +1254,7 @@ export class World {
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;
     const all = this.buildHash();
-    for (const c of all) { c.lag = (c.lag || 0) + now; c.rest = !!eye && c !== eye && c.ix % 3 !== turn && ((c.x - eye.x) ** 2 > 3025 || Math.abs(c.y - eye.y) > 40) && !c.hold && !c.held; }
+    for (const c of all) { c.lag = (c.lag || 0) + now; c.rest = !!eye && c !== eye && c.ix % 3 !== turn && ((c.x - eye.x) ** 2 > 3025 || Math.abs(c.y - eye.y) > 40) && !c.hold && c !== this.prey; }
     this.collide(all);
     const kids = [];
     for (const c of this.cells) {

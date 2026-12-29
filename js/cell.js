@@ -595,8 +595,8 @@ export function forecast(g, at) {
 
 // What a cell comes apart into when it dies, of each compound: its stores, its body and what it was laying down for the next, the
 // membrane as lipids and the genome as nucleotides (World.lyse, which spreads the same about)
-export function contents(c) {
-  const o = Float64Array.from(c.st), cost = c.sp.ph.cost;
+export function contents(c, cost = c.sp.ph.cost) {
+  const o = Float64Array.from(c.st);
   for (const b of BUILD) o[b.i] += (c[b.g] + cost[b.k]) / b.per;
   return o;
 }

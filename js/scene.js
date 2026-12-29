@@ -197,8 +197,9 @@ export class Scene {
       c.setTransform(1, 0, 0, 1, 0, 0); c.lineCap = 'round'; for (const [cl, lw] of [['#4b2f12', 0.11], ['#ffb257', 0.06]]) { c.strokeStyle = cl; c.lineWidth = lw * p; c.beginPath(); for (const d of [-0.1, 0.1]) { c.moveTo(x + d * p, y); c.lineTo(this.sx(v, tx) + d * 2 * p, this.sy(v, ty)); } c.stroke(); }
     }
     if (me && o.halo) { c.setTransform(1, 0, 0, 1, x, y); c.rotate(q.dir); const a = (s.sh.l / 2 + s.sh.r + s.ww + 0.34) * p, b = (s.sh.r + s.ww + 0.34) * p; c.strokeStyle = 'rgba(240,249,238,.5)'; c.lineWidth = 0.05 * p; c.beginPath(); c.ellipse(0, 0, a, b, 0, 0, TAU); c.stroke(); }
-    const sc = q.sunk ? 1 - q.sunk * 0.55 : 1; c.setTransform(sc, 0, 0, sc, x, y); c.rotate(q.dir);
-    if (q.sunk) c.globalAlpha = 1 - q.sunk * 0.6;
+    const sunk = q === w.prey ? w.player.meal.t : 0;
+    const sc = 1 - sunk * 0.55; c.setTransform(sc, 0, 0, sc, x, y); c.rotate(q.dir);
+    if (sunk) c.globalAlpha = 1 - sunk * 0.6;
     c.save(); c.scale(p, p); drawTails(c, s, q.phase, q.thrust || 0); c.restore();
     const iw = s.cv.width / s.res * p, ih = s.cv.height / s.res * p; c.drawImage(s.cv, -iw / 2, -ih / 2, iw, ih);
     if (q.load) this.brood(q.load, s.sh, p);

@@ -156,7 +156,7 @@ function attach() {
   } else if (r === 'cell' && p.sp.ph.sec.length) hint('Attached. Space delivers the selected agent directly to this cell. E lets go.', 4);
   else if (r === 'solid') hint('Holding on. Swim straight out to let go.', 3);
 }
-function engulf() { const w = app.m.world, r = w.engulf(w.player); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
+function engulf() { const r = app.m.world.engulf(); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
 function divide() { if (!app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
 function enterEditor() { stopSteering(); $('hud').hidden = true; app.ed.open(); app.frameCell(); }
 app.release = () => { const m = app.m; if (modal.open || !m.closeEditor?.()) return; m.world.player.want = 0; app.ed.close(); $('hud').hidden = false; buildHud(); save(); sound.play('split'); if (m.gen === 2) hint('A new generation. Your relatives carry the same changes.', 5); };
