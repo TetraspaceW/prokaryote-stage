@@ -24,7 +24,9 @@ const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys co
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
 const KINDS = 8, MAX_FOUNDERS = 16; // species per starting biome, and cells per starting species
-const WINDOW_SAMPLE = 320; // wild cells per full swimming window, shared by all biomes
+// The swimming view is nearly one-to-one in sparse water. Blooms still
+// look denser, with no hard cutoff or biome-specific scale.
+export const swimmers = x => 300 * Math.asinh(x / 300);
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
@@ -214,8 +216,8 @@ export class World {
     this.scatterFood(box, true);
     if (!this.peopled || !cells) return;
     this.people();
-    const part = box[2] * box[3] / (W * H);
-    for (const s of this.species) for (let i = Math.floor(this.localCount(s) * part + this.rng()); i > 0; i--) this.addCell(s, box);
+    const part = box[2] * box[3] / (W * H), fraction = this.sampleFraction();
+    for (const s of this.species) for (let i = Math.floor(this.localCount(s, fraction) * part + this.rng()); i > 0; i--) this.addCell(s, box);
     furnishViruses(this, box, part);
   }
 
@@ -279,15 +281,15 @@ export class World {
 
   // An unseen window contains recent debris. The live window gets only
   // new arrivals. Its cells compete for the same finite patches in F.
-  arrivals(k) {
+  arrivals(k, fraction = this.sampleFraction(k)) {
     // Convert bulk releases back to the activity of the cells we sample.
     // A local cell eats and excretes at 1×, whatever the planetary multiplier.
-    const d = this.planet.dead[k], per = PATCH * this.planet.squaresPerFlux * this.sampleFraction(k);
+    const d = this.planet.dead[k], per = PATCH * this.planet.squaresPerFlux * fraction;
     return portions(i => d[i] * HOLDS[i] * per, i => this.planet.excreted[k][i] * HOLDS[i] * per);
   }
   clumps(x, y, old = false) {
     const k = this.land.regionAt(x, y).b.id;
-    return old && this.remains ? this.remains[k] : this.arrivals(k);
+    return old && this.remains ? this.remains[k] : this.arrivals(k, this.share?.[k] ? this.sampleFraction() : undefined);
   }
   // Keep the expected inventory for a window entering each biome.
   // Sample cohorts when they die, so a later population change cannot
@@ -469,34 +471,35 @@ export class World {
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
   presence(s) { return this.share[s.home.k] || 0; }
-  // Sample cells, virions and debris together in dense water. This
-  // leaves local births and the underlying planetary census alone.
+  // The camera can span several biomes. Sum their area-weighted
+  // populations before sampling so neighbours keep their proportions.
+  // An explicit biome requests a full patch for its unseen debris.
   sampleFraction(k) {
-    const total = this.planet.living(k).reduce((n, s) => n + s.pop, 0);
-    return total > WINDOW_SAMPLE ? WINDOW_SAMPLE / total : 1;
+    const count = id => this.planet.living(id, false).reduce((n, s) => n + s.pop, 0);
+    let x = 0;
+    if (k !== undefined) x = count(k);
+    else for (const id in this.share) x += this.share[id] * count(id);
+    return x > 0 ? swimmers(x) / x : 1;
   }
-  localCount(s) { return s.pop * this.presence(s) * this.sampleFraction(s.home.k); }
+  localCount(s, fraction = this.sampleFraction()) { return s.pop * this.presence(s) * fraction; }
   // The first accepted census replaces the provisional founder counts.
   // Sample the missing wild cells once, outside the player's view. Keep
   // existing individuals, including those of lineages that lost ground.
   completeOpening() {
-    for (const k of Object.keys(this.share)) if (BIOME[k].vent) {
-      const counts = this.census();
-      const residents = this.wild().filter(s => s.home.k === k);
-      let deficit = 0, missing = 0;
-      const want = residents.map(s => {
-        const gap = this.localCount(s) - (counts[s.id] || 0);
-        deficit += gap;
-        missing += Math.max(0, gap);
-        return Math.max(0, gap);
-      });
-      let left = Math.round(deficit);
-      for (let j = 0; left > 0 && j < residents.length; j++) if (want[j]) {
-        const n = Math.round(left * want[j] / missing);
-        for (let i = 0; i < n; i++) this.addCell(residents[j]);
-        left -= n;
-        missing -= want[j];
-      }
+    const counts = this.census(), residents = this.wild(), fraction = this.sampleFraction();
+    let deficit = 0, missing = 0;
+    const want = residents.map(s => {
+      const gap = this.localCount(s, fraction) - (counts[s.id] || 0);
+      deficit += gap;
+      missing += Math.max(0, gap);
+      return Math.max(0, gap);
+    });
+    let left = Math.round(deficit);
+    for (let j = 0; left > 0 && j < residents.length; j++) if (want[j]) {
+      const n = Math.round(left * want[j] / missing);
+      for (let i = 0; i < n; i++) this.addCell(residents[j]);
+      left -= n;
+      missing -= want[j];
     }
   }
   people() {
@@ -622,7 +625,18 @@ export class World {
     const p = this.spotFor(s, true, box); if (!p) return false;
     const c = newCell(s, p[0], p[1], this.rng); for (const b of BUILD) c[b.g] = s.ph.cost[b.k] * this.rng() * 0.7; this.cells.push(c); return true;
   }
-  settle() { for (const s of this.species) for (let i = Math.round(this.localCount(s)); i > 0; i--) this.addCell(s); furnishViruses(this, this.window(), 1); }
+  settle() {
+    const fraction = this.sampleFraction();
+    // Carry rounding across species so a patch of many rare lineages
+    // still gets the nearest whole number of swimmers.
+    let remainder = 0;
+    for (const s of this.species) {
+      const target = this.localCount(s, fraction) + remainder, n = Math.round(target);
+      remainder = target - n;
+      for (let i = 0; i < n; i++) this.addCell(s);
+    }
+    furnishViruses(this, this.window(), 1);
+  }
   window() { return [this.ox, this.oy, W, H]; }
   census() { const n = {}; for (const c of this.cells) n[c.sp.id] = (n[c.sp.id] || 0) + 1; return n; }
 

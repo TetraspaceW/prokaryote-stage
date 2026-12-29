@@ -4,7 +4,7 @@ import { geologyId, modName } from './geology.mjs';
 //   node tools/planet.mjs [out.json] [--gens 40 | --seconds 2500] [--trace-o2] [--ptc | --no-ptc] [--chemistry-step 0.5] [--activity-tolerance 0.1] [--gen-s 90] [--seeds a,b,c] [--home shallows] [--era archean] [--quiet] [--scale multiplier] [--iron 0.4] [--volc rate] [--air-o2 4.083] [--ch4 0.027] [--kox 1]
 // Prints, every few generations, oxygen in the air and in each biome; writes every 30 s of it to out.json if given.
 import { writeFileSync } from 'node:fs';
-import { World } from '../js/world.js';
+import { World, swimmers } from '../js/world.js';
 import { BIOMES } from '../js/biomes.js';
 import { CHEM, IX, HOLDS } from '../js/chem.js';
 import { MEMORY, IRON, AIR_BUF, BURN, LIFE } from '../js/planet.js';
@@ -71,7 +71,9 @@ for (const seed of SEEDS) {
     b: Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, r3(w.land.chem[b.id][i])]))])),
     oxy: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => (s.replacing?.from || s.g).items.some(it => it.p.rx === 'co2+h2o>glc+o2'))])),
     aer: Object.fromEntries(BIOMES.map(b => [b.id, kinds(b.id, s => (s.replacing?.from || s.g).items.some(it => it.p.rx && /\+o2>/.test(it.p.rx)))])),
+    // Full-patch census and expected local sample, before placement or births.
     cells: Object.fromEntries(BIOMES.map(b => [b.id, r3(kinds(b.id, () => true, true))])),
+    swimmers: Object.fromEntries(BIOMES.map(b => [b.id, r3(swimmers(kinds(b.id, () => true, true)))])),
   });
   for (const b of BIOMES) { P.t = P.next; P.work(1e9); } P.next -= P.t; P.t = 0; rows.push(snap(1)); // every biome settled from the start
   const checkpoints = {};

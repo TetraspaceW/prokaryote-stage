@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { World, biota, W, H, GX, GY } from '../js/world.js';
+import { World, biota, W, H, GX, GY, swimmers } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { WATERS } from '../js/hydrology.js';
@@ -48,31 +48,29 @@ test('initial debris accounts for the particulate share of each planetary water 
   }
 });
 
-test('sampling a dense biome preserves species ratios, area shares and sparse neighbours', () => {
+test('a mixed patch samples the total census once and preserves local proportions', () => {
   const w = new World('sampling', 'open');
   const species = (k, pop) => ({ home: { k }, pop });
   const a = species('open', 1024), b = species('open', 3072), c = species('ice', 12);
   w.life.set('open', biota({ list: [a, b] }));
   w.life.set('ice', biota({ list: [c] }));
   w.share = { open: 0.75, ice: 0.25 };
-  const fraction = w.sampleFraction('open');
-  assert.ok(fraction > 0 && fraction < 1);
-  const count = w.localCount(a);
-  assert.equal(count, a.pop * 0.75 * fraction);
-  assert.equal(w.localCount(b), 3 * count);
-  assert.equal(w.localCount(c), 3);
-  a.pop *= 2; b.pop *= 2;
-  assert.equal(w.localCount(a), count);
-  assert.equal(w.presence(a), 0.75);
-  assert.equal(w.sampleFraction('ice'), 1);
+  const total = 4096 * 0.75 + 12 * 0.25;
+  const fraction = swimmers(total) / total;
+  assert.equal(w.localCount(a), a.pop * 0.75 * fraction);
+  assert.equal(w.localCount(b), 3 * w.localCount(a));
+  assert.equal(w.localCount(c), 3 * fraction);
+  assert.equal(w.sampleFraction('ice'), swimmers(12) / 12);
   assert.equal(w.sampleFraction('mud'), 1);
-  b.pop = 12; a.pop = 8;
-  assert.equal(w.localCount(a), 6);
+  a.pop = b.pop = c.pop = 0;
+  assert.equal(w.sampleFraction(), 1);
+  assert.equal(w.localCount(c), 0);
 });
 
-test('every biome shows 300 residents and samples larger blooms at the same density', () => {
-  const w = new World('vent-sample', 'alkaline');
-  const fraction = new Set();
+test('all biomes use the same smooth swimming density without changing their census', () => {
+  const w = new World('sampling', 'alkaline');
+  for (const x of [0, 1e-8, 1, 128, 300, 320, 30000, 1e12])
+    assert.equal(swimmers(x), 300 * Math.asinh(x / 300));
   for (const k of Object.keys(WATERS)) {
     const a = fermenter(w, k, -1), b = fermenter(w, k, -2);
     w.life.set(k, biota({ list: [a, b] }));
@@ -82,24 +80,39 @@ test('every biome shows 300 residents and samples larger blooms at the same dens
     a.pop = 75; b.pop = 225;
     w.cells = [];
     w.settle();
-    assert.deepEqual(w.census(), { [a.id]: 75, [b.id]: 225 });
+    assert.equal(w.cells.length, Math.round(swimmers(300)));
+    assert.equal(w.census()[a.id], Math.round(swimmers(300) / 4));
     a.pop *= 100; b.pop *= 100;
-    fraction.add(w.sampleFraction(k));
     const sample = w.localCount(a) + w.localCount(b);
-    assert.ok(sample >= 300 && sample < 400);
-    assert.equal(w.localCount(b), 3 * w.localCount(a));
+    assert.ok(Math.abs(sample - swimmers(30000)) < 1e-10);
     assert.equal(a.pop + b.pop, 30000);
-    w.share[k] = 0.5;
-    assert.equal(w.localCount(a) + w.localCount(b), sample / 2);
+    assert.equal(w.sampleFraction(k), w.sampleFraction());
   }
-  assert.equal(fraction.size, 1);
+});
+
+test('rare species share rounding and both sides of a boundary share the opening refill', () => {
+  const w = new World('sampling', 'open');
+  w.share = { open: 0.5, ice: 0.5 };
+  for (const [k, first] of [['open', 1], ['ice', 5]]) {
+    const list = Array.from({ length: 4 }, (_, j) => ({ id: first + j, home: { k }, pop: 0.75 }));
+    w.life.set(k, biota({ list }));
+  }
+  w.gather();
+  w.addCell = sp => w.cells.push({ sp });
+  w.settle();
+  assert.equal(w.cells.length, 3);
+  for (const s of w.species) s.pop = s.home.k === 'open' ? 300 : 100;
+  w.completeOpening();
+  assert.equal(w.cells.length, Math.round(swimmers(800)));
+  const open = w.cells.filter(c => c.sp.home.k === 'open');
+  assert.ok(Math.abs(open.length - 0.75 * swimmers(800)) < 1);
 });
 
 test('settlement, newly visible water and edge traffic draw the same local sample', () => {
   const w = new World('sampling', 'open');
   const a = fermenter(w, 'open', -1), b = fermenter(w, 'open', -2);
   const l = biota({ list: [a, b] });
-  // Give each entry path the same half-sized sample, independent of the population cap.
+  // Give each entry path the same half-sized sample, independent of the density curve.
   w.sampleFraction = () => 0.5;
   a.pop = 64; b.pop = 192;
   l.strains = [{ k: 'open', pop: 640 }];
@@ -150,7 +163,7 @@ test('immigration, wells and flakes share the cell sampling fraction without sca
   for (const kind of ['well', 'flake']) {
     const sum = a => a.reduce((x, y) => x + y, 0);
     assert.ok(sum(sample[kind]) > 0);
-    assert.ok(Math.abs(sum(sample[kind]) / sum(full[kind]) - arrivals / s.pop) < 1e-15);
+    assert.ok(Math.abs(sum(sample[kind]) / sum(full[kind]) - w.sampleFraction()) < 1e-15);
   }
   assert.equal(d[IX.glc], 1 / (GX * GY));
   assert.equal(s.pop, GX * GY);
