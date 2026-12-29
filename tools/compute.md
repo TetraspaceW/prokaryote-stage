@@ -1,5 +1,17 @@
 # Running planetary batches
 
+For routine edits, start with `node tests/integration.test.mjs`.
+It exercises the population and chemistry rules in small systems.
+To see them working together on a populated planet, run a short opening.
+
+```sh
+node tools/planet.mjs --era oxic --seeds hadean-01 --seconds 15
+```
+
+Here `--seconds` measures game time. Each second represents one million
+years. This opening covers the early fall in oxygen. A full history is
+needed to measure recovery or score the late atmosphere.
+
 Each planet runs in a separate Node process. Different seeds and starting
 eras can run concurrently. Within one history, each chemistry
 step needs the previous state. More cores help with a sweep. A single slow
@@ -20,13 +32,15 @@ with `tail -f results/compute-pilot.log` in another terminal.
 ```sh
 mkdir -p results
 python3 tools/batch.py --era all
-python3 tools/batch.py --local --jobs 6 --era all --seeds hadean-01,hadean-18 \
+python3 tools/batch.py --local --era all --seeds hadean-01,hadean-18 \
   --out results/compute-pilot > results/compute-pilot.log 2>&1
 ```
 
-With neither `--local` nor `--modal`, the command only previews the workload.
-The local default is eight workers. On a larger CPU host, set `--jobs` to
-the cores allocated to the run. Start with one worker per physical core.
+With neither `--local` nor `--modal`, the command previews a local run.
+It defaults to the CPUs Node can use, up to eight workers. Use `--jobs`
+to share that budget across concurrent batches. With `--era all`, the
+runner queues one seed across all three eras before the next seed.
+Use `--count 1` for just the first seed in each era.
 Each output contains a runnable `model/` snapshot, a `plan.json` with the
 Node version and commands, and a directory per era with the histories,
 `summary.csv` and `summary.json`.

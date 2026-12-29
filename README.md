@@ -15,6 +15,13 @@ and cite the author and year beside the assumption it informs.
 
 ## Testing during development
 
+For a quick check of the planet, run `node tests/integration.test.mjs`.
+It covers competition for scarce food, recovery from starvation and
+oxygen travelling between habitats. For a short simulation with the
+normal founders, run
+`node tools/planet.mjs --era oxic --seeds hadean-01 --seconds 15`.
+This covers the initial oxygen drawdown, before the first evolutionary turn.
+
 Run the affected file directly, for example `node tests/growth.test.mjs`.
 To run a single case, put the filter before the filename.
 

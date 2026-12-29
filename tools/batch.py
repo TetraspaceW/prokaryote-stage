@@ -124,7 +124,7 @@ def main():
     parser.add_argument("--out", type=Path, help="fresh output directory (required to run)")
     parser.add_argument("--reuse", type=Path, help="reuse matching histories from an earlier batch directory")
     parser.add_argument("--era", choices=(*ERAS, "all"), default="hadean")
-    parser.add_argument("--jobs", type=int, help="maximum simultaneous worlds (default 8 local, 63 cloud)")
+    parser.add_argument("--jobs", type=int, help="maximum simultaneous worlds (default available CPUs up to 8 local, 63 cloud)")
     for key in SETTINGS:
         parser.add_argument("--" + key, dest=key)
     args = parser.parse_args()
@@ -134,7 +134,9 @@ def main():
         parser.error("Supply a fresh --out DIRECTORY")
 
     mod = os.environ.get("GEOLOGY_MOD", "")
-    node = subprocess.check_output(["node", "-p", "process.versions.node"], text=True).strip()
+    node, cpus = subprocess.check_output(
+        ["node", "-p", "process.versions.node + ' ' + require('node:os').availableParallelism()"],
+        text=True).split()
     eras = ERAS if args.era == "all" else (args.era,)
     flags = []
     settings = []
@@ -147,14 +149,17 @@ def main():
     with TemporaryDirectory() as scratch:
         model = Path(scratch, "model")
         snapshot(model, mod)
-        tasks = []
+        plans = []
         for era in eras:
             command = [*ENSEMBLE, "--plan", "--era", era, *flags]
-            tasks.extend(json.loads(subprocess.check_output(command, cwd=model)))
+            plans.append(json.loads(subprocess.check_output(command, cwd=model)))
+        # A pilot or an interrupted run should cover each starting era
+        # before queuing the next seed. Keep seed order within each era.
+        tasks = [task for group in zip(*plans, strict=True) for task in group]
         cached = reusable(args.reuse, model, node, mod, tasks, settings)
         todo = [t for t in tasks if (t["era"], t["seed"]) not in cached]
-        jobs = min(len(todo), args.jobs or (8 if args.local else 63))
-        backend = "local" if args.local else "Modal"
+        jobs = min(len(todo), args.jobs or (63 if args.modal else min(8, int(cpus))))
+        backend = "Modal" if args.modal else "local"
         print(f"Node {node}, geology {mod or 'default'}, {', '.join(eras)}, "
               f"{len(tasks)} worlds, {len(cached)} reused, {len(todo)} to run, up to {jobs} {backend} workers", flush=True)
         if not (args.local or args.modal):
