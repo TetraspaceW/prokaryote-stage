@@ -90,7 +90,7 @@
   </div>
 </section>
 
-<div id="modal" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<dialog id="modal" aria-labelledby="sheetTitle"><div id="sheet" tabindex="-1"></div></dialog>
 <script type="module">
   import('./js/main.js').catch(error => {
     const message = document.createElement('p');
