@@ -494,11 +494,15 @@ export function live(c, env, dt, o = {}) {
     const rate = dt / MIN_COPY_SECONDS * (o.growth ?? 1);
     let n = 0;
     for (const b of BUILD) {
-      const k = Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], (st[b.i] - ph.cap * b.keep) * b.per));
-      st[b.i] -= k / b.per;
+      const available = Math.max(0, st[b.i] - ph.cap * b.keep), limit = available * b.per;
+      const k = Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], limit));
+      // When the store limits growth, pay its exact contents. Converting
+      // back from body units can overdraw the last lipid or nucleotide.
+      const spent = k === limit ? available : k / b.per;
+      st[b.i] -= spent;
       c[b.g] += k;
       n += k;
-      if (o.trace) WENT[b.i] += k / b.per;
+      if (o.trace) WENT[b.i] += spent;
     }
     c.atp -= copy = COPY_ATP * n;
     c.grow = laid(c) / ph.cost.all;

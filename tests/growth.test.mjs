@@ -134,6 +134,21 @@ test('founders can still be chosen when all copy times are infinite', () => {
   assert.equal(appraise(sp.g, at).t, Infinity);
 });
 
+test('copying from a trace store spends its last unit exactly', () => {
+  const g = acetogen(), sp = { g, ph: express(g) };
+  const env = { ...anaerobicWater(), conc: () => 0, avail: () => 0, give() {} };
+  const blocks = BUILD.filter(b => !b.keep && sp.ph.cost[b.k] > 0);
+  for (let n = 1; n <= 64; n++) {
+    const cell = newCell(sp, 0, 0, () => 0.5), amount = n / 1e5;
+    for (const b of blocks) cell.st[b.i] = amount;
+    live(cell, env, 0.1);
+    for (const b of blocks) {
+      assert.equal(cell[b.g], amount * b.per);
+      assert.equal(cell.st[b.i], 0);
+    }
+  }
+});
+
 test('an explicit zero growth multiplier pauses copying', () => {
   const g = acetogen(), at = anaerobicWater();
   const cell = newCell({ g, ph: express(g) }, 0, 0, () => 0.5);
