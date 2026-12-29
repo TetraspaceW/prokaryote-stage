@@ -45,6 +45,26 @@ function fixture(t,changes,script) {
   runMod(dir,'custom',script);
 }
 
+test('a planet assay respects the same substrate affinity as the swimming cell', t => {
+  fixture(t, { ecology: { substrateHalf: 100 } }, `
+    import { express, exchangePhenotype } from './js/cell.js';
+    import { BARE_WALL, makePart } from './js/parts.js';
+    import { NF } from './js/chem.js';
+    import { Rng } from './js/util.js';
+    const rx = 'glc>ch4+co2';
+    const enzyme = makePart('enzyme', { rx, T:25, pH:8, size:2, rate:2 }, Rng(rx));
+    const ph = express({ items:[{p:enzyme,s:0.5}], wall:BARE_WALL, extra:0 });
+    const c = new Float64Array(NF);
+    c[IX.glc] = 5;
+    const q = exchangePhenotype(ph, { c, T:25, pH:8, light:0 });
+    // Even a full glucose store can run at most 1/101 of the maximum.
+    const e = ph.enz[0], bound = e.rate / e.rx.norm / 101;
+    assert.equal(q.paths.length, 1);
+    assert.ok(q.paths[0].extent > 0 && q.paths[0].extent <= bound);
+    assert.ok(q.starve > 0);
+  `);
+});
+
 test('changing initial sulfate does not change iron mineral saturation', t => {
   fixture(t,{ocean:{sulfateStart:0}},`
     import { OCEAN, globalMol, ions } from './js/processes.js';

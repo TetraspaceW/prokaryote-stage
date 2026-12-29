@@ -2,7 +2,112 @@
 // Variables are maintenance ATP, daughters and one extent per reaction. A
 // reaction can slow down, but its inputs, outputs, water and ATP must all
 // move together. The zero allocation is always feasible.
-import { NF } from './chem.js';
+import { AtomBalance, IX, NF, RX } from './chem.js';
+
+// Keep only complete reaction extents. A subnormal rate could round
+// each stoichiometric coefficient differently and lose an element.
+const MIN_NORMAL = Number.MIN_VALUE / Number.EPSILON;
+function path(row, span) {
+  const { rx } = row, extent = row.extent / span, flux = [];
+  let water = 0;
+  if (rx) {
+    for (const [side, sign] of [[rx.re, -1], [rx.pr, 1]]) for (const [i, n] of side) {
+      const amount = sign * n * extent;
+      if (i === IX.h2o) water += amount;
+      else flux.push(Object.freeze([i, amount]));
+    }
+  }
+  return Object.freeze({ extent, water, flux: Object.freeze(flux), atp: row.earned / span, sun: row.sun / span });
+}
+
+// Only balanced reactions can add to the net chemical change. Include solvent
+// water even though it isn't a limited cell store. Each daughter withdraws
+// exactly the structural material that the population gains.
+export class ReactionSum {
+  #rows = [];
+  #boundary;
+  // Net transfer across the membrane. Only efflux, including overflow,
+  // can make a recurring release. A filled store or a sister's share
+  // never crossed the membrane.
+  transfer(i, out) {
+    if (!Number.isInteger(i) || i < 0 || i >= NF || !Number.isFinite(out)) throw RangeError('Invalid membrane transfer');
+    (this.#boundary ??= new Float64Array(NF))[i] += out;
+  }
+  #light;
+  // Energy from cyclic electron flow moves no atoms. Record it separately
+  // so an ATP demand cannot force a fictitious carbon or O2 flux.
+  cycle(atp) {
+    if (!(Number.isFinite(atp) && atp >= 0)) throw Error('Invalid cyclic ATP');
+    if (!atp) return;
+    if (!this.#light) {
+      this.#light = { extent: 0, earned: 0, sun: 0 };
+      this.#rows.push(this.#light);
+    }
+    this.#light.earned += atp;
+    this.#light.extent += atp;
+  }
+  #enzymes = [];
+  run(rx, extent, atp = 0, index = 0, shield = 0, sunlight = 0) {
+    if (!(extent >= 0 && sunlight >= 0 && shield >= 0 && Number.isFinite(extent + sunlight + shield))) throw Error('Invalid reaction extent');
+    // An assay reuses each enzyme for many ticks. Add up its work
+    // first, then apply the chemical equation once at the end.
+    let row = this.#enzymes[index];
+    if (!row || row.rx !== rx || row.atp !== atp) {
+      if (RX[rx.key] !== rx || !Number.isFinite(atp)) throw Error('Invalid reaction extent');
+      row = this.#rows.find(p => p.rx === rx && p.atp === atp);
+      if (!row) {
+        row = { rx, atp, extent: 0, earned: 0, sun: 0 };
+        this.#rows.push(row);
+      }
+      this.#enzymes[index] = row;
+    }
+    row.earned += (atp - shield) * extent;
+    row.sun += sunlight * extent;
+    row.extent += extent;
+  }
+  exchange(span, rate, body, upkeep, died = 0, copyATP = 0, transport) {
+    if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
+        !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
+        body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
+    const paths = Object.freeze(this.#rows.filter(r => r.extent / span >= MIN_NORMAL).map(r => path(r, span)));
+    const release = this.#boundary && Object.freeze(Array.from(this.#boundary, v => Math.max(0, v / span)));
+    if (release && !release.every(Number.isFinite)) throw RangeError('Non-finite membrane transfer');
+    let imports;
+    if (!transport) {
+      imports = Array(NF).fill(0);
+      for (const path of paths) for (const [i, n] of path.flux) imports[i] -= n;
+      for (let i = 0; i < NF; i++) imports[i] = Math.max(0, imports[i] + rate * body[i]);
+      Object.freeze(imports);
+    }
+    const q = Object.assign(Array(NF).fill(0), {
+      release, limit: died ? 0 : rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, paths,
+      draw: transport && Object.freeze(Array.from(transport.draw)),
+      imports,
+    });
+    // The nominal assay and every planetary trial use exactly the same
+    // allocation. A supplied exchange without transport specifies its own
+    // import rates at the reference concentration.
+    const budget = new CellBudget(q);
+    budget.evaluate(transport?.c, transport?.c);
+    for (let i = 0; i < NF; i++) q[i] = budget.net[i];
+    return Object.freeze(Object.assign(q, { rate: budget.rate, water: budget.water, starve: budget.starve }));
+  }
+}
+
+// A worker clone loses its identity. Check each independent path again.
+const checkedPaths = new WeakSet(), balance = new AtomBalance();
+function checkPath(path) {
+  if (checkedPaths.has(path)) return;
+  balance.clear(path.extent);
+  for (const [i,n] of path.flux) {
+    if (!Number.isInteger(i) || i < 0 || i >= NF) throw TypeError('Invalid solute in cell pathway');
+    balance.add(i,n);
+  }
+  balance.add(IX.h2o,path.water);
+  balance.check('cell pathway');
+  if (Object.isFrozen(path) && Object.isFrozen(path.flux) && path.flux.every(Object.isFrozen))
+    checkedPaths.add(path);
+}
 
 // Cancel opposing roundoff only. A trace input on its own remains
 // limiting, however small its concentration.
@@ -11,8 +116,18 @@ function subtract(u, v) {
   return Math.abs(diff) <= 2e-13 * (Math.abs(u) + Math.abs(v)) ? 0 : diff;
 }
 
-export class FluxBudget {
+// Scratch for one immutable assay, in amounts per cell per gameplay
+// second. Each evaluation can change supply without touching any stock.
+export class CellBudget {
   constructor(q) {
+    this.q = q;
+    this.net = new Float64Array(NF);
+    this.chemistry = new Float64Array(NF);
+    this.supply = new Float64Array(NF);
+    this.rate = this.water = this.starve = this.atp = this.supplyATP = 0;
+    for (const path of q.paths) checkPath(path);
+    if (q.died) { this.starve = 1 / q.died; return; }
+
     const n = this.n = 2 + q.paths.length, row = () => new Float64Array(n + 1);
     const bounds = [q.upkeep, q.limit, ...q.paths.map(p => p.extent)].map((max, j) => {
       const a = row();
@@ -25,16 +140,18 @@ export class FluxBudget {
 
     // For each solute i, -transport <= sum(Sij xj) - body_i * births
     // <= net outward transfer measured in the pond. Water is separate.
-    const terms = Array.from({ length: NF }, row);
+    const terms = Array(NF);
     for (let k = 0; k < q.paths.length; k++) {
       const p = q.paths[k], j = k + 2;
       // Photons freed by slowing a light reaction can run cyclic flow.
       energy[n] += p.sun;
       energy[j] = (p.sun - p.atp) / p.extent;
-      for (const [i, v] of p.flux) terms[i][j] = v / p.extent;
-      // A standalone reaction ledger may specify an external source
-      // (e.g. water splitting) without measuring a membrane.
-      if (!p.flux.length || (!q.release && !p.inputs.length && !p.flux.some(([i]) => q.body[i]))) release[j] = -1;
+      for (const [i, v] of p.flux) (terms[i] ??= row())[j] = v / p.extent;
+      // Without transport data the ledger prescribes reaction rates.
+      // With transport, only cyclic flow and an external source can run
+      // independently of observed efflux or demand for products.
+      const external = !q.release && !p.flux.some(([i,v]) => v < 0 || q.body[i]);
+      if (!q.draw || !p.flux.length || external) release[j] = -1;
     }
     bounds.push(energy);
     if (q.upkeep && q.limit) {
@@ -48,7 +165,8 @@ export class FluxBudget {
     this.intake = [];
     this.outlets = [];
     for (let i = 0; i < NF; i++) {
-      const t = terms[i];
+      if (!terms[i] && !q.body[i]) continue;
+      const t = terms[i] ?? row();
       t[1] = -q.body[i];
       if (t.some(v => v < 0)) {
         this.intake.push({ index: bounds.length, i });
@@ -66,34 +184,8 @@ export class FluxBudget {
     // equally good matches pay upkeep first, then maximise births.
     this.initial = bounds.concat(release, maintain, grow);
     this.rows = this.initial.map(row);
-    this.order = Int32Array.from({ length: n + this.m }, (_, j) => j);
-    this.ids = this.order.slice();
-    this.values = new Float64Array(this.ids.length);
-    this.bounds = new Float64Array(this.m);
-    for (let i = 0; i < this.m; i++) this.bounds[i] = bounds[i][n];
-    this.repeated = false;
-    this.plan = null;
-  }
-
-  // Only the right-hand sides change as the solver tries new water.
-  // Replay the last pivots on those bounds alone, in the original order
-  // and arithmetic. If a competing bound would win, including a tie
-  // broken by variable ID, solve afresh.
-  #replay() {
-    const { n, m, ids, values, trial } = this;
-    trial.set(this.bounds);
-    for (const { r, column, changed, earlier } of this.plan) {
-      const limit = trial[r] / column[r];
-      for (const i of changed) if (column[i] > 0) {
-        const t = trial[i] / column[i];
-        if (t < limit || (t === limit && earlier[i])) return false;
-      }
-      trial[r] *= 1 / column[r];
-      for (const i of changed) trial[i] = subtract(trial[i], column[i] * trial[r]);
-    }
-    // The same variables are basic, all other entries are still zero.
-    for (let i = 0; i < m; i++) values[ids[n + i]] = trial[i];
-    return true;
+    this.ids = new Int32Array(n + this.m);
+    this.values = new Float64Array(n + this.m);
   }
 
   // Equal export, upkeep and growth can still have very different
@@ -118,18 +210,10 @@ export class FluxBudget {
   // Small primal simplex dictionary. Each row stores a bound minus
   // multiples of the free variables. Swap the entering variable with
   // the first bound it reaches. Break ties by variable ID (Bland).
-  solve() {
+  #solve() {
     const { n, m, rows, ids, values } = this;
-    if (this.plan && this.#replay()) return;
-    // One-shot founder assays need no cache. Publish only a complete
-    // plan, so an interrupted solve cannot leave a partial one in use.
-    const plan = this.repeated ? this.plan ?? [] : null;
-    this.plan = null;
-    this.repeated = true;
-    if (plan) this.trial ??= new Float64Array(m);
     for (let i = 0; i < rows.length; i++) rows[i].set(this.initial[i]);
-    for (let i = 0; i < m; i++) rows[i][n] = this.bounds[i];
-    ids.set(this.order);
+    for (let i = 0; i < ids.length; i++) ids[i] = i;
     const efflux = rows[m], maintenance = rows[m + 1], growth = rows[m + 2];
     for (let pivots = 0; ; pivots++) {
       if (pivots > 128) throw Error('Cell allocation failed to converge');
@@ -138,27 +222,13 @@ export class FluxBudget {
         const cost = efflux[k] || maintenance[k] || growth[k] || this.#tieCost(k);
         if (cost < 0 && (j < 0 || ids[k] < ids[j])) j = k;
       }
-      if (j < 0) {
-        if (plan) plan.length = pivots;
-        break;
-      }
+      if (j < 0) break;
       let r = -1, limit = Infinity;
       for (let i = 0; i < m; i++) if (rows[i][j] > 0) {
         const t = rows[i][n] / rows[i][j];
         if (t < limit || (t === limit && ids[n + i] < ids[n + r])) { limit = t; r = i; }
       }
       if (r < 0) throw Error('Unbounded cellular flux');
-      if (plan) {
-        const step = plan[pivots] ??= { column: new Float64Array(m), changed: [], earlier: new Uint8Array(m) };
-        step.r = r;
-        step.changed.length = 0;
-        for (let i = 0; i < m; i++) {
-          step.column[i] = rows[i][j];
-          if (i === r || !step.column[i]) continue;
-          step.changed.push(i);
-          step.earlier[i] = ids[n + i] < ids[n + r];
-        }
-      }
       const pivot = rows[r], factor = 1 / pivot[j];
       pivot[j] = 1;
       for (let k = 0; k <= n; k++) pivot[k] *= factor;
@@ -169,20 +239,30 @@ export class FluxBudget {
       }
       const id = ids[j]; ids[j] = ids[n + r]; ids[n + r] = id;
     }
-    this.plan = plan;
     values.fill(0);
     for (let i = 0; i < m; i++) values[ids[n + i]] = rows[i][n];
   }
 
-  evaluate(b, available) {
-    const { bounds, n, values } = this;
-    const { q, chemistry, net, supply } = b;
-    for (let i = 0; i < NF; i++) supply[i] = available[i] * q.draw[i];
+  evaluate(was, available) {
+    const { q, chemistry, net, supply, n, values } = this;
+    if (q.died) return;
+    if (q.draw) {
+      for (let i = 0; i < NF; i++) supply[i] = available[i] * q.draw[i];
+    } else {
+      // A ledger without a membrane can draw the specified amount
+      // at the reference concentration and proportionally less below it.
+      supply.set(q.imports);
+      if (available) for (const { i } of this.intake) {
+        if (!supply[i]) continue;
+        if (available[i] <= 0) supply[i] = 0;
+        else if (available[i] < was[i]) supply[i] *= available[i] / was[i];
+      }
+    }
     // These bounds already include the cost of each daughter. A block
     // that enters only by uptake limits growth just like any other input.
-    for (const { index, i } of this.intake) bounds[index] = supply[i];
-    this.solve();
-    const rate = b.rate = values[1];
+    for (const { index, i } of this.intake) this.initial[index][n] = supply[i];
+    this.#solve();
+    const rate = this.rate = values[1];
     let water = 0, atp = 0;
     chemistry.fill(0);
     for (let k = 0; k < q.paths.length; k++) {
@@ -191,22 +271,22 @@ export class FluxBudget {
       atp += p.atp * x + p.sun * (1 - x);
       for (const [i, v] of p.flux) chemistry[i] += x * v;
     }
-    b.water = water;
+    this.water = water;
     const pay = q.upkeep + q.copyATP * rate;
-    b.atp = b.supplyATP = Math.abs(atp - pay) <= 1e-12 * pay ? pay : atp;
+    this.atp = this.supplyATP = Math.abs(atp - pay) <= 1e-12 * pay ? pay : atp;
     // A prescribed capacity without measured secretion also has an
     // unthrottled ATP supply. Refinement tracks the supply even when
     // the cell spends less because growth is limited elsewhere.
-    if (!q.release) {
+    if (q.draw && !q.release) {
       let capacity = 0;
       for (const p of q.paths) {
         let x = 1;
-        for (const [i, v] of p.inputs) x = Math.min(x, supply[i] / -v);
+        for (const [i, v] of p.flux) if (v < 0) x = Math.min(x, supply[i] / -v);
         capacity += x * p.atp + (1 - x) * p.sun;
       }
-      b.supplyATP = Math.max(b.atp, capacity);
+      this.supplyATP = Math.max(this.atp, capacity);
     }
-    b.starve = q.copyATP ? Math.max(0, (pay - b.atp) / q.copyATP) : 0;
+    this.starve = q.copyATP ? Math.max(0, (pay - this.atp) / q.copyATP) : 0;
     for (let i = 0; i < NF; i++) net[i] = chemistry[i] - rate * q.body[i];
     // Read binding constraints exactly. A cancelled intermediate must
     // neither require a last molecule from an empty pool nor seed it.

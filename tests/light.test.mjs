@@ -166,7 +166,7 @@ test('a working light-driven acetate producer earns ATP alongside its byproducts
   let fixed = 0, paid = 0, cycled = 0;
   const reactions = {
     run(rx, extent, gain) { fixed += extent; paid += extent * gain; },
-    cycle(z, cap, extent) { cycled += cyclicATP(z, cap, extent); },
+    cycle(atp) { cycled += atp; },
   };
   live(c, { ...at, conc: () => 0, avail: () => 0, give() {} }, dt, { growth: 0, reactions });
   const caughtMJ = caught(SUN, CORE * e.rate + ph.ants[0].ant) * dt;

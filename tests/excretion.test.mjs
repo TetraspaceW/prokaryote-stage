@@ -119,7 +119,6 @@ test('an acetogen with no sustained outlet cannot finance copies from startup AT
   const env = pond(ph, at, cruise(ph, at), 0.25), work = cruiseCost(ph, at);
   for (let t = 0; t < 1000 && cell.hp > 0 && cell.grow < 1; t += 0.25) {
     live(cell, env, 0.25, { work });
-    env.settle();
   }
   assert.ok(cell.hp <= 0);
 });

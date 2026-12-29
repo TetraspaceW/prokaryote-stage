@@ -75,6 +75,27 @@ $1 + 6(1-f) + 24L + 8S$, where $f$ is environmental fit, $L$ is local
 light and $S$ is silt. Each hazard adds to the same decay rate. The
 swimming game and population model use this rule together.
 
+## What one cell can do
+
+The [pond assay](../js/cell.js) runs the same uptake, enzymes, maintenance
+and copying as a swimming cell. It holds temperature, pH, light and
+swimming effort steady. The cell starts with empty food stores so that
+newborn reserves cannot sustain a lineage. Water next to the membrane
+can still run short as the cell feeds.
+
+The assay samples a full division cycle when possible. Otherwise it
+counts 40 seconds of activity after 30 seconds of settling. If a full
+ATP store has suppressed respiration enough to predict starvation,
+it gives the cell time to spend the reserve and samples again.
+
+The [cell budget](../js/flux.js) adds up how far each reaction ran
+and applies its chemical equation once. It records what actually left
+the cell separately. A store that filled up, or passed to a daughter,
+cannot feed a neighbour. The budget seeks the measured releases within
+the available food and energy, then favours maintenance and finally
+copies. Each reaction can slow independently. Its inputs, outputs,
+water and energy change together.
+
 ## How a habitat shares food
 
 At the start of a chemistry substep, [each lineage](../js/biology.js)
