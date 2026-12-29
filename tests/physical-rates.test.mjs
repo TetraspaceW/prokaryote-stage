@@ -214,84 +214,30 @@ test('sulfide oxidation and particle removal resolve the correct physical depths
   }
 });
 
-test('marine oxidation uses dissolved food and is half as fast at 8 µM oxygen', () => {
-  const p = planet(), unit = NA * MIX(IX.o2) * 1000 / (AIR * OCEAN.mixedMetres * OCEAN.area);
-  for (const pool of [p.sea, ...Object.values(p.water)]) {
-    for (const [key, rx] of Object.entries(geology.processes.aerobic.reactions)) {
-      const r = reaction(p, pool, rx), i = IX[key];
-      if (pool !== p.sea && !WATERS[pool.id].marine) {
-        assert.equal(r, undefined);
-        continue;
-      }
-      // Only the dissolved fraction reacts, while the stock includes clumps.
-      const storage = pool === p.sea || key === 'ace' ? 1 : 2.5;
-      pool.c[i] = 1e-14; // even traces should decay at the same specific rate
-      for (const oxygen of [0, 8, 300]) {
-        pool.c[IX.o2] = oxygen / unit;
-        const loss = -rates(r)[i] / (years * pool.c[i]);
-        close(loss, 0.045 * 365.25 * oxygen / ((oxygen + 8) * storage));
-      }
-    }
+test('sterile marine water cannot respire dissolved food using oxygen or sulfate', () => {
+  const p = planet(), sites = Object.values(p.water), pools = [p.sea, ...sites];
+  const food = geology.processes.organicBurial.compounds.map(k => IX[k]);
+  // Close the waters to transport and burial. Keep water chemistry and
+  // all population callbacks, with no residents or vent hydrogen supply.
+  p.crustMol.ferrous = 0;
+  for (const pool of pools) {
+    pool.c.fill(0);
+    pool.c[IX.so4] = pool.c[IX.o2] = 0.1;
+    for (const i of food) pool.c[i] = 1e-4;
   }
-});
-
-test('deep aerobic recycling shares finite oxygen and returns carbon, nutrients and water', () => {
-  const p = planet(), c = p.sea.c, food = [IX.glc, IX.ace, IX.aa, IX.fa, IX.nuc];
-  const reactions = p.burns.filter(r => r.pool === p.sea && r.id === geology.processes.aerobic.name);
-  const system = new System([], [p.sea, p.air], reactions);
-  c.fill(0);
-  for (const i of food) c[i] = 1e-4;
-  c[IX.o2] = 0.001; // less than the 0.00415 needed to oxidise everything
-  const water = p.waterMol, carbon = p.air.amount(IX.co2);
-  const h = 1 / (0.045 * 365.25 * years);
+  const reactions = p.burns.filter(r => pools.includes(r.pool));
+  const system = new System(sites, [p.air, p.sea], [...reactions, ...Object.values(p.lives)]);
+  const h = 1000 / years;
   p.updateSources(h);
   system.step(h);
   assert.ok(!system.skipped);
-  p.accountWater();
-
-  // Equal inputs with the same rate lose equal amounts, including AMP
-  // whose balanced reaction consumes two molecules per extent.
-  const used = 1e-4 - c[IX.glc];
-  assert.ok(used > 0 && c[IX.o2] >= 0);
-  for (const i of food) close(1e-4 - c[i], used);
-  close(0.001 - c[IX.o2], 41.5 * used);
-  close(c[IX.nh3], 6 * used);
-  close(c[IX.pho], used);
-  close(p.air.amount(IX.co2) - carbon, 37 * used * p.sea.depth);
-  close(p.waterMol - water, 24 * used * p.sea.depth * NA * MIX(IX.o2) / AIR);
-});
-
-test('oxygen diverts shared food to respiration without charging sulfate reduction twice', () => {
-  const p = planet(), c = p.sea.c;
-  const unit = i => NA * MIX(i) * 1000 / (AIR * OCEAN.mixedMetres * OCEAN.area);
-  const floor = flow(p, 'the sea floor');
-  for (const k of ['glc','ace','aa','fa','nuc']) {
-    const i = IX[k];
-    const r = p.burns.find(t => t.id === 'Sedimentary sulfate reduction' && t.of(i) < 0);
-    c[i] = 0.001;
-    c[IX.o2] = c[IX.so4] = 0;
-    assert.equal(Math.abs(r.pace(i)), 0);
-    c[IX.so4] = 2.6 / unit(IX.so4);
-    close(r.pace(i) / floor.pace(i), 1.7 / 2);
-    c[IX.o2] = 8 / unit(IX.o2);
-    close(r.pace(i) / floor.pace(i), 1.7 / 2);
+  p.inventory.settle(p.waterChange());
+  for (const pool of pools) {
+    for (const i of food) close(pool.c[i], 1e-4);
+    close(pool.c[IX.o2], 0.1);
+    assert.equal(pool.c[IX.h2s], 0);
   }
-  const pyrite = p.burns.find(t => t.id === 'Sedimentary sulfate reduction' && t.of(IX.glc) < 0);
-  const respiration = p.burns.find(t => t.pool === p.sea && t.id === 'Dissolved organic carbon oxidation' && t.of(IX.glc) < 0);
-  const run = o2 => {
-    c[IX.glc] = 1e-6;
-    c[IX.o2] = o2;
-    c[IX.so4] = 0.01;
-    p.crustMol.ferric = 1e20;
-    const duration = 100 / years;
-    p.updateSources(duration);
-    const system = new System([], [p.sea, p.air], [pyrite, respiration]);
-    system.step(duration);
-    assert.ok(!system.skipped);
-    return pyrite.ran;
-  };
-  const anoxic = run(0), oxic = run(0.1);
-  assert.ok(oxic > 0 && oxic < anoxic);
+  assert.equal(p.crustMol.pyrite, 0);
 });
 
 test('sea-floor removal and mineral precipitation use independent physical rates', () => {

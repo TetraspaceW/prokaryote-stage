@@ -351,6 +351,7 @@
       "rate": {"type": "firstOrder", "perStep": "1 / settlingTime"}
     },
     "population": {
+      "$comment": "Only resident cells run metabolism, including sulfate reduction and aerobic respiration. Mineral reactions use the same water as those cells.",
       "sites": ["@biomes"],
       "rate": {"type": "biology", "call": "population"}
     },
@@ -420,7 +421,7 @@
       "rate": {"type": "firstOrder", "perStep": "1 / (settlingTime * depth)"}
     },
     "apatite": {
-      "$comment": "20 kyr marine P turnover [@Zhao2024], about half via apatite [@Zhao2020]. Reduced retention in anoxic water [@Ingall1994, @VanCappellen1996].",
+      "$comment": "20 kyr marine P turnover [@Zhao2024], about half via apatite [@Zhao2020]. Reduced retention in anoxic water [@Ingall1994, @VanCappellen1996]. The 8 µM oxygen scale is a proxy [@VandeVelde2021, table 3].",
       "sites": ["sea"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true, "route": {"calcium": "crust", "apatite": "crust", "h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * (0.25 + 0.75 * oxygenAccess)"}
     },
@@ -548,36 +549,10 @@
       "sites": ["air"], "name": "weathering of the sea floor", "reaction": "co2+silicate>calcite+silica", "basis": "co2", "route": {"silicate": "crust", "calcite": "crust", "silica": "crust"},
       "rate": {"type": "climateFlux", "molYear": "floorFraction * weatheringMolYear * (pressure / pressure0)^0.3 * exp(0.1 * (deep - deep0))"}
     },
-    "sedimentarySulfateReduction": {
-      "$comment": "Net microbial sulfate reduction with local capture by ferric sediment [@Ozaki2022, eqs. 58, 62–63]. Potential C oxidation relative to burial [@Bowles2014, @Hedges1995]. High-affinity sulfate half-saturation 2.6 µM [@Tarpgaard2011]. Aerobic respiration competes for the same organic matter. See tools/physical-rates.md for assumptions.",
-      "sites": ["sea"], "name": "Sedimentary sulfate reduction", "massAction": true,
-      "route": {"co2": "carbon", "fe3": "crust.ferric", "pyrite": "crust.pyrite"},
-      "reactions": {
-        "glc": "fe3+glc+so4>co2+h2o+pyrite",
-        "ace": "fe3+ace+so4>co2+h2o+pyrite",
-        "fa": "fe3+fa+so4>co2+h2o+pyrite",
-        "aa": "fe3+aa+so4>co2+h2o+pyrite+nh3",
-        "nuc": "fe3+nuc+so4>co2+h2o+pyrite+nh3+pho"
-      },
-      "rate": {"type": "firstOrder", "perStep": "1.7 * yearsRate(organicBurialYears) * so4 / (so4 + 0.0026 / molPerM3)"}
-    },
     "pyriteSubduction": {
       "$comment": "0.17 Tmol S/yr [@Stolper2021] is 0.085 Tmol FeS₂/yr. Scale with the weatherable inventory as for organic subduction.",
       "from": "crust.pyrite", "to": "mantle.pyrite", "name": "pyrite subduction", "compound": "pyrite",
       "rate": {"type": "flux", "molYear": 8.5e10}
-    },
-    "aerobic": {
-      "$comment": "Unresolved marine decomposers. Use the median decay rate of bioavailable coastal DOC at 15 °C [@Lonborg2012, fig. 7] and an 8 µM oxygen half-saturation [@VandeVelde2021, table 3]. Extrapolate to both layers and all five substrates.",
-      "sites": ["@marine", "sea"], "name": "Dissolved organic carbon oxidation", "massAction": true,
-      "route": {"co2": "carbon", "h2o": "water.h2o"},
-      "reactions": {
-        "glc": "glc+o2>co2+h2o",
-        "aa": "aa+o2>co2+h2o+nh3",
-        "nuc": "h2o+nuc+o2>co2+nh3+pho",
-        "ace": "ace+o2>co2+h2o",
-        "fa": "fa+o2>co2+h2o"
-      },
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(1) * 365.25 * 0.045 * oxygenAccess"}
     }
   }
 }

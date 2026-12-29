@@ -68,6 +68,38 @@ test('acetate availability limits methanogenesis independently of water splittin
   }
 });
 
+test('mud respiration follows the resident enzyme and stops at extinction', () => {
+  for (const [rx, sulfate] of [['glc+so4>co2+h2o+h2s', true], ['glc+o2>co2+h2o', false]]) {
+    const p = planet(), life = p.lives.mud, pool = life.pool, at = richWater();
+    at.light = 0;
+    at.c[IX.fe2] = at.c[IX.fe3] = at.c[IX.h2s] = at.c[IX.co2] = 0;
+    pool.c.set(at.c);
+    p.world.expect = () => at;
+    const s = { home: { k: 'mud' }, pop: 100, capacity: 100, g: enzymeGenome(rx) };
+    p.world.life.set('mud', { list: [s] });
+    p.freshen(s);
+    // At capacity, births and deaths cancel. Measure exchange in molecules
+    // to account for glucose held in clumps as well as in solution.
+    const system = new System([pool], [], [life]), before = pool.c.slice();
+    const change = i => (pool.amount(i) - pool.amount(i, before[i])) * HOLDS[i];
+    system.step(1e-4);
+    assert.ok(!system.skipped);
+    life.commit();
+    const used = -change(IX.glc);
+    assert.ok(used > 0);
+    close(change(IX.co2), 6 * used);
+    close(change(IX.o2), sulfate ? 0 : -6 * used);
+    close(change(IX.so4), sulfate ? -3 * used : 0);
+    close(change(IX.h2s), sulfate ? 3 * used : 0);
+
+    p.lose(s);
+    const afterDeath = pool.c.slice();
+    system.step(1e-4);
+    assert.ok(!system.skipped);
+    assert.deepEqual(pool.c, afterDeath);
+  }
+});
+
 test('a nitrate shortage leaves photosynthesis and surplus sulfide production intact', () => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const sum = new ReactionSum();

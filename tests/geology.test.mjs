@@ -175,18 +175,23 @@ test('invalid mod references and conflicting sites fail before simulation', () =
   assert.ok(geology.processes.hydrogen);
 });
 
-test('each shared rate has one valid balanced reaction per substrate', () => {
-  const d = geology.processes.sedimentarySulfateReduction;
-  const variants = compile(geology).definitions.filter(p => p.id.startsWith('sedimentarySulfateReduction.'));
-  assert.deepEqual(variants.map(v => v.basis).sort(), [...geology.processes.organicBurial.compounds].sort());
+test('a mod can share a first-order rate across balanced reactions with different substrates', () => {
+  const d = {
+    sites:['air'], massAction:true, reactions:{h2:'h2+o2>h2o', ch4:'ch4+o2>co2+h2o'},
+    rate:{type:'firstOrder', perStep:'yearsRate(10) * gasOxidation'},
+  };
+  const build = spec => compile(patch(geology, {processes:{
+    hydrogenOxidation:null, methaneOxidation:null, oxidation:spec,
+  }}));
+  const variants = build(d).definitions.filter(p => p.id.startsWith('oxidation.'));
+  assert.deepEqual(variants.map(v => v.basis).sort(), Object.keys(d.reactions).sort());
   for (const v of variants) {
     assert.equal(v.rx.key, d.reactions[v.basis]);
     assert.ok(v.basisTerm.n < 0);
   }
-  for (const invalid of [{reactions:{}}, {basis:'ace'}, {reaction:d.reactions.ace},
-    {reactions:{glc:d.reactions.ace}}, {reactions:{bad:d.reactions.glc}}, {rate:{type:'extent',perStep:1}}]) {
-    const processes = {...geology.processes, sedimentarySulfateReduction:{...d,...invalid}};
-    assert.throws(() => compile({...geology,processes}), /Invalid geology/);
+  for (const invalid of [{reactions:{}}, {basis:'h2'}, {reaction:d.reactions.h2},
+    {reactions:{ch4:d.reactions.h2}}, {reactions:{bad:d.reactions.ch4}}, {rate:{type:'extent',perStep:1}}]) {
+    assert.throws(() => build({...d,...invalid}), /Invalid geology/);
   }
 });
 

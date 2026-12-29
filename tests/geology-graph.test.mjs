@@ -52,8 +52,8 @@ test('static and runtime plans agree on every material port, signed coefficient 
       for (const {path} of op.terms) assert.ok(graph.nodes[path.split('.')[0]],path);
     }
   }
-  assert.equal(binding('aerobic.glc','sea').terms.find(t=>t.compound==='co2').path,'air');
-  assert.equal(binding('aerobic.glc','open').terms.find(t=>t.compound==='co2').path,'open');
+  assert.equal(binding('siderite','sea').terms.find(t=>t.compound==='co2').path,'air');
+  assert.equal(binding('siderite','open').terms.find(t=>t.compound==='co2').path,'open');
   assert.equal(binding('organicBurial','sea').channels.find(c=>c.compound==='glc').to,'crust.organic.organic');
   assert.equal(binding('organicSubduction.aa','crust').from,'crust.organic.aa');
   assert.equal(binding('hydrogen','alkaline').terms.find(t=>t.compound==='feo').retained,'Fe');

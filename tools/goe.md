@@ -78,11 +78,12 @@ cannot pass. Sulfate does not enter GOE dating or individual oxygen counts.
 
 ### Calibration with sedimentary sulfate reduction
 
-This historical fit used **178× biological throughput**. The current
-[biological clock](#standing-biomass-and-geological-turnover) supersedes it. The [sediment reactions and FeS saturation](physical-rates.md#sedimentary-sulfate-reduction)
-use the same physical inputs in all three eras. No age cutoff or oxygen
-target is part of the sulfate sink. The GOE detector, atmospheric band,
-geological forcing and starting reservoirs are unchanged.
+This historical fit used **178× biological throughput** and a background
+reaction that converted dissolved food, sulfate and buried ferric iron
+directly into pyrite and other products. It predates the current
+[biological clock](#standing-biomass-and-geological-turnover) and
+[population-dependent sulfate reduction](physical-rates.md#sedimentary-sulfate-reduction).
+The table cannot be used to judge the current model.
 
 The following calibration predates the iron and phosphate changes in
 `b1369af` and the adaptive planetary steps. At 178× all three ensembles

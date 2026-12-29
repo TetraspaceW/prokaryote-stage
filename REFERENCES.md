@@ -31,7 +31,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Photolysis, rainout and lightning — [Kuhn1979](https://doi.org/10.1016/0019-1035(79)90126-x), [NESCAUM2002](https://www.nescaum.org/documents/memo3-traject.pdf), [Pickering2026](https://doi.org/10.1029/2026jd046484)
 - Dissolved sulfide and limitations on uncatalysed reactions — [Wong2025](https://publications.gc.ca/collections/collection_2026/mpo-dfo/fs70-5/Fs70-5-2025-016-eng.pdf), [Sato2023](https://doi.org/10.1038/s42004-022-00803-3), [Carbol2005](https://www.skb.se/publikation/977598/TR-05-09.pdf)
 - Iron settling, photochemistry and mineral formation — [GonzalezSantana2020](https://doi.org/10.3389/fmars.2020.00568), [Kim2013](https://doi.org/10.1073/pnas.1308958110), [Rickard1997](https://doi.org/10.1016/s0016-7037(96)00321-3), [Jensen2002](https://doi.org/10.1016/s0883-2927(01)00118-4), [Emerson1978](https://doi.org/10.1016/0016-7037(78)90035-2)
-- Marine organic matter recycling and oxygen limitation — [Lonborg2012](https://doi.org/10.1029/2012GB004353), [VandeVelde2021](https://doi.org/10.5194/gmd-14-2713-2021)
+- Former background respiration rate and the oxygen scale retained for apatite burial — [Lonborg2012](https://doi.org/10.1029/2012GB004353), [VandeVelde2021](https://doi.org/10.5194/gmd-14-2713-2021)
 - Organic carbon preservation and phosphorus burial — [Hansell2021](https://doi.org/10.3390/gels7030128), [Hedges1995](https://doi.org/10.1016/0304-4203(95)00008-f), [Zhao2024](https://doi.org/10.1038/s43017-024-00603-4), [Zhao2020](https://doi.org/10.1038/s41467-020-15673-3)
 - Marine ammonium burial — [Stueken2016](https://doi.org/10.1089/ast.2016.1478). Earlier estimates of sediment delivery and estuarine adsorption used [Li2024](https://doi.org/10.1029/2024gb008155) and [Abdulgawad2024](https://doi.org/10.54552/v84i1.209).
 - Riverine iron and geological gas inputs — [Fantle2004](https://doi.org/10.1016/j.epsl.2004.10.013), [Claire2014](https://doi.org/10.1016/j.gca.2014.06.032), [Aiuppa2025](https://doi.org/10.5802/crgeos.235), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022), [Thompson2022](https://doi.org/10.1073/pnas.2117933119), [Stueken2025](https://doi.org/10.7185/geochemlet.2517)
@@ -55,7 +55,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Volcanic degassing — [Kump2007](https://doi.org/10.1038/nature06058), [Gaillard2011](https://doi.org/10.1038/nature10460)
 - Reactive iron and ferruginous environments — [Canfield1989](https://doi.org/10.1016/0016-7037(89)90005-7), [Crowe2008](https://doi.org/10.4319/lo.2008.53.1.0319)
 - Iron sulfide solubility, seawater activity and pyrite subduction — [Rickard2006](https://doi.org/10.1016/j.gca.2006.02.029), [VandeVelde2021](https://doi.org/10.5194/gmd-14-2713-2021), [Stolper2021](https://doi.org/10.2475/10.2021.01)
-- [Sedimentary sulfate reduction](tools/physical-rates.md#sedimentary-sulfate-reduction) — [Bowles2014](https://doi.org/10.1126/science.1249213), [Tarpgaard2011](https://doi.org/10.1016/j.gca.2011.03.028), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022)
+- [Former background sulfate reduction and pyrite burial model](tools/goe.md#calibration-with-sedimentary-sulfate-reduction) — [Bowles2014](https://doi.org/10.1126/science.1249213), [Tarpgaard2011](https://doi.org/10.1016/j.gca.2011.03.028), [Ozaki2022](https://doi.org/10.5194/gmd-15-7593-2022)
 
 ## Climate in [climate.js](js/climate.js)
 

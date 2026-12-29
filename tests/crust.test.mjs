@@ -274,39 +274,34 @@ test('subducted pyrite leaves the weatherable stock and stays in the mantle on r
   assert.equal(restored.inventory.mol.mantle.pyrite, 0);
 });
 
-test('seafloor sulfate reduction pays for pyrite with fresh carbon, dissolved sulfate and finite iron', () => {
-  const p = planet(), c = p.sea.c;
-  const reduction = geology.processes.sedimentarySulfateReduction;
-  const reactions = p.burns.filter(r => r.id === reduction.name);
-  assert.deepEqual(reactions.map(r => r.key).sort(), Object.values(reduction.reactions).sort());
-  const system = new System([], [p.air, p.sea], reactions);
-  c.fill(0);
-  c[IX.so4] = 0.02;
-  const so4 = () => mol(IX.so4, c[IX.so4] * p.sea.holds(IX.so4));
-  const carbon = () => mol(IX.glc, c[IX.glc] * p.sea.holds(IX.glc)) * 6;
-  const step = () => {
-    p.updateSources(0.5);
-    system.step(0.5);
-    assert.ok(!system.skipped);
-    p.inventory.settle();
-  };
-  step();
-  assert.equal(p.crustMol.pyrite, 0);
-  c[IX.glc] = 0.001;
-  p.crustMol.ferric = 0;
-  step();
-  assert.equal(p.crustMol.pyrite, 0);
-  const iron = p.crustMol.ferric = 1e18;
-  const before = { sulfate:so4(), carbon:carbon(), co2:p.air.amount(IX.co2) };
-  step();
-  const deposited = p.crustMol.pyrite;
-  assert.ok(deposited > 0);
-  close(iron - p.crustMol.ferric, deposited);
-  close(before.sulfate - so4(), 2 * deposited);
-  close(before.carbon - carbon(), 3.75 * deposited);
-  close(mol(IX.co2, p.air.amount(IX.co2) - before.co2), 3.75 * deposited);
-  assert.equal(p.crustMol.organic, 0);
-  assert.equal(c[IX.o2], 0);
+test('pyrite can form in sterile water, drawing sulfide and iron from that water only', () => {
+  for (const i of [IX.fe2, IX.fe3]) {
+    const p = planet(), c = p.sea.c;
+    const reactions = [mineral(p, 'pyrite'), mineral(p, 'pyrite from rust')];
+    const system = new System([], [p.sea], reactions);
+    const ferric = p.crustMol.ferric;
+    const amount = i => mol(i, p.sea.amount(i));
+    const step = () => {
+      const h = 1 / (GEO.myr * 1e6);
+      p.updateSources(h);
+      system.step(h);
+      assert.ok(!system.skipped);
+      p.inventory.settle(p.waterChange());
+    };
+    c.fill(0);
+    c[IX.h2s] = 0.1;
+    step(); // Buried ferric iron is not in contact with dissolved sulfide.
+    assert.equal(p.crustMol.pyrite, 0);
+    c[i] = 0.1;
+    const iron = amount(i), sulfur = amount(IX.h2s);
+    step();
+    const deposited = p.crustMol.pyrite;
+    assert.ok(deposited > 0);
+    close(iron - amount(i), deposited);
+    close(sulfur - amount(IX.h2s), 2 * deposited);
+    close(amount(IX.h2), (i === IX.fe2 ? 1 : 0.5) * deposited);
+    assert.equal(p.crustMol.ferric, ferric);
+  }
 });
 
 test('weathering cannot spend more rock than exists even with a short lifetime', () => {

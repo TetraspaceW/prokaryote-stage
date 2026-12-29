@@ -584,10 +584,10 @@ preserves its mineral stocks and ignores its separate reducing capacity.
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
 | `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation and subduction |
-| `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation and sedimentary sulfate reduction | Oxidation and subduction |
+| `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation from sulfide and ferrous iron or rust | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Serpentinization, terrestrial oxidation and river export |
-| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, terrestrial oxidation and rust settling from waters | Pyrite formation in sediment |
+| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, terrestrial oxidation and rust settling from waters | No return route in the default model |
 
 [Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
 provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
@@ -656,50 +656,26 @@ with no oxygen consumption. Its extrapolation to early Earth is uncertain.
 
 ### Sedimentary sulfate reduction
 
-The model resolves a net reaction for microbes in anoxic sediment and
-the local precipitation of their sulfide as pyrite. This community is
-implicit. It has no evolving population, and the rate depends on available
-organic matter even if no living cells remain in the water. The ordinary
-cellular reactions still exchange dissolved sulfide and sulfate separately.
+Cells in mud and other habitats can respire sulfate using their own
+enzymes. For example, the glucose–sulfate respiratory chain runs
 
-For glucose the balanced net reaction is
+$$
+\mathrm{C_6H_{12}O_6 + 3\,H_2SO_4 \rightarrow
+6\,CO_2 + 6\,H_2O + 3\,H_2S}.
+$$
 
-**8 Fe(OH)₃ + 5 C₆H₁₂O₆ + 16 H₂SO₄ → 30 CO₂ + 58 H₂O + 8 FeS₂**.
+The population callback charges the cell's substrates and releases its
+net products into local water. A reducer can release sulfide without
+iron. Sulfide can mix into other waters, feed another cell, oxidise back
+to sulfate or react with dissolved ferrous iron or suspended rust.
+Only [mineral precipitation](#water-particles-and-sediments) adds pyrite
+to the crust. It needs two sulfides per iron and can run on geological
+sulfide even in sterile water. Settled ferric iron is outside this pool.
 
-Acetate, fatty acids, amino acids and nucleotides use their own balances.
-The latter two return nitrogen as ammonia and nucleotides also return
-phosphate. The same implicit solve allocates deep organic substrates
-between this pathway, intact burial and exchange. Each accepted extent
-consumes dissolved sulfate and iron from the opening ferric stock, returns
-carbon to the buffered CO₂ pool and credits solvent and weatherable pyrite.
-Treating deposited ferric iron as reactive is an upper-bound assumption.
-The model omits porewater transport and does not track the fractions of
-sulfide that escape or are reoxidised locally. This sediment pathway also
-omits competition from nitrate reduction and the use of methane as an
-electron donor. High deep-ocean nitrate could therefore make the predicted
-drawdown of sulfate too strong.
-
-The first-order rate relative to intact burial is the product of
-
-* **1.7** for the potential ratio of carbon oxidation to burial.
-  [Bowles et al. (2014)](https://doi.org/10.1126/science.1249213) estimate
-  11.3 Tmol S/yr reduced in modern marine sediment. Two CH₂O equivalents
-  per sulfate give 22.6 Tmol C/yr, compared with 13.3 Tmol C/yr buried
-  in the [modern carbon budget](https://doi.org/10.1016/0304-4203(95)00008-F).
-  The comparison sets a rate scale. Each reaction pays its own carbon cost.
-* **S/(S + 2.6)** for sulfate S in µM. We use the high-affinity population
-  of [Tarpgaard et al. (2011)](https://doi.org/10.1016/j.gca.2011.03.028).
-
-Oxygen acts through competition for organic carbon. As deep water becomes
-oxygenated, [respiration](#aerobic-recycling-of-marine-food) consumes more of
-the same food that can fuel sulfate reduction or settle intact. We no longer
-multiply the sediment reaction by a separate oxygen-dependent pyrite
-retention curve. The model assumes the pyrite formed by this route stays
-buried until weathering or subduction.
-
-Combining these modern estimates into a single net sink is a scenario
-assumption. The rate does not use geological age, the GOE detector or
-the target sulfate concentration.
+The [earlier calibration](goe.md#calibration-with-sedimentary-sulfate-reduction)
+included an automatic deep-sea reaction that used the burial timescale,
+sulfate and crustal ferric iron to convert food directly into pyrite.
+That reaction has been removed. No sediment community is assumed.
 
 ## Habitat areas and water exchange
 
@@ -751,29 +727,23 @@ one calculated with the old map weights.
 | Water-column pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. For Fe²⁺ we use [mackinawite dissolution at 23 °C](https://doi.org/10.1016/j.gca.2006.02.029), log K = 3.5 for FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S. For marine habitats and the deep ocean, use the [seawater Fe²⁺ activity coefficient of 0.23](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14). Assume unit activity coefficients for inland Fe²⁺ and molecular H₂S. We omit aqueous FeS complexes and changes in salinity over time. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
 | Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
-| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The rate is $(0.25+0.75a)/40000$ per year. Here $a$ is the same oxygen access term as aerobic recycling, half-saturated at 8 µM. Sharing this scale is a model assumption. The lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
+| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The rate is $(0.25+0.75a)/40000$ per year. The oxygen response $a$ uses [8 µM](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14) as a proxy for half-saturation. It changes retention without consuming O₂. The lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
 | Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. No desorption or later return is assumed. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
 ### Aerobic recycling of marine food
 
-The five edible organic solutes represent fresh detritus and exudates.
-Decomposers outside the simulated lineages consume the dissolved fraction
-at a rate of `0.045 per day × [O₂] / ([O₂] + 8 µM)`. The rate comes from the
-[median of 127 coastal estimates at 15 °C](https://doi.org/10.1029/2012GB004353).
-The oxygen response uses [the bulk limit in cGENIE, table 3](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14).
-Using one rate for all five substrates, depths, temperatures and ages is a
-model assumption. It can overestimate respiration where the simulated
-community already contains many decomposers.
+Only simulated populations with suitable enzymes respire dissolved food.
+The same population calculation accounts for growth, maintenance and
+deaths. Marine habitats exchange uneaten material with the deep sea,
+where it can return to habitats or be buried intact. The deep reservoir
+has no resident cells. Weathering of previously buried material draws
+from the crust separately.
 
-With abundant oxygen the dissolved lifetime is about 22 days. Clumps
-increase total storage for sugar, amino acids, nucleotides and lipids
-by a factor of 2.5 in surface habitats. This gives about 56 days for
-those stocks. Deep water and acetate lack that extra storage.
-Each reaction consumes the same finite oxygen and food available to
-the simulated cells. It returns carbon dioxide, water, ammonia and
-phosphate according to the molecule consumed. Burial and sulfate
-reduction compete for the remaining material in the deep ocean.
+The former background respiration rule introduced in
+[`9379f0a`](https://github.com/TetraspaceW/prokaryote-stage/commit/9379f0aad2c00904686bd194f3e39de51290dc6a)
+applied a [coastal decay rate](https://doi.org/10.1029/2012GB004353) to all
+five dissolved foods even without cells. It has been removed.
 
 ### Mineral and solvent accounting
 

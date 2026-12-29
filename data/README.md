@@ -143,8 +143,8 @@ methane warming while keeping methane chemistry.
   [expressions](#expressions). Terms may refer to each other in any order.
   Cycles and names that shadow inputs are rejected. The solver follows
   dependencies through the names, including changes to the trial atmosphere.
-  The defaults share `gasOxidation` across three gases and `oxygenAccess`
-  between respiration and phosphate burial.
+  The defaults share `gasOxidation` across three gases. Apatite burial
+  uses `oxygenAccess` for the local effect of dissolved oxygen.
 * **Photochemistry** sets the reference ozone column `modernDU` and the
   expressions for `uv` and `oxygenAvailability`. Both read `incidentUV`,
   `ozone` in modern columns, `freeOxygen` and `freeToday` in units of the
@@ -500,11 +500,12 @@ uses `componentReactions` to balance the other fractions separately,
 sharing one reference rate. A mod that only reacts the reference
 molecule can draw on that fraction alone.
 
-Burial competes with
-`sedimentarySulfateReduction`, which consumes the same substrates, sulfate
-and ferric iron to form pyrite and return CO₂. Both use
-`constants.organicBurialYears` as a reference lifetime. To switch off
-intact burial alone, use `{"processes":{"organicBurial":null}}`.
+In the default model, only the [population callback](#biology-callbacks)
+respires dissolved food. A sulfate reducer releases sulfide into its
+habitat, where `pyrite`, `rust`, `aqueousSulfide` and other cells can
+use it. The deep sea has no resident population. It exchanges solutes
+with habitats and buries unconsumed food. To disable that burial, use
+`{"processes":{"organicBurial":null}}`.
 
 ### Adding an abiotic reaction
 
@@ -589,10 +590,24 @@ choose a trial point near the iron–phosphate saturation boundary. The
 For several first-order reactions with the same rate law and routing, use
 `reactions` in place of `reaction` and `basis`. Each key names a dissolved
 reactant to use as the basis for its equation. The solver balances and
-limits each equation separately. For example, see
-`sedimentarySulfateReduction` in [geology.json](geology.json). A patch
-can remove just the glucose pathway with
-`{"processes":{"sedimentarySulfateReduction":{"reactions":{"glc":null}}}}`.
+limits each equation separately. For example, this mod gives H₂ and
+CH₄ the same reference lifetime in air. It removes their original rules
+so each gas is charged once.
+
+```json
+{
+  "processes": {
+    "hydrogenOxidation": null,
+    "methaneOxidation": null,
+    "oxidation": {
+      "sites": ["air"],
+      "massAction": true,
+      "reactions": {"h2": "h2+o2>h2o", "ch4": "ch4+o2>co2+h2o"},
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(10) * gasOxidation"}
+    }
+  }
+}
+```
 
 ### Expressions
 
