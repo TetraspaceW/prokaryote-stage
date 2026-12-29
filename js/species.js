@@ -1,6 +1,6 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt } from './chem.js';
+import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, isNeutral } from './chem.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt } from './cell.js';
@@ -65,7 +65,7 @@ function substrates(items, at) {
     for (const { p } of items) {
       if (p.type !== 'enzyme') continue;
       const r = RX[p.rx], E = energyOf(p, at.T);
-      const power = E < 0 ? 1 : byLight(p, at.T) ? lit(r, at.light, E) : BOUGHT;
+      const power = E < 0 ? 1 : byLight(p) ? lit(r, at.light, E) : BOUGHT;
       const available = usable(r, supply, power * fit(p, at.T, at.pH));
       for (const [i] of r.prL) if (available > supply[i]) {
         supply[i] = available;
@@ -89,7 +89,7 @@ function randomPart(rng, at, ring, type, items, rx) {
       const energy = energyAt(q, at.T);
       return usable(q, supply, energy < 0 ? 1 : Math.max(lit(q, at.light, energy), BOUGHT)) * (q.known ? 8 : 0.25) * (energy < 0 ? 1 : 0.8);
     }), E = energyAt(r, at.T);
-    o.rx = r.key; o.source = E > 0 ? (!neutralAt(r, at.T) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
+    o.rx = r.key; o.source = E > 0 ? (!isNeutral(r) && lit(r, at.light, E) > BOUGHT ? 'light' : 'atp') : undefined; // light if it would pay better than ATP's baseline, and could pay at all
   }
   return makePart(type, o, rng);
 }

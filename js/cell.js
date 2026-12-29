@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
+import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE } from './biomes.js';
 import { ecology } from './geology.js';
@@ -30,9 +30,7 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
 export const intact = (p, T, pH) => fit(p, Math.max(T,p.T), pH);
-// Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
-// so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
-// cannot pay a complex less than it needs to bank.
+// Near-neutral reactions always use ATP. Other uphill reactions can use light or ATP.
 export { byLight, payment } from './parts.js';
 
 // Keep the genome's nominal yield for the catalogue. The pond assay,
@@ -40,7 +38,7 @@ export { byLight, payment } from './parts.js';
 export function enzymeAt(e, T = e.p.T) {
   const { p, rx, rate, i, wanted } = e;
   const E = energyOf(p, T, e.E);
-  const light = E > 0 && byLight(p, T);
+  const light = E > 0 && byLight(p);
   if (e.E === E && e.light === light) return e;
   const cyclic = light && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
   return { p, rx, i, rate, wanted, E, light, cyclic,
@@ -65,7 +63,7 @@ export const share = (ph, light, at, extra, priced) => {
     if (e.light) add(e.p, e.rate, e.E, e.rx.norm);
   if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) {
     const rx = rxOf(extra), T = at?.T ?? extra.T, E = energyOf(extra, T);
-    if (E > 0 && byLight(extra, T)) add(extra, extra.rate * ph.boost, E, rx.norm);
+    if (E > 0 && byLight(extra)) add(extra, extra.rate * ph.boost, E, rx.norm);
   }
   for (const a of ph.ants) ant += a.ant * whole(a.p);
   return need > 0 ? clamp(caught(light, ant) / need) : 1;
@@ -74,7 +72,7 @@ export const share = (ph, light, at, extra, priced) => {
 // ph: the cell, whose pigment a reaction centre shares, in water at as for share; without it, a reaction centre has only its own core.
 export const drive = (p, light, ph, at) => {
   const T = at?.T ?? p.T;
-  if (!byLight(p, T)) return 1;
+  if (!byLight(p)) return 1;
   return ph ? share(ph, light, at, p) : coreShare(rxOf(p), light, energyOf(p, T));
 };
 export const driven = (p, T = p.T) => p.type === 'enzyme' && energyOf(p, T) > 0;
@@ -83,10 +81,12 @@ export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p, at.T) ? dri
 // How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
 // dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
 export const pigmented = (p, at) => Math.min(fit(p, at.T, at.pH), sunlit(at.light) * intact(p, at.T, at.pH));
-// The same, as webs judge it while they grow, by each reaction's energy at 25 °C
+// Keep the web's original light test so loading a seed still gives the same tiles. Only web generation
+// judges light by the raw energy at the complex's preferred temperature.
 export const grown = (p, at) => {
   const r = rxOf(p), d = p.type === 'enzyme' && r.E > 0;
-  return fit(p, at.T, at.pH) * (!d ? 1 : byLight(p) ? lit(r, at.light) : 1);
+  const light = d && p.source === 'light' && !neutralAt(r, p.T);
+  return fit(p, at.T, at.pH) * (light ? lit(r, at.light) : 1);
 };
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
@@ -332,6 +332,9 @@ export function newCell(sp, x, y, rng = Math.random) {
 }
 
 const fed = (v, cap) => v / (v + ecology.substrateHalf * cap);
+// Cells that use acetate to make building blocks need a supply even when ATP is full.
+// A cell with no use for acetate still runs the same reaction for ATP alone.
+const storesProduct = (ph, i) => ph.keep[i] && (BLOCKS.has(i) || i === ACE || ph.M[i]);
 const roomFor = (v, cap) => clamp((1 - v / cap) / (1 - ecology.reserveFraction));
 // The share of the ATP store a cell needs before it grows
 const COPY_INTACT = 0.12;
@@ -355,7 +358,7 @@ function watch(c, e, j, q, short, thrift, ext, cycle, a, dt) {
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
-  for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
+  for (const [i] of rx.prL) if (storesProduct(ph, i)) q['+' + i] = roomFor(st[i], ph.caps[i]);
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle + ext * (buys(e) ? -e.price : e.atp)) / dt }, r = run.enz[j];
   if (!r || ('want' in r) !== ('want' in q)) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
@@ -425,7 +428,7 @@ export function live(c, env, dt, o = {}) {
         block = Math.min(block, roomFor(st[i], ph.caps[i]));
       }
     } else {
-      for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) {
+      for (const [i] of rx.prL) if (storesProduct(ph, i)) {
         builds = true;
         block = Math.min(block, roomFor(st[i], ph.caps[i]));
       }
@@ -499,7 +502,7 @@ export function pond(ph, at, v, dt, assay = false) {
   const habitat = adaptation(ph, at);
   const enzymes = habitat.enzymes.map(e => ({
     buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
-    storage: e.rx.prL.map(([i]) => i).filter(i => ph.keep[i] && (BLOCKS.has(i) || ph.M[i])),
+    storage: e.rx.prL.map(([i]) => i).filter(i => storesProduct(ph, i)),
   }));
   const Q = [], back = [], squares = feedingSquares(ph);
   for (let i = 0; i < NF; i++) {
