@@ -49,7 +49,7 @@ export function compileHabitats({ habitats, habitatDefaults:defaults }) {
     check(c.every(amount) && start.every(amount),path+'.water');
     sites[id] = { id, silt:0, ...place, c, start };
   }
-  // Land.suits compares heat, sunlight and acidity on a 0–1 scale. Use
+  // Land.kind compares heat, sunlight and acidity on a 0–1 scale. Use
   // reference conditions so the map stays put as the planet changes.
   const biomes = Object.values(sites);
   function relative(key) {

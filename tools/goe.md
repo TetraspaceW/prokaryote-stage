@@ -1,8 +1,43 @@
 # Planetary transport and biological calibration
 
+## What the simpler population model keeps
+
+One cell calculation now supplies a diet for each local lineage at the
+start of a [chemistry step](physical-rates.md). All the lineages sharing
+the water compete for the same finite supply. As the water changes, the
+solver adjusts how many cells can feed. The next step can change their diet.
+
+The following experiments use the default geology and the shallows as
+home. The short [integration checks](../tests/integration.test.mjs)
+exercise competition, starvation and oxygen transfer through the
+atmosphere. See [running planetary batches](compute.md) for timing and
+commands.
+
+### From a gene to a change in the air
+
+In Hadean seed 04, descendants of a soda lake population gained a
+water-splitting photosystem at 90 Myr. The old cells were still using
+sulfide. At 219.5 Myr the population finished replacing them and the lake
+began releasing oxygen. No other local population could produce it then.
+Atmospheric oxygen first reached 1% of the present inventory at
+1,985.5 Myr. The initial release, the later crossing and the date assigned
+by the rise detector measure different events. Many populations had
+changed by the time the atmosphere crossed that threshold.
+
+### Sensitivity to step length
+
+In Hadean seed 03, both the usual 0.5 Myr chemistry step and the shorter
+0.25 Myr step first showed a water-splitting photosystem in the snapshot
+at 300 Myr. In the usual run the atmosphere later reached 38.9% of
+today's oxygen. The shorter-step run stayed below one millionth of
+today's oxygen throughout. It ended with 59 local populations carrying
+the photosystem. Final deep nitrate differed too, at 157 mM and 36.5 µM
+respectively. The time step can affect whether oxygen ever accumulates.
+The results below for earlier versions describe their own calibrations.
+
 ## Three starting eras under one calibration
 
-All three groups of 21 worlds meet their median targets in
+In the earlier model, all three groups of 21 worlds met their median targets in
 [`9282ba9`](https://github.com/TetraspaceW/prokaryote-stage/commit/9282ba9301bea259477b878025e899a609059053).
 The two older groups reach very similar oxygen levels by 1.7 Ga. Starting
 directly at 2.2 Ga gives a different trajectory, with a large early drop
