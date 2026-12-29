@@ -561,6 +561,29 @@ test('plankton growth and survival have no extra phosphorus or space ceiling', (
   }
 });
 
+test('splitting plankton into lineages cannot reduce the water’s initial collision losses', () => {
+  function collisions(counts) {
+    const { p, life, l } = setup();
+    l.strains = [];
+    l.list.length = counts.length;
+    for (const [i, s] of l.list.entries()) {
+      s.pop = counts[i];
+      s.mass = s.ex.q.body.map(x => x * s.pop);
+      s.ex.at = { T: 25 };
+    }
+    p.deaths(0.5);
+    const loss = l.list.reduce((sum, s) => sum + s.aggregation * s.pop ** 2, 0);
+    life.record(null, 0.5);
+    life.commit();
+    const survivors = l.list.reduce((n, s) => n + s.pop, 0);
+    return { loss, survivors };
+  }
+  const whole = collisions([240]), halves = collisions([120, 120]), uneven = collisions([239, 1]);
+  assert.ok(whole.loss > 0);
+  for (const { loss } of [halves, uneven]) assert.ok(Math.abs(loss / whole.loss - 1) < 1e-12);
+  assert.ok(Math.abs(halves.survivors / whole.survivors - 1) < 1e-12);
+});
+
 test('only suspended lineages lose cells to Brownian aggregation', () => {
   for (const k of ['open', 'ice', 'shallows', 'mat', 'alkaline', 'smoker']) {
     const { w, p, l, s } = setup(k);
@@ -570,7 +593,8 @@ test('only suspended lineages lose cells to Brownian aggregation', () => {
     if (['open', 'ice', 'shallows'].includes(k)) {
       const radius = 2;
       const volume = 4 * Math.PI * (2 * radius) * (2 * brownian(25, radius));
-      const perContact = s.aggregation * w.F[0].length * 1e6 * MIN_COPY_SECONDS / (volume * 43200);
+      const patch = w.F[0].length / 2; // two equally abundant lineages
+      const perContact = s.aggregation * patch * 1e6 * MIN_COPY_SECONDS / (volume * 43200);
       assert.ok(perContact > 0 && perContact <= 1);
     } else assert.equal(s.aggregation, 0);
   }

@@ -227,9 +227,22 @@ The effective removal probability per encounter is provisionally 0.1.
 [Modern picocyanobacteria aggregate under some culture conditions](https://doi.org/10.3389/fmicb.2019.01864),
 including interactions with other species. [Experiments with diatoms](https://doi.org/10.3354/meps159075)
 illustrate how much sticking depends on species and conditions. The model
-assumes a common efficiency and only counts encounters within a lineage.
-The survival of aggregated cells, fragmentation, mixed aggregates and
-differences among ancient habitats are unresolved.
+assumes a common efficiency. The survival of aggregated cells, fragmentation
+and differences among ancient habitats are unresolved.
+
+All plankton share the sampled volume `V`. With abundances `Nᵢ` and
+total `N`, use one effective patch volume `V × Σ(Nᵢ/N)²` for the
+[population calculation](../js/planet.js). At a common temperature,
+summing the initial losses across lineages now gives the collision
+rate for `N²/V`. Splitting a culture into two equal lineages gives
+each half the volume and leaves total losses unchanged. The quadratic
+loss still falls most heavily on abundant lineages, allowing rarer
+competitors to establish.
+
+This approximation holds the effective volume fixed during one
+planetary step. The next step measures it again from the new populations.
+Changes in their relative abundance between measurements can change
+the timing and strength of a bloom.
 
 With `k` the effective encounter coefficient, population `N` follows
 `dN/dt = rN − kN²`, where `r` is per-cell growth net of starvation and

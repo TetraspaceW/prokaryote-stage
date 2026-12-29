@@ -887,6 +887,12 @@ export class Planet {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex && s.pop > 0);
       const duration = h * this.turnover;
       const volume = plankton(k) ? this.world.F[0].length * M3_PER_SQUARE : 0;
+      // In shared water the initial collision loss scales as (Σ N)² / V.
+      // Use the mean volume occupied by a randomly chosen cell's lineage.
+      // Then Σ N² / patch equals that loss, while the individual censuses
+      // remain independent and a rare lineage can still establish.
+      const total = volume ? here.reduce((n, s) => n + s.pop, 0) : 0;
+      const patch = total ? volume * here.reduce((sum, s) => sum + (s.pop / total) ** 2, 0) : 0;
       const site = this.near[k], at = site ? w.climate(site.x, site.y, null) : here.length ? here[0].ex.at : null; if (!at) continue;
       // Exchanging water carries free particles out of the habitat.
       // Transport removes a whole group at once, unlike individual decay.
@@ -915,7 +921,7 @@ export class Planet {
         const potential = s.pop * (1 + claim(Math.max(0, born - starve), h, this.turnover));
         // Solve the same loss law in the worker and on the main thread.
         // A phage can hold n hosts only if they replace aggregation losses.
-        s.aggregation = volume ? aggregation(e.at?.T ?? at.T) / volume : 0;
+        s.aggregation = patch ? aggregation(e.at?.T ?? at.T) / patch : 0;
         const growth = m ? born - starve - n * s.aggregation : 0;
         const fraction = growth > 0 ? n / potential : Infinity;
         claims.push({ s, growth, fits, j, m, n, potential, fraction });
