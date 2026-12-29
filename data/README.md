@@ -683,7 +683,9 @@ and climate rates.
   gives all habitats the same `uv` below the ozone layer. Multiply by
   `sunlight` for local illumination. Use `incidentUV` above the layer.
   For oxygen-dependent gas oxidation, `uv / modernUV * oxygenAvailability`
-  gives the rate relative to modern air. The solver recalculates both
+  gives the rate relative to modern air at the same gas concentration.
+  The default `oxygenAvailability` is `freeOxygen / freeToday`, so doubling
+  free O₂ at fixed UV doubles the rate. The solver recalculates both
   factors from the atmospheric oxygen in each trial, even in water reactions.
 * Kinetic expressions read compound IDs in local simulation units, `pH`,
   `depth`, `sunlight`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,

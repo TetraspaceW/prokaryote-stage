@@ -247,7 +247,6 @@ export function compileModel(model, resolve = stoichiometry) {
   for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed','surface','benthic','aboveBottom'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(habitats,id)),k);
   check(number(constants.erosionPgYear),'erosionPgYear');
   check(positive(constants.ozoneHalfPAL),'ozoneHalfPAL');
-  check(positive(constants.oxidationHalfPAL),'oxidationHalfPAL');
   check(positive(constants.modernUV) && constants.modernUV <= 1,'modernUV');
   for (const k of ['modernErosionPgYear','settlingMetresDay','hydrogenMolM3','pyriteConstant','sideritePK','vivianitePK','rustPartitionPerUM']) check(positive(constants[k]),k);
   for (const [k,v] of Object.entries(constants))

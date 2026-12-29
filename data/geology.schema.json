@@ -142,7 +142,7 @@
     },
     "constants": {
       "type":"object",
-      "required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","sideritePK","vivianitePK","rustPartitionPerUM","erosionPgYear","modernErosionPgYear","ozoneHalfPAL","oxidationHalfPAL","modernUV"],
+      "required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","sideritePK","vivianitePK","rustPartitionPerUM","erosionPgYear","modernErosionPgYear","ozoneHalfPAL","modernUV"],
       "properties":{
         "$comment":{"type":"string"},
         "settlingMetresDay":{"$ref":"#/$defs/positive"},
@@ -152,7 +152,6 @@
         "vivianitePK":{"$ref":"#/$defs/positive"},
         "rustPartitionPerUM":{"$ref":"#/$defs/positive"},
         "ozoneHalfPAL":{"$ref":"#/$defs/positive"},
-        "oxidationHalfPAL":{"$ref":"#/$defs/positive"},
         "modernUV":{"type":"number","exclusiveMinimum":0,"maximum":1},
         "modernErosionPgYear":{"$ref":"#/$defs/positive"}
       },

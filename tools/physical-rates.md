@@ -396,13 +396,15 @@ reaction or transfer. Ozone has no separate save slot.
   compare model estimates of 66 to 124 DU at that oxygen level.
 * NH₃ and N₂O photolysis use $U$. Iron photooxidation also scales with
   local light. Direct methane photolysis high in the atmosphere uses $I$.
-* For CH₄, H₂ and H₂S, $F_i=(N_i/t_i)(U/U_0) A(f)/A(1-a)$, where
-  $A(f)=f/(f+K_o)$, $U_0=$ `modernUV` and $t_i$ is the modern lifetime.
-  At low oxygen the supply of O₂ limits oxidation. At higher oxygen,
-  shielding reduces the UV that drives radical production. This is a
-  one-band proxy for the pathways in [Jaziri et al. (2022), section 3](https://doi.org/10.5194/cp-18-2421-2022).
-  The common $K_o=$ `oxidationHalfPAL` of $10^{-6}$ PAL and the extension
-  to H₂ and H₂S are scenario assumptions. Neither was fitted to GOE dates.
+* For CH₄, H₂ and H₂S, the oxidation flux in mol/yr is
+  $F_i=(N_i/t_i)(U/U_0) f/(1-a)$. Here $N_i$ is the atmospheric amount of
+  gas $i$ in moles, $t_i$ its modern lifetime in years, $U_0$ is `modernUV`
+  and $1-a$ is modern free O₂. At fixed UV the rate is proportional to
+  free O₂. More O₂ also builds ozone, which reduces the UV reaching the
+  lower atmosphere. We use one UV band as a proxy for radical production
+  ([Jaziri et al. (2022), section 3](https://doi.org/10.5194/cp-18-2421-2022)).
+  Applying the same linear oxygen and UV factors to all three gases is
+  a model assumption.
 
 `tools/planet.mjs` snapshots report `sky.o2` (free O₂ in game units),
 `sky.ozoneDU`, `sky.uv` and `sky.incidentUV`. For continuity with saved

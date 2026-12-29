@@ -52,7 +52,8 @@ test('one trial sky supplies lower air and surface water while methane photolysi
   const unshielded = rust.pace(IX.fe3);
   assert.ok(unshielded > 0 && rust.reads.includes(p.air));
   const gas = (key,i) => -air(p,key).pace(i) * YEARS(1) / c[i];
-  for (const pal of [0, 1e-12, 1e-4, 0.01, 1, 0.01]) {
+  const modern = photochemistry(TODAY);
+  for (const pal of [0, 1e-12, 1e-4, 0.01, 1, 2, 0.01]) {
     c[IX.o2] = pal * TODAY;
     for (const incident of [1, 0.5, 0]) {
       p.k.incidentUV = incident;
@@ -61,7 +62,7 @@ test('one trial sky supplies lower air and surface water while methane photolysi
       close(gas('n2o>n2+o2',IX.n2o) * 0.12, sky.uv);
       close(rust.pace(IX.fe3) / unshielded, sky.uv);
       close(gas('ch4+h2o>co2+h2',IX.ch4) * 27000, incident);
-      const oxidising = sky.uv / geology.constants.modernUV * sky.oxygenAvailability;
+      const oxidising = (sky.uv / modern.uv) * (sky.o2 / modern.o2);
       close(gas('h2+o2>h2o',IX.h2) * 8.3, oxidising);
       close(gas('ch4+o2>co2+h2o',IX.ch4) * 9.1, oxidising);
       close(gas('h2s+o2>so4',IX.h2s) * 3 / 365.25, oxidising);
@@ -69,16 +70,19 @@ test('one trial sky supplies lower air and surface water while methane photolysi
   }
 });
 
-test('oxidation needs oxygen, then falls as ozone shades the lower air, including on trial inventories', () => {
+test('trial methane loss scales with methane, free oxygen and transmitted UV', () => {
   const p = planet(), trial = p.air.c.slice();
-  trial[IX.ch4] = 1e-5;
   const methane = air(p,'ch4+o2>co2+h2o');
-  const loss = pal => {
+  const modern = photochemistry(TODAY);
+  for (const pal of [0, 1e-10, 1e-4, 0.01, 0.1, 1]) {
     trial[IX.o2] = pal * TODAY;
-    return -methane.pace(IX.ch4,trial);
-  };
-  assert.ok(loss(0) === 0 && loss(1e-10) > 0);
-  assert.ok(loss(1e-10) < loss(1e-4) && loss(1e-4) > loss(0.01) && loss(0.01) > loss(1));
+    const sky = photochemistry(trial[IX.o2]);
+    const rate = (sky.o2 / modern.o2) * (sky.uv / modern.uv) / YEARS(9.1);
+    for (const gas of [0, 1e-5, 2e-5]) {
+      trial[IX.ch4] = gas;
+      close(-methane.pace(IX.ch4,trial), gas * rate);
+    }
+  }
   assert.equal(p.sky().ozoneDU,0);
   assert.equal(p.sky().uv,1);
 });
@@ -100,6 +104,6 @@ test('UV has its own history and rejects invalid rates', () => {
   assert.equal(custom.incidentUV(2100),0.5);
   assert.equal(custom.incidentUV(0),0);
   assert.throws(() => custom.incidentUV(-1),/incident UV/);
-  for (const constants of [{ozoneHalfPAL:0},{oxidationHalfPAL:0},{modernUV:0},{modernUV:2}])
+  for (const constants of [{ozoneHalfPAL:0},{modernUV:0},{modernUV:2}])
     assert.throws(() => compile(patch(geology,{constants})),/Invalid geology/);
 });

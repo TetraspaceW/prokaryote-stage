@@ -20,7 +20,7 @@
     "$comment": "Column in Dobson units [@NASADobson]. The engine partitions oxygen between O₂ and O₃ before evaluating these rules. Ozone is relative to the modern column, freeOxygen in units of the modern total O₂ inventory.",
     "modernDU": 300,
     "uv": "incidentUV * exp(log(modernUV) * ozone)",
-    "oxygenAvailability": "(1 + oxidationHalfPAL / freeToday) * freeOxygen / (freeOxygen + oxidationHalfPAL)"
+    "oxygenAvailability": "freeOxygen / freeToday"
   },
   "climate": {
     "$comment": "Latitude bands [@North1975]. Simple reference slopes and saturation scales are model choices. Gas scales informed by [@Myhre1998, @Byrne2014, @Byrne2015].",
@@ -270,7 +270,6 @@
     "modernErosionPgYear": 19,
     "ozoneHalfPAL": 0.02,
     "modernUV": 0.001,
-    "oxidationHalfPAL": 1e-6,
     "referenceCarbon": 15e12,
     "weatheringMolYear": 7.5e12,
     "smokerCarbonMolKg": 0.01,
@@ -490,7 +489,7 @@
       "rate": {"type": "firstOrder", "perStep": "yearsRate(3 / 365.25) * gasOxidation"}
     },
     "methaneOxidation": {
-      "$comment": "Modern lifetime [@Canadell2021]. Transmitted UV stands in for radical production [@Jaziri2022, section 3]. The oxygen half-saturation is a scenario assumption.",
+      "$comment": "Modern lifetime [@Canadell2021]. Transmitted UV stands in for radical production [@Jaziri2022, section 3]. We assume the rate scales linearly with free O₂ at fixed UV for all three gases.",
       "sites": ["air"], "reaction": "ch4+o2>co2+h2o", "basis": "ch4", "massAction": true, "route": {"h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "yearsRate(9.1) * gasOxidation"}
     },
