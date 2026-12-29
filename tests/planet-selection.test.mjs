@@ -14,6 +14,7 @@ import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 test('a returning trace substrate can restart an inactive metabolic pathway', () => {
   const w = new World('trace', 'open'), p = w.planet, s = fermenter(w, 'open');
   const at = richWater();
+  at.c[IX.o2] = 0; // Isolate glucose recovery from oxygen damage to the fermenter.
   w.expect = () => ({ ...at, c: at.c.slice() });
   at.c[IX.glc] = 0;
   p.freshen(s);
