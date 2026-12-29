@@ -65,9 +65,9 @@ const ASSAY_GROUPS = 10; // spread one sweep over ten accepted intervals
 // Resolve a change of metabolism within about one deep-ocean exchange.
 // Binary subdivisions keep the end of the interval on the evolution clock.
 const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH * RENEWAL))), 1, 12);
-// The oxygen accuracy check retries a trial with a quarter of its length,
-// down to this interval.
-const MIN_RETRY_STEP = STEP / 128;
+// A rapid oxygen change gets four updates per planetary interval.
+// The chemistry solver can still divide each update for convergence.
+const RAPID_STEP = STEP / 4;
 const OXYGEN_TOLERANCE = 0.25, TRACE_OXYGEN = TODAY * 1e-6;
 export const LOW_IRON = 0.02;
 // Only the news uses this threshold of 1% of today's atmospheric oxygen.
@@ -199,7 +199,7 @@ export class Planet {
     if (predictions.length) this.bulk.predict = dx => {
       for (const { pool, predict } of predictions) predict(pool.c, dx, this.bulk.at.get(pool) * NF);
     };
-    this.activityTolerance = 0.1; // ATP/copy refinement and oxygen/ice response threshold
+    this.activityTolerance = 0.1; // ATP and growth refinement within an update
     this.bulk.refine = h => this.bulk.populations.some(life => life.refine(h, this.activityTolerance));
   }
   // Equilibrium DIC at a given atmospheric pressure. The water layers
@@ -741,7 +741,7 @@ export class Planet {
   acceptTrial(h, chemistrySteps, result) {
     // A rapid oxygen change also alters carbon turnover and the climate.
     // Give it the same time resolution even on the very first interval.
-    const start = this.t, canRetry = h > MIN_RETRY_STEP;
+    const start = this.t, canRetry = h > RAPID_STEP;
     const oxygenBefore = this.air.c[O2];
     if (result?.incomplete) return false;
     // Both local and worker proposals must close against the live inputs.
@@ -816,11 +816,9 @@ export class Planet {
       if (result && this.matchesOpening(result)) pending = { result };
       else if (this.solver) return this.requestStep(phages, h);
     }
-    const oxygenBefore = this.air.c[O2], iceBefore = this.stepLimit && this.climate.ice;
     if (!this.acceptTrial(h, chemistrySteps, pending?.result)) {
-      // The oxygen accuracy check stops at MIN_RETRY_STEP. A failed
-      // integration must still finish all the time it was asked to cover.
-      this.stepLimit = h > MIN_RETRY_STEP ? Math.max(h / 4, MIN_RETRY_STEP) : h / 4;
+      // Only a failed chemistry solve can need less than a quarter.
+      this.stepLimit = h > RAPID_STEP ? RAPID_STEP : h / 4;
       if (this.t + this.stepLimit === this.t || remaining - this.stepLimit === remaining)
         throw Error('Incomplete chemistry at the smallest representable interval');
       return true;
@@ -836,16 +834,9 @@ export class Planet {
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.births();
     this.carbon(h);
-    if (this.stepLimit) {
-      // Changes in oxygen availability and ice cover affect respiration,
-      // gas exchange and light. Grow cautiously while they are changing
-      // rapidly. Even a persistent transient has a bounded number of solves.
-      const oxygen = this.air.c[O2];
-      const rapid = Math.abs(oxygen - oxygenBefore) > this.activityTolerance * Math.max(oxygen, oxygenBefore, TRACE_OXYGEN)
-        || Math.abs(c.ice - iceBefore) > this.activityTolerance;
-      const hold = rapid && h >= MIN_RETRY_STEP;
-      this.stepLimit = this.stepLeft ? (hold ? h : 2 * h) : undefined;
-    }
+    // Grow back from a short transition or failed solve. Stay on the
+    // finer clock until the next ordinary interval.
+    if (this.stepLimit) this.stepLimit = this.stepLeft ? Math.min(2 * h, RAPID_STEP) : undefined;
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
     // Releases accumulate until the window samples them or the batch ends.

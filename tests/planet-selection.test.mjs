@@ -83,7 +83,7 @@ test('a new metabolism takes effect inside the planetary step, then the normal c
 for (const [cause, h, interrupt] of [
   ['an oxygen crash', 0.5, p => { p.air.c[IX.o2] = 0; }],
   ['an incomplete short solve', 0.5 / 512, p => { p.bulk.skipped = 1; }],
-]) test(cause + ' spends no stocks, cells, phages or time on either solver', async () => {
+]) test(cause + ' spends no stocks, cells, phages or time on either solver', async t => {
   function planet() {
     const w = new World('oxygen-retry', 'open'), p = w.planet;
     p.begin('oxic');
@@ -117,7 +117,10 @@ for (const [cause, h, interrupt] of [
   }
   reference.stepLimit = h / 4;
   reference.step(0.5);
+  const trials = t.mock.method(local, 'acceptTrial');
   local.step(0.5);
+  if (h === 0.5) assert.deepEqual(trials.mock.calls.map(call => call.arguments[0]),
+    [0.5, 0.125, 0.125, 0.125, 0.125]);
   live.step(0.5);
   await Promise.resolve();
   live.step(0);

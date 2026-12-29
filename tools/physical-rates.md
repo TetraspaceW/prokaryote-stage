@@ -82,12 +82,12 @@ works out what it can do in the opening water. A stock smaller than one
 molecule across the entire habitat counts as unavailable for feeding.
 The stock stays in the water.
 
-The census predicts two outcomes for the same interval. In a fed patch
-the cells run that metabolism and can reproduce. In a resting patch they
-neither run reactions nor copy themselves. Both experience the opening
-starvation rate, infection and density losses. Dead bodies recycle
-locally. A compound completely supplied by recycling needs no extra draw
-from the water.
+The census predicts two outcomes for the same interval. In a feeding
+patch the cells run their metabolism and can reproduce. Elsewhere they
+rest or starve at the opening rate, without running reactions or copying
+themselves. Both groups suffer losses to infection and crowding. Dead
+bodies recycle locally. A compound completely supplied by recycling
+needs no extra draw from the water.
 
 For each remaining import, divide the planned per-cell uptake by the
 membrane's collection rate per unit concentration. This gives the water
@@ -96,6 +96,15 @@ to required concentration, capped at one, sets the fraction of patches
 that can feed. For example, if the water supplies only half the required
 acetate, half the patches can run the plan. They also account for half
 its births, solvent use and exports.
+
+If the opening water cannot cover maintenance, incoming food can still
+save part of a population. If the current assay supports growth in its
+reference water, use that as the feeding case. Estimate where net growth reaches zero by
+interpolating between the opening starvation rate and the assay's growth
+rate. Only the food above that threshold supports feeding patches. For
+example, if the threshold is at half the assay supply, a supply of three
+quarters can support half the patches. A [recovery test](../tests/integration.test.mjs)
+checks the surviving cells and methane against the acetate actually used.
 
 The [water solver](../js/bulk.js) finds these fractions together with
 mixing, weathering and reactions. It never awards the first species in
@@ -109,7 +118,9 @@ compare this approximation with finer time steps.
 A trial changes no living population. The accepted census counts deaths
 across all patches before retiring parent bodies. It uses the same body
 composition for the water balance, the inventory check and the population
-passed on to evolution.
+passed on to evolution. A [two-habitat test](../tests/integration.test.mjs)
+follows oxygen from the shallows through the air to a spring, where
+respiration continues after the producer disappears.
 
 Each habitat interacts with its own water and the shared reservoirs.
 The solver stores just those derivatives for each habitat, plus the full
@@ -152,15 +163,20 @@ so a run of short steps neither hastens nor slows a takeover. Growth rates
 are re-evaluated at every step, so changing food supplies can still
 reverse a competitive advantage from one step to the next.
 
-If a trial longer than 3,906.25 years changes atmospheric oxygen by
-more than 25% of the larger endpoint, the solver retries with a quarter
-of the duration, down to 3,906.25 years. The comparison uses at least
-10⁻⁶ of modern oxygen as its scale so that roundoff near zero cannot
-force long runs of tiny steps. This test never clips oxygen values.
-Only accepted steps consume stocks, change phage densities or contribute
-births, deaths and elapsed time. These [numerical checks](../tests/planet-selection.test.mjs)
-bound the cost of retries. Very rapid cycles can still shift in time
-as the resolution changes.
+If a trial longer than 125,000 years changes atmospheric oxygen by
+more than 25% of the larger endpoint, the planet retries at 125,000
+years. For an ordinary 0.5 Myr interval this gives four updates of the
+biosphere, atmosphere and climate. Use at least 10⁻⁶ of modern oxygen
+as the comparison scale so noise near zero cannot force retries. The
+test never clips oxygen.
+
+Chemistry can still take smaller steps to balance the water. After a
+failed solve or a change of genome, successful short updates double
+in length up to 125,000 years. The usual clock returns at the next
+interval. Only accepted updates change stocks, phages, births, deaths
+or elapsed time. The [worker tests](../tests/planet-selection.test.mjs)
+check this schedule and the rollback of rejected trials. Fast pulses
+can shift in time or disappear at this resolution.
 
 ### Food in swimming water
 

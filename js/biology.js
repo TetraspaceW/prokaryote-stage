@@ -164,9 +164,8 @@ export class Life {
     const intrinsic = s.aggregation ? Math.max(0, dead - excess) : (starve + (s.dying ?? 0)) * seconds;
     return { pop, seconds, born, dead, intrinsic, change, retired: old - left, left };
   }
-  // Solve each lineage's metabolism once in the opening water. During
-  // the step, some patches can run it and others rest. Both experience
-  // the same background losses. The water limits the active fraction.
+  // Make one plan per lineage before the water solver tries endpoints.
+  // Food can support some patches while the others rest or starve.
   forecast(h, fixed = true) {
     const rows = [];
     this.#plan = { h, fixed, rows };
@@ -178,31 +177,43 @@ export class Life {
       if (!(s.ex && s.mass && start > 0)) continue;
       const { q, c } = s.ex, ex = this.#prepare(s.ex);
       ex.evaluate(c, opening);
+      // If all patches are hungry now, a fresh supply can still feed
+      // some of them. Use the last viable assay as the fed endpoint.
+      const starve = ex.starve, recovery = starve > 0 && q.rate > 0 && !q.starve;
+      const reference = recovery ? c : opening;
+      if (recovery) ex.evaluate(c, c);
       const fed = this.census(s, ex.rate, ex.starve, h, a, true);
-      const idle = ex.rate ? this.census(s, 0, ex.starve, h, a, true) : fed;
+      const idle = ex.rate ? this.census(s, 0, starve, h, a, true) : fed;
       const inputs = [];
+      let minimum = recovery ? 1 : 0;
       for (let i = 0; i < NF; i++) {
-        if (ex.net[i] >= 0 || !opening[i]) continue;
+        if (ex.net[i] >= 0 || !reference[i]) continue;
         // Recycled bodies can cover the entire demand inside the patch.
         if (released(s, i, fed.seconds, fed.change, fed.retired) >= 0) continue;
         // Import at the measured membrane rate, or at the reference
         // rate for a standalone assay without a membrane.
         const draw = q.draw ? q.draw[i] : q.imports[i] / c[i];
-        const need = draw > 0 ? Math.min(opening[i], -ex.net[i] / draw) : opening[i];
-        if (need > 0) inputs.push({ i, need });
+        const need = draw > 0 ? Math.min(reference[i], -ex.net[i] / draw) : reference[i];
+        if (need > 0) {
+          inputs.push({ i, need });
+          if (recovery) minimum = Math.min(minimum, opening[i] / need);
+        }
       }
+      // Estimate the feeding threshold by interpolating net growth
+      // from −starve at the opening supply to +rate at full supply.
+      if (recovery) minimum += (1 - minimum) * starve / (starve + ex.rate);
       const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
-      rows.push({ s, start, fed, idle, old, inputs });
+      rows.push({ s, start, fed, idle, old, inputs, minimum });
     }
   }
   refine(h, tolerance) {
     if (!this.#plan || !h) return false;
     const current = this.#concentrations(), one = 1 / (h * this.P.turnover);
-    for (const { s, share } of this.#plan.rows) {
+    for (const { s, share, minimum } of this.#plan.rows) {
       if ((this.#accepted.get(s)?.pop ?? s.pop) < this.oneCell) continue;
       const { q, scratch: opening } = s.ex;
-      if (!s.aggregation && (s.capacity ?? Infinity) === Infinity && opening.rate - opening.starve - (s.dying ?? 0) > one) return true;
-      if (share >= 1 - tolerance || !q.upkeep || opening.starve > 0) continue;
+      if (share && !s.aggregation && (s.capacity ?? Infinity) === Infinity && opening.rate - opening.starve - (s.dying ?? 0) > one) return true;
+      if (minimum || share >= 1 - tolerance || !q.upkeep || opening.starve > 0) continue;
       // A severe loss of energy can end a feeding pulse in mid-step.
       // Recheck the solved water in a separate budget. Scale the error
       // by the ATP for growth, with one copy as the short-step floor.
@@ -224,12 +235,13 @@ export class Life {
     const total = this.#flux.fill(0), w = this.pool, one = this.oneCell;
     if (!trial) this.#limited = 0;
     for (const row of this.#plan.rows) {
-      const { s, start, fed, idle, old, inputs } = row;
+      const { s, start, fed, idle, old, inputs, minimum } = row;
       let share = 1, mask = 0;
       for (const { i, need } of inputs) {
         const f = w.amount(i) / w.depth / need;
         if (f < share) { share = f; mask = 1 << i; }
       }
+      if (minimum) share = share <= minimum ? 0 : (share - minimum) / (1 - minimum);
       const rest = 1 - share, seconds = share * fed.seconds;
       const live = share * fed.pop + rest * idle.pop;
       const pop = live < one ? 0 : live;

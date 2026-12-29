@@ -413,3 +413,33 @@ test('oxygen from the shallows lets a distant community respire through a shared
   assert.ok(step() < first); // respiration outlasts the producer
   assert.ok(b.c[IX.glc] < 1 && b.c[IX.co2] > 0);
 });
+
+test('returning food must cover maintenance before a starving population can recover', () => {
+  for (const [inflow, fraction] of [[0, 0], [0.125, 0], [1, 0.5], [2, 1]]) {
+    const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+    const sum = new ReactionSum(), body = new Float64Array(NF);
+    body[IX.aa] = 1;
+    sum.run(RX['ace>ch4+co2'], 1, 4);
+    pool.c.fill(0);
+    pool.c[IX.aa] = pool.c[IX.ace] = 1;
+    const s = { pop: 1, capacity: 1, mass: body.slice(),
+      ex: { q: sum.exchange(1, 0.2, body, 2, 0, 10), c: pool.c.slice() } };
+    p.world.life.set('spring', { list: [s] });
+    // One full patch consumes one unit per interval. It earns four
+    // ATP at the reference concentration of one and needs two to live.
+    p.lifeScale = 2 * p.world.F[0].length * HOLDS[IX.ace];
+    pool.c[IX.ace] = 0.25;
+    const supply = new Transfer('inflow', pool, new Pool('upstream', undefined, { endless: true }),
+      0, { of: [IX.ace], flux: () => 2 * inflow });
+    const system = new System([], [pool], [life, supply]);
+    system.refine = p.bulk.refine;
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    life.commit();
+    assert.ok(Math.abs(s.pop - fraction) < 1e-8);
+    assert.ok(Math.abs(s.mass[IX.aa] - fraction) < 1e-8);
+    const spent = 0.25 + inflow - pool.c[IX.ace];
+    assert.ok(Math.abs(spent - fraction) < 1e-8);
+    assert.ok(Math.abs(spent * HOLDS[IX.ace] - pool.c[IX.ch4] * HOLDS[IX.ch4]) < 1e-8);
+  }
+});
