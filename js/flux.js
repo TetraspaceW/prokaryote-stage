@@ -98,6 +98,25 @@ export class FluxBudget {
     return true;
   }
 
+  // Equal export, upkeep and growth can still have very different
+  // imports. Stopping at the first such solution lets a tiny change in
+  // water switch an entire pathway on or off. Break only exact ties by
+  // minimising reaction extents in reverse assay order, one at a time.
+  // The last reaction affected decides the sign. An entering reaction
+  // increases by one, a basic reaction changes by -row[k].
+  #tieCost(k) {
+    const { n, m, ids, rows } = this;
+    let last = ids[k] < n ? ids[k] : 1, cost = 1;
+    for (let i = 0; i < m; i++) {
+      const id = ids[n + i];
+      if (id > last && id < n && rows[i][k]) {
+        last = id;
+        cost = -rows[i][k];
+      }
+    }
+    return cost;
+  }
+
   // Small primal simplex dictionary. Each row stores a bound minus
   // multiples of the free variables. Swap the entering variable with
   // the first bound it reaches. Break ties by variable ID (Bland).
@@ -118,7 +137,7 @@ export class FluxBudget {
       if (pivots > 128) throw Error('Cell allocation failed to converge');
       let j = -1;
       for (let k = 0; k < n; k++) {
-        const cost = efflux[k] || maintenance[k] || growth[k];
+        const cost = efflux[k] || maintenance[k] || growth[k] || this.#tieCost(k);
         if (cost < 0 && (j < 0 || ids[k] < ids[j])) j = k;
       }
       if (j < 0) {

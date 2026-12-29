@@ -149,3 +149,30 @@ test('successive trial waters agree exactly with fresh allocations across limiti
     }
   }
 });
+
+test('equally productive pathways do not swap a whole import for a trace change in water', () => {
+  // One glucose from light. The cell can make the rest of its amino
+  // acids from imported glucose and ammonia, or import them directly.
+  const r = new ReactionSum(), body = new Float64Array(NF);
+  r.run(RX['co2+h2o>glc+o2'], 1);
+  r.run(RX['glc+nh3>aa+h2o'], 1);
+  r.transfer(IX.o2, 6);
+  body[IX.glc] = 1; body[IX.nuc] = 2; body[IX.aa] = 4;
+  const c = water().fill(6);
+  c[IX.glc] = 0.5;
+  const b = new CellBudget(r.exchange(1, 1, body, 0, 0, 0, { c, draw: water() }));
+  const uptake = (nuc, aa) => {
+    const here = c.slice();
+    here[IX.nuc] = nuc; here[IX.aa] = aa;
+    b.evaluate(c, here);
+    close(b.rate, nuc / 2);
+    close(b.net[IX.o2], 6);
+    close(-b.net[IX.aa] - b.net[IX.nh3], 4 * b.rate);
+    return -b.net[IX.nh3];
+  };
+  const left = uptake(1 - 1e-8, 6), right = uptake(1 + 1e-8, 6);
+  assert.ok(Math.abs(left - right) < 1e-7, left + ' vs ' + right);
+  // A real shortage can still force the other route.
+  close(uptake(1, 0), 2);
+  close(uptake(1 - 1e-8, 6), left);
+});
