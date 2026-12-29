@@ -793,12 +793,18 @@ export class CellBudget {
       // Compare with the actual assay, even for trace substrates.
       // A required external input cannot be supplied by an empty pool.
       const have = available[i];
-      if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
       if (draw) {
-        const supplied = have * draw[i] / this.#demand[i];
-        if (supplied < 1) { limited |= 1 << i; capacity = Math.min(capacity, supplied); }
+        // A Jacobian probe raises one concentration. Only raising the
+        // minimum can increase this path's throughput. Keep one in a tie.
+        const supplied = have <= 0 ? 0 : have * draw[i] / this.#demand[i];
+        if (supplied < capacity) {
+          limited = 1 << i;
+          capacity = supplied;
+          if (!capacity) break;
+        }
         continue;
       }
+      if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
       if (have >= was[i]) time -= n;
       else {
         limited |= 1 << i;
@@ -823,13 +829,17 @@ export class CellBudget {
       // useful products, then for ATP demand left over after light.
       // An externally driven path without uptake or retained products
       // never fills a store. Keep its measured activity.
-      let required = !p.demand && !p.products.length ? 1 : 0;
+      let required = !p.demand && !p.products.length ? 1 : 0, binding = 0;
       for (const i of p.products) {
         if (!rate || net[i] <= 0) continue;
-        mask |= 1 << i;
-        const need = rate * this.#body[i];
-        required = Math.max(required, Math.min(1, (need - this.supply[i]) / net[i]));
+        const shortfall = rate * this.#body[i] - this.supply[i];
+        if (shortfall <= 0) continue;
+        const fraction = Math.min(1, shortfall / net[i]);
+        if (fraction > required) { required = fraction; binding = 1 << i; }
       }
+      // Only a largest deficit can lower this pathway's activity
+      // when a single structural import increases.
+      mask |= binding;
       p.required = p.activity * required;
       // A matched upstream respiration reaction can run instead of
       // the unused part of the synthesis. It shares the same imports.
@@ -950,14 +960,16 @@ export class CellBudget {
     // See tools/goe.md for the constraints.
     if (rate && available) {
       const u = this.supply;
-      let compete = false;
+      let compete = false, nutrients = 0;
       for (const i of this.needs) {
         const have = available[i];
         u[i] = draw ? have * draw[i] :
           have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
         if (net[i] < 0 && draw) {
-          compete = true;
-          mask |= 1 << i;
+          if (u[i] < rate * body[i] - net[i]) {
+            compete = true;
+            mask |= 1 << i;
+          }
         } else {
           const supported = Math.max(0, (net[i] + u[i]) / body[i]);
           // During solver continuation only, round the corner of
@@ -965,14 +977,17 @@ export class CellBudget {
           // Both nutrient derivatives matter inside the rounded region.
           const delta = smooth && smooth * Math.max(supported, rate);
           if (delta && Math.abs(supported - rate) < delta) {
-            mask |= 1 << i;
+            nutrients |= 1 << i;
             rate = Math.min(rate, supported) - (delta - Math.abs(supported - rate)) ** 2 / (4 * delta);
           } else if (supported < rate) {
-            if (draw || q.imports[i]) mask |= 1 << i;
+            nutrients = draw || q.imports[i] ? 1 << i : 0;
             rate = supported;
           }
         }
       }
+      // A tighter limit supersedes the preceding constraints on
+      // growth. The chemical input and competition flags stay intact.
+      mask |= nutrients;
       if (compete && rate && this.needs.some(i => net[i] < 0 && u[i] < rate * body[i] - net[i])) {
         // Only paths consuming a structural import compete. Internal
         // matching guarantees that all paths agree on the sign of each
