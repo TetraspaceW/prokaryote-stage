@@ -23,6 +23,12 @@ eras can run concurrently. Within one history, each chemistry
 step needs the previous state. More cores help with a sweep. A single slow
 world still sets a lower bound on the time to finish.
 
+The [63-world study](goe.md#oxygen-across-63-worlds) took 3 hours
+54 minutes to collect the final history. The four local workers shared
+four CPUs with other experiments and paused for timing checks. This
+measures that workload under contention. To budget a dedicated run,
+time a small pilot on the intended host.
+
 Use [ensemble.mjs](ensemble.mjs) for a single local ensemble. Use
 [batch.py](batch.py) for a shared queue across eras, a bigger machine or
 an occasional burst of cloud CPUs. The batch runner uses the same
