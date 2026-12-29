@@ -35,6 +35,40 @@ test('equal concentrations give the same inventory and uptake across biomes', ()
   }
 });
 
+test('concentrated water keeps every compound through deposits and empty transfers', () => {
+  const w = new World('concentrated', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  const env = w.envAt(x, y);
+  for (let i = 0; i < NF; i++) {
+    const spot = { i, x, y, r: 2 }, unit = HOLDS[i];
+    w.F[i].fill(0);
+    w.add(i, x, y, 4 * unit);
+    env.give(i, 0);
+    w.pour(spot, 0);
+    assert.equal(dissolved(w, i), 4 * unit);
+    w.pour(spot, unit);
+    env.give(i, unit);
+    assert.ok(Math.abs(dissolved(w, i) / unit - 6) < 1e-6);
+  }
+});
+
+test('one withdrawal debits the whole footprint or leaves it untouched', () => {
+  const w = new World('footprint', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  // A rod straddling a square boundary, with unequal coverage.
+  const c = { dir: 0, grow: 0, sp: { ph: { sh: { l: 2, r: 0.5 } } } };
+  const env = w.envAt(x, y, c), i = IX.o2;
+  w.F[i].fill(0);
+  env.give(i, 12);
+  assert.ok(w.F[i].filter(v => v > 0).length > 1);
+  const before = w.F[i].slice(), available = env.avail(i);
+  for (const amount of [-available * 2, NaN, Infinity]) {
+    assert.throws(() => env.give(i, amount), RangeError);
+    assert.deepEqual(w.F[i], before);
+  }
+  env.give(i, -available);
+  assert.ok(w.F[i].every(v => v >= 0));
+  assert.ok(Math.abs(dissolved(w, i) + available - 12) < 1e-6);
+});
+
 test('initial debris accounts for the particulate share of each planetary water inventory', () => {
   const w = new World('inventory', 'spring');
   w.populate(0);
@@ -354,6 +388,7 @@ test('lysis splits structure but leaves stores dissolved, including partial copi
   }
   const total = contents(cell);
   w.lyse(cell);
+  w.lyse(cell); // A second death signal cannot pay out a second body.
   assert.equal(w.flakes.length, 4);
   const kinds = { aa: 'protein', glc: 'sugar', fa: 'membrane', nuc: 'dna' };
   for (const b of BUILD) {

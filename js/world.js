@@ -39,9 +39,13 @@ function finish(iterator) {
 }
 // Patch-forming structural nutrients mix slowly with the background water.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
-// The renderer already saturates the tint. A concentrated food patch
-// must still hold its full payload when more arrives or a cell takes a bite.
-const level = (i, v, ceiling) => PATCHES.includes(i) ? Math.max(0, v) : clamp(v, 0, ceiling);
+// The renderer limits the tint. A deposit can only increase the stock,
+// even in concentrated water. Check the actual precision of the grid.
+function deposit(field, k, amount) {
+  const next = Math.fround(field[k] + amount);
+  if (!(amount >= 0) || !Number.isFinite(next)) throw new RangeError('Invalid deposit into swimming water');
+  field[k] = next;
+}
 
 // Beside what cells take up and give off, the window's water changes by three transfers (bulk.js), square by square:
 // Each square evens out with the four beside it, gases faster.
@@ -77,16 +81,17 @@ class Spill extends Transfer {
   constructor(w) { super('spills', { id: 'what the window holds' }, w.field, null); this.w = w; }
   // s: { i, x, y, r }, spread over a patch r wide
   pour(s, amt) {
+    if (amt === 0) return;
     const w = this.w, n = Math.ceil(s.r / GS * 1.6); let sum = 0; const ks = [];
     const ci = Math.floor((s.x - w.ox) / GS), cj = Math.floor((s.y - w.oy) / GS);
     for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (s.r * s.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    if (sum) for (const [k, g] of ks) w.F[s.i][k] = level(s.i, w.F[s.i][k] + amt * g / sum / HOLDS[s.i], 1.3);
+    if (sum) for (const [k, g] of ks) deposit(w.F[s.i], k, amt * g / sum / HOLDS[s.i]);
   }
   // into the one square at x, y
-  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = level(i, w.F[i][k] + amt / HOLDS[i], 2.5); }
+  add(i, x, y, amt) { deposit(this.w.F[i], this.w.cellIx(x, y), amt / HOLDS[i]); }
 }
 // CLUMPS is total / dissolved. Split the particulate share between
 // patches and flakes as for a local death (lyse). Ages are residence
@@ -289,14 +294,27 @@ export class World {
     }
     // The square under the largest fraction of the cell is depleted first.
     let largest = 0; for (const f of share.values()) largest = Math.max(largest, f);
-    const fed = i => { let s = 0; for (const [k, f] of share) s += f * w.F[i][k]; return s; };
+    const avail = i => {
+      let sum = 0;
+      for (const [k, f] of share) sum += f * w.F[i][k];
+      return sum * HOLDS[i] / largest;
+    };
     return {
       T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
       conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
-      avail: i => fed(i) * HOLDS[i] / largest, // half of this, taken by richness, leaves every square at least half what it held
-      give: (i, a) => {
-        const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
-        for (const [k, f] of share) F[k] = level(i, F[k] + a / HOLDS[i] * f * (a < 0 ? F[k] / s : 1), 2.5);
+      avail,
+      give(i, amount) {
+        if (amount === 0) return;
+        const field = w.F[i];
+        if (amount > 0) {
+          for (const [k, f] of share) deposit(field, k, amount / HOLDS[i] * f);
+          return;
+        }
+        // Each square gives up a fraction of what it has. At maximum
+        // uptake the most-covered square empties and none go negative.
+        const fraction = -amount / avail(i);
+        if (!(fraction <= 1)) throw new RangeError('Withdrawal exceeds available swimming water stock');
+        for (const [k, f] of share) field[k] *= 1 - fraction * (f / largest);
       },
     };
   }
@@ -861,6 +879,7 @@ export class World {
   }
 
   lyse(c) {
+    if (c.dead) return;
     if (c !== this.player) this.record(this.lifeOf(c), c.sp).dead++;
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
