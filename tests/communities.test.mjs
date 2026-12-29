@@ -124,3 +124,40 @@ test('resuming before the first census preserves the settled population and chem
   assert.deepEqual(again.chem, saved.chem);
   assert.equal(again.planet.t, 0);
 });
+
+test('regular assay work rotates through stable residents and measures new machinery immediately', () => {
+  const p = new World('assay-rotation', 'shallows').planet;
+  p.next = Infinity; // Keep immigration out of the fixed roster.
+  const residents = Array.from({ length: 100 }, (_, id) => ({ id, g: {} }));
+  p.everyone = () => residents;
+  const seen = new Set();
+  const sweep = () => {
+    seen.clear();
+    p.work(Infinity);
+    return new Set(seen);
+  };
+  p.freshen = s => {
+    seen.add(s);
+    s.ex = { g: s.g };
+  };
+  assert.equal(sweep().size, residents.length);
+  p.t = 0.5;
+  const first = sweep();
+  assert.ok(first.size && first.size < residents.length);
+  assert.deepEqual(sweep(), first); // More frames cannot move on to another group.
+  const previous = new Set(first);
+  for (let i = 0; i < residents.length && previous.size < residents.length; i++) {
+    p.t += 0.5;
+    for (const s of sweep()) {
+      assert.ok(!previous.has(s));
+      previous.add(s);
+    }
+  }
+  assert.equal(previous.size, residents.length);
+  const group = sweep();
+  const [a, b] = residents.filter(s => !group.has(s));
+  a.g = {};
+  b.ex = null;
+  const now = sweep();
+  assert.ok(now.has(a) && now.has(b));
+});

@@ -500,7 +500,7 @@ test('competition proceeds at the same pace however finely a step is divided', (
   for (const steps of [8, 512]) assert.ok(Math.abs(share(steps) - whole) < 1e-9, `${steps} steps`);
 });
 
-test('a subdivided interval reassesses pathways once it ends, while substrate limits stay live', async t => {
+test('subdividing a chemistry interval does not force a community-wide reassessment', async t => {
   const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   s.pop = other.pop = w.F[0].length / 2;
@@ -526,7 +526,11 @@ test('a subdivided interval reassesses pathways once it ends, while substrate li
     if (p.t < 90.5) assert.equal(checks.mock.callCount(), 0);
   }
   assert.equal(p.t, 90.5);
-  assert.equal(checks.mock.callCount(), p.everyone().length);
+  assert.equal(checks.mock.callCount(), 0);
+  // The next regular group is still due, just as after an undivided step.
+  p.next = Infinity;
+  p.work(Infinity);
+  assert.ok(checks.mock.callCount() > 0 && checks.mock.callCount() < p.everyone().length);
 });
 
 test('plankton growth and survival have no extra phosphorus or space ceiling', () => {

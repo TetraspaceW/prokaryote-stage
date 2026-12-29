@@ -61,6 +61,7 @@ const { ocean, reservoirs } = geology;
 export const DEPTH = reservoirs.site.depth;
 const SETTLE = 12;
 const STEP = 0.5; // ordinary planetary interval, Myr
+const ASSAY_GROUPS = 10; // spread one sweep over ten accepted intervals
 // Resolve a change of metabolism within about one deep-ocean exchange.
 // Binary subdivisions keep the end of the interval on the evolution clock.
 const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH * RENEWAL))), 1, 12);
@@ -580,7 +581,16 @@ export class Planet {
       if (performance.now() >= end) return;
     }
     const l = this.everyone();
-    for (let n = 0; n < l.length && performance.now() < end; n++) this.freshen(l[this.turn = (this.turn + 1) % l.length]);
+    // Refit a rotating share of the measured pathways. Refitting every
+    // lineage together at a nutrient minimum holds the whole community
+    // at low production even after nutrients return. CellBudget still
+    // checks uptake, ATP and material balances on every chemistry trial.
+    const group = Math.round(this.t / STEP) % ASSAY_GROUPS;
+    for (let n = 0; n < l.length && performance.now() < end; n++) {
+      this.turn = (this.turn + 1) % l.length;
+      const s = l[this.turn];
+      if (!this.t || !s.ex || s.g !== s.ex.g || this.turn % ASSAY_GROUPS === group) this.freshen(s);
+    }
   }
 
   // The water budget already includes these returns. Record the gross
@@ -844,18 +854,9 @@ export class Planet {
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
     // Releases accumulate until the window samples them or the batch ends.
     this.carryReleases = !!this.stepLeft;
-    // Reassay after a subdivided interval, once the water has settled.
-    // Refitting the measured pathways on each short retry lets changing
-    // uptake flip the winner on every subdivision. CellBudget
-    // still evaluates substrate availability, ATP and growth throughout.
-    // Keep the opening pulse's separate deep-ocean mixing checkpoint.
-    // At most once in ten intervals: a refit to one interval's endpoint
-    // can upset the next, which subdivides and refits back, so that
-    // populations flip every interval and every interval subdivides.
-    if (this.stepLeft ? this.firstInterval : remaining !== STEP && !(this.t - this.reassayed < 10 * STEP)) {
-      this.reassayed = this.t;
-      for (const s of this.everyone()) this.freshen(s);
-    }
+    // The initial nutrient pulse resolves deep mixing before the first
+    // regular interval. Later substeps and retries do not cause refits.
+    if (this.stepLeft && this.firstInterval) for (const s of this.everyone()) this.freshen(s);
     if (this.stepLeft) return true;
     // One opportunity per completed planetary interval. A smaller
     // chemistry step, rejected trial or worker retry cannot create strains.

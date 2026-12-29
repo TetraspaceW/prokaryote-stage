@@ -91,7 +91,7 @@ for (const seed of SEEDS) {
       P.step(0.5, 0.5 / chemistryStepMyr);
       if (!P.bulk.order.every(pool => pool.c.every(Number.isFinite))) throw Error(seed + ' non-finite chemistry at t=' + P.t);
       if (P.bulk.skipped) throw Error(seed + ' failed to integrate chemistry at t=' + P.t);
-      if (t % 10 === 0 || P.t >= P.next) P.work(1e9);
+      P.work(Infinity);
       checkpoint(P, checkpoints);
       oxygen?.push(P.air.c[IX.o2]);
       if ((t + 0.5) % 30 === 0 || P.t === seconds) rows.push(snap(gen + (t + 0.5) / GEN_S));

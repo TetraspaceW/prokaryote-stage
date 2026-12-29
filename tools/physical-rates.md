@@ -295,8 +295,9 @@ If any are missing, it can assemble them using its measured metabolism,
 including the costs in ATP, substrates and water. This lets a producer
 establish in the lower sunlit ocean before any food has reached it.
 Assembly time is bounded by one population interval at the opening and
-by the time since the last opportunity for later local founders. A
-colony carried by a current already has a body paid for by its donor.
+by the smaller of elapsed planetary time and one settlement interval
+for later local founders. A colony carried by a current already has a
+body paid for by its donor.
 
 Before drawing a new patch, project the funded founders through one
 population interval in the starting water. Let strains seek uncovered
@@ -307,6 +308,15 @@ Neither projection advances planetary time or runs geological reactions.
 Nutrient mixing and immigration can change this initial balance. Ensemble
 runs initialise each habitat this way at time zero, keeping migration on
 its ordinary schedule.
+
+The game and ensemble runner spread metabolic measurements across
+ten groups. With a stable community each group checks its water once
+per 5 Myr. New or changed machinery is assessed as soon as possible.
+Reassessing every species together at a nutrient minimum can suppress
+the whole community for the next measurement cycle, even if nutrients
+return earlier. Solver retries no longer trigger these measurements.
+Uptake, ATP, growth and deaths still respond to the available substrates
+on every chemistry trial.
 
 After each completed 0.5 Myr interval, every biome samples one uncovered
 wild host by abundance, if any exist. A strain on a related receptor can
