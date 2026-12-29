@@ -3,7 +3,7 @@
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp, Rng } from './util.js';
-import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, laid, cruise } from './cell.js';
+import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
 import { ecology } from './geology.js';
@@ -194,7 +194,6 @@ export function replicate(c, env, dt) {
     q.nuc = Math.min(ph.cost.nuc, q.nuc + genome);
     q.n += copies;
     c.atp = Math.max(0, c.atp - copies * whole * COPY_ATP);
-    c.grow = laid(c) / ph.cost.all;
   }
   if (q.t > p.hold && q.n >= 1) { c.hp = -99; c.why = 'burst by a virus'; }
 }

@@ -353,7 +353,6 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
   const game = new Game({ seed: 'edited', webSeed, start: 'acetogen', name: 'test' });
   const ready = game.world.player;
   for (const b of BUILD) ready[b.g] = ready.sp.ph.cost[b.k];
-  ready.grow = 1;
   game.world.conj = { 1: 1, 2: 1 }; // extra points to buy both regression enzymes
   assert.ok(game.divide());
   // Supply the two enzymes from the original regression case, independent of web generation.

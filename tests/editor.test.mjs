@@ -20,7 +20,6 @@ function draft(bare = true) {
 function divide(m) {
   const p = m.world.player;
   for (const b of BUILD) p[b.g] = m.sp.ph.cost[b.k];
-  p.grow = 1;
   assert.ok(m.divide());
 }
 

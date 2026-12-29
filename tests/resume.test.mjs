@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, CONJ_MP, MP_GEN } from '../js/game.js';
-import { AA, GLC, NUC, BUILD, newCell } from '../js/cell.js';
+import { AA, GLC, NUC, BUILD, contents, live, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { stepViruses } from '../js/virus.js';
 import { Rng } from '../js/util.js';
@@ -30,11 +30,41 @@ test('resuming a depleted patch gives no starter food, healing or cooldown reset
   assert.equal(r.rebirth(), false);
 });
 
+test('an almost-complete body cannot divide, even if its total rounds up', () => {
+  const m = play(), w = m.world, p = w.player, cost = p.sp.ph.cost;
+  const empty = { ...m.sp.home, light: 0, conc: () => 0, avail: () => 0, give() {} };
+  for (const b of BUILD) p[b.g] = cost[b.k];
+  p.st.fill(0);
+  for (const b of BUILD) {
+    if (!cost[b.k]) continue;
+    for (const short of [0.0004, Number.EPSILON]) {
+      p[b.g] = cost[b.k] * (1 - short);
+      live(p, empty, 1 / 40);
+      assert.ok(p.grow < 1);
+      assert.equal(m.canDivide, false);
+      assert.equal(w.divide(p), null);
+      assert.equal(m.divide(), false);
+    }
+    p[b.g] = cost[b.k];
+  }
+  assert.throws(() => { p.grow = 0; }, TypeError);
+  const before = contents(p), atp = p.atp;
+  p.hp = 0;
+  assert.equal(w.divide(p), null);
+  p.hp = p.sp.ph.hpMax;
+  const sister = w.divide(p);
+  assert.ok(sister);
+  assert.equal(p.atp + sister.atp, atp);
+  const left = contents(p), right = contents(sister);
+  for (const [i, n] of before.entries()) assert.equal(left[i] + right[i], n);
+  assert.equal(w.divide(p), null);
+  assert.equal(w.divide(sister), null);
+});
+
 test('one completed copy earns its plasmid bonuses once across a save', () => {
   const m = play(), p = m.world.player;
   m.world.conj = { 12: 1, 13: 1 };
   for (const b of BUILD) p[b.g] = p.sp.ph.cost[b.k];
-  p.grow = 1;
   const r = resume(m);
   assert.ok(r.canDivide && r.divide());
   assert.equal(r.gained, MP_GEN + p.sp.ph.mpBonus + 2 * CONJ_MP);

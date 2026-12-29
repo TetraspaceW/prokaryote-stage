@@ -205,7 +205,7 @@ export class World {
       if (c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
       n = n || this.census(); const s = c.sp, k = this.localCount(s) / n[s.id];
       for (let i = Math.floor(k + r()); i > 0; i--) {
-        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
+        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
         q.x = c.x < this.ox ? this.ox + W - 1 : c.x > this.ox + W ? this.ox + 1 : c.x; q.y = c.y < this.oy ? this.oy + H - 1 : c.y > this.oy + H ? this.oy + 1 : c.y;
         for (let t = 0; t < 12 && !this.opens(q); t++) { const side = r.int(0, 3), u = r(); q.x = this.ox + (side === 0 ? 1 : side === 1 ? W - 1 : u * W); q.y = this.oy + (side === 2 ? 1 : side === 3 ? H - 1 : u * H); q.dir = q.want = [0, Math.PI, Math.PI / 2, -Math.PI / 2][side] + r.range(-1, 1); }
         if (this.opens(q)) this.cells.push(q);
@@ -801,7 +801,7 @@ export class World {
     this.gather();
     LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
-    for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], c.sp.ph.cost[b.k] * 0.9); c.grow = 0; }
+    for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], c.sp.ph.cost[b.k] * 0.9); }
     news.unshift(...this.planet.evolve([SPLIT_MIN, SPLIT_ODDS]));
     return this.log = news;
   }
@@ -1178,6 +1178,7 @@ export class World {
   }
 
   divide(c) {
+    if (!c.canDivide) return null;
     const sp = c.sp, a = c.dir, L = sp.ph.L * 0.55;
     const d = newCell(sp, c.x - Math.cos(a) * L, c.y - Math.sin(a) * L); d.dir = a + Math.PI; d.want = d.dir;
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
@@ -1221,7 +1222,8 @@ export class World {
         live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
         did.t += min; did.up += (laid(c) - had) / c.sp.ph.cost.all;
         this.think(c); c.tick = 0;
-        if (c.grow >= 1) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; }
+        const daughter = this.divide(c);
+        if (daughter) { kids.push(daughter); c.sp.born = (c.sp.born || 0) + 1; }
       }
       this.moveCell(c, dt);
       if (c.hp <= 0 && !c.dead) this.lyse(c);

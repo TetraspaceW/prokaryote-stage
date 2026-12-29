@@ -21,7 +21,7 @@ export const BUILD = [
 // An absent supply only blocks copying if the cell still needs that component.
 export const timeFor = (cost, supply) => cost <= 0 ? 0 : supply > 0 ? cost / supply : Infinity;
 export const laid = c => c.gAA + c.gGlc + c.gFa + c.gNuc; // how much of its next body a cell has copied
-export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = c.grow = 0; };
+export const unlaid = c => { c.gAA = c.gGlc = c.gFa = c.gNuc = 0; };
 
 // Rust is solid: a cell takes in only what its surface can dissolve, this share of what it would of a dissolved compound, unless a
 // complex of its own works on rust, which reaches the grains with cytochromes on the cell's surface, as Geobacter's nanowires do
@@ -335,13 +335,35 @@ const mean = (ph, f) => {
 export const comfort = (ph, T, pH) => mean(ph, p => fit(p, T, pH));
 export const suited = (ph, at) => mean(ph, p => works(p, at, ph));
 
+// Progress is a view of the material in the daughter. A rounded sum
+// cannot certify that each of its components has been paid for.
+function copyFraction(cost, aa, glc, fa, nuc) {
+  const fraction = (aa + glc + fa + nuc) / cost.all;
+  if (fraction < 1) return fraction;
+  return aa === cost.aa && glc === cost.glc && fa === cost.fa && nuc === cost.nuc
+    ? 1 : 1 - Number.EPSILON / 2; // greatest representable fraction below one
+}
+
+class Cell {
+  constructor(sp, x, y, rng) {
+    this.sp = sp; this.x = x; this.y = y;
+    this.dir = rng() * TAU; this.vx = this.vy = this.bx = this.by = this.br = 0;
+    this.st = new Float64Array(NF);
+    this.st[AA] = sp.ph.cap * 0.25; this.st[GLC] = sp.ph.cap * 0.35;
+    this.atp = sp.ph.atpCap * 0.7; this.hp = sp.ph.hpMax;
+    unlaid(this);
+    this.want = rng() * TAU; this.thrust = 0; this.phase = rng() * 9;
+    this.cd = this.shield = this.slow = this.flash = 0;
+    this.tick = rng() * 0.2;
+    this.net = new Float64Array(NF + 1);
+    this.came = new Float64Array(NF); this.went = new Float64Array(NF);
+  }
+  get grow() { return copyFraction(this.sp.ph.cost, this.gAA, this.gGlc, this.gFa, this.gNuc); }
+  get canDivide() { return !this.dead && this.hp > 0 && this.grow === 1; }
+}
+
 export function newCell(sp, x, y, rng = Math.random) {
-  const ph = sp.ph, st = new Float64Array(NF);
-  st[AA] = ph.cap * 0.25; st[GLC] = ph.cap * 0.35;
-  return {
-    sp, x, y, dir: rng() * TAU, vx: 0, vy: 0, bx: 0, by: 0, br: 0, st, atp: ph.atpCap * 0.7, hp: ph.hpMax, gAA: 0, gGlc: 0, gFa: 0, gNuc: 0, grow: 0,
-    want: rng() * TAU, thrust: 0, phase: rng() * 9, cd: 0, shield: 0, slow: 0, flash: 0, tick: rng() * 0.2, net: new Float64Array(NF + 1), came: new Float64Array(NF), went: new Float64Array(NF),
-  };
+  return new Cell(sp, x, y, rng);
 }
 
 const fed = (v, cap) => v / (v + ecology.substrateHalf * cap);
@@ -394,6 +416,18 @@ function adaptation(ph, env) {
   for (const it of ph.g.items) { cf += fit(it.p, env.T, env.pH) * it.p.size; ci += intact(it.p, env.T, env.pH) * it.p.size; cw += it.p.size; }
   const enzymes = ph.enz.map(e => enzymeAt(e, env.T));
   return { enzymes, comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env, null, enzymes) };
+}
+
+// Swimming and the accelerated pond assay pay the same bill. If the
+// store limits copying, spend its exact contents. Converting back from
+// body units can overdraw the last lipid or nucleotide.
+function copyBlock(st, b, cap, target, done, rate, trace) {
+  const available = Math.max(0, st[b.i] - cap * b.keep), limit = available * b.per;
+  const k = Math.max(0, Math.min(target * rate, target - done, limit));
+  const spent = k === limit ? available : k / b.per;
+  st[b.i] -= spent;
+  if (trace) WENT[b.i] += spent;
+  return k;
 }
 
 // One step of physiology. env supplies T, pH, light and conc(i); give(i, amount) returns matter to the water.
@@ -494,19 +528,11 @@ export function live(c, env, dt, o = {}) {
     const rate = dt / MIN_COPY_SECONDS * (o.growth ?? 1);
     let n = 0;
     for (const b of BUILD) {
-      const available = Math.max(0, st[b.i] - ph.cap * b.keep), limit = available * b.per;
-      const k = Math.max(0, Math.min(ph.cost[b.k] * rate, ph.cost[b.k] - c[b.g], limit));
-      // When the store limits growth, pay its exact contents. Converting
-      // back from body units can overdraw the last lipid or nucleotide.
-      const spent = k === limit ? available : k / b.per;
-      st[b.i] -= spent;
+      const k = copyBlock(st, b, ph.cap, ph.cost[b.k], c[b.g], rate, o.trace);
       c[b.g] += k;
       n += k;
-      if (o.trace) WENT[b.i] += spent;
     }
     c.atp -= copy = COPY_ATP * n;
-    c.grow = laid(c) / ph.cost.all;
-    if (c.grow > 0.9995) c.grow = 1;
   }
   let hurt = 0;
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
@@ -950,15 +976,13 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
     if (grow < 1 && atp > atpCap * GROWS && intact > COPY_INTACT) {
       let n = 0;
       for (let b = 0; b < BUILD.length; b++) {
-        const { i, k: part, per, keep } = BUILD[b];
-        const k = Math.max(0, Math.min(cost[part] * growth, cost[part] - laidDown[b], (st[i] - cap * keep) * per));
-        st[i] -= k / per;
+        const part = BUILD[b];
+        const k = copyBlock(st, part, cap, cost[part.k], laidDown[b], growth, false);
         laidDown[b] += k;
         n += k;
       }
       atp -= COPY_ATP * n;
-      grow = (laidDown[0] + laidDown[1] + laidDown[2] + laidDown[3]) / cost.all;
-      if (grow > 0.9995) grow = 1;
+      grow = copyFraction(cost, laidDown[0], laidDown[1], laidDown[2], laidDown[3]);
     }
     let hurt = 0;
     if (atp <= 0) { atp = 0; hurt += 2; }

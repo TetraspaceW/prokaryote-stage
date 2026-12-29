@@ -2,7 +2,7 @@
 import { World, biota } from './world.js';
 import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, enzymeName } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
-import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, laid, unlaid } from './cell.js';
+import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, unlaid } from './cell.js';
 import { dress, setNextId, cloneG } from './species.js';
 import { IX, NF } from './chem.js';
 import { infects } from './virus.js';
@@ -39,9 +39,6 @@ function saveCell(w, c) {
   const data = { x: c.x, y: c.y, hp: c.hp, atp: c.atp, st: Array.from(c.st), why: c.why };
   for (const k of motion) data[k] = c[k];
   for (const b of BUILD) data[b.g] = c[b.g];
-  // live() rounds a nearly finished copy up. Keep that decision only
-  // if the paid fraction is still the same after loading the genome.
-  if (c.grow === 1) data.finishedAt = laid(c) / c.sp.ph.cost.all;
   if (c.load) data.load = { ...c.load, s: strain(c.load.s) };
   data.docking = w.virions.filter(v => v.c === c).map(({ c, s, repelled, ...v }) => ({ ...v, s: strain(s) }));
   return data;
@@ -61,8 +58,6 @@ function restoreCell(w, sp, data) {
   c.atp = stock(atp, ph.atpCap);
   for (let i = 0; i < NF; i++) c.st[i] = stock(st[i], ph.caps[i]);
   for (const b of BUILD) c[b.g] = stock(data[b.g], ph.cost[b.k]);
-  const progress = laid(c) / ph.cost.all;
-  c.grow = progress === data.finishedAt ? 1 : Math.min(1, progress);
   // The regional census keys strains by identity. If the strain has died out
   // in the region, the player can still be carrying its last local infection.
   const strain = s => w.life.get(s.k)?.strains[s.index] ?? s;
@@ -81,7 +76,7 @@ export class Game {
   get spent() { return this.#spent; }
   get mp() { return this.#earned - this.#spent; }
   get phase() { return this.#draft ? 'editor' : this.world.player?.dead ? 'dead' : 'swim'; }
-  get canDivide() { return this.phase === 'swim' && this.world.player?.grow === 1; }
+  get canDivide() { return this.phase === 'swim' && !!this.world.player?.canDivide; }
   get g() { return this.#draft?.g ?? this.sp.g; }
   get won() { return this.web.done; }
   get canUndo() { return !!this.#draft?.undo.length; }
@@ -199,7 +194,7 @@ export class Game {
     this.gen++;
     dress(this.sp, w.rng); this.sp.hunter = false;
     const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); unlaid(p); p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
-    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); c.grow = 0; } // relatives carry on, as wild cells do
+    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); } // relatives carry on, as wild cells do
     for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
     return true;
   }
