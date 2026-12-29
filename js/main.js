@@ -28,7 +28,7 @@ const BORDER = 40; // extra CSS pixels on each side for short camera pans
 const water = new Water(waterCv);
 configureSprites(water.gl);
 const app = {
-  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, speed: 1, zoom: 46, paused: false, agent: 0, wscale: 2 / 3,
+  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, zoom: 46, paused: false, agent: 0, wscale: 2 / 3,
   water, scene: new Scene($('scene')), t: 0,
 };
 const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
@@ -107,7 +107,9 @@ function frame(now) {
   requestAnimationFrame(frame); const raw = (now - prev) / 1000; prev = now; const dt = Math.min(raw, 0.08); app.t += dt;
   const m = app.m; if (!m) return; const w = m.world, live = (app.mode === 'swim' && !app.paused) || app.mode === 'title' || app.mode === 'dead';
   if (live) {
-    if (app.mode === 'swim') steer(); const T = dt * (app.mode === 'swim' ? app.speed : 1), n = Math.ceil(T * 40) || 1; for (let i = 0; i < n; i++) w.step(T / n);
+    if (app.mode === 'swim') steer();
+    const n = Math.ceil(dt * 40) || 1;
+    for (let i = 0; i < n; i++) w.step(dt / n);
     if (app.mode === 'swim') { m.time += dt; m.visit(); events(); }
   }
   if (app.mode === 'editor') app.ed.tick();
@@ -272,7 +274,7 @@ function mineralGuide() {
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide. Use amino acids for its complexes, amino acids and glucose for its wall if it has one, lipids for its membrane, and nucleotides for its genome. Absorb lipids and nucleotides from the water or evolve complexes that make them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
 <p>The copy bar shows how much more you need after using your stores. A plus sign shows how much of the last missing material enters your stores each second, including what your cell makes. It can go straight into the copy. Follow the matching arrow towards richer water. If there’s no arrow and the amount stays the same, explore further.</p>
-<h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
+<h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Pause</td><td>P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Feeding on flakes</h3><p>Each flake matches the colour of the compound it releases. Protease turns protein flakes into amino acids. Glycosidase turns sugar flakes into glucose. Lipase releases lipids from membrane flakes. Nuclease releases nucleotides from DNA flakes. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
 <h3>Metabolism</h3><p>Each row shows a reaction, its inputs and outputs, and the ATP it makes or spends each second. The bar shows how fast the reaction runs. The words beside it tell you what slows it down. Balance is what the whole cell has left after upkeep, swimming and copying.</p>
 <p>Water that is too hot or too cold slows a reaction down. A reaction that makes ATP will keep making it as long as it runs. Your cell can still spend ATP faster than it makes it.</p>
@@ -353,7 +355,8 @@ function begin(m) {
   clearTimeout(warmup);
   m.world.planet.solver = backgroundSolver();
   useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; app.star = null;
-  const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 }); app.speed = 1; $('bSpeed').textContent = '1×'; if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); }
+  const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 });
+  if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); }
 }
 $('bStart').onclick = async () => {
   const button = $('bStart');
@@ -397,13 +400,13 @@ const sc = $('scene');
 sc.addEventListener('pointerdown', e => { sound.wake(); ptr.x = e.clientX; ptr.y = e.clientY; if (e.button === 2) { if (app.mode === 'swim') secrete(); return; } ptr.down = true; sc.setPointerCapture(e.pointerId); if (e.pointerType === 'mouse') ptr.seen = app.t; });
 sc.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; if (e.pointerType === 'mouse') ptr.seen = app.t; }); for (const k of ['pointerup', 'pointercancel']) sc.addEventListener(k, () => { ptr.down = false; });
 sc.addEventListener('contextmenu', e => e.preventDefault()); sc.addEventListener('wheel', e => { e.preventDefault(); app.zoom = clamp(app.zoom * Math.exp(-e.deltaY * 0.001), 13, 74); }, { passive: false });
-const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.paused ? 'Play' : 'Pause'; }, faster = () => { app.speed = { 1: 2, 2: 4, 4: 1 }[app.speed]; $('bSpeed').textContent = app.speed + '×'; };
+const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.paused ? 'Play' : 'Pause'; };
 $('mHead').onclick = toggleMetab; $('mRows').addEventListener('scroll', more, { passive: true });
 const sides = new ResizeObserver(place); sides.observe($('who')); sides.observe($('topright')); // their text and fonts arrive after the panel does
 const rowOf = e => { const b = e.target.closest && e.target.closest('[data-k]'); return b ? procs[b.dataset.k] : null; };
 $('mRows').addEventListener('click', e => { const g = rowOf(e); if (!g) return; picked = picked === g ? null : g; pickedPart = picked?.p; if (e.detail) { over = null; g.el.b.blur(); } sound.play('tick'); mark(); });
 $('mRows').addEventListener('pointerover', e => { const g = e.pointerType === 'mouse' ? rowOf(e) : null; if (g !== over) { over = g; mark(); } }); $('mRows').addEventListener('pointerleave', () => { if (over) { over = null; mark(); } });
-$('bPause').onclick = pause; $('bSpeed').onclick = faster; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
+$('bPause').onclick = pause; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
 $('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); app.stale = true; b.blur(); });
 for (const b of document.querySelectorAll('#hud button')) b.addEventListener('pointerup', () => b.blur());
 addEventListener('keydown', e => {
@@ -411,7 +414,7 @@ addEventListener('keydown', e => {
   if (!$('modal').hidden) { if (k === 'escape' ) closeSheet(); return; }
   if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.sel = null; app.ed.ghost = null; app.ed.pick = -1; app.ed.panel(); app.ed.tip(); } return; }
   if (app.mode !== 'swim' || e.ctrlKey || e.metaKey || e.altKey) return; if ('wasd'.includes(k) || k.startsWith('arrow')) { keys.add(k); e.preventDefault(); } if (e.repeat) return;
-  if (k === ' ') { e.preventDefault(); if (!app.paused) secrete(); } if (k === 'tab' && app.m.sp.ph.sec.length > 1) { e.preventDefault(); app.agent++; } if (k === 'e' && !app.paused) attach(); if (k === 'q' && app.m.won && !app.paused) engulf(); if (k === 'r' && !app.paused) divide(); if (k === 'f') faster(); if (k === 'p') pause(); if (k === 'm') toggleMetab(); if (k === 'h') guide();
+  if (k === ' ') { e.preventDefault(); if (!app.paused) secrete(); } if (k === 'tab' && app.m.sp.ph.sec.length > 1) { e.preventDefault(); app.agent++; } if (k === 'e' && !app.paused) attach(); if (k === 'q' && app.m.won && !app.paused) engulf(); if (k === 'r' && !app.paused) divide(); if (k === 'p') pause(); if (k === 'm') toggleMetab(); if (k === 'h') guide();
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { keys.clear(); ptr.down = false; }); addEventListener('resize', resize);
 
