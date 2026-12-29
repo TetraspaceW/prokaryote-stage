@@ -187,6 +187,8 @@ export function facts(p, html = false, T = p.T) {
       f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + percent + '% of the ' + power.toFixed(2) + ' MJ/s needed at full rate in full sun']);
       if (photoATP(r)) f.push(['Light yield', +photoATP(r).toFixed(2) + ' ATP per reaction. Idle centres can also use light to make ATP.']);
     }
+    if (r.oxygenSensitive) f.push(['Oxygen', 'Free oxygen in the cell slows this reaction']);
+    if (r.oxygenCost) f.push(['Oxygen shielding', 'Up to ' + r.oxygenCost.toFixed(1) + ' extra ATP per reaction as free oxygen rises']);
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);

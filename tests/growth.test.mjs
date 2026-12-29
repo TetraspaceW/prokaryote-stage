@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF, RX } from '../js/chem.js';
-import { STARTS, WALLS } from '../js/parts.js';
+import { STARTS, WALLS, makePart } from '../js/parts.js';
 import { biomass, contents, express, forecast, live, newCell, timeFor, BUILD, MIN_COPY_SECONDS } from '../js/cell.js';
 import { appraise, newSpecies, mutate } from '../js/species.js';
 import { traits, TRAITS } from '../js/selection.js';
 import { Rng } from '../js/util.js';
 import { enzymeGenome, richWater } from './fixtures/cells.mjs';
+
+function anaerobicWater() {
+  const at = richWater();
+  at.c[IX.o2] = 0;
+  return at;
+}
 
 const acetogen = () => enzymeGenome('co2+h2>ace+h2o');
 const wall = { type: 'peptidoglycan', nm: 20 };
@@ -15,7 +21,7 @@ test('zero demand needs no supply and negative ATP cannot pay for a copy', () =>
   assert.equal(timeFor(0, 0), 0);
   assert.equal(timeFor(1, -1), Infinity);
   assert.equal(timeFor(1, 0.0001), 10000);
-  const g = acetogen(), at = richWater();
+  const g = acetogen(), at = anaerobicWater();
   at.c[IX.h2] = 0;
   const a = appraise(g, at);
   assert.ok(a.atp < 0);
@@ -24,7 +30,7 @@ test('zero demand needs no supply and negative ATP cannot pay for a copy', () =>
 });
 
 test('only the wall needs glucose to copy an acetogen', () => {
-  const g = acetogen(), at = richWater();
+  const g = acetogen(), at = anaerobicWater();
   at.c[IX.glc] = at.c[IX.fe2] = at.c[IX.fe3] = 0;
   const ph = express(g);
   assert.equal(ph.cost.glc, 0);
@@ -50,7 +56,7 @@ test('only the wall needs glucose to copy an acetogen', () => {
 
 test('copy time follows trace building blocks down to zero', () => {
   for (const { k: key, i } of BUILD) {
-    const g = acetogen(), at = richWater();
+    const g = acetogen(), at = anaerobicWater();
     if (key === 'glc') g.wall = wall;
     at.c[i] = 1e-8;
     const t = appraise(g, at).t;
@@ -63,7 +69,7 @@ test('copy time follows trace building blocks down to zero', () => {
 });
 
 test('acetate feeds membrane growth only through a fatty acid complex', () => {
-  const g = acetogen(), at = richWater();
+  const g = acetogen(), at = anaerobicWater();
   at.c[IX.fa] = 0;
   const env = { ...at, conc: i => at.c[i], avail: i => at.c[i], give() {} };
   const run = () => {
@@ -112,7 +118,7 @@ test('iron oxidation still requires ferrous iron and produces rust', () => {
 });
 
 test('forecast requires every unfinished component and cannot grow in solute-free water', () => {
-  const g = acetogen(), at = richWater();
+  const g = acetogen(), at = anaerobicWater();
   assert.ok(Number.isFinite(forecast(g, at).t));
   assert.equal(forecast(g, { ...at, c: new Float64Array(NF) }).t, Infinity);
   at.c[IX.nuc] = 0;
@@ -129,7 +135,7 @@ test('founders can still be chosen when all copy times are infinite', () => {
 });
 
 test('an explicit zero growth multiplier pauses copying', () => {
-  const g = acetogen(), at = richWater();
+  const g = acetogen(), at = anaerobicWater();
   const cell = newCell({ g, ph: express(g) }, 0, 0, () => 0.5);
   const env = { ...at, conc: () => 1, avail: () => 1, give() {} };
   live(cell, env, 0.2, { growth: 0 });
@@ -165,4 +171,42 @@ test('respiration can evolve from photosynthetic products in anoxic water', () =
   assert.equal(offered(), 0);
   at.c[IX.glc] = at.c[IX.o2] = 1;
   assert.ok(offered() > 0);
+});
+
+test('oxygen outside a reaction can slow it or cost ATP without becoming a reactant', () => {
+  const air = richWater(), water = anaerobicWater();
+  const acetyl = acetogen(), ph = express(acetyl), [e] = ph.enz;
+  assert.ok(e.rx.oxygenCost > e.atp);
+  assert.ok(!ph.use.includes(IX.o2) && ph.assayInputs.includes(IX.o2));
+  assert.ok(Number.isFinite(forecast(acetyl, water).t));
+  assert.equal(forecast(acetyl, air).t, Infinity);
+  assert.ok(appraise(acetyl, water).atp > 0 && appraise(acetyl, air).atp < 0);
+  const fix = enzymeGenome('glc+h2o+n2>co2+nh3');
+  assert.ok(express(fix).enz[0].rx.oxygenSensitive);
+  assert.ok(forecast(fix, air).t > forecast(fix, water).t);
+  const photo = RX['co2+h2o>glc+o2'];
+  assert.ok(photo.toll > 0);
+  assert.equal(photo.oxygenCost, 0); // already paid inside the reaction
+});
+
+test('oxygen in a separate store does not charge an acetogen for shielding', () => {
+  const g = acetogen();
+  g.items.push({ p: makePart('micro', { res: IX.o2, T: 25, pH: 8, size: 1 }, Rng('store')), s: 0.3 });
+  const ph = express(g), [e] = ph.enz, dt = 0.01;
+  const margin = (free, protectedAmount) => {
+    const c = newCell({ g, ph }, 0, 0, () => 0.5);
+    const t0 = c.atp;
+    c.st.fill(0);
+    c.st[IX.h2] = c.st[IX.co2] = ph.cap / 2;
+    c.st[IX.o2] = free + protectedAmount;
+    const env = { T: 25, pH: 8, light: 0, conc: i => i === IX.o2 ? free / ph.cap : 0,
+      avail: () => 0, give() {} };
+    live(c, env, dt, { growth: 0, trace: true });
+    assert.equal(c.st[IX.o2], free + protectedAmount);
+    assert.ok(Math.abs((c.atp - t0) / dt - (c.run.enz[0].made - ph.keepUp)) < 1e-10);
+    return c.run.enz[0].made;
+  };
+  const clear = margin(0, 0), stored = margin(0, ph.M[IX.o2]), free = margin(ph.cap / 4, ph.M[IX.o2]);
+  assert.ok(clear > 0 && free < 0 && e.rx.oxygenCost > 0);
+  assert.equal(stored, clear);
 });

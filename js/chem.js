@@ -232,8 +232,9 @@ function potential(x, y, e) {
 const LOW = 0.5, SLACK = 0.4;
 const holds = i => Object.keys(CHEM[i].a).length > 1; // ATP can attach to it
 // The low reductions that a radical in the reaction can reach
-function reached(re, pr) {
+function reached(re, pr, oxygen = false) {
   const rad = re.concat(pr).filter(([i]) => CHEM[i].rad).map(([i]) => CHEM[i].w);
+  if (oxygen && CHEM[IX.o2].rad) rad.push(CHEM[IX.o2].w);
   if (!rad.length) return [];
   const gap = Math.min(...rad) - SLACK;
   return reductions(re, pr).map(d => ({ ...d, V: potential(d.x, d.y, d.e) })).filter(d => d.V < LOW && Math.max(CHEM[d.x].w, CHEM[d.y].w) > gap);
@@ -536,10 +537,14 @@ function makeReaction(set, q, dir) {
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
   // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
+  // Free oxygen in the cell can reach the same sites, even if a different
+  // complex made it. A site already shielded in this reaction pays only once.
+  const outside = reached(re, pr, true), toll = tollOf(reach);
+  const oxygenCost = Math.max(0, tollOf(outside) - toll) * ATP_PER_MJ;
   // Each transfer is counted once on the reducing side. Subtract oxidation
   // numbers for the whole balanced reaction, including solvent water.
   const pairs = EL.reduce((n, e) => n + Math.max(0, charge(re, e) - charge(pr, e)), 0) / 2;
-  const reaction = { key, pairs, mask: bits(kept), norm: most(kept), known: !!known, who: known?.who ?? null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
+  const reaction = { key, pairs, mask: bits(kept), norm: most(kept), known: !!known, who: known?.who ?? null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll, oxygenCost, oxygenSensitive: exposed(outside) };
   return Object.assign(reaction, displayNames(reaction, known));
 }
 

@@ -3,7 +3,7 @@ import { clamp, speciesName } from './util.js';
 import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, neutralAt } from './chem.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -18,20 +18,23 @@ export function appraise(g, at) {
   // The same temperature and pH apply to every swimming and ATP pace.
   const base = order.map(e => e.rate * fit(e.p, at.T, at.pH) / e.rx.norm);
   const suitability = comfort(ph, at.T, at.pH);
+  // For the quick forecast assume loose oxygen equilibrates with the pond.
+  // The full selection assay uses the actual intracellular store.
+  const risk = oxygenExposure(at.c[IX.o2] * ph.cap, ph.cap);
   // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
   const run = (drew, f, work) => {
     const supply = drew.slice();
     let atp = -ph.keepUp - work;
     for (let j = 0; j < order.length; j++) {
       const e = order[j], rx = e.rx, buy = buys(e);
-      let k = base[j];
+      let k = base[j] * (rx.oxygenSensitive ? 1 - risk : 1);
       if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : pool;
       const capacity = k;
       // Hold back the same share of internally made glucose as imported glucose.
       for (const [i, n] of rx.reL) k = Math.min(k, supply[i] / n * (i === GLC ? 0.65 : 0.9));
       for (const [i, n] of rx.reL) supply[i] -= k * n;
       for (const [i, n] of rx.prL) supply[i] += k * n;
-      atp += k * (buy ? -e.price : e.atp) + cyclicATP(e, capacity, k);
+      atp += k * ((buy ? -e.price : e.atp) - rx.oxygenCost * risk) + cyclicATP(e, capacity, k);
     }
     let t = timeFor(ph.costATP, atp);
     for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));

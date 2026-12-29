@@ -38,6 +38,8 @@ export function listInto(el, procs, tip) {
 function because(k, g, ph, at) {
   if (k === 'push') return g.source !== 'light' ? 'Saving ATP' : share(ph, SUN, at) < sunlit(at.light) ? 'Short of pigment' : 'Too dark'; // what the cell's pigment would catch in full sun, against the dark
   if (k === 'atp') return 'Enough ATP for now';
+  if (k === 'protection') return 'Short of ATP for shielding';
+  if (k === 'oxygen') return 'Oxygen inhibition';
   if (k === 'want') return 'Nothing uses what it makes';
   if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
   if (k[0] === '-') return `Short of ${symbol(+k.slice(1))}`;

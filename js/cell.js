@@ -241,6 +241,9 @@ export function express(g) {
   // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
   for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
   ph.use = [...use]; ph.makes = [...makes];
+  // A solute can affect the assay without being food or an enzyme input.
+  const sensesOxygen = ph.enz.some(e => e.rx.oxygenCost || e.rx.oxygenSensitive);
+  ph.assayInputs = sensesOxygen && !use.has(IX.o2) ? [...ph.use, IX.o2] : ph.use;
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   // In units of body (BUILD): the membrane is lipids and the genome nucleotides, each laying down as much body as chem.js says.
@@ -350,17 +353,23 @@ const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
 // want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
-function watch(c, e, j, q, short, thrift, ext, cycle, a, dt) {
+function watch(c, e, j, q, short, thrift, ext, cycle, price, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
   for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
-  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle + ext * (buys(e) ? -e.price : e.atp)) / dt }, r = run.enz[j];
+  const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle - ext * price) / dt }, r = run.enz[j];
   if (!r || ('want' in r) !== ('want' in q)) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
 
+// Only the loose store competes for electrons. Use the same encounter
+// law as a substrate, with the oxygen held in microcompartments set aside.
+// Reductions that cannot bind ATP slow down instead (rule 4 in chem.js).
+export function oxygenExposure(loose, cap) {
+  return fed(Math.max(0, loose), cap);
+}
 function adaptation(ph, env) {
   // comfort: how well its complexes work here. intact: how much of them keeps its shape, which only heat and pH take away. A cell
   // can sit in cold water as long as what still works there keeps it fed.
@@ -406,12 +415,14 @@ export function live(c, env, dt, o = {}) {
   c.comfort = habitat.comfort; c.intact = habitat.intact;
   const atpFull = clamp(c.atp / ph.atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE)), ease = 1 - Math.exp(-dt * 1.2);
   if (o.trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
+  const risk = oxygenExposure(st[IX.o2] - ph.M[IX.o2], ph.cap);
   const pool = habitat.pool, throttle = 1 - Math.pow(atpFull, 5) * 0.96;
   for (let j = 0; j < ph.enz.length; j++) {
     const e = habitat.enzymes[j], rx = e.rx, cached = env.enzymes?.[j];
     const buy = cached ? cached.buy : buys(e), like = cached ? cached.like : fit(e.p, env.T, env.pH);
     const push = e.E <= 0 ? 1 : buy ? spare : pool;
-    const k = e.rate * like * push;
+    const shield = rx.oxygenCost * risk;
+    const k = e.rate * like * push * (rx.oxygenSensitive ? 1 - risk : 1);
     let sat = 1, lim = Infinity;
     for (let r = 0; r < rx.reL.length; r++) {
       const pair = rx.reL[r], v = st[pair[0]];
@@ -436,19 +447,25 @@ export function live(c, env, dt, o = {}) {
     const thrift = builds && (cached ? cached.glucose : rx.reL.some(x => x[0] === GLC)) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (block * idle * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
-    if (buy) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / e.price);
+    const price = (buy ? e.price : -e.atp) + shield;
+    if (price > 0) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / price);
     const cycle = cyclicATP(e, k * dt / rx.norm, ext);
     if (cycle) {
       c.atp += cycle;
       o.reactions?.cycle(e, k * dt / rx.norm, ext);
     }
-    if (o.trace) watch(c, e, j, buy ? { like, push, want: idle } : { like, push, atp: idle }, want > 0 ? ext / want : 1, thrift, ext, cycle, ease, dt);
+    if (o.trace) {
+      const limits = buy ? { like, push, want: idle } : { like, push, atp: idle };
+      if (rx.oxygenSensitive) limits.oxygen = 1 - risk;
+      if (rx.oxygenCost) limits.protection = price > 0 && want > 0 ? Math.min(1, ext / want) : 1;
+      watch(c, e, j, limits, want > 0 ? ext / want : 1, thrift, ext, cycle, price, ease, dt);
+    }
     if (ext <= 0) continue;
-    o.reactions?.run(rx, ext, buy ? -e.price : e.atp, j);
+    o.reactions?.run(rx, ext, buy ? -e.price : e.atp, j, shield);
     for (let r = 0; r < rx.reL.length; r++) { const pair = rx.reL[r]; st[pair[0]] -= ext * pair[1]; }
     for (let r = 0; r < rx.prL.length; r++) { const pair = rx.prL[r]; st[pair[0]] += ext * pair[1]; }
     if (o.trace) { for (const [i, n] of rx.reL) WENT[i] += ext * n; for (const [i, n] of rx.prL) CAME[i] += ext * n; }
-    c.atp += ext * (buy ? -e.price : e.atp);
+    c.atp -= ext * price;
   }
   // what does not fit leaves again
   for (let j = 0; j < (water ? water.length : NF); j++) {
@@ -508,10 +525,10 @@ export function pond(ph, at, v, dt, assay = false) {
     back[i] = Math.exp(-waterRate(ph, i, v) * dt / Q[i]);
   }
   // For exchange, stores start empty and only reactants, products
-  // and building blocks enter the result. Other independent solutes
+  // and building blocks, plus inhibitors, enter the result. Other solutes
   // cannot affect reactions or growth. Forecast traces still see all.
   if (assay) {
-    const active = [...new Set([...ph.use, ...ph.makes])], SA = ph.SA * ph.wf;
+    const active = [...new Set([...ph.assayInputs, ...ph.makes])], SA = ph.SA * ph.wf;
     const channels = active.map(i => {
       const loose = CHEM[i].gas || !ph.keep[i];
       return { i, loose, q: Q[i], back: back[i], concentration: at.c[i], c: at.c[i],
@@ -629,8 +646,8 @@ export class ReactionSum {
   }
   #ordered = []; // preserve insertion order across different ATP yields
   #enzymes = [];
-  run(rx, extent, atp = 0, index = 0) {
-    if (!(extent >= 0 && Number.isFinite(extent))) throw Error('Invalid reaction extent');
+  run(rx, extent, atp = 0, index = 0, shield = 0) {
+    if (!(extent >= 0 && shield >= 0 && Number.isFinite(extent + shield))) throw Error('Invalid reaction extent');
     // An assay reuses an enzyme for many ticks. Keep the matching
     // coefficient row, including its particular ATP yield.
     let slot = this.#enzymes[index];
@@ -645,7 +662,7 @@ export class ReactionSum {
     const v = slot.row;
     for (let k = 0; k < rx.re.length; k++) { const pair = rx.re[k]; v[pair[0]] -= pair[1] * extent; }
     for (let k = 0; k < rx.pr.length; k++) { const pair = rx.pr[k]; v[pair[0]] += pair[1] * extent; }
-    v[ATP] += atp * extent;
+    v[ATP] += (atp - shield) * extent;
     v[EXTENT] += extent;
   }
   exchange(span, rate, body, upkeep, died = 0, copyATP = 0, transport) {
@@ -979,10 +996,12 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
       conc[j] = rest[j] + (left - rest[j]) * back[j];
     }
     const atpFull = clamp(atp / atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE));
+    const risk = oxygenExposure(st[IX.o2] - M[IX.o2], cap);
     const throttle = throttles ? 1 - Math.pow(atpFull, 5) * 0.96 : 1;
     for (let j = 0; j < enzymes.length; j++) {
       const z = enzymes[j], { re, pr, buy, norm } = z;
-      const k = z.rate * z.like * (z.E <= 0 ? 1 : buy ? spare : pool);
+      const shield = z.rx.oxygenCost * risk;
+      const k = z.rate * z.like * (z.E <= 0 ? 1 : buy ? spare : pool) * (z.rx.oxygenSensitive ? 1 - risk : 1);
       let sat = 1, lim = Infinity;
       for (let r = 0; r < re.length; r += 2) {
         const v = st[re[r]];
@@ -999,17 +1018,18 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
       const thrift = z.builds && z.glucose && st[GLC] < 0.12 * cap ? 0.4 : 1;
       const want = k * sat * (block * idle * thrift) / norm * dt;
       let ext = Math.min(want, lim * 0.9);
-      if (buy) ext = Math.min(ext, Math.max(0, atp - RESERVE * atpCap) / z.price);
+      const price = shield - z.gain;
+      if (price > 0) ext = Math.min(ext, Math.max(0, atp - RESERVE * atpCap) / price);
       const cycle = z.cyclic ? Math.max(0, k * dt / norm - ext) * z.gain : 0;
       if (cycle) {
         atp += cycle;
         reactions?.cycle(z.e, k * dt / norm, ext);
       }
       if (ext <= 0) continue;
-      reactions?.run(z.rx, ext, z.gain, j);
+      reactions?.run(z.rx, ext, z.gain, j, shield);
       for (let r = 0; r < re.length; r += 2) st[re[r]] -= ext * re[r + 1];
       for (let r = 0; r < pr.length; r += 2) st[pr[r]] += ext * pr[r + 1];
-      atp += ext * z.gain;
+      atp -= ext * price;
     }
     // What does not fit leaves again.
     for (let j = 0; j < nw; j++) { const i = ci[j]; if (st[i] > caps[i]) st[i] = caps[i]; }
