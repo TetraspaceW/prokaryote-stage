@@ -47,10 +47,8 @@ export class FluxBudget {
     }
     this.intake = [];
     this.outlets = [];
-    this.food = [];
     for (let i = 0; i < NF; i++) {
       const t = terms[i];
-      if (q.body[i] && !t.some(Boolean)) this.food.push(i);
       t[1] = -q.body[i];
       if (t.some(v => v < 0)) {
         this.intake.push({ index: bounds.length, i });
@@ -176,24 +174,13 @@ export class FluxBudget {
     for (let i = 0; i < m; i++) values[ids[n + i]] = rows[i][n];
   }
 
-  evaluate(b, available, smooth) {
+  evaluate(b, available) {
     const { bounds, n, values } = this;
     const { q, chemistry, net, supply } = b;
-    bounds[1] = q.limit;
     for (let i = 0; i < NF; i++) supply[i] = available[i] * q.draw[i];
+    // These bounds already include the cost of each daughter. A block
+    // that enters only by uptake limits growth just like any other input.
     for (const { index, i } of this.intake) bounds[index] = supply[i];
-    let mask = 0;
-    // The continuation solver can approach a tie between essential
-    // imports along a rounded minimum. Its accepted solution is sharp.
-    let food = Infinity, nutrient = 0;
-    for (const i of this.food) {
-      const rate = bounds[1], t = supply[i] / q.body[i], delta = smooth * Math.max(t, rate);
-      bounds[1] = Math.min(t, rate) - (delta && Math.abs(t - rate) < delta ?
-        (delta - Math.abs(t - rate)) ** 2 / (4 * delta) : 0);
-      if (t < food) { food = t; nutrient = 1 << i; }
-      if (smooth) mask |= 1 << i;
-    }
-    mask |= nutrient;
     this.solve();
     const rate = b.rate = values[1];
     let water = 0, atp = 0;
@@ -213,12 +200,8 @@ export class FluxBudget {
     if (!q.release) {
       let capacity = 0;
       for (const p of q.paths) {
-        let x = 1, limiting = 0;
-        for (const [i, v] of p.inputs) if (supply[i] < -v * x) {
-          x = supply[i] / -v;
-          limiting = 1 << i;
-        }
-        mask |= limiting;
+        let x = 1;
+        for (const [i, v] of p.inputs) x = Math.min(x, supply[i] / -v);
         capacity += x * p.atp + (1 - x) * p.sun;
       }
       b.supplyATP = Math.max(b.atp, capacity);
@@ -230,12 +213,10 @@ export class FluxBudget {
     for (const { index, i } of this.intake) if (!values[n + index]) {
       net[i] = -supply[i] || 0;
       chemistry[i] = net[i] + rate * q.body[i];
-      mask |= 1 << i;
     }
     for (const { index, i } of this.outlets) if (!values[n + index]) {
       net[i] = q.release[i];
       chemistry[i] = net[i] + rate * q.body[i];
     }
-    return mask;
   }
 }

@@ -136,14 +136,14 @@ test('successive trial waters agree exactly with fresh allocations across limiti
   draw[IX.o2] = 6;
   const q = r.exchange(1, 1, body, 1, 0, 2, { c, draw });
   const b = new CellBudget(structuredClone(q));
-  for (const smooth of [0, 0.3, 0.01, 0]) {
+  for (const ammonia of [1, 0.3, 0.01, 0]) {
     for (const [glc, o2, nuc] of [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1e-24, 1],
       [1e-24, 1e-24, 1], [0, 0, 0], [1, 1, 0], [0.75, 0.5, 1], [0.75, 0.5, 1 + 1e-7], [6, 1, 1]]) {
       const here = c.slice();
-      here[IX.glc] = glc; here[IX.o2] = o2; here[IX.nuc] = nuc;
+      here[IX.glc] = glc; here[IX.o2] = o2; here[IX.nuc] = nuc; here[IX.nh3] = ammonia;
       const state = a => {
-        const mask = a.evaluate(c, here, 0, smooth);
-        return [mask, a.rate, a.atp, a.water, a.starve, a.supplyATP, ...a.chemistry, ...a.net];
+        a.evaluate(c, here);
+        return [a.rate, a.atp, a.water, a.starve, a.supplyATP, ...a.chemistry, ...a.net];
       };
       assert.deepEqual(state(b), state(new CellBudget(q)));
     }

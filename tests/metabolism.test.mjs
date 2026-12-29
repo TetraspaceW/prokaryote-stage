@@ -806,11 +806,12 @@ test('respiration can fund upkeep when downstream amino acid synthesis stalls', 
   // A trial that restores only nitrate must see the respiratory branch
   // even when the complete chain stopped at its first missing input.
   here[IX.no3] = 0;
-  const mask = b.evaluate(c, here);
+  b.evaluate(c, here);
   close(b.starve, 0.5);
-  assert.ok(mask & (1 << IX.no3));
+  close(b.atp, 0);
+  close(b.net[IX.h2], 0);
   here[IX.no3] = 1;
-  b.evaluate(c, here, 1 << IX.no3);
+  b.evaluate(c, here);
   close(b.net[IX.no3], -0.5);
   close(b.net[IX.glc], 0);
   close(b.starve, 0);
@@ -857,35 +858,34 @@ test('a full store releases its unused photons without perpetually exporting new
   }
 });
 
-test('Jacobian probes can skip slack imports without changing the cell budget', () => {
+test('adding one resource helps only the process limited by that resource', () => {
   const sum = new ReactionSum(), body = new Float64Array(NF);
   sum.run(RX['glc+o2>co2+h2o'], 1, 2);
   body[IX.aa] = body[IX.nuc] = 1;
   const c = new Float64Array(NF).fill(1), draw = c.slice();
-  const q = sum.exchange(1, 1, body, 0, 0, 1, { c, draw });
-  const b = new CellBudget(q), exact = new CellBudget(q);
-  const state = a => [a.rate, a.atp, a.water, a.starve, a.supplyATP, ...a.chemistry, ...a.net];
-  for (const [glc, o2, aa, nuc] of [[0.7, 3, 0.65, 0.4], [0.4, 5, 0.3, 0.6], [0, 0, 0, 0]]) {
+  const b = new CellBudget(sum.exchange(1, 1, body, 0, 0, 1, { c, draw }));
+  for (const [glc, o2, aa, nuc] of [[0.7, 3, 0.65, 0.4], [0.4, 5, 0.3, 0.6], [0.1, 0.6, 1, 1], [0, 0, 0, 0]]) {
     const here = c.slice();
     here[IX.glc] = glc;
     here[IX.o2] = o2;
     here[IX.aa] = aa;
     here[IX.nuc] = nuc;
-    const mask = b.evaluate(c, here), base = state(b);
-    // Both respiratory inputs are below their unthrottled demands,
-    // but raising just the more abundant input cannot help.
-    if (glc && o2) {
-      assert.ok(mask & (1 << (glc < o2 / 6 ? IX.glc : IX.o2)));
-      assert.equal(mask & (1 << (glc < o2 / 6 ? IX.o2 : IX.glc)), 0);
-      assert.ok(mask & (1 << (aa < nuc ? IX.aa : IX.nuc)));
-      assert.equal(mask & (1 << (aa < nuc ? IX.nuc : IX.aa)), 0);
-    }
-    for (let i = 0; i < NF; i++) {
-      const trial = here.slice(), bit = 1 << i;
-      trial[i] += 1;
-      exact.evaluate(c, trial);
-      if (mask & bit) b.evaluate(c, trial, bit);
-      assert.deepEqual(mask & bit ? state(b) : base, state(exact), CHEM[i].id);
+    for (let i = -1; i < NF; i++) {
+      const trial = here.slice();
+      if (i >= 0) trial[i] += 1;
+      b.evaluate(c, trial);
+      // Both fuels are required for respiration. Having ATP to spare
+      // cannot replace either of the two building blocks.
+      const power = 2 * Math.min(1, trial[IX.glc], trial[IX.o2] / 6);
+      const births = Math.min(1, power, trial[IX.aa], trial[IX.nuc]);
+      close(b.supplyATP, power);
+      close(b.rate, births);
+      close(-b.net[IX.aa], births);
+      close(-b.net[IX.nuc], births);
+      close(-b.net[IX.glc], births / 2);
+      close(-b.net[IX.o2], births * 3);
+      close(b.net[IX.co2], births * 3);
+      close(b.water, births * 3);
     }
   }
 });

@@ -802,7 +802,6 @@ function checkPath(path) {
 }
 
 export class CellBudget {
-  bodyAt(i) { return this.q.body[i]; }
   constructor(q) {
     this.q = q;
     this.net = new Float64Array(NF);
@@ -816,23 +815,23 @@ export class CellBudget {
     if (q.draw) this.flux = new FluxBudget(q);
   }
 
-  evaluate(was, available, trialBit = 0, smooth = 0) {
+  evaluate(was, available) {
     const { q, net } = this;
-    if (q.died) { this.starve = 1 / q.died; return 0; }
-    if (this.flux) return this.flux.evaluate(this, available, smooth);
+    if (q.died) { this.starve = 1 / q.died; return; }
+    if (this.flux) return this.flux.evaluate(this, available);
 
     // Standalone reaction ledgers without a pond specify fixed pathways
     // and reference imports. Scale their collection times by stoichiometry
     // [@Kooijman2010], keeping unrelated pathways independent.
-    let mask = 0, water = 0, atp = 0;
+    let water = 0, atp = 0;
     net.fill(0);
     const activity = p => {
       if (!available || !p.demand) return 1;
       let time = 0;
       for (const [i, n] of p.inputs) {
-        if (available[i] <= 0) { mask |= 1 << i; return 0; }
+        if (available[i] <= 0) return 0;
         if (available[i] >= was[i]) time -= n;
-        else { mask |= 1 << i; time -= n / (available[i] / was[i]); }
+        else time -= n / (available[i] / was[i]);
       }
       return p.demand / time;
     };
@@ -855,20 +854,16 @@ export class CellBudget {
     this.starve = q.copyATP ? Math.max(0, (q.upkeep - atp) / q.copyATP) : 0;
     let rate = q.copyATP ? Math.min(q.limit, Math.max(0, (atp - q.upkeep) / q.copyATP)) : q.limit;
     if (available && rate) {
-      let nutrient = 0;
       for (let i = 0; i < NF; i++) if (q.body[i]) {
         const have = available[i];
-        const u = this.supply[i] = have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
-        const supported = Math.max(0, (net[i] + u) / q.body[i]);
-        if (supported < rate) { rate = supported; nutrient = q.imports[i] ? 1 << i : 0; }
+        const u = have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
+        rate = Math.min(rate, Math.max(0, (net[i] + u) / q.body[i]));
       }
-      mask |= nutrient;
     }
     this.chemistry.set(net);
     this.rate = rate;
     this.water = water;
     if (rate) for (let i = 0; i < NF; i++) if (q.body[i]) net[i] -= rate * q.body[i];
-    return mask;
   }
 }
 
