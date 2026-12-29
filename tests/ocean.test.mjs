@@ -88,7 +88,7 @@ test('the separate layer inventories survive a game save, including zeros', () =
 
 test('light cannot leak across the swimming map into dark water', () => {
   const w = new World('deep-light','sea');
-  for (const k of ['sea','twilight']) {
+  for (const k of ['sea','twilight','seep','smoker','alkaline']) {
     const {x,y} = w.planet.near[k];
     assert.equal(w.expect(x,y).light,0);
     assert.equal(w.land.water(x,y).light,0);
