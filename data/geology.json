@@ -60,7 +60,7 @@
     "biologyMultiplier": 1, "squareM3": 1e-12, "bodyUnitMol": 1e-17, "doublingHours": 12, "copySeconds": 45,
     "plankton": ["open", "ice", "shallows", "lower", "twilight", "sea"], "sticking": 0.1,
     "maintenance": 0.0145, "maintenancePerMass": 0.0033, "substrateHalf": 0.07, "reserveFraction": 0.75,
-    "antennaGain": 300, "photoATPPerPair": 1,
+    "antennaGain": 600, "photoATPPerPair": 1, "cyclicGain": 2,
     "phageDispersal": 0.1, "phageHalfLife": 200, "phageMutation": 0.04, "wallHalfNm": 32,
     "phageLoss": "1 + 6 * (1 - fit) + 24 * light + 8 * silt"
   },

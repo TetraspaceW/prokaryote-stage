@@ -15,21 +15,27 @@ test('a returning trace substrate can restart an inactive metabolic pathway', ()
   const w = new World('trace', 'open'), p = w.planet, s = fermenter(w, 'open');
   const at = richWater();
   at.c[IX.o2] = 0; // Isolate glucose recovery from oxygen damage to the fermenter.
-  w.expect = () => ({ ...at, c: at.c.slice() });
+  // The patch may show different food from the water being debited.
+  w.expect = () => ({ ...at, c: new Float64Array(NF) });
+  function measure() {
+    const water = p.water.open;
+    for (let i = 0; i < NF; i++) water.c[i] = at.c[i] * water.depth / water.holds(i);
+    return p.freshen(s);
+  }
   at.c[IX.glc] = 0;
-  p.freshen(s);
+  measure();
   assert.equal(s.ex.q.rate, 0);
   at.c[IX.glc] = 1e-14;
   at.c[IX.fe2] = 0; // unrelated to fermentation or cell construction
-  assert.equal(p.freshen(s), false);
+  assert.equal(measure(), false);
   at.c[IX.glc] = 0.007;
-  assert.equal(p.freshen(s), true);
+  assert.equal(measure(), true);
   assert.ok(s.ex.q.rate > 0);
   assert.ok(s.ex.q[IX.glc] < 0);
   at.c[IX.glc] *= 1.1;
-  assert.equal(p.freshen(s), false);
+  assert.equal(measure(), false);
   at.c[IX.glc] = 0;
-  assert.equal(p.freshen(s), true);
+  assert.equal(measure(), true);
   assert.equal(s.ex.q.rate, 0);
 });
 

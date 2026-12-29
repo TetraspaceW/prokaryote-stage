@@ -96,6 +96,7 @@
         "substrateHalf":{"$ref":"#/$defs/positive"},
         "antennaGain":{"$ref":"#/$defs/positive"},
         "photoATPPerPair":{"$ref":"#/$defs/number"},
+        "cyclicGain":{"$ref":"#/$defs/number"},
         "phageHalfLife":{"$ref":"#/$defs/positive"},
         "wallHalfNm":{"$ref":"#/$defs/positive"},
         "sticking":{"$ref":"#/$defs/fraction"},

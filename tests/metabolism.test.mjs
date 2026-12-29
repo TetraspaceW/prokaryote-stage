@@ -684,15 +684,18 @@ test('respiration can fund upkeep when downstream amino acid synthesis stalls', 
     close(b.net[IX.aa] + b.rate, 2 * made);
     close(b.water, 3 * used + 2 * made);
     close(b.starve, 0);
-    if (glucose === 1) {
-      close(used, 1);
-      close(b.rate, 0.75);
-    } else {
-      close(b.atp, 1);
-      close(b.rate, 0);
-      assert.ok(b.net[IX.nh3] > 0);
-    }
+    close(used, 1);
+    close(made, Math.min(10 * glucose, 0.5));
+    close(b.rate, (1 + made) / 2);
+    if (glucose < 1) assert.ok(b.net[IX.nh3] > 0);
   }
+  // Without either glucose or imported amino acids, the same upstream
+  // reaction need only run fast enough to cover maintenance.
+  here[IX.aa] = 0;
+  b.evaluate(c, here);
+  close(b.rate, 0);
+  close(b.atp, 1);
+  close(b.net[IX.no3], -0.5);
   // A trial that restores only nitrate must see the respiratory branch
   // even when the complete chain stopped at its first missing input.
   here[IX.no3] = 0;
@@ -723,5 +726,26 @@ test('split respiratory branches share measured extents and fuel transport', () 
     close(b.net[IX.h2], -4 * used);
     close(b.net[IX.nh3], used);
     close(b.starve, 3 - 2 * used);
+  }
+});
+
+test('a full store releases its unused photons without perpetually exporting new glucose', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  sum.run(RX['co2+h2o>glc+o2'], 1, 1, 0, 0, 2);
+  body[IX.glc] = 1;
+  const c = new Float64Array(NF), draw = new Float64Array(NF).fill(10);
+  c[IX.co2] = 1;
+  const b = new CellBudget(sum.exchange(1, 0.25, body, 0.2, 0, 1, { c, draw }));
+  for (const glucose of [0, 0.01, 1]) {
+    c[IX.glc] = glucose;
+    b.evaluate(c, c);
+    const made = Math.max(0, 0.25 - 10 * glucose);
+    close(b.rate, 0.25);
+    close(b.chemistry[IX.glc], made);
+    close(b.net[IX.glc], made - b.rate);
+    close(b.net[IX.co2], -6 * made);
+    close(b.net[IX.o2], 6 * made);
+    close(b.water, -6 * made);
+    close(b.atp, 2 - made);
   }
 });

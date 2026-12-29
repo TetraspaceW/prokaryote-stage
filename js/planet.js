@@ -330,6 +330,10 @@ export class Planet {
   // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
   freshen(s) {
     const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
+    // Temperature, pH and light come from the home site. Measure substrates
+    // in the same water the solver will debit, including aggregated food.
+    const home = this.water[s.home.k];
+    for (let i = 0; i < NF; i++) at.c[i] = home.amount(i) / home.depth;
     // An assay made without a substrate cannot run that pathway when
     // the substrate returns. Even the initial phosphate concentration is
     // below the old absolute cutoff. Ignore only numerical noise and

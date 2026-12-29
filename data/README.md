@@ -182,8 +182,10 @@ methane warming while keeping methane chemistry.
   share the same light. `photoATPPerPair` is the ATP made per net electron
   pair transferred by a light-driven reaction. The collected energy pays
   for the reaction and the ATP. An idle centre can use its spare capacity
-  for cyclic flow, making ATP without releasing products. Both values
-  are gameplay assumptions. Set `photoATPPerPair` to zero to uncouple
+  for cyclic flow, making ATP without releasing products. `cyclicGain`
+  sets its yield relative to active centres (1 if omitted). The ATP
+  cannot cost more than the light originally available to both chemistry
+  and ATP production. These efficiencies are model assumptions. Set `photoATPPerPair` to zero to uncouple
   light harvesting from ATP production.
 
 ## Molecule catalogue

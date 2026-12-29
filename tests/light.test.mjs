@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF, RX, energyAt, ATP_PER_MJ } from '../js/chem.js';
-import { express, exchange, cyclicATP, CellBudget, share, newCell, live, drive } from '../js/cell.js';
+import { express, exchange, enzymeAt, cyclicATP, CellBudget, share, newCell, live, drive } from '../js/cell.js';
 import { energyOf, facts, makePart } from '../js/parts.js';
+import { compileEcology } from '../js/environment.js';
+import { geology } from '../js/geology.js';
 import { appraise } from '../js/species.js';
 import { Rng } from '../js/util.js';
 import { CORE, SUN, caught, photoATP, photonCost } from '../js/biomes.js';
@@ -11,11 +13,18 @@ import { enzymeGenome } from './fixtures/cells.mjs';
 
 const genome = rx => enzymeGenome(rx, { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
 
+test('a geology mod can choose the cyclic yield and older files keep equal yields', () => {
+  const { cyclicGain, ...older } = geology.ecology;
+  assert.equal(compileEcology(older).cyclicGain, 1);
+  assert.equal(compileEcology({ ...older, cyclicGain: 0 }).cyclicGain, 0);
+  assert.throws(() => compileEcology({ ...older, cyclicGain: -1 }), /cyclicGain/);
+});
+
 test('carbon fixation and cyclic flow cannot both spend the same light', () => {
   for (const rx of ['co2+h2o>glc+o2', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc']) {
     const g = genome(rx), ph = express(g), [e] = ph.enz;
     assert.equal(cyclicATP(e, 2, 2), 0);
-    assert.equal(cyclicATP(e, 2, 1), e.atp);
+    assert.equal(cyclicATP(e, 2, 1), Math.min(2 * e.atp, e.price + e.atp));
     assert.ok(e.atp > 0);
     for (const light of [0, SUN / 2, SUN]) {
       const at = { T: 25, pH: 8, light, c: new Float64Array(NF) };
@@ -24,7 +33,7 @@ test('carbon fixation and cyclic flow cannot both spend the same light', () => {
       const capacity = share(ph, light, at) * e.rate / e.rx.norm;
       const power = capacity * (e.price + e.atp);
       assert.ok(power <= caught(light, CORE * e.rate) * ATP_PER_MJ + 1e-10);
-      assert.ok(Math.abs(b.atp - capacity * e.atp) < 1e-10);
+      assert.ok(Math.abs(b.atp - cyclicATP(e, capacity, 0)) < 1e-10);
       assert.equal(b.rate, 0);
       assert.equal(b.water, 0);
       assert.ok(b.net.every(v => !v));
@@ -75,7 +84,7 @@ test('forecast and pond assay charge the same light budget at the water temperat
   const ph = express(g), [e] = ph.enz;
   const like = Math.exp(-0.5 * ((at.T - p.T) / p.Tw) ** 2);
   const light = share(ph, at.light, at) * like * e.rate / e.rx.norm;
-  const power = light * photoATP(e.rx);
+  const power = cyclicATP(enzymeAt(e, at.T), light, 0);
   const cost = light * photonCost(e.rx, energyOf(p, at.T));
   assert.ok(Math.abs(cost - caught(SUN, CORE * e.rate * like)) < 1e-10);
   const b = new CellBudget(exchange(g, at));
@@ -123,14 +132,23 @@ test('a bare reaction centre catches light but usually needs an antenna to cover
         const c = newCell({ g: cell, ph }, 0, 0, () => 0.5);
         c.st.fill(0);
         const t0 = c.atp, dt = 0.01;
-        live(c, { ...at, conc: () => 0, avail: () => 0, give() {} }, dt, { growth: 0 });
+        let active = 0;
+        const reactions = { run(rx, extent) { active += extent / dt; }, cycle() {} };
+        live(c, { ...at, conc: () => 0, avail: () => 0, give() {} }, dt, { growth: 0, reactions });
         const margin = (c.atp - t0) / dt;
         const b = new CellBudget(exchange(cell, at));
         b.evaluate(at.c, at.c);
         assert.equal(margin > 0, light > 0 && items.length === 2);
         if (light && items === g.items) assert.ok(margin > -ph.keepUp);
-        assert.ok(Math.abs(margin - appraise(cell, at).atp) < 1e-10);
-        assert.ok(Math.abs(margin - (b.supplyATP - ph.keepUp)) < 1e-10);
+        // Only the water splitter has its substrates here. The live
+        // cell, assay and forecast can use different fractions of its
+        // light for chemistry. The rest can power cyclic ATP once.
+        const [e] = ph.enz, cap = e ? share(ph, light, at) * e.rate / e.rx.norm : 0;
+        const expected = x => e ? x * e.atp + cyclicATP(e, cap, x) - ph.keepUp : -ph.keepUp;
+        const splits = e && !e.rx.reL.length;
+        assert.ok(Math.abs(margin - expected(active)) < 1e-10);
+        assert.ok(Math.abs(appraise(cell, at).atp - expected(splits ? cap : 0)) < 1e-10);
+        assert.ok(Math.abs(b.supplyATP - ph.keepUp - expected(splits ? b.chemistry[IX.o2] : 0)) < 1e-10);
       }
     }
   }
@@ -154,7 +172,7 @@ test('a working light-driven acetate producer earns ATP alongside its byproducts
   assert.ok(fixed > 0 && paid > 0 && cycled > 0);
   assert.ok(Math.abs(c.atp - t0 + ph.keepUp * dt - paid - cycled) < 1e-10);
   assert.ok(fixed * e.E + (paid + cycled) / ATP_PER_MJ <= caughtMJ + 1e-10);
-  assert.ok(paid + cycled <= dt * e.rate * e.atp / e.rx.norm + 1e-10);
+  assert.ok(paid + cycled <= cyclicATP(e, dt * e.rate / e.rx.norm, 0) + 1e-10);
 });
 
 test('centres share each antenna once and stop at their individual rates', () => {

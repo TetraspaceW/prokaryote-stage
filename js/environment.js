@@ -47,11 +47,13 @@ export function compileClimate(c, habitatsById = BIOME) {
 }
 
 export function compileEcology(e, habitatsById = BIOME) {
+  // Full geology files written before cyclic gain used equal yields.
+  e = { cyclicGain: 1, ...e };
   settings(e,'ecology',['biologyMultiplier','squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
     ['sticking','reserveFraction','phageDispersal','phageMutation'],
-    ['plankton','maintenance','maintenancePerMass','photoATPPerPair','phageLoss']);
+    ['plankton','maintenance','maintenancePerMass','photoATPPerPair','cyclicGain','phageLoss']);
   check(e.reserveFraction < 1,'ecology.reserveFraction');
-  for (const key of ['maintenance','maintenancePerMass','photoATPPerPair']) check(Number.isFinite(e[key]) && e[key] >= 0,'ecology.'+key);
+  for (const key of ['maintenance','maintenancePerMass','photoATPPerPair','cyclicGain']) check(Number.isFinite(e[key]) && e[key] >= 0,'ecology.'+key);
   check(Array.isArray(e.plankton) && e.plankton.every(k => Object.hasOwn(habitatsById,k)) &&
     new Set(e.plankton).size === e.plankton.length,'ecology.plankton');
   const secondsPerTick = 3600 * e.doublingHours / e.copySeconds;

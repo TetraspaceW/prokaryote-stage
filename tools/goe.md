@@ -1162,10 +1162,18 @@ stock conversion once. This avoids applying T twice. The oldest cohort
 dies first and returns its full composition to the water. The
 [solver](../js/bulk.js) commits these transfers only on accepted steps.
 
-Each wild community has an anoxygenic producer screened in water
-without preformed organics. Carbon-fixing reaction centres can use
-unspent light for cyclic ATP synthesis. They cannot use the same energy
-twice. A vacant habitat samples established wild populations in
+The founding assay tests primary producers without preformed organics.
+Glucose-producing founders have a removable nitrogen fixation enzyme.
+Dark habitats can also test consumers on organics arriving from elsewhere.
+The population assay uses the bulk inventory per volume, including food in
+clumps, from the reservoir that will actually pay for the resulting flux.
+
+Reaction centres spend captured photons on active chemistry or cyclic
+ATP synthesis. The cyclic yield per unused turnover is the active ATP
+yield times `ecology.cyclicGain`, capped by the energy available for both
+chemistry and ATP. This applies to swimming, selection and bulk metabolism.
+Doubling the gain and halving the bare core's collecting area keeps its
+idle power approximately unchanged while making an antenna useful. A vacant habitat samples established wild populations in
 proportion to area-weighted abundance among those predicted to grow
 there. Migrants bring their existing biomass and the same proportion of any
 matching phage population. Fractional virion densities persist across
@@ -1213,7 +1221,8 @@ iron between Fe²⁺ and Fe³⁺ according to their relative uptake capacities
 when the recipe is set. Solutes held in the assay cell and materials
 already laid down for its next copy do not form part of this recipe.
 The bulk model does not keep a separate inventory of intracellular
-reserves. An unspent metabolic product returns to water.
+reserves. Only the surplus from reactions that still need to run
+returns to water.
 
 First match internally supplied compounds and ATP between reactions.
 A reaction portion still requiring an external ATP source cannot run.
@@ -1222,9 +1231,9 @@ pathways. For each compound i let Rᵢ be metabolic output minus use,
 Uᵢ the maximum uptake at the current concentration, and Bᵢ the amount
 in one daughter. Split the matched pathways into those consuming
 structural imports (R, ATP) and the independent remainder (F, power).
-Only the first group shares the activity fraction x. Maximise births b
-subject to the following constraints, then use the greatest compatible
-activity.
+Only the first group shares the activity fraction x. Find a feasible
+birth rate b and upper bounds on pathway activity under the following
+constraints.
 
 ```
 0 ≤ b ≤ 1/45
@@ -1235,7 +1244,21 @@ b × copyATP + upkeep ≤ power + x × ATP
 
 This lets the cell reserve an imported nutrient such as iron for
 construction even when a metabolic pathway could consume the entire
-supply. Exchange before decomposition is Fᵢ + x × Rᵢ − b × Bᵢ.
+supply. A single uptake capacity per compound is shared across all paths.
+The measured activity of each path is a ceiling. Regulation then works
+in three steps.
+
+1. Run each path far enough to supply daughter material missing from
+   imports. If a path makes several useful products, the largest shortfall
+   sets its required fraction. Its other products remain in balance.
+2. Spend unused light on cyclic ATP. Let a matched upstream respiration
+   reaction run on its own for upkeep or copying when synthesis stalls.
+   Charge its original substrates once and release its unused products.
+3. If more ATP is needed, use the remaining measured capacity of
+   energy-yielding pathways. Debit the final reaction extents and the
+   daughter recipe together. This keeps temporary filling of a store
+   from recurring as a permanent export over geological time.
+
 A maintenance deficit can cause starvation but cannot also fund births.
 Only accepted steps train selection. Rates are estimates of sustainable
 production under the sampled metabolism, not counts of observed

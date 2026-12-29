@@ -79,3 +79,17 @@ test('dim-light founders use the name of the photosystem they actually carry', (
   assert.equal(centre.source, 'light');
   assert.equal(centre.name, 'Purple sulfur photosystem');
 });
+
+test('removing nitrogen fixation stops an anoxygenic founder growing on N₂ alone', () => {
+  const c = new Float64Array(NF);
+  for (const k of ['co2', 'h2s', 'n2', 'pho', 'fe3']) c[IX[k]] = 0.5;
+  const at = { c, T: 28, pH: 7.6, light: 0.85 };
+  const { g } = newSpecies(Rng('fixation'), at, 0, {}, genome => exchange(genome, at).rate, true);
+  const q = exchange(g, at);
+  assert.ok(q.rate > 0 && q[IX.n2] < 0);
+  const items = g.items.filter(({ p }) => p.rx !== 'glc+h2o+n2>co2+nh3');
+  assert.equal(items.length, g.items.length - 1);
+  assert.equal(exchange({ ...g, items }, at).rate, 0);
+  c[IX.nh3] = 0.5;
+  assert.ok(exchange({ ...g, items }, at).rate > 0);
+});

@@ -39,13 +39,16 @@ test('a biome selects its first wild founder without drawing from the initial or
   const food = [...BUILD.map(b => b.i), IX.ace];
   for (const i of food) w.land.chem.open[i] = 0.5;
   const before = w.land.chem.open.slice();
-  w.expect = () => ({ ...richWater(), c: w.land.chem.open.slice() });
-  const assays = [], worth = w.worth.bind(w);
-  w.worth = (l, at, sp) => {
-    assays.push(food.map(i => at.c[i]));
-    return worth(l, at, sp);
+  // Capture the actual input to each assay, independently of whether
+  // growth is evaluated directly or by the evolutionary forecast.
+  const samples = [];
+  w.expect = () => {
+    const c = w.land.chem.open.slice();
+    samples.push(c);
+    return { ...richWater(), c };
   };
   const l = w.settlers('open', w.planet.near.open);
+  const assays = samples.map(c => food.map(i => c[i]));
   assert.deepEqual(w.land.chem.open, before);
   assert.deepEqual(assays[0], food.map(() => 0));
   assert.ok(assays.length > 1);

@@ -536,7 +536,7 @@ export class World {
     const fed = !at.light && BUILD.every(b => at.c[b.i] > 0);
     const producer = routes.length > 0 || (!l.list.length && !fed) || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
     if (producer) producerWater(at);
-    const worth = routes.length || !at.light ? g => exchange(g, at).rate : this.worth(l, at, null);
+    const worth = producer || !at.light ? g => exchange(g, at).rate : this.worth(l, at, null);
     const s = newSpecies(r, at, l.ring, { k, x, y }, worth, producer, established, routes);
     s.pop = r.int(11, MAX_FOUNDERS); return s;
   }

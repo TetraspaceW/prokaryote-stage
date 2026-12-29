@@ -162,7 +162,8 @@ test('a change in allocation at stable ATP supply does not cause repeated time s
   pool.c[IX.ace] = 2;
   life.flow(() => {}, false, undefined, 0.5);
   const ex = s.ex.scratch;
-  assert.equal(ex.atp, 2);
+  assert.equal(ex.supplyATP, 2);
+  assert.ok(Math.abs(ex.atp - (1 + ex.rate * q.copyATP)) < 1e-12);
   assert.equal(life.refine(0.5, 0.1), false);
   pool.c.set(c);
   life.flow(() => {}, false, undefined, 0.5);

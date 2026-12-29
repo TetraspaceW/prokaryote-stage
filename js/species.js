@@ -133,6 +133,9 @@ function producerGenome(rng, at, ring, established, respiration) {
     add(RX['glc>ace']);
   }
   if (!at.c[IX.fa]) add(RX['ace>co2+fa+h2o']);
+  // Glucose-producing founders can obtain reduced nitrogen even when
+  // external ammonia is scarce. This is an ordinary removable enzyme.
+  if (!respiration && route.prL.some(([i]) => i === GLC)) add(RX['glc+h2o+n2>co2+nh3']);
   add(RX['glc+nh3>aa+h2o']);
   add(RX['co2+glc+nh3+pho>h2o+nuc']);
   if (respiration) add(respiration);
