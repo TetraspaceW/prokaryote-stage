@@ -92,6 +92,36 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
   assert.equal(system.atPrecision(), false);
 });
 
+test('a food probe changes cell-time only once an attached population fills its space', () => {
+  const p = headlessPlanet(), life = p.lives.seep, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  pool.c.fill(1);
+  body[IX.fe2] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  const q = sum.exchange(1, 0.02, body, 1, 0, 10);
+  const s = { pop: 1, capacity: 2, mass: body, ex: { q, c: pool.c.slice() } };
+  p.living = () => [s];
+  const h = 0.5;
+  // Just above maintenance. An ordinary Jacobian probe spans hundreds
+  // of potential doublings, but holds the solver's population fixed.
+  for (const full of [false, true]) {
+    life.couple(true);
+    pool.c[IX.ace] = 0.5 + (full ? 1e-7 : 1 / (h * p.turnover));
+    life.flow(() => {}, false, undefined, h);
+    const ex = s.ex.scratch;
+    const start = life.census(s, ex.rate, ex.starve, h);
+    assert.equal(start.pop === s.capacity, full);
+    pool.c[IX.ace] += 1e-7;
+    let methane = 0;
+    life.flow((_, i, v) => { if (i === IX.ch4) methane += v; }, true, IX.ace, h);
+    const probe = life.census(s, ex.rate, ex.starve, h);
+    assert.equal(probe.pop, s.capacity);
+    const seconds = full ? probe.seconds : start.seconds;
+    const released = methane * h * p.squaresPerPopulation * HOLDS[IX.ch4] / pool.depth;
+    assert.ok(Math.abs(released / (seconds * ex.chemistry[IX.ch4]) - 1) < 1e-12);
+  }
+});
+
 test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
   const p = headlessPlanet(), life = p.lives.spring;
   const s = { pop: 246.4802187412357, capacity: 246.48021874123572 };

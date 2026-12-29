@@ -188,11 +188,11 @@ export class Life {
     const z = (rate - starve - (s.dying ?? 0)) * (h * this.P.turnover);
     return Math.min(this.#ceiling(s.capacity, initial), z);
   }
-  // census() for a population that changes by a factor exp(u) during the
-  // substep at the current rates: if its growth reaches that population
-  // early, further births displace cells (as at capacity); otherwise it
-  // follows one exponential, whose cell-time is the logarithmic mean.
-  // Both agree with census() when u satisfies the census law.
+  // The solver varies log growth u and food independently. Below the
+  // attachment limit, cell-time depends only on u (the logarithmic mean
+  // of the two populations). Letting a food probe start a plateau at an
+  // arbitrary trial population creates a kink in the Jacobian. Only at
+  // capacity can growth finish early and leave the population constant.
   #coupledCensus(s, rate, starve, h, a, u, floor = true) {
     const start = a?.pop ?? s.pop, limit = s.capacity, initial = Math.min(start, limit);
     const duration = h * this.P.turnover, net = rate - starve - (s.dying ?? 0);
@@ -200,7 +200,7 @@ export class Life {
     let pop, gain;
     if (u >= top) { u = top; pop = limit; gain = limit - initial; }
     else { gain = initial * Math.expm1(u); pop = initial + gain; }
-    const seconds = net > 0 && u > 0 && net * duration > u
+    const seconds = u === top && net > 0 && u > 0 && net * duration > u
       ? gain / net + (duration - u / net) * pop
       : (u ? duration * gain / u : duration * initial);
     let change = pop - start;
