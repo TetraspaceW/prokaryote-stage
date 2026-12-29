@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
-import { express, newCell } from '../js/cell.js';
+import { AA, NUC, COPY_ATP, express, live, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
-import { release, stepViruses } from '../js/virus.js';
+import { NUC_UNITS } from '../js/chem.js';
+import { bodyLeft, costOf, release, replicate, stepViruses } from '../js/virus.js';
 import { webSeed } from './fixtures/cells.mjs';
 
 function spring() {
@@ -96,4 +97,65 @@ test('a spore can wake clear of a local burst when every sister is infected', ()
   assert.equal(w.virions.length, 10);
   for (const q of w.virions)
     assert.ok(Math.hypot(q.x - w.player.x, q.y - w.player.y) >= game.sp.ph.L);
+});
+
+test('maintenance debt cannot run a viral infection backwards', () => {
+  const { host: c, v } = spring();
+  c.st.fill(0);
+  c.atp = 0;
+  c.load = { s: v.s, n: 0.2, nuc: 0, t: 0 };
+  const empty = { T: 57, pH: 7.6, light: 0, conc: () => 0, avail: () => 0, give() {} };
+  for (let i = 0; i < 400; i++) live(c, empty, 1 / 40, { work: 0.05 });
+  assert.equal(c.load.n, 0.2);
+  assert.equal(c.st[AA], 0);
+  assert.equal(c.st[NUC], 0);
+  assert.equal(c.atp, 0);
+  assert.ok(c.hp < c.sp.ph.hpMax);
+});
+
+function close(a, b) {
+  assert.ok(Math.abs(a - b) < 1e-12 * Math.max(1, a, b), `${a} != ${b}`);
+}
+
+test('viral work spends the same amount of each ingredient it puts into copies', () => {
+  const { cell, v } = spring(), one = costOf(v.s.p), { T, pH } = v.s.p;
+  for (const fuel of [0, 0.01, 20]) for (const store of [0, 0.03, 1])
+    for (const partial of [0, 0.1, 0.6]) for (const genome of [0, 0.75, 1]) {
+      const c = cell();
+      c.atp = fuel;
+      c.st[AA] = c.st[NUC] = store;
+      c.gAA = c.gNuc = partial;
+      const q = c.load = { s: v.s, t: 0, nuc: c.sp.ph.cost.nuc * genome, n: 1 };
+      const aa = () => c.st[AA] + c.gAA + q.n * one.aa;
+      const nuc = () => c.st[NUC] * NUC_UNITS + c.gNuc + bodyLeft(c).nuc + q.n * one.nuc;
+      const a = aa(), n = nuc();
+      replicate(c, { T, pH }, 1);
+      assert.ok([c.atp, c.st[AA], c.st[NUC], c.gAA, c.gNuc, q.n - 1, bodyLeft(c).nuc].every(x => x >= 0));
+      close(aa(), a);
+      close(nuc(), n);
+      close(fuel - c.atp, (q.n - 1) * (one.aa + one.nuc) * COPY_ATP);
+    }
+});
+
+test('burst size and leftover food share the same paid viral material after mutation', () => {
+  const { w, cell, v } = spring();
+  w.life.set(v.s.k, { strains: [], list: [] });
+  // Force a burst mutation including an exact fit at the rounding boundary.
+  for (const [from, to, n] of [[60, 62, 50], [25, 26, 78], [66, 42, 4.5], [25, 90, 1]]) {
+    w.rng = Object.assign(() => 0, Rng(8), { norm: () => (to - from) / 6 });
+    w.virions = [];
+    const c = cell();
+    v.s.p.size = from / 100;
+    c.load = { s: v.s, n, nuc: c.sp.ph.cost.nuc, t: 100 };
+    c.why = 'burst by a virus';
+    const before = bodyLeft(c), one = costOf(v.s.p);
+    const left = release(w, c);
+    const funded = Math.min(Math.floor(n), Math.floor(n * from / to));
+    assert.equal(w.virions.length, funded || Math.floor(n));
+    assert.equal(w.virions[0].s.p.size, (funded ? to : from) / 100);
+    for (const k of ['aa', 'nuc']) {
+      assert.ok(left[k] >= 0);
+      close(left[k] + w.virions.reduce((a, x) => a + costOf(x.s.p)[k], 0), before[k] + n * one[k]);
+    }
+  }
 });
