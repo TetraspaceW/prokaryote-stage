@@ -17,6 +17,7 @@ import { configureSprites, newFrame, unfinished, forgetSprites } from './draw.js
 import { Editor, esc, portrait } from './editor.js';
 import { processes, samePayments, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
+import { SaveSlot } from './saves.js';
 
 import { modName, definitions } from './geology.js';
 const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + modName : '');
@@ -171,7 +172,7 @@ function events() {
 const GT = [0, 120], GP = [2, 12]; let rows = [];
 function band(el, lo, hi, f) { const st = []; for (let i = 0; i <= 24; i++) st.push(`rgba(127,220,154,${(f(lerp(lo, hi, i / 24)) * 0.95).toFixed(2)}) ${(i / 24 * 100).toFixed(1)}%`); el.style.background = `linear-gradient(90deg, ${st.join(',')}), #0a1d25`; }
 function buildHud() {
-  const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; $('spGen').textContent = 'Generation ' + m.gen;
+  const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; generationLabel();
   const avg = f => { let s = 0, w = 0; for (const i of it) { s += f(i.p) * i.p.size; w += i.p.size; } return w ? s / w : 1; };
   band($('gT'), ...GT, T => avg(p => fit(p, T, p.pH))); band($('gP'), ...GP, q => avg(p => fit(p, p.T, q)));
   const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => !CHEM[i].unlimited);
@@ -321,8 +322,26 @@ app.victory = () => {
 };
 
 // ---------- saving
-function save() { if (!app.m || app.mode === 'title') return; try { localStorage.setItem(KEY, JSON.stringify(app.m.save())); } catch { /* private mode: play on without it */ } }
-function stored() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+const slot = new SaveSlot(KEY);
+const TAB_ONLY = 'Progress will last only in this tab. Reloading or closing it will lose your changes.';
+const UNREADABLE = 'This save could not be opened. Starting a new game will replace it.';
+function generationLabel() {
+  $('spGen').textContent = 'Generation ' + app.m.gen + (slot.temporary ? ' · Tab only' : '');
+  $('spGen').title = slot.temporary ? TAB_ONLY : '';
+}
+function save() {
+  if (app.mode === 'title') return;
+  const wasTemporary = slot.temporary;
+  slot.write(app.m.save());
+  if (wasTemporary !== slot.temporary) {
+    generationLabel();
+    hint(slot.temporary ? TAB_ONLY : 'Progress saved in this browser.');
+  }
+}
+function saveNotice(text) {
+  $('saveNotice').hidden = !text;
+  $('saveNotice').textContent = text;
+}
 setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); stopSteering(); });
 
 // ---------- title
@@ -340,7 +359,11 @@ function useGame(m) {
   app.m = m; app.agent = 0; setPause(false); forgetSprites(); app.water.bind(m.world);
 }
 function toTitle() {
-  $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
+  $('title').hidden = false; $('hud').hidden = true; app.ed.close();
+  const { data, invalid, temporary } = slot.read();
+  saveNotice(invalid ? UNREADABLE : temporary ? TAB_ONLY : '');
+  $('bResume').hidden = !data;
+  if (data) $('bResume').textContent = `Resume ${data.name.split(' ')[0]}, generation ${data.gen}`;
   // Just water: there is no lineage yet
   useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename(); warm();
 }
@@ -425,7 +448,13 @@ function resume(save) {
     return true;
   } catch (e) { console.error(e); discardOpening(); return false; }
 }
-$('bResume').onclick = () => { sound.wake(); if (!resume(stored())) $('bResume').hidden = true; };
+$('bResume').onclick = () => {
+  sound.wake();
+  if (!resume(slot.read().data)) {
+    $('bResume').hidden = true;
+    saveNotice(UNREADABLE);
+  }
+};
 $('bHelp').onclick = $('bHelp2').onclick = guide;
 
 // ---------- input

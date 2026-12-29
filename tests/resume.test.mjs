@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Game, CONJ_MP, MP_GEN } from '../js/game.js';
 import { AA, GLC, NUC, BUILD, contents, live, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
+import { SaveSlot } from '../js/saves.js';
 import { stepViruses } from '../js/virus.js';
 import { Rng } from '../js/util.js';
 import { webSeed } from './fixtures/cells.mjs';
@@ -108,4 +109,39 @@ test('a virus keeps the same regional identity from docking through infection an
   assert.equal(load.s, b.world.life.get(k).strains[id]);
   assert.equal(load.n, a.world.player.load.n);
   assert.ok(!b.world.virions.some(x => x.c === b.world.player));
+});
+
+test('a failed write keeps the newest checkpoint until storage recovers', () => {
+  const snapshot = gen => ({ name: 'test', gen, planet: {} });
+  const state = new Map(), storage = {
+    getItem: key => state.get(key) ?? null,
+    setItem(key, value) {
+      if (state.has(key)) throw Error('full');
+      state.set(key, value);
+    },
+  };
+  const slot = new SaveSlot('mod', () => storage);
+  assert.deepEqual(slot.read(), {});
+  slot.write(snapshot(1));
+  assert.equal(slot.temporary, false);
+  slot.write(snapshot(2));
+  slot.write(snapshot(3));
+  assert.deepEqual(slot.read(), { data: snapshot(3), temporary: true });
+  assert.equal(JSON.parse(state.get('mod')).gen, 1);
+  state.clear();
+  slot.write(snapshot(4));
+  assert.deepEqual(slot.read(), { data: snapshot(4) });
+  assert.equal(slot.temporary, false);
+  assert.deepEqual(new SaveSlot('other', () => storage).read(), {});
+  const blocked = new SaveSlot('private', () => { throw Error('blocked'); });
+  assert.deepEqual(blocked.read(), { temporary: true });
+  blocked.write(snapshot(5));
+  assert.deepEqual(blocked.read(), { data: snapshot(5), temporary: true });
+});
+
+test('a broken summary cannot stop the title loading or destroy the old save', () => {
+  for (const raw of ['{', 'null', '{}', '{"name":5,"gen":2,"planet":{}}']) {
+    const slot = new SaveSlot('test', () => ({ getItem: () => raw, setItem: () => assert.fail() }));
+    assert.deepEqual(slot.read(), { invalid: true });
+  }
 });
