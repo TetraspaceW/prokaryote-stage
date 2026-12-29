@@ -118,12 +118,13 @@ that can feed. For example, if the water supplies only half the required
 acetate, half the patches can run the plan. They also account for half
 its births, solvent use and exports.
 
-If the opening water cannot cover maintenance, incoming food can still
-save part of a population. If the current assay supports growth in its
-reference water, use that as the feeding case. Estimate where net growth
-reaches zero by interpolating between the opening starvation rate and the
-assay's growth rate. Only the food above that threshold supports feeding patches. For
-example, if the threshold is at half the assay supply, a supply of three
+If some cells run short of ATP, others may still reproduce fast enough
+to replace them. Such a patch keeps feeding on its current diet. If
+energy losses exceed births and the reference water supports net growth,
+use the reference diet as the feeding case. Interpolate between the two
+net rates to find the supply at which births just cover losses. Only the
+food above that threshold supports feeding patches. For example, if
+the threshold is at half the assay supply, a supply of three
 quarters can support half the patches. A [recovery test](../tests/integration.test.mjs)
 checks the surviving cells and methane against the acetate actually used.
 

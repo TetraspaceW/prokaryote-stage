@@ -414,6 +414,35 @@ test('oxygen from the shallows lets a distant community respire through a shared
   assert.ok(b.c[IX.glc] < 1 && b.c[IX.co2] > 0);
 });
 
+test('a growing patch keeps feeding when some cells cannot pay for a full copy', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 2;
+  sum.run(RX['glc+nh3>aa+h2o'], 1, 4);
+  sum.transfer(IX.aa, 0);
+  const c = new Float64Array(NF).fill(1), draw = new Float64Array(NF);
+  draw[IX.glc] = 1; draw[IX.nh3] = 2;
+  const q = sum.exchange(1, 1, body, 2, 0, 1, { c, draw });
+  const s = { pop: 1, capacity: 1, mass: body.slice(), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  // 0.6 glucose supplies material for 0.6 copies and earns 2.4 ATP.
+  // Maintenance costs 2, leaving enough for 0.4 net copies.
+  pool.c.fill(1);
+  pool.c[IX.glc] = 0.6 * pool.depth / pool.scale(IX.glc);
+  const [[, rate, , , starve]] = life.going();
+  assert.ok(Math.abs(rate - 0.6) < 1e-12);
+  assert.ok(Math.abs(starve - 0.2) < 1e-12);
+  const h = 0.5;
+  life.forecast(h);
+  let spent = 0;
+  life.flow((_, i, v) => { if (i === IX.glc) spent -= v; }, false, undefined, h);
+  life.record(null, h);
+  const { born, pop } = life.opening().rows[0].accepted;
+  assert.equal(pop, 1);
+  assert.ok(Math.abs(born / (h * p.turnover) - rate) < 1e-12);
+  assert.ok(Math.abs(spent * h * p.squaresPerPopulation * HOLDS[IX.glc] / pool.depth / born - 1) < 1e-12);
+});
+
 test('returning food must cover maintenance before a starving population can recover', () => {
   for (const [inflow, fraction] of [[0, 0], [0.125, 0], [1, 0.5], [2, 1]]) {
     const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;

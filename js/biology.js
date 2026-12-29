@@ -177,9 +177,10 @@ export class Life {
       if (!(s.ex && s.mass && start > 0)) continue;
       const { q, c } = s.ex, ex = this.#prepare(s.ex);
       ex.evaluate(c, opening);
-      // If all patches are hungry now, a fresh supply can still feed
-      // some of them. Use the last viable assay as the fed endpoint.
-      const starve = ex.starve, recovery = starve > 0 && q.rate > 0 && !q.starve;
+      // A patch can afford maintenance but lose some births to an ATP
+      // shortfall. Only switch to the reference diet for a net loss.
+      const starve = ex.starve, loss = starve - ex.rate;
+      const recovery = loss > 0 && q.rate > q.starve;
       const reference = recovery ? c : opening;
       if (recovery) ex.evaluate(c, c);
       const fed = this.census(s, ex.rate, ex.starve, h, a, true);
@@ -199,9 +200,8 @@ export class Life {
           if (recovery) minimum = Math.min(minimum, opening[i] / need);
         }
       }
-      // Estimate the feeding threshold by interpolating net growth
-      // from −starve at the opening supply to +rate at full supply.
-      if (recovery) minimum += (1 - minimum) * starve / (starve + ex.rate);
+      // Interpolate to zero net growth between these two supplies.
+      if (recovery) minimum += (1 - minimum) * loss / (loss + q.rate - q.starve);
       const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
       rows.push({ s, start, fed, idle, old, inputs, minimum });
     }
