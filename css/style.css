@@ -76,7 +76,9 @@ kbd { font: 13px "Atkinson Hyperlegible", system-ui, sans-serif; opacity: .72; m
 #vitals { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
 .vital { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 14px; }
 .vital i { height: 12px; border-radius: 6px; } .vital i b { display: block; height: 100%; float: left; }
-.vital.big { grid-column: 1 / -1; font-size: 16px; grid-template-columns: auto minmax(150px, 1fr) minmax(0, auto); } .vital.big i { height: 18px; border-radius: 9px; } .vital.big em { font-size: 14px; line-height: 1.25; }
+.vital.big { grid-column: 1 / -1; font-size: 16px; grid-template-columns: auto 1fr 48px 48%; } .vital.big i { height: 18px; border-radius: 9px; } .vital.big em { font-size: 14px; line-height: 1.25; }
+#vNeed { text-wrap: balance; }
+#vNeed.single::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 50%; background: var(--food); }
 #bAtp { background: var(--lemon); } #bHp { background: var(--leaf); }
 #acts { display: flex; gap: 8px; justify-content: center; }
 #acts button { flex: 1; background: rgb(16 51 63 / .94); white-space: nowrap; padding: 0 10px; }
@@ -163,12 +165,29 @@ abbr { text-decoration: none; } .rx abbr, .procs abbr { color: var(--c); }
   #stagetip { left: 6px; top: 6px; font-size: 14px; padding: 5px 9px; }
 }
 @media (max-width: 640px) {
+  .vital.big { grid-template-columns: auto 1fr 48px; row-gap: 4px; }
+  #vNeed { grid-column: 1 / -1; text-align: center; }
   #who { width: 176px; padding: 8px; left: 8px; top: 8px; } .gauge { grid-template-columns: 34px 1fr 42px; gap: 5px; font-size: 13px; }
   #stores { width: 176px; top: 154px; left: 8px; padding: 4px; } #stores button { grid-template-columns: 12px 1fr 40px 12px; padding: 0 4px; font-size: 13px; } #stores em { display: none; }
   #metab { right: 8px; width: min(248px, calc(100vw - 200px)); padding: 4px; } #metab.full { width: 248px; } #metab:not(.full) { max-height: 190px !important; } #metab:not(.full) [aria-pressed=false] { grid-template-columns: 16px 1fr 30px; font-size: 13px; } #metab:not(.full) [aria-pressed=false] i { flex-basis: 30px; } #mHead b { font-size: 14px; } #mHead em { font-size: 13px; }
   #topright { width: 132px; right: 8px; top: 8px; } #sys { flex-wrap: wrap; } #sys button { flex: 1 1 60px; } #zone { font-size: 13px; }
   #acts button { font-size: 15px; padding: 0 6px; } #acts kbd { display: none; } #dock { bottom: 8px; }
   #title { background: linear-gradient(rgb(11 38 48 / 0) 6%, rgb(11 38 48 / .95) 40%); } #titlebox { padding: 30vh 16px 20px; } #titlebox > p { font-size: 16px; }
+}
+/* Keep the swimming cell and its food arrows clear between the two columns. */
+@media (max-width: 480px) and (max-height: 800px) {
+  #who, #stores { width: min(176px, 100vw - 156px); }
+  #who { padding: 6px 8px; }
+  #who strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gauges { gap: 2px; margin-top: 2px; }
+  #stores { bottom: calc(50% + 54px); min-height: 58px; overflow-y: auto; scrollbar-width: thin; align-content: start; }
+  #stores button { min-height: 24px; grid-template-columns: 12px 1fr 32px 10px; gap: 4px; padding: 0 2px; }
+  #sys { flex-wrap: nowrap; gap: 3px; }
+  #sys button { font-size: 12px; padding: 0 3px; flex: 1 1 auto; }
+  #metab:not(.full) { min-width: 132px; max-height: max(38px, 50vh - 232px) !important; }
+  #mHead { padding: 0 2px; gap: 4px; }
+  #mHead b { font-size: 13px; }
+  #hint { font-size: 14px; padding: 6px 10px; }
 }
 @media (max-height: 620px) and (min-width: 641px) { #titlebox { padding-top: 12vh; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

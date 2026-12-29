@@ -352,7 +352,7 @@ function outputDemand(e, st, caps, buy, throttle) {
   return clamp(room / (1 - ecology.reserveFraction));
 }
 // The share of the ATP store a cell needs before it grows
-const COPY_INTACT = 0.12;
+export const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
 export const MIN_COPY_SECONDS = ecology.copySeconds;
 // The share that complexes paid with ATP leave alone: they slow from half full and stop here, a little above where growth stops, so

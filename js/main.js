@@ -5,6 +5,7 @@ import { STARTS, AGENTS, TYPES, socketName } from './parts.js';
 import { World, flakeEnzyme } from './world.js';
 import { AA, GLC, BUILD, fit, shape, enzymeAt } from './cell.js';
 import { Game } from './game.js';
+import { copyStatus, trend } from './feeding.js';
 import { prepareOpening, discardOpening, backgroundSolver } from './opening.js';
 import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
@@ -204,27 +205,26 @@ function metab(p, T, pH, light) {
   put($('mNet'), $('metab').classList.contains('full') ? 'ATP/s' : signed(l.net) + (innerWidth < 640 ? '' : ' ATP/s')); put($('mKeep'), signed(l.keep)); put($('mSwim'), signed(l.swim)); put($('mCopy'), signed(l.copy)); put($('mBal'), signed(l.net));
 }
 const put = (el, t) => { t = String(t); if (el.textContent !== t) el.textContent = t; }; // writing the same text still costs a layout
-// Which way a store is going: up when more comes in than goes out by a fifth, down when more goes out by a fifth, and both at once
-// when it is used about as fast as it arrives, as a small cell's lipids are, so that something shows even when the level holds
-// still. A flow counts from a hundredth of the store a second, up to 0.04: one lipid goes as far as four glucose, and a cell may
-// hold well under one.
 const ARROWS = { up: '▲', dn: '▼', both: '<span>▲</span><span>▼</span>', '': '' };
-function trend(p, i, cap) {
-  const tiny = Math.min(0.04, 0.01 * cap), a = p.came[i], b = p.went[i];
-  return a <= tiny && b <= tiny ? '' : a > 1.2 * b ? 'up' : b > 1.2 * a ? 'dn' : 'both';
-}
-// The copy bar's piece for each block, in the block's own colour, and what to call one and several
-const COPIED = { aa: ['bAa', 'amino acid', 'amino acids'], glc: ['bGlc', 'glucose', 'glucose'], fa: ['bFa', 'lipid', 'lipids'], nuc: ['bNuc', 'nucleotide', 'nucleotides'] };
-for (const b of BUILD) $(COPIED[b.k][0]).style.background = CHEM[b.i].col;
+const COPIED = { aa: 'bAa', glc: 'bGlc', fa: 'bFa', nuc: 'bNuc' };
+for (const b of BUILD) $(COPIED[b.k]).style.background = CHEM[b.i].col;
 function hud() {
   const m = app.m, w = m.world, p = w.player, ph = p.sp.ph, T = w.T(p.x, p.y), q = w.pH(p.x, p.y), L = sunlit(w.light(p.x, p.y)), at = (el, v, r) => { el.firstElementChild.style.left = clamp((v - r[0]) / (r[1] - r[0])) * 100 + '%'; };
   at($('gT'), T, GT); at($('gP'), q, GP); at($('gL'), L, [0, 1]); put($('vT'), Math.round(T) + ' °C'); put($('vP'), q.toFixed(1)); put($('vL'), Math.round(L * 100) + '%');
-  for (const r of rows) { const v = Math.max(0, p.st[r.i]); r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%'; put(r.n, v < 9.95 ? v.toFixed(1) : Math.round(v)); const t = trend(p, r.i, ph.caps[r.i]); if (r.d.className !== t) { r.d.className = t; r.d.innerHTML = ARROWS[t]; } }
+  for (const r of rows) {
+    const v = Math.max(0, p.st[r.i]), t = trend(p, r.i);
+    r.bar.style.width = clamp(v / ph.caps[r.i]) * 100 + '%';
+    put(r.n, v < 1 ? v.toFixed(2) : v < 9.95 ? v.toFixed(1) : Math.round(v));
+    if (r.d.className !== t) { r.d.className = t; r.d.innerHTML = ARROWS[t]; }
+  }
   $('bAtp').style.width = p.atp / ph.atpCap * 100 + '%'; put($('vAtp'), Math.round(p.atp) + ' / ' + Math.round(ph.atpCap)); $('bHp').style.width = clamp(p.hp / ph.hpMax) * 100 + '%'; $('bHp').style.background = p.hp < ph.hpMax * 0.4 ? 'var(--bad)' : ''; put($('vHp'), Math.max(0, Math.round(p.hp)) + ' / ' + Math.round(ph.hpMax));
   metab(p, T, q, w.light(p.x, p.y));
-  const needs = [];
-  for (const b of BUILD) { $(COPIED[b.k][0]).style.width = p[b.g] / ph.cost.all * 100 + '%'; const left = ph.cost[b.k] - p[b.g], n = Math.ceil(left / b.per - 1e-9); if (left > 0.5) needs.push(n + ' ' + COPIED[b.k][n === 1 ? 1 : 2]); }
-  put($('vGrow'), p.grow >= 1 ? 'Ready' : innerWidth < 640 ? Math.floor(p.grow * 100) + '%' : `${Math.floor(p.grow * 100)}%, needs ${needs.length > 1 ? needs.slice(0, -1).join(', ') + ' and ' + needs[needs.length - 1] : needs[0] || 'a moment'}`);
+  for (const b of BUILD) $(COPIED[b.k]).style.width = p[b.g] / ph.cost.all * 100 + '%';
+  put($('vGrow'), Math.floor(p.grow * 1000) / 10 + '%');
+  const need = copyStatus(p), el = $('vNeed');
+  put(el, need.text);
+  el.classList.toggle('single', need.i != null);
+  if (need.i != null) el.style.setProperty('--food', CHEM[need.i].col);
   $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
   const grip = $('aAttach').firstChild;
   const action = p.hold ? 'Let go' : 'Attach';
@@ -246,8 +246,8 @@ function hints() {
     return hint(p.intact >= 0.3 ? HINTS.cold : heat > acid ? HINTS.hot : 'The pH here is wrong for your complexes. Watch the green band.', 5);
   }
   if (p.atp < ph.atpCap * 0.2 && app.t - (app.w2 || -99) > 16) { app.w2 = app.t; return hint(!power ? 'Energy is running low, and your cell has no enzymes.' : why && why.mood !== 'good' && why.mood !== 'rest' && why.text ? `Energy is running low. ${power.p.name}: ${why.text[0].toLowerCase() + why.text.slice(1)}.` : 'Energy is running low. Your cell spends ATP faster than it makes it.', 5); }
-  once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to swim.' : 'Hold the mouse button where you want to swim, or use WASD.') || once('food', m.time > 8, 'Tinted water is food: glucose, amino acids and nucleotides, each in its colour in the list at the top left. Drift through to soak them up.', 8)
-    || once('sense', m.time > 18, 'The arrowheads around your cell point towards what it is short of.')
+  once('move', m.time > 0.6, matchMedia('(pointer: coarse)').matches ? 'Press and hold to swim. Follow the arrow that matches what you need.' : 'Swim with WASD or hold the mouse button. Follow the arrow that matches what you need.') || once('food', m.time > 8, 'No matching arrow? Swim on to find richer water. Flakes need digestive enzymes.', 8)
+    || once('sense', m.time > 18, 'Food can go straight into the copy even when the store reads zero. Watch the amount still needed.')
     || once('h2', m.time > 20 && ph.use.includes(IX.h2), 'Your cell runs on hydrogen. It seeps from the alkaline vents, and some fermenters give it off.', 8)
     || once('metab', m.time > 34 && procs.length, 'The metabolism panel shows what each reaction is doing and what holds it back. Pick one to see its complexes on your cell.', 9)
     || once('region', m.time > 45, HINTS.region, 9) || once('grow', p.grow > 0.35, 'Your cell is copying itself. When the bar is full, divide to earn mutation points.') || once('ready', p.grow >= 1, 'Everything is copied. Press R or Divide.', 9)
@@ -271,8 +271,9 @@ function mineralGuide() {
 }
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide. Use amino acids for its complexes, amino acids and glucose for its wall if it has one, lipids for its membrane, and nucleotides for its genome. Absorb lipids and nucleotides from the water or evolve complexes that make them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
+<p>The copy bar shows how much more you need after using your stores. A plus sign shows how much of the last missing material enters your stores each second, including what your cell makes. It can go straight into the copy. Follow the matching arrow towards richer water. If there’s no arrow and the amount stays the same, explore further.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Speed up time, pause</td><td>F, P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
-<h3>Feeding on flakes</h3><p>Each flake matches the colour of the compound it releases. Protease turns protein flakes into amino acids. Glycosidase turns sugar flakes into glucose. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
+<h3>Feeding on flakes</h3><p>Each flake matches the colour of the compound it releases. Protease turns protein flakes into amino acids. Glycosidase turns sugar flakes into glucose. Lipase releases lipids from membrane flakes. Nuclease releases nucleotides from DNA flakes. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
 <h3>Metabolism</h3><p>Each row shows a reaction, its inputs and outputs, and the ATP it makes or spends each second. The bar shows how fast the reaction runs. The words beside it tell you what slows it down. Balance is what the whole cell has left after upkeep, swimming and copying.</p>
 <p>Water that is too hot or too cold slows a reaction down. A reaction that makes ATP will keep making it as long as it runs. Your cell can still spend ATP faster than it makes it.</p>
 <h3>Resources</h3><p>To find the energy a reaction needs, add up the bond energies of its reactants and subtract those of its products. Include any shielding cost. At 25 °C this tells you whether the reaction releases energy for the cell to store as ATP or needs energy from ATP or light. Each complex has a yield or cost at its preferred temperature. The surrounding water can lower that yield or raise that cost. All complexes in the same cell share this limit.</p>
