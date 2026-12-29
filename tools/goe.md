@@ -1642,6 +1642,22 @@ mutations are scored. Visible biomes continue to use the individual cells
 observed by [World](../js/world.js). The mutation proposal weights, trait
 definitions, minimum observation time and regression priors are unchanged.
 
+### Digestion in the selection forecast
+
+The [forecast](../js/species.js) compares swimming past debris with
+[foraging for it](../js/digestion.js). A lineage in the window sees each
+nearby flake once, provided a hungry cell can pay for the shot. Outside
+the window the forecast sets aside the flake share of the same bulk
+inventory before calculating dissolved uptake. Self-sufficiency tests
+still require the producer to make its own food.
+
+Encounters depend on the area searched per second and the time spent
+feeding. The forecast charges ATP and amino acids per shot and estimates
+uptake near the centre of the resulting patch. A tether delivers a share
+directly. This is an estimate for comparing genomes. Scoring never
+consumes debris, releases nutrients or adds a flux to the planet. In
+the window, cells actually have to hit the flake and compete for the spill.
+
 ## Enzyme proposals using intracellular products
 
 All 21 planets evolved light-driven carbon fixation together with

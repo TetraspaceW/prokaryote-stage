@@ -4,6 +4,7 @@ import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
 import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
+import { FLAKE, flakeEnzyme, appetite, flakeFood, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
@@ -96,11 +97,27 @@ const flakeGap = (c, f) => lineDist(c, f.x, f.y) - c.sp.ph.radius - flakeRadius(
 // Keep the order of the original save slots. Acetate only forms patches
 // from biological releases, with no particulate reserve in background water.
 const PATCHES = [...new Set([...CLUMPED, ...BUILD.map(b => b.i), ACE])];
-export const FLAKE = { protein: AA, sugar: GLC, membrane: FA, dna: NUC };
+export { FLAKE, flakeEnzyme };
 const kinds = Object.keys(FLAKE);
 const fragment = new Map(kinds.map((k, n) => [FLAKE[k], { kind: k, angle: n * TAU / kinds.length }]));
-export const flakeEnzyme = { protein: 'protease', sugar: 'glycosidase', membrane: 'lipase', dna: 'nuclease' };
 const digestive = new Set(Object.values(flakeEnzyme));
+
+// The swimming forecast sees either measured dissolved food and nearby
+// fragments, or a single bulk inventory. In the latter case take the
+// expected flake mass out of that inventory before scoring any genome.
+function diet(at) {
+  if (!at.bulk) return at;
+  const c = at.c.slice(), flakes = [];
+  for (const k of kinds) {
+    const i = FLAKE[k];
+    if (!CLUMPED.includes(i) || !c[i]) continue;
+    const locked = c[i] * PATCH * FLAKED;
+    c[i] -= locked;
+    flakes.push(flakeFood(k, locked * HOLDS[i] / (GS ** 2 * FLAKE_SIZE), FLAKE_SIZE, GS));
+  }
+  return { ...at, c, flakes, bulk: false };
+}
+
 function portions(amount, dissolved = () => 0) {
   const flake = kinds.map(k => amount(FLAKE[k]) * FLAKED);
   const well = PATCHES.map(i => amount(i) + dissolved(i));
@@ -237,11 +254,16 @@ export class World {
   climate(x, y, vents = this.vents) { const o = this.land.waterAt(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   // A planetary assay sees the habitat's bulk vent supply. Individual plumes
   // are local features, loaded and unloaded as the camera moves.
-  expect(x, y) { const at = this.climate(x, y, null); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }
+  expect(x, y) {
+    const at = this.climate(x, y, null);
+    for (const i of CLUMPED) at.c[i] *= CLUMPS;
+    at.bulk = true;
+    return at;
+  }
   // What a group of cells is living in now, on average: this is what wild species evolve for
   felt(cells) {
     const avg = f => cells.reduce((s, c) => s + f(c.x, c.y), 0) / cells.length;
-    return { T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), c: RESOURCES.map((_, i) => avg((x, y) => this.conc(i, x, y))) };
+    return { flakes: nearbyFlakes(cells, this.flakes, GS), T: avg((x, y) => this.T(x, y)), pH: avg((x, y) => this.pH(x, y)), light: avg((x, y) => this.light(x, y)), c: RESOURCES.map((_, i) => avg((x, y) => this.conc(i, x, y))) };
   }
   // The water at one spot, but with the food there is around it: that drifts about, so one point says little
   around(x, y) {
@@ -698,8 +720,8 @@ export class World {
         };
       }
     }
-    const judge = l.sel.judge();
-    return g => judge(traits(g, at, this.threat(l, g, sp), exposure(l, g)));
+    const judge = l.sel.judge(), food = diet(at);
+    return g => judge(traits(g, food, this.threat(l, g, sp), exposure(l, g)));
   }
   // The biome a cell's life counts for: a wild one's home, or wherever a relative of the player is
   lifeOf(c) { return this.life.get(c.sp.kin ? this.land.regionAt(c.x, c.y).b.id : c.sp.home.k) || LOST; }
@@ -711,7 +733,7 @@ export class World {
       const sp = record.source || record, g = record.g;
       const own = this.cells.filter(c => c.sp === sp);
       const at = own.length ? this.felt(own) : this.expect(sp.home.x, sp.home.y);
-      seen.push({ x: traits(g, at, this.threat(l, g, sp), exposure(l, g)), did });
+      seen.push({ x: traits(g, diet(at), this.threat(l, g, sp), exposure(l, g)), did });
     }
     l.sel.learn(seen); l.did.clear();
   }
@@ -783,8 +805,9 @@ export class World {
     const cost = this.price(sec);
     if (c.atp < cost.atp || c.st[AA] < (cost.aa || 0) || c.st[GLC] < (cost.glc || 0)) return false;
     c.atp -= cost.atp; c.st[AA] -= cost.aa || 0; c.st[GLC] -= cost.glc || 0;
-    const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y), f = sec.at.map(a => fit(a.p, T, pH)); // each works as well as the water suits it
+    const T = this.T(c.x, c.y), pH = this.pH(c.x, c.y);
     if (sec.p.agent === 'slime') {
+      const f = sec.at.map(a => fit(a.p, T, pH));
       c.cd = 0.9 / (0.6 + 0.4 * fit(sec.p, T, pH));
       if (victim) {
         victim.slow = Math.max(victim.slow, 2 * sec.power);
@@ -793,20 +816,19 @@ export class World {
       c.shield = Math.max(c.shield, 7 * sec.at.reduce((s, a, i) => s + a.p.power * (0.4 + 0.6 * f[i]), 0));
       this.puffs.push({ x: c.x, y: c.y, vx: 0, vy: 0, r: 1.4, t: 0, life: 9, agent: 'slime', pow: sec.power, sp: c.sp, c });
     } else { // a puff from every secretor, as often as they would all fire one after another, each a matching share of one of its own shots
-      const go = f.map(x => 0.6 + 0.4 * x), all = go.reduce((s, x) => s + x, 0), cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim !== undefined ? c.aim : c.dir;
-      c.cd = 0.9 / all;
-      const power = i => sec.at[i].p.power * (0.35 + 0.65 * f[i]) * go[i] / all;
-      const dose = go.reduce((sum, _, i) => sum + power(i), 0);
+      const { dose, power, cooldown } = shot(sec, T, pH);
+      c.cd = cooldown;
       if (victim) {
         this.strike(victim, c, sec.p.agent, dose, c.x, c.y);
         return true;
       }
       if (flake && flakeEnzyme[flake.k] === sec.p.agent) {
         // One second's worth of enzyme delivered down the tether, instead of a free puff.
-        this.dissolve(flake, 11 * dose, c);
+        this.dissolve(flake, TETHER * dose, c);
         if (flake.m <= 0.6) this.release(c);
         return true;
       }
+      const cs = Math.cos(c.dir), sn = Math.sin(c.dir), aim = c.aim ?? c.dir;
       sec.at.forEach((a, i) => {
         const q = rim(c.sp.ph.sh, a.s, 0.3);
         this.puffs.push({ x: c.x + q.x * cs - q.y * sn, y: c.y + q.x * sn + q.y * cs, vx: Math.cos(aim) * 9, vy: Math.sin(aim) * 9, r: 0.7, t: 0, life: 4.5, agent: sec.p.agent, pow: power(i), sp: c.sp, c });
@@ -820,10 +842,10 @@ export class World {
     f.m -= m; f.dig = 0.3;
     let take = 0;
     if (feeder) {
-      take = Math.min(m * 0.5, Math.max(0, feeder.sp.ph.caps[i] - feeder.st[i]));
+      take = Math.min(m * SHARE, Math.max(0, feeder.sp.ph.caps[i] - feeder.st[i]));
       feeder.st[i] += take;
     }
-    this.pour({ i, x: f.x, y: f.y, r: 2.6 }, m - take);
+    this.pour({ i, x: f.x, y: f.y, r: PLUME }, m - take);
   }
 
   strike(c, by, agent, dose, x, y) {
@@ -990,13 +1012,11 @@ export class World {
     let best, score = 0, slot;
     for (const f of this.flakes) {
       const d = Math.hypot(c.x - f.x, c.y - f.y);
-      if (d > 14 || f.m < 2) continue;
-      const i = FLAKE[f.k], hunger = 1 - c.st[i] / ph.caps[i];
-      if (hunger < 0.15) continue;
+      if (d > SEARCH || f.m < MIN_FLAKE) continue;
+      const hunger = appetite(c, f.k);
+      if (!hunger) continue;
       const k = ph.sec.findIndex(s => s.p.agent === flakeEnzyme[f.k]);
       if (k < 0) continue;
-      const cost = this.price(ph.sec[k]);
-      if (c.st[AA] < cost.aa || c.atp < cost.atp + GROWS * ph.atpCap) continue;
       const value = hunger * Math.min(f.m, 12) / (2 + d);
       if (value > score) { best = f; score = value; slot = k; }
     }
@@ -1007,7 +1027,7 @@ export class World {
     if (c.hold) c.thrust = 0;
     if (ph.reach ? !c.hold : flakeGap(c, best) > 1.4) return true;
     c.aim = c.want;
-    if (best.dig > 0 || this.secrete(c, slot)) c.harvest = { flake: best, until: this.t + 2.5 };
+    if (best.dig > 0 || this.secrete(c, slot)) c.harvest = { flake: best, until: this.t + LINGER };
     return true;
   }
 

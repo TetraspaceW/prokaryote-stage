@@ -1,6 +1,7 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
 import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, isNeutral } from './chem.js';
+import { catchRate } from './digestion.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
 import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
@@ -22,7 +23,7 @@ export function appraise(g, at) {
   // The full selection assay uses the actual intracellular store.
   const risk = oxygenExposure(at.c[IX.o2] * ph.cap, ph.cap);
   // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
-  const run = (drew, f, work) => {
+  const run = (drew, f, work, aa = 0) => {
     const supply = drew.slice();
     let atp = -ph.keepUp - work;
     for (let j = 0; j < order.length; j++) {
@@ -36,6 +37,9 @@ export function appraise(g, at) {
       for (const [i, n] of rx.prL) supply[i] += k * n;
       atp += k * ((buy ? -e.price : e.atp) - rx.oxygenCost * risk) + cyclicATP(e, capacity, k);
     }
+    // Pay from imports and synthesis before reserving material for a copy.
+    supply[AA] -= aa;
+    if (aa > 0 && supply[AA] < 0) return;
     let t = timeFor(ph.costATP, atp);
     for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
     return { atp, t, ph, fit: suitability };
@@ -46,7 +50,16 @@ export function appraise(g, at) {
   const ways = ph.F ? [[cruise(ph, at), cruiseCost(ph, at)], [0, 0]] : [[cruise(ph, at), 0]];
   const paces = order.some(e => buys(e) && e.wanted) ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => k / 8) : [0];
   let best = null;
-  for (const [v, work] of ways) { const drew = drawn(v); for (const f of paces) { const r = run(drew, f, work); if (!best || r.t < best.t || (r.t === best.t && r.atp > best.atp)) best = r; } }
+  const consider = r => {
+    if (r && (!best || r.t < best.t || (r.t === best.t && r.atp > best.atp))) best = r;
+  };
+  for (const [v, work] of ways) {
+    const drew = drawn(v), food = catchRate(ph, at, v, drew);
+    for (const f of paces) {
+      consider(run(drew, f, work));
+      if (food) consider(run(food.supply, f, work + food.work, food.aa));
+    }
+  }
   return best;
 }
 
