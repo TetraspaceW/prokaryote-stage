@@ -123,3 +123,29 @@ test('an acetogen with no sustained outlet cannot finance copies from startup AT
   }
   assert.ok(cell.hp <= 0);
 });
+
+test('successive trial waters agree exactly with fresh allocations across limiting nutrients and ties', () => {
+  const r = new ReactionSum(), body = new Float64Array(NF);
+  r.run(RX['glc+o2>co2+h2o'], 1, 10);
+  r.run(RX['glc>ch4+co2'], 0.5, 3);
+  r.run(RX['glc+nh3>aa+h2o'], 0.5, -1);
+  r.transfer(IX.co2, 5);
+  r.transfer(IX.ch4, 0.75);
+  body[IX.glc] = 2; body[IX.nuc] = body[IX.aa] = 1;
+  const c = water(), draw = water();
+  draw[IX.o2] = 6;
+  const q = r.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  const b = new CellBudget(structuredClone(q));
+  for (const smooth of [0, 0.3, 0.01, 0]) {
+    for (const [glc, o2, nuc] of [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1e-24, 1],
+      [1e-24, 1e-24, 1], [0, 0, 0], [1, 1, 0], [0.75, 0.5, 1], [0.75, 0.5, 1 + 1e-7], [6, 1, 1]]) {
+      const here = c.slice();
+      here[IX.glc] = glc; here[IX.o2] = o2; here[IX.nuc] = nuc;
+      const state = a => {
+        const mask = a.evaluate(c, here, 0, smooth);
+        return [mask, a.rate, a.atp, a.water, a.starve, a.supplyATP, ...a.chemistry, ...a.net];
+      };
+      assert.deepEqual(state(b), state(new CellBudget(q)));
+    }
+  }
+});

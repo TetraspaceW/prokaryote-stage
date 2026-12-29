@@ -4,6 +4,13 @@
 // move together. The zero allocation is always feasible.
 import { NF } from './chem.js';
 
+// Cancel opposing roundoff only. A trace input on its own remains
+// limiting, however small its concentration.
+function subtract(u, v) {
+  const diff = u - v;
+  return Math.abs(diff) <= 2e-13 * (Math.abs(u) + Math.abs(v)) ? 0 : diff;
+}
+
 export class FluxBudget {
   constructor(q) {
     const n = this.n = 2 + q.paths.length, row = () => new Float64Array(n + 1);
@@ -64,6 +71,31 @@ export class FluxBudget {
     this.order = Int32Array.from({ length: n + this.m }, (_, j) => j);
     this.ids = this.order.slice();
     this.values = new Float64Array(this.ids.length);
+    this.bounds = new Float64Array(this.m);
+    for (let i = 0; i < this.m; i++) this.bounds[i] = bounds[i][n];
+    this.repeated = false;
+    this.plan = null;
+  }
+
+  // Only the right-hand sides change as the solver tries new water.
+  // Replay the last pivots on those bounds alone, in the original order
+  // and arithmetic. If a competing bound would win, including a tie
+  // broken by variable ID, solve afresh.
+  #replay() {
+    const { n, m, ids, values, trial } = this;
+    trial.set(this.bounds);
+    for (const { r, column, changed, earlier } of this.plan) {
+      const limit = trial[r] / column[r];
+      for (const i of changed) if (column[i] > 0) {
+        const t = trial[i] / column[i];
+        if (t < limit || (t === limit && earlier[i])) return false;
+      }
+      trial[r] *= 1 / column[r];
+      for (const i of changed) trial[i] = subtract(trial[i], column[i] * trial[r]);
+    }
+    // The same variables are basic, all other entries are still zero.
+    for (let i = 0; i < m; i++) values[ids[n + i]] = trial[i];
+    return true;
   }
 
   // Small primal simplex dictionary. Each row stores a bound minus
@@ -71,6 +103,16 @@ export class FluxBudget {
   // the first bound it reaches. Break ties by variable ID (Bland).
   solve() {
     const { n, m, rows, ids, values } = this;
+    if (this.plan && this.#replay()) return;
+    // One-shot founder assays need no cache. Publish only a complete
+    // plan, so an interrupted solve cannot leave a partial one in use.
+    const plan = this.repeated ? this.plan ?? [] : null;
+    this.plan = null;
+    this.repeated = true;
+    if (plan) this.trial ??= new Float64Array(m);
+    for (let i = 0; i < rows.length; i++) rows[i].set(this.initial[i]);
+    for (let i = 0; i < m; i++) rows[i][n] = this.bounds[i];
+    ids.set(this.order);
     const efflux = rows[m], maintenance = rows[m + 1], growth = rows[m + 2];
     for (let pivots = 0; ; pivots++) {
       if (pivots > 128) throw Error('Cell allocation failed to converge');
@@ -79,46 +121,55 @@ export class FluxBudget {
         const cost = efflux[k] || maintenance[k] || growth[k];
         if (cost < 0 && (j < 0 || ids[k] < ids[j])) j = k;
       }
-      if (j < 0) break;
+      if (j < 0) {
+        if (plan) plan.length = pivots;
+        break;
+      }
       let r = -1, limit = Infinity;
       for (let i = 0; i < m; i++) if (rows[i][j] > 0) {
         const t = rows[i][n] / rows[i][j];
         if (t < limit || (t === limit && ids[n + i] < ids[n + r])) { limit = t; r = i; }
       }
       if (r < 0) throw Error('Unbounded cellular flux');
+      if (plan) {
+        const step = plan[pivots] ??= { column: new Float64Array(m), changed: [], earlier: new Uint8Array(m) };
+        step.r = r;
+        step.changed.length = 0;
+        for (let i = 0; i < m; i++) {
+          step.column[i] = rows[i][j];
+          if (i === r || !step.column[i]) continue;
+          step.changed.push(i);
+          step.earlier[i] = ids[n + i] < ids[n + r];
+        }
+      }
       const pivot = rows[r], factor = 1 / pivot[j];
       pivot[j] = 1;
       for (let k = 0; k <= n; k++) pivot[k] *= factor;
       for (let i = 0; i < rows.length; i++) if (i !== r && rows[i][j]) {
         const a = rows[i], x = a[j];
         a[j] = 0;
-        for (let k = 0; k <= n; k++) {
-          const u = a[k], v = x * pivot[k], diff = u - v;
-          // Cancel opposing roundoff only. A trace input on its own
-          // remains limiting, however small its concentration.
-          a[k] = Math.abs(diff) <= 2e-13 * (Math.abs(u) + Math.abs(v)) ? 0 : diff;
-        }
+        for (let k = 0; k <= n; k++) a[k] = subtract(a[k], x * pivot[k]);
       }
       const id = ids[j]; ids[j] = ids[n + r]; ids[n + r] = id;
     }
+    this.plan = plan;
     values.fill(0);
     for (let i = 0; i < m; i++) values[ids[n + i]] = rows[i][n];
   }
 
   evaluate(b, available, smooth) {
-    const { initial, rows, n, values } = this;
+    const { bounds, n, values } = this;
     const { q, chemistry, net, supply } = b;
-    for (let i = 0; i < rows.length; i++) rows[i].set(initial[i]);
-    this.ids.set(this.order);
+    bounds[1] = q.limit;
     for (let i = 0; i < NF; i++) supply[i] = available[i] * q.draw[i];
-    for (const { index, i } of this.intake) rows[index][n] = supply[i];
+    for (const { index, i } of this.intake) bounds[index] = supply[i];
     let mask = 0;
     // The continuation solver can approach a tie between essential
     // imports along a rounded minimum. Its accepted solution is sharp.
     let food = Infinity, nutrient = 0;
     for (const i of this.food) {
-      const rate = rows[1][n], t = supply[i] / q.body[i], delta = smooth * Math.max(t, rate);
-      rows[1][n] = Math.min(t, rate) - (delta && Math.abs(t - rate) < delta ?
+      const rate = bounds[1], t = supply[i] / q.body[i], delta = smooth * Math.max(t, rate);
+      bounds[1] = Math.min(t, rate) - (delta && Math.abs(t - rate) < delta ?
         (delta - Math.abs(t - rate)) ** 2 / (4 * delta) : 0);
       if (t < food) { food = t; nutrient = 1 << i; }
       if (smooth) mask |= 1 << i;

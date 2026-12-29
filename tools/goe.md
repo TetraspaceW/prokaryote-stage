@@ -1400,6 +1400,13 @@ The planetary solver charges the reaction flux and the change in living
 stock separately. Founding uses the net exchange directly. Only accepted
 steps train selection or supply the swimming window with fresh debris.
 
+For a given assay, changing the surrounding water changes the import
+bounds but leaves the reaction coefficients fixed. The [allocator](../js/flux.js)
+can replay the last sequence of pivots on the new bounds. It checks
+the limiting row, including the tie break, at every pivot. A change
+restarts the full solve. The shortcut preserves the original arithmetic
+and permits switches between metabolic pathways.
+
 ## Historical experiments before biological population dynamics
 
 #### Four-seed verification
