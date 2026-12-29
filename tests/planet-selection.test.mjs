@@ -673,6 +673,36 @@ test('a host can reach phage equilibrium when growth resumes inside the chemistr
   }
 });
 
+test('the strain that persists at lower host density wins in either order', () => {
+  for (const reverse of [false, true]) {
+    const { w, p, l, s, life } = setup();
+    l.list = [s];
+    const [winner, other] = l.strains;
+    if (reverse) l.strains.reverse();
+    const site = p.near.open, at = w.climate(site.x, site.y, null);
+    const sum = new ReactionSum();
+    sum.run(RX['ace>ch4+co2'], 1, 10);
+    s.ex.q = sum.exchange(1, 0.1, s.ex.q.body, 0);
+    s.ex.meets = new Map();
+    for (const [virus, threshold] of [[winner, 40], [other, 80]]) {
+      const fade = decay(virus.p, at.T, at.pH, at.light, BIOME.open.silt) / LASTS +
+        WATERS.open.exchangesPerYear * 1e6 / p.turnover;
+      s.ex.meets.set(virus, { beta: fade / threshold, b: 2 });
+    }
+    const pending = [];
+    p.deaths(0.5, pending);
+    assert.equal(winner.pop, 1);
+    assert.equal(other.pop, 1);
+    const after = new Map(pending);
+    assert.ok(after.get(winner) > 0);
+    assert.equal(after.get(other), 0);
+    life.record(null, 0.5);
+    life.commit(l);
+    assert.ok(Math.abs(s.pop - 40) < 1e-8);
+    assert.ok(l.did.get(s).lysed > 0);
+  }
+});
+
 test('phage-limited hosts keep turning over while an uninfected lineage grows', () => {
   const { w, p, l, life, s } = setup();
   const other = l.list[1], v = l.strains[0];

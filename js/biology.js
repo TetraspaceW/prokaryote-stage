@@ -52,10 +52,9 @@ export class Life {
       if (rows[i].accepted) this.#accepted.set(s, rows[i].accepted);
     });
   }
-  #prepare(assay) {
-    if (assay.scratch?.q !== assay.q) {
-      assay.scratch = new CellBudget(assay.q);
-    }
+  #evaluate(assay, available) {
+    if (assay.scratch?.q !== assay.q) assay.scratch = new CellBudget(assay.q);
+    assay.scratch.evaluate(assay.c, available);
     return assay.scratch;
   }
   #concentrations() {
@@ -73,8 +72,7 @@ export class Life {
     const available = this.#concentrations();
     for (const s of this.P.living(this.k, false)) {
       if (!(s.ex && s.mass && s.pop > 0)) continue;
-      const ex = this.#prepare(s.ex);
-      ex.evaluate(s.ex.c, available);
+      const ex = this.#evaluate(s.ex, available);
       yield [s, ex.rate, ex.net, ex.water, ex.starve];
     }
   }
@@ -175,8 +173,7 @@ export class Life {
       const a = this.#accepted.get(s);
       const start = a?.pop ?? s.pop;
       if (!(s.ex && s.mass && start > 0)) continue;
-      const { q, c } = s.ex, ex = this.#prepare(s.ex);
-      ex.evaluate(c, opening);
+      const { q, c } = s.ex, ex = this.#evaluate(s.ex, opening);
       // A patch can afford maintenance but lose some births to an ATP
       // shortfall. Only switch to the reference diet for a net loss.
       const starve = ex.starve, loss = starve - ex.rate;
