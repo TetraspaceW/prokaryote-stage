@@ -57,10 +57,17 @@ cannot separate the effects of the different processes that use it.
   exceeded the 10⁻⁶ PAL reference in that later interval in 18/21 and
   0/21 worlds, respectively. These measures are separate from dating.
 * **Paleoproterozoic drawdown.** All 21 worlds started at 10% PAL and
-  fell below 1% PAL during the first 90 Myr. The median time below the
-  lower limit in that interval was 38.5 Myr, and the median of individual
+  fell below 1% PAL within 4.5 Myr. In the first 90 Myr the median
+  time below the limit was 38.5 Myr, and the median of individual
   minima was 4.36 × 10⁻⁷ PAL. During the remaining 410 Myr, 17/21 worlds
   stayed in range the whole time. Both intervals count in the score.
+* **Opening oxygen budget.** In replays of the first 5 Myr of all 21
+  Paleoproterozoic seeds, median net cell production was 1.12 Tmol O₂/yr.
+  Net chemical consumption was 1.84 Tmol O₂/yr. Oxidation of ferrous
+  minerals, dissolved iron, H₂ and pyrite together accounted for
+  83–85% of that demand in each seed. These rates use accepted reaction
+  extents and cell fluxes summed across air and water. Each replay
+  reproduced all 11 oxygen samples in its original 5 Myr interval.
 * **Nitrogen.** Final deep nitrate reached medians of 69.5, 61.2 and
   22.0 mM in table order. For scale, modern bottom water averages about
   [30 µmol/kg](https://repository.library.noaa.gov/view/noaa/60602/noaa_60602_DS1.pdf#page=68)
