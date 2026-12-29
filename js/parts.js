@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt } from './chem.js';
+import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, referenceEnergy, isNeutral } from './chem.js';
 import { BIOMES, lit } from './biomes.js';
 import { START_TEXT } from './copy.js';
 
@@ -129,13 +129,13 @@ export function facts(p, html = false) {
   if (p.type === 'secretion') f.push(['Agent', AGENTS[p.agent].name], ['Potency', '×' + p.power.toFixed(2)]);
   if (p.type === 'attachment') f.push(['Reach', p.reach.toFixed(1) + ' µm'], ['Grip', p.grip.toFixed(2)]);
   if (p.type === 'enzyme') {
-    const E = energyOf(p), at = ' at ' + p.T + ' °C', own = ownEnergyAt(rxOf(p), p.T);
+    const r = rxOf(p), E = energyOf(p), at = ' at ' + p.T + ' °C', own = referenceEnergy(r);
     const { systematic } = namingOf(p);
     if (systematic) f.push(['Inferred name', systematic]);
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
-    if (neutralAt(rxOf(p), p.T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
+    if (isNeutral(r)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate. At 25 °C it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol, too little to bank or to go']);
     else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : p.source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
-    const r = rxOf(p), rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
+    const rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);

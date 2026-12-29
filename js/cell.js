@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, neutralAt } from './chem.js';
+import { CHEM, IX, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, ACE_PER_FA, isNeutral, neutralAt } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf } from './parts.js';
 import { lit } from './biomes.js';
 import { replicate } from './virus.js';
@@ -23,19 +23,20 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
 export const intact = (p, T, pH) => { const a = Math.max(0, T - p.T) / p.Tw, b = (pH - p.pH) / p.pHw; return Math.exp(-0.5 * (a * a + b * b)); };
 // Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
-// so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
+// so water never holds those back. Near-neutral complexes pay with ATP whatever they were grown to be paid with, as light
 // cannot pay a complex less than it needs to bank.
-export const byLight = p => p.source === 'light' && !neutralAt(rxOf(p), p.T);
+export const byLight = p => p.source === 'light' && !isNeutral(rxOf(p));
 export const payment = p => (byLight(p) ? 'light' : 'ATP');
-// Whether a complex's reaction is uphill, and so must be paid, goes by its energy at the temperature the complex likes best (energyOf)
 export const drive = (p, light) => (byLight(p) ? lit(rxOf(p), light, energyOf(p)) : 1);
 export const driven = p => p.type === 'enzyme' && energyOf(p) > 0;
 // How well a complex would do in some water, of its best. fit alone says whether the water harms it: darkness stops a complex but does not
 export const works = (p, at) => fit(p, at.T, at.pH) * (driven(p) ? drive(p, at.light) : 1);
-// The same, as webs judge it while they grow, by each reaction's energy at 25 °C
+// Keep the web's original light test so loading a seed still gives the same tiles. Only web generation
+// judges light by the raw energy at the complex's preferred temperature.
 export const grown = (p, at) => {
   const r = rxOf(p), d = p.type === 'enzyme' && r.E > 0;
-  return fit(p, at.T, at.pH) * (!d ? 1 : byLight(p) ? lit(r, at.light) : 1);
+  const light = d && p.source === 'light' && !neutralAt(r, p.T);
+  return fit(p, at.T, at.pH) * (light ? lit(r, at.light) : 1);
 };
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
