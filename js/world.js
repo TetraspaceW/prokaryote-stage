@@ -2,7 +2,7 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
-import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
+import { contents, exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, founderScore, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { FLAKE, flakeEnzyme, appetite, flakeFood, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
 import { Selection, traits } from './selection.js';
@@ -39,9 +39,13 @@ function finish(iterator) {
 }
 // Patch-forming structural nutrients mix slowly with the background water.
 const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
-// The renderer already saturates the tint. A concentrated food patch
-// must still hold its full payload when more arrives or a cell takes a bite.
-const level = (i, v, ceiling) => PATCHES.includes(i) ? Math.max(0, v) : clamp(v, 0, ceiling);
+// The renderer limits the tint. A deposit can only increase the stock,
+// even in concentrated water. Check the actual precision of the grid.
+function deposit(field, k, amount) {
+  const next = Math.fround(field[k] + amount);
+  if (!(amount >= 0) || !Number.isFinite(next)) throw new RangeError('Invalid deposit into swimming water');
+  field[k] = next;
+}
 
 // Beside what cells take up and give off, the window's water changes by three transfers (bulk.js), square by square:
 // Each square evens out with the four beside it, gases faster.
@@ -77,16 +81,17 @@ class Spill extends Transfer {
   constructor(w) { super('spills', { id: 'what the window holds' }, w.field, null); this.w = w; }
   // s: { i, x, y, r }, spread over a patch r wide
   pour(s, amt) {
+    if (amt === 0) return;
     const w = this.w, n = Math.ceil(s.r / GS * 1.6); let sum = 0; const ks = [];
     const ci = Math.floor((s.x - w.ox) / GS), cj = Math.floor((s.y - w.oy) / GS);
     for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
       const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
       const g = Math.exp(-((i * i + j * j) * GS * GS) / (s.r * s.r)); sum += g; ks.push([gj * GX + gi, g]);
     }
-    if (sum) for (const [k, g] of ks) w.F[s.i][k] = level(s.i, w.F[s.i][k] + amt * g / sum / HOLDS[s.i], 1.3);
+    if (sum) for (const [k, g] of ks) deposit(w.F[s.i], k, amt * g / sum / HOLDS[s.i]);
   }
   // into the one square at x, y
-  add(i, x, y, amt) { const w = this.w, k = w.cellIx(x, y); w.F[i][k] = level(i, w.F[i][k] + amt / HOLDS[i], 2.5); }
+  add(i, x, y, amt) { deposit(this.w.F[i], this.w.cellIx(x, y), amt / HOLDS[i]); }
 }
 // CLUMPS is total / dissolved. Split the particulate share between
 // patches and flakes as for a local death (lyse). Ages are residence
@@ -166,7 +171,7 @@ export class World {
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.species = []; this.fx = [];
     this.life = new Map(); // what lives in each biome: those the window has been to, and those the planet has settled since (planet.js)
-    this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
+    this.player = null; this.log = []; this.all = null; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
     // A fresh game can fund its founders before filling the grid.
     this.deferWater = deferWater;
@@ -178,7 +183,7 @@ export class World {
   focus(x, y) {
     if (Math.abs(x - this.ox - W / 2) <= 30 && Math.abs(y - this.oy - H / 2) <= 20) return;
     const nx = Math.round((x - W / 2) / SLIDE) * SLIDE, ny = Math.round((y - H / 2) / SLIDE) * SLIDE, dx = nx - this.ox, dy = ny - this.oy, jump = !(Math.abs(dx) < W && Math.abs(dy) < H);
-    this.ox = nx; this.oy = ny; this.moves++; // drawing code watches this
+    this.ox = nx; this.oy = ny; this.all = null; this.moves++; // drawing code watches this
     this.layRocks(); if (!this.deferWater) this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
     const inn = (o, m) => this.inside(o.x, o.y, m);
     this.wells = this.wells.filter(o => inn(o, 0)); this.flakes = this.flakes.filter(o => inn(o, 2)); this.puffs = this.puffs.filter(o => inn(o, 4)); this.virions = this.virions.filter(o => inn(o, 0)); this.cull();
@@ -187,9 +192,10 @@ export class World {
     this.people();
   }
   inside(x, y, m = 0) { return x > this.ox - m && y > this.oy - m && x < this.ox + W + m && y < this.oy + H + m; }
-  // Relatives left behind stay where they are, asleep, until the window comes back; everyone else is let go
+  // Only the player engulfs. The meal owns both the tether and its visual progress.
+  get prey() { return this.player?.meal?.o; }
   cull() {
-    const gone = c => !c.held && !this.inside(c.x, c.y, 2); // back among the rest of their kind, whom the window does not show
+    const gone = c => c !== this.prey && !this.inside(c.x, c.y, 2); // back among the rest of their kind, whom the window does not show
     if (this.cells.some(gone)) this.cells = this.cells.filter(c => !gone(c));
   }
   // The water goes on past the window, so for cells that swim out others swim in: as many as left if their kind is as common out
@@ -197,10 +203,10 @@ export class World {
   trade() {
     let n = null; const r = this.rng;
     for (const c of this.cells.slice()) {
-      if (c.dead || c.held || this.inside(c.x, c.y, 2)) continue;
+      if (c.dead || c === this.prey || this.inside(c.x, c.y, 2)) continue;
       n = n || this.census(); const s = c.sp, k = this.localCount(s) / n[s.id];
       for (let i = Math.floor(k + r()); i > 0; i--) {
-        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc', 'grow']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
+        const q = newCell(s, c.x, c.y, r); for (const f of ['atp', 'hp', 'gAA', 'gGlc', 'gFa', 'gNuc']) q[f] = c[f]; q.st.set(c.st); q.dir = q.want = c.dir;
         q.x = c.x < this.ox ? this.ox + W - 1 : c.x > this.ox + W ? this.ox + 1 : c.x; q.y = c.y < this.oy ? this.oy + H - 1 : c.y > this.oy + H ? this.oy + 1 : c.y;
         for (let t = 0; t < 12 && !this.opens(q); t++) { const side = r.int(0, 3), u = r(); q.x = this.ox + (side === 0 ? 1 : side === 1 ? W - 1 : u * W); q.y = this.oy + (side === 2 ? 1 : side === 3 ? H - 1 : u * H); q.dir = q.want = [0, Math.PI, Math.PI / 2, -Math.PI / 2][side] + r.range(-1, 1); }
         if (this.opens(q)) this.cells.push(q);
@@ -289,14 +295,27 @@ export class World {
     }
     // The square under the largest fraction of the cell is depleted first.
     let largest = 0; for (const f of share.values()) largest = Math.max(largest, f);
-    const fed = i => { let s = 0; for (const [k, f] of share) s += f * w.F[i][k]; return s; };
+    const avail = i => {
+      let sum = 0;
+      for (const [k, f] of share) sum += f * w.F[i][k];
+      return sum * HOLDS[i] / largest;
+    };
     return {
       T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
       conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
-      avail: i => fed(i) * HOLDS[i] / largest, // half of this, taken by richness, leaves every square at least half what it held
-      give: (i, a) => {
-        const F = w.F[i], s = a < 0 ? fed(i) : 1; if (!(s > 0)) return;
-        for (const [k, f] of share) F[k] = level(i, F[k] + a / HOLDS[i] * f * (a < 0 ? F[k] / s : 1), 2.5);
+      avail,
+      give(i, amount) {
+        if (amount === 0) return;
+        const field = w.F[i];
+        if (amount > 0) {
+          for (const [k, f] of share) deposit(field, k, amount / HOLDS[i] * f);
+          return;
+        }
+        // Each square gives up a fraction of what it has. At maximum
+        // uptake the most-covered square empties and none go negative.
+        const fraction = -amount / avail(i);
+        if (!(fraction <= 1)) throw new RangeError('Withdrawal exceeds available swimming water stock');
+        for (const [k, f] of share) field[k] *= 1 - fraction * (f / largest);
       },
     };
   }
@@ -761,6 +780,28 @@ export class World {
     this.gather(); return d;
   }
 
+  // A new genome can need a smaller copy or have less room for food.
+  // Recover unused building blocks, then spill only what cannot fit.
+  refit(c) {
+    const ph = c.sp.ph;
+    c.hp = Math.min(c.hp, ph.hpMax);
+    c.atp = Math.min(c.atp, ph.atpCap);
+    // A virus keeps every copy it made. The host can owe at most its
+    // current genome, even when the previous one was longer.
+    if (c.load) c.load.nuc = Math.min(c.load.nuc, ph.cost.nuc);
+    for (const b of BUILD) {
+      const need = ph.cost[b.k];
+      if (c[b.g] <= need) continue;
+      c.st[b.i] += (c[b.g] - need) / b.per;
+      c[b.g] = need;
+    }
+    for (let i = 0; i < NF; i++) {
+      if (c.st[i] <= ph.caps[i]) continue;
+      this.add(i, c.x, c.y, c.st[i] - ph.caps[i]);
+      c.st[i] = ph.caps[i];
+    }
+  }
+
   // Between generations everyone else evolves too, each biome by itself.
   evolve(ring) {
     const r = this.rng, news = [], first = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
@@ -783,7 +824,7 @@ export class World {
     this.gather();
     LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
-    for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], c.sp.ph.cost[b.k] * 0.9); c.grow = 0; }
+    for (const c of this.cells) if (!c.sp.kin) this.refit(c);
     news.unshift(...this.planet.evolve([SPLIT_MIN, SPLIT_ODDS]));
     return this.log = news;
   }
@@ -860,13 +901,21 @@ export class World {
     if (c.hp <= 0 && by && by.sp !== c.sp) c.killer = by;
   }
 
-  lyse(c) {
+  // Digestion and lysis compete for one body and one death record.
+  #takeBody(c) {
+    if (c.dead) return null;
+    if (c === this.player || c === this.prey) this.player.meal = null;
     if (c !== this.player) this.record(this.lifeOf(c), c.sp).dead++;
     c.dead = true; c.sp.deaths = (c.sp.deaths || 0) + 1;
     if (c.killer) { c.killer.sp.kills = (c.killer.sp.kills || 0) + 1; if (c.killer === this.player) this.kills = (this.kills || 0) + 1; }
+    return release(this, c);
+  }
+
+  lyse(c) {
+    const body = this.#takeBody(c);
+    if (!body) return;
     for (let i = 0; i < NF; i++) this.pour({ i, x: c.x, y: c.y, r: 3 }, c.st[i]);
     // Convert both the body and its unfinished copy to compound units before splitting.
-    const body = release(this, c);
     for (const b of BUILD) {
       const amount = (body[b.k] + c[b.g]) / b.per;
       this.pour({ i: b.i, x: c.x, y: c.y, r: 3.5 }, amount * (1 - FLAKED));
@@ -908,27 +957,41 @@ export class World {
   release(c) { c.hold = null; }
 
   // Gifts of the late stage: a soft-walled cell can wrap itself around a smaller one.
-  engulf(c) {
-    const ph = c.sp.ph; if (c.meal || c.atp < 6) return 'tired';
-    let best = null, bd = 1e9;
-    for (const o of this.near(c.x, c.y, reachOf(c) + this.longest + 1)) { if (o === c || o.dead || o.sp === c.sp) continue; const d = between(c, o)[2] - ph.sh.r - o.sp.ph.sh.r; if (d < bd) { bd = d; best = o; } }
+  engulf() {
+    const c = this.player;
+    if (!c || c.dead || c.meal || c.atp < 6) return 'tired';
+    const ph = c.sp.ph;
+    let best = null, bd = Infinity;
+    // A button press can fall between ticks. Use the current occupants,
+    // including recent arrivals, even if the previous tick indexed others.
+    for (const o of this.cells) {
+      if (o.dead || o.sp === c.sp) continue;
+      const d = between(c, o)[2] - ph.sh.r - o.sp.ph.sh.r;
+      if (d < bd) { bd = d; best = o; }
+    }
     if (!best || bd > 0.9) return 'none';
     if (best.sp.ph.V > ph.V * 0.85) return 'big';
     if (c.sp.g.wall.nm > 14) return 'wall';
-    c.atp -= 5; c.meal = { o: best, t: 0 }; best.held = true; c.hold = null; return 'ok';
+    c.atp -= 5; c.meal = { o: best, t: 0 }; c.hold = null; return 'ok';
   }
   digest(c, dt) {
-    const m = c.meal; if (!m) return; m.t += dt / 1.8; const o = m.o, k = Math.min(1, dt * 5);
-    if (o.dead) { c.meal = null; return; }
-    o.x += (c.x - o.x) * k; o.y += (c.y - o.y) * k; o.sunk = clamp(m.t);
-    if (m.t >= 1) {
-      const co = release(this, o); this.record(this.lifeOf(o), o.sp).dead++; o.dead = true; c.meal = null; this.eaten++; o.sp.deaths = (o.sp.deaths || 0) + 1;
-      for (let i = 0; i < NF; i++) { // everything it was made of and carried; what does not fit spills out
-        const b = BUILD.find(b => b.i === i), got = o.st[i] + (b ? (co[b.k] + o[b.g]) / b.per : 0), take = Math.min(got, Math.max(0, c.sp.ph.caps[i] - c.st[i]));
-        c.st[i] += take; if (got > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, got - take);
-      }
-      this.say('gulp', c.x, c.y);
+    const m = c.meal;
+    if (!m || c.hp <= 0) return;
+    const o = m.o, k = Math.min(1, dt * 5);
+    o.x += (c.x - o.x) * k; o.y += (c.y - o.y) * k;
+    m.t += dt / 1.8;
+    if (m.t < 1) return;
+    const body = this.#takeBody(o);
+    if (!body) return;
+    this.eaten++;
+    this.cells = this.cells.filter(q => q !== o);
+    const food = contents(o, body);
+    for (let i = 0; i < NF; i++) {
+      const take = Math.min(food[i], Math.max(0, c.sp.ph.caps[i] - c.st[i]));
+      c.st[i] += take;
+      if (food[i] > take) this.pour({ i, x: c.x, y: c.y, r: 3 }, food[i] - take);
     }
+    this.say('gulp', c.x, c.y);
   }
 
   // Brownian motion as short random pushes and twists, smooth over LAG so that it jiggles instead of flickering
@@ -1113,13 +1176,15 @@ export class World {
   }
 
   buildHash() {
-    const all = this.all; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
+    const all = this.all ??= []; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
     this.head.fill(-1); this.longest = 0; if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
     for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp((c.y - this.oy) >> 3, 0, HY - 1) * HX + clamp((c.x - this.ox) >> 3, 0, HX - 1); c.ix = i; this.longest = Math.max(this.longest, reachOf(c)); this.link[i] = this.head[k]; this.head[k] = i; }
     return all;
   }
   near(x, y, r) {
-    const out = this.found, X = x - this.ox, Y = y - this.oy, x0 = clamp((X - r - 1) >> 3, 0, HX - 1), x1 = clamp((X + r + 1) >> 3, 0, HX - 1), y0 = clamp((Y - r - 1) >> 3, 0, HY - 1), y1 = clamp((Y + r + 1) >> 3, 0, HY - 1), all = this.all; out.length = 0;
+    // Input and docking can precede the first tick in a new window.
+    const all = this.all ?? this.buildHash();
+    const out = this.found, X = x - this.ox, Y = y - this.oy, x0 = clamp((X - r - 1) >> 3, 0, HX - 1), x1 = clamp((X + r + 1) >> 3, 0, HX - 1), y0 = clamp((Y - r - 1) >> 3, 0, HY - 1), y1 = clamp((Y + r + 1) >> 3, 0, HY - 1); out.length = 0;
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) for (let k = this.head[j * HX + i]; k >= 0; k = this.link[k]) { const c = all[k], dx = c.x - x, dy = c.y - y; if (dx * dx + dy * dy < r * r) out.push(c); }
     return out; // reused by the next call
   }
@@ -1157,6 +1222,7 @@ export class World {
   }
 
   divide(c) {
+    if (!c.canDivide) return null;
     const sp = c.sp, a = c.dir, L = sp.ph.L * 0.55;
     const d = newCell(sp, c.x - Math.cos(a) * L, c.y - Math.sin(a) * L); d.dir = a + Math.PI; d.want = d.dir;
     c.x += Math.cos(a) * L; c.y += Math.sin(a) * L;
@@ -1188,7 +1254,7 @@ export class World {
     // Far from whoever is being watched, cells take every third step, three times as long
     const turn = this.tick = (this.tick + 1) % 3, now = dt;
     const all = this.buildHash();
-    for (const c of all) { c.lag = (c.lag || 0) + now; c.rest = !!eye && c !== eye && c.ix % 3 !== turn && ((c.x - eye.x) ** 2 > 3025 || Math.abs(c.y - eye.y) > 40) && !c.hold && !c.held; }
+    for (const c of all) { c.lag = (c.lag || 0) + now; c.rest = !!eye && c !== eye && c.ix % 3 !== turn && ((c.x - eye.x) ** 2 > 3025 || Math.abs(c.y - eye.y) > 40) && !c.hold && c !== this.prey; }
     this.collide(all);
     const kids = [];
     for (const c of this.cells) {
@@ -1200,7 +1266,8 @@ export class World {
         live(c, this.envAt(c.x, c.y, c), c.tick, { work: swimWork(c, c.tick) });
         did.t += min; did.up += (laid(c) - had) / c.sp.ph.cost.all;
         this.think(c); c.tick = 0;
-        if (c.grow >= 1) { kids.push(this.divide(c)); c.sp.born = (c.sp.born || 0) + 1; }
+        const daughter = this.divide(c);
+        if (daughter) { kids.push(daughter); c.sp.born = (c.sp.born || 0) + 1; }
       }
       this.moveCell(c, dt);
       if (c.hp <= 0 && !c.dead) this.lyse(c);

@@ -134,6 +134,41 @@ test('founders can still be chosen when all copy times are infinite', () => {
   assert.equal(appraise(sp.g, at).t, Infinity);
 });
 
+test('copying from a trace store spends its last unit exactly', () => {
+  const g = acetogen(), sp = { g, ph: express(g) };
+  const env = { ...anaerobicWater(), conc: () => 0, avail: () => 0, give() {} };
+  const blocks = BUILD.filter(b => !b.keep && sp.ph.cost[b.k] > 0);
+  for (let n = 1; n <= 64; n++) {
+    const cell = newCell(sp, 0, 0, () => 0.5), amount = n / 1e5;
+    for (const b of blocks) cell.st[b.i] = amount;
+    live(cell, env, 0.1);
+    for (const b of blocks) {
+      assert.equal(cell[b.g], amount * b.per);
+      assert.equal(cell.st[b.i], 0);
+    }
+  }
+});
+
+test('one complete supply buys one daughter at every timestep, and a shortfall still blocks it', () => {
+  const g = { items: [], wall, extra: 0 }, ph = express(g);
+  const empty = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} };
+  for (const dt of [0.25, 0.2, 1 / 40, 1 / 60]) for (const fraction of [1, 0.9996]) {
+    const c = newCell({ g, ph }, 0, 0);
+    for (const b of BUILD) c.st[b.i] = ph.cap * b.keep + ph.cost[b.k] / b.per * fraction;
+    const before = contents(c);
+    for (let j = 0; j < Math.ceil(MIN_COPY_SECONDS / dt) + 2; j++) {
+      c.atp = ph.atpCap; // supply energy alone
+      live(c, empty, dt);
+    }
+    assert.equal(c.canDivide, fraction === 1);
+    const after = contents(c);
+    for (const b of BUILD) {
+      assert.equal(c.st[b.i], ph.cap * b.keep);
+      assert.ok(Math.abs(after[b.i] - before[b.i]) < 1e-11);
+    }
+  }
+});
+
 test('an explicit zero growth multiplier pauses copying', () => {
   const g = acetogen(), at = anaerobicWater();
   const cell = newCell({ g, ph: express(g) }, 0, 0, () => 0.5);

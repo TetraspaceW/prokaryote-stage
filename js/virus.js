@@ -3,7 +3,7 @@
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
 import { TAU, clamp, Rng } from './util.js';
-import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, laid, cruise } from './cell.js';
+import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
 import { ecology } from './geology.js';
@@ -19,7 +19,10 @@ const BODY = p => 0.05 + 0.03 * p.size, SPIN = 0.18;
 // or more. Each virus in the game stands for 5 real ones, and lasts until all 5 have broken down. It still gets into only one cell
 const STANDS = 5;
 const STRAINS = 3, SOWN = 5, DRIFTERS = 1; // kinds in a biome to begin with, how many of a new kind a window holds when it turns up, and new kinds each generation.
-const costOf = p => ({ aa: 2.2 * p.size, nuc: 0.35 * p.size }); // in units of body (BUILD in cell.js): protein as for complexes in a cell, and a genome
+// Both components scale with size. Keep one material budget until the
+// particles have been packed, then convert the residue to body units.
+const material = size => ({ aa: 2.2 * size, nuc: 0.35 * size });
+export const costOf = p => material(p.size);
 
 // The swimming cell and the bulk ecology use the same environmental loss.
 export function decay(p, T, pH, light, silt) {
@@ -74,7 +77,7 @@ export const grip = (p, g) => (infects(p, g) ? wallHalfNm / (wallHalfNm + g.wall
 // A kind of virus made for a species, or one changed a little
 const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makePart('virus', { ring, size: r.range(0.35, 0.7), T: at.T + r.norm() * 3, pH: at.pH + r.norm() * 0.3, on: socket(q), fit: q.seed }, r); };
 // A changed kind now and then fits the same kind of complex in another lineage, or another complex of the cell it came out of
-const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g)).p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
+const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g))?.p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
 const changed = (r, p, g, list, receptor) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...(receptor ?? retarget(r, p, g, list)) }, r);
 
 function introduce(l, k, p, pop) {
@@ -163,27 +166,70 @@ export function drift(r, l, k, keep = () => false, w = null) {
 // What a cell still has of its own body, once its viruses have taken their share of its genome
 export const bodyLeft = c => { const { aa, glc, fa, nuc } = c.sp.ph.cost, q = c.load; return { aa, glc, fa, nuc: nuc - (q ? q.nuc : 0) }; };
 
-// The takeover. An infected cell copies the virus instead of itself, as fast as it would have copied itself, paying the same ATP. The
-// virus's protein comes out of the cell's amino acids, stored or laid down for its next body, and its genome out of nucleotides the same
-// way and every copy of the cell's own genome, which the virus breaks down. The rest has to come in as food: a starving cell makes few
-// copies, slowly, and the virus waits inside until it has at least one.
-export function replicate(c, env, dt) {
-  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.nuc; q.t += dt;
-  const work = Math.min(ph.cost.all / MIN_COPY_SECONDS * fit(p, env.T, env.pH) * dt, c.atp / COPY_ATP), f = work / whole; let ok = 1;
-  const pools = [{ i: AA, per: 1, need: f * one.aa, g: 'gAA', body: 0 }, { i: NUC, per: NUC_UNITS, need: f * one.nuc, g: 'gNuc', body: Math.max(0, ph.cost.nuc - q.nuc) }];
-  for (const o of pools) if (o.need > 0) ok = Math.min(ok, (c.st[o.i] * o.per + c[o.g] + o.body) / o.need);
-  for (const o of pools) { let n = o.need * ok; const a = Math.min(n, c.st[o.i] * o.per); c.st[o.i] -= a / o.per; n -= a; const b = Math.min(n, c[o.g]); c[o.g] -= b; if (o.i === NUC) q.nuc += n - b; }
-  q.n += f * ok; c.atp -= work * ok * COPY_ATP; c.grow = laid(c) / ph.cost.all;
-  if (q.t > p.hold && q.n >= 1) { c.hp = -99; c.why = 'burst by a virus'; } // past mending
+// Pay from stores, then the unfinished daughter. Return any part that
+// must come from the host genome. Amounts here are in body units.
+function withdraw(c, i, per, laidDown, need) {
+  const available = c.st[i] * per;
+  const stored = Math.min(need, available);
+  c.st[i] = (available - stored) / per;
+  const rest = need - stored, copied = Math.min(rest, c[laidDown]);
+  c[laidDown] -= copied;
+  return rest - copied;
 }
 
-// A cell comes apart: finished viruses go free, half-built ones go back to being food. Returns what the rest of the body holds.
+// One nonnegative extent controls every debit and the copies produced.
+// Maintenance has already been charged and may have exhausted the cell's ATP.
+export function replicate(c, env, dt) {
+  const q = c.load, p = q.s.p, ph = c.sp.ph, one = costOf(p), whole = one.aa + one.nuc;
+  q.t += dt;
+  const copies = Math.max(0, Math.min(
+    ph.cost.all / MIN_COPY_SECONDS * fit(p, env.T, env.pH) * dt / whole,
+    c.atp / (COPY_ATP * whole),
+    (c.st[AA] + c.gAA) / one.aa,
+    (c.st[NUC] * NUC_UNITS + c.gNuc + (ph.cost.nuc - q.nuc)) / one.nuc,
+  ));
+  if (copies > 0) {
+    withdraw(c, AA, 1, 'gAA', copies * one.aa);
+    const genome = withdraw(c, NUC, NUC_UNITS, 'gNuc', copies * one.nuc);
+    q.nuc = Math.min(ph.cost.nuc, q.nuc + genome);
+    q.n += copies;
+    c.atp = Math.max(0, c.atp - copies * whole * COPY_ATP);
+  }
+  if (q.t > p.hold && q.n >= 1) { c.hp = -99; c.why = 'burst by a virus'; }
+}
+
+// Editing clears the player's infection. Dismantle the particles, using
+// any stolen host DNA to restore that genome before returning the rest.
+export function clearInfection(c) {
+  if (!c.load) return;
+  const { n, s, nuc } = c.load, paid = material(n * s.p.size);
+  c.st[AA] += paid.aa;
+  c.st[NUC] += Math.max(0, paid.nuc - nuc) / NUC_UNITS;
+  c.load = null;
+}
+
+// Mutation changes the size of a particle after the cell has paid for
+// its contents. Only whole particles that fit that investment can leave.
 export function release(w, c) {
-  const left = bodyLeft(c), q = c.load; if (!q) return left;
-  const n = Math.floor(q.n), one = costOf(q.s.p); let s = q.s;
-  if (n && c.why === 'burst by a virus' && w.rng() < DRIFT) { const l = w.life.get(s.k); s = { p: changed(w.rng, s.p, c.sp.g, l ? l.list : []), k: s.k, pop: 0 }; if (l) l.strains.push(s); else s = q.s; if (s !== q.s) { const d = costOf(s.p); left.aa += n * (one.aa - d.aa); left.nuc += n * (one.nuc - d.nuc); } }
-  for (let i = 0; i < n; i++) { const a = w.rng() * TAU, d = w.rng() * 0.6 + 0.2; add(w, s, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d); }
-  left.aa += (q.n - n) * one.aa; left.nuc += (q.n - n) * one.nuc; c.load = null;
+  const left = bodyLeft(c), q = c.load;
+  if (!q) return left;
+  let s = q.s, n = Math.floor(q.n);
+  const paid = q.n * s.p.size;
+  const l = w.life.get(s.k);
+  if (n && l && c.why === 'burst by a virus' && w.rng() < DRIFT) {
+    const p = changed(w.rng, s.p, c.sp.g, l.list), capacity = paid / p.size;
+    // Allow roundoff in the product and quotient at an exact whole particle.
+    const funded = Math.min(n, Math.floor(capacity * (1 + 2 * Number.EPSILON)));
+    if (funded) { s = introduce(l, s.k, p, 0); n = funded; }
+  }
+  const spare = material(Math.max(0, paid - n * s.p.size));
+  for (let i = 0; i < n; i++) {
+    const a = w.rng() * TAU, d = w.rng() * 0.6 + 0.2;
+    add(w, s, c.x + Math.cos(a) * d, c.y + Math.sin(a) * d);
+  }
+  left.aa += spare.aa;
+  left.nuc += spare.nuc;
+  c.load = null;
   return left;
 }
 

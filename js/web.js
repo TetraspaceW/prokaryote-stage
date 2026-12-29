@@ -103,8 +103,13 @@ export const openNeighbours = (web, id) => { const [q, r] = id.split(',').map(Nu
 
 // Costs climb with distance and with every neighbour already unlocked, so reaching out beats filling in.
 export function unlockCost(web, id) {
-  const t = web.tile(id), n = openNeighbours(web, id);
-  if (!n || web.unlocked[id]) return Infinity;
+  // Reject invalid, distant or duplicate coordinates before generating a tile.
+  if (typeof id !== 'string' || web.unlocked[id]) return Infinity;
+  const [q, r] = id.split(',').map(Number);
+  if (!Number.isSafeInteger(q) || !Number.isSafeInteger(r) || kid(q, r) !== id) return Infinity;
+  const n = openNeighbours(web, id);
+  if (!n) return Infinity;
+  const t = web.tile(id);
   const base = t.part.type === 'phago' ? 240 : 28 + t.ring * 9;
   return Math.round(base * (1 + 0.35 * (n - 1)));
 }

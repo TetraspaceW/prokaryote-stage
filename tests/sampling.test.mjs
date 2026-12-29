@@ -5,8 +5,8 @@ import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { WATERS } from '../js/hydrology.js';
 import { CLUMPED, CLUMPS } from '../js/planet.js';
-import { BARE_WALL, makePart, placeCost } from '../js/parts.js';
-import { neighbours, unlockCost } from '../js/web.js';
+import { BARE_WALL, makePart } from '../js/parts.js';
+import { neighbours } from '../js/web.js';
 import { Rng } from '../js/util.js';
 import { PATCHY } from '../js/virus.js';
 import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '../js/cell.js';
@@ -33,6 +33,40 @@ test('equal concentrations give the same inventory and uptake across biomes', ()
     const at = { ...w.expect(x, y), ...reference };
     assert.deepEqual(exchange(g, at).draw, draw, k);
   }
+});
+
+test('concentrated water keeps every compound through deposits and empty transfers', () => {
+  const w = new World('concentrated', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  const env = w.envAt(x, y);
+  for (let i = 0; i < NF; i++) {
+    const spot = { i, x, y, r: 2 }, unit = HOLDS[i];
+    w.F[i].fill(0);
+    w.add(i, x, y, 4 * unit);
+    env.give(i, 0);
+    w.pour(spot, 0);
+    assert.equal(dissolved(w, i), 4 * unit);
+    w.pour(spot, unit);
+    env.give(i, unit);
+    assert.ok(Math.abs(dissolved(w, i) / unit - 6) < 1e-6);
+  }
+});
+
+test('one withdrawal debits the whole footprint or leaves it untouched', () => {
+  const w = new World('footprint', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
+  // A rod straddling a square boundary, with unequal coverage.
+  const c = { dir: 0, grow: 0, sp: { ph: { sh: { l: 2, r: 0.5 } } } };
+  const env = w.envAt(x, y, c), i = IX.o2;
+  w.F[i].fill(0);
+  env.give(i, 12);
+  assert.ok(w.F[i].filter(v => v > 0).length > 1);
+  const before = w.F[i].slice(), available = env.avail(i);
+  for (const amount of [-available * 2, NaN, Infinity]) {
+    assert.throws(() => env.give(i, amount), RangeError);
+    assert.deepEqual(w.F[i], before);
+  }
+  env.give(i, -available);
+  assert.ok(w.F[i].every(v => v >= 0));
+  assert.ok(Math.abs(dissolved(w, i) + available - 12) < 1e-6);
 });
 
 test('initial debris accounts for the particulate share of each planetary water inventory', () => {
@@ -258,8 +292,7 @@ test('the first grid reflects funded founders and map comparisons survive an edi
   w.rest(0);
   assert.deepEqual(firstRow(), before);
 
-  game.openEditor();
-  const save = game.save(), oxygen = game.initialWater.open[IX.o2];
+  const save = { ...game.save(), phase: 'editor' }, oxygen = game.initialWater.open[IX.o2];
   delete save.parts; // Older saves kept only the parts placed on the cell.
   save.chem.open[IX.o2] += 0.1;
   const restored = Game.load(save);
@@ -320,7 +353,7 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
   const game = new Game({ seed: 'edited', webSeed, start: 'acetogen', name: 'test' });
   const ready = game.world.player;
   for (const b of BUILD) ready[b.g] = ready.sp.ph.cost[b.k];
-  ready.grow = 1;
+  game.world.conj = { 1: 1, 2: 1 }; // extra points to buy both regression enzymes
   assert.ok(game.divide());
   // Supply the two enzymes from the original regression case, independent of web generation.
   const reactions = ['glc+no3>aa+co2+h2o', 'ace+so4>co2+h2o+h2s'];
@@ -328,7 +361,6 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
   for (const [i, rx] of reactions.entries()) {
     const tile = tiles[i], { id } = tile.part;
     tile.part = { ...makePart('enzyme', { ...game.sp.home, rx, ring: tile.ring }, Rng(rx)), id };
-    game.mp = unlockCost(game.web, id) + placeCost(tile.part);
     assert.ok(game.unlock(id));
     assert.ok(game.place(tile.part, { s: i ? 0.8 : 0.3 }));
   }
@@ -355,12 +387,47 @@ test('lysis splits structure but leaves stores dissolved, including partial copi
   }
   const total = contents(cell);
   w.lyse(cell);
+  w.lyse(cell); // A second death signal cannot pay out a second body.
   assert.equal(w.flakes.length, 4);
   const kinds = { aa: 'protein', glc: 'sugar', fa: 'membrane', nuc: 'dna' };
   for (const b of BUILD) {
     const f = w.flakes.find(f => f.k === kinds[b.k]);
     assert.ok(Math.abs(f.m - (total[b.i] - 0.75) / 2) < 1e-10);
     assert.ok(Math.abs(dissolved(w, b.i) + f.m - total[b.i]) < 1e-5);
+  }
+});
+
+test('an interrupted engulf releases its prey, a finished one spends the body once', () => {
+  for (const end of ['predator', 'prey', 'meal']) {
+    const w = new World('engulf', 'open', 0, 0), large = fermenter(w, 'open'), small = fermenter(w, 'open', -2);
+    large.g.items = Array.from({ length: 12 }, (_, i) => ({ ...large.g.items[0], s: i / 12 }));
+    large.ph = express(large.g);
+    const p = w.player = newCell(large, 0, 0, w.rng);
+    w.buildHash();
+    const q = newCell(small, 0.6, 0, w.rng);
+    w.cells.push(q); // arrives between the previous frame and the button press
+    for (const field of w.F) field.fill(0);
+    const food = contents(q), before = p.st.slice();
+    assert.equal(w.engulf(), 'ok');
+    w.digest(p, 0.9);
+    assert.equal(w.prey, q);
+    if (end === 'predator') w.lyse(p);
+    if (end === 'prey') w.lyse(q);
+    w.digest(p, 1);
+    assert.ok(!w.prey);
+    if (end === 'predator') {
+      assert.ok(!q.dead);
+      q.x = w.ox - 20;
+      w.cull();
+      assert.ok(!w.cells.includes(q));
+    } else {
+      w.lyse(q);
+      assert.equal(small.deaths, 1);
+      assert.equal(w.eaten, end === 'meal' ? 1 : 0);
+      if (end === 'prey') assert.deepEqual(p.st, before);
+      else for (let i = 0; i < NF; i++)
+        assert.ok(Math.abs(p.st[i] - before[i] + dissolved(w, i) - food[i]) < 1e-6);
+    }
   }
 });
 

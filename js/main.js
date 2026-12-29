@@ -17,6 +17,7 @@ import { configureSprites, newFrame, unfinished, forgetSprites } from './draw.js
 import { Editor, esc, portrait } from './editor.js';
 import { processes, samePayments, listInto, reading, ledger, signed } from './metabolism.js';
 import { sound } from './sound.js';
+import { SaveSlot } from './saves.js';
 
 import { modName, definitions } from './geology.js';
 const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + modName : '');
@@ -27,11 +28,18 @@ const waterCv = $('water');
 const BORDER = 40; // extra CSS pixels on each side for short camera pans
 const water = new Water(waterCv);
 configureSprites(water.gl);
+const modal = $('modal');
 const app = {
-  m: null, mode: 'title', view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, zoom: 46, paused: false, agent: 0, wscale: 2 / 3,
+  m: null, manualPause: false,
+  get mode() { return this.m?.phase ?? 'title'; },
+  get paused() { return this.manualPause || modal.open; },
+  get swimming() { return this.mode === 'swim' && !this.paused; },
+  view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, zoom: 46, agent: 0, wscale: 2 / 3,
   water, scene: new Scene($('scene')), t: 0,
 };
 const keys = new Set(), ptr = { down: false, x: 0, y: 0, seen: 0 };
+
+function stopSteering() { keys.clear(); ptr.down = false; }
 
 const MAX_PIXELS = 9.5e6; // about a 4K screen; beyond that the extra sharpness is not worth the frames
 function resize() {
@@ -105,17 +113,19 @@ function still(v) {
 }
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - prev) / 1000; prev = now; const dt = Math.min(raw, 0.08); app.t += dt;
-  const m = app.m; if (!m) return; const w = m.world, live = (app.mode === 'swim' && !app.paused) || app.mode === 'title' || app.mode === 'dead';
+  const m = app.m; if (!m) return;
+  // A step can kill the player. Finish the frame that started in the water.
+  const w = m.world, swimming = app.swimming, live = swimming || (app.mode === 'title' && !modal.open);
   if (live) {
-    if (app.mode === 'swim') steer();
-    const n = Math.ceil(dt * 40) || 1;
-    for (let i = 0; i < n; i++) w.step(dt / n);
-    if (app.mode === 'swim') { m.time += dt; m.visit(); events(); }
+    if (swimming) steer();
+    const start = w.t, n = Math.ceil(dt * 40) || 1;
+    for (let i = 0; i < n && !w.player?.dead; i++) w.step(dt / n);
+    if (swimming) { m.time += w.t - start; m.visit(); events(); }
   }
   if (app.mode === 'editor') app.ed.tick();
   camera(dt); if (live && app.t - (app.ft || 0) > 0.2) { app.ft = app.t; app.water.refresh(); }
   if (!still(app.view)) { if (raw < 0.2 && document.visibilityState === 'visible') pace(raw); draw(); }
-  if (app.mode === 'swim' && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
+  if (app.swimming && app.t - (app.ht || 0) > 0.14) { app.ht = app.t; hud(); hints(); }
 }
 function draw() {
   newFrame(app.mode === 'title' ? 12 : 1); const v = app.view, m = app.m, ed = app.mode === 'editor', cv = $('scene'); app.dim = lerp(app.dim || 0, ed ? 0.5 : 0, calm ? 1 : 0.1);
@@ -147,22 +157,22 @@ function attach() {
   } else if (r === 'cell' && p.sp.ph.sec.length) hint('Attached. Space delivers the selected agent directly to this cell. E lets go.', 4);
   else if (r === 'solid') hint('Holding on. Swim straight out to let go.', 3);
 }
-function engulf() { const w = app.m.world, r = w.engulf(w.player); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
-function divide() { if (app.mode !== 'swim' || !app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
-function enterEditor() { app.mode = 'editor'; keys.clear(); ptr.down = false; $('hud').hidden = true; app.ed.open(); app.frameCell(); }
-app.release = () => { const m = app.m; m.closeEditor(); m.world.player.want = 0; app.ed.close(); app.mode = 'swim'; $('hud').hidden = false; buildHud(); save(); sound.play('split'); if (m.gen === 2) hint('A new generation. Your relatives carry the same changes.', 5); };
+function engulf() { const r = app.m.world.engulf(); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
+function divide() { if (!app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
+function enterEditor() { stopSteering(); $('hud').hidden = true; app.ed.open(); app.frameCell(); }
+app.release = () => { const m = app.m; if (modal.open || !m.closeEditor?.()) return; m.world.player.want = 0; app.ed.close(); $('hud').hidden = false; buildHud(); save(); sound.play('split'); if (m.gen === 2) hint('A new generation. Your relatives carry the same changes.', 5); };
 app.later = () => { clearTimeout(app.sv); app.sv = setTimeout(save, 500); };
 
 function events() {
   const m = app.m, w = m.world, p = w.player; for (const e of w.fx) if (!e.heard) { e.heard = 1; if (Math.hypot(e.x - p.x, e.y - p.y) < 22) sound.play({ lyse: 'lyse', split: 'tick', gulp: 'gulp', conj: 'unlock', caught: 'no' }[e.kind]); if (e.kind === 'caught' && p.load) hint(`A virus that fits your ${socketName(p.load.s.p.on).toLowerCase()} got in. It will have copies of itself built until your cell bursts. It fits only that version of the complex: drop it or take another version from the web, or thicken your wall, and the next one gets in less easily.`, 9); if (e.kind === 'conj') hint(`${e.sp.name} passed you a plasmid: 20 extra mutation points when you divide.`, 5); }
-  if (p.dead) { app.mode = 'dead'; const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, water warm enough to work in, and light if they run on it.', 'burst by a virus': 'A virus fitted one of its surface complexes, got inside and had copies of itself built. It fits only that version of the complex: lose it, or take another version from the web, and it cannot get in; a thicker wall or slime makes it harder.', 'denatured by the water': 'The water was hotter, or more acidic or alkaline, than its complexes can stand. Cold only slows them down. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.successor() ? 'You can carry on as an uninfected sister cell nearby.' : 'No healthy sister is available. A dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`, () => { m.rebirth(); app.mode = 'swim'; buildHud(); }); }
+  if (p.dead) { const why = p.why || 'lost'; m.kills += w.kills || 0; w.kills = 0; sheet(`<h2>Your cell was ${esc(why)}</h2><p>${{ 'starved of energy': 'ATP ran out. Its enzymes need their reactants, water warm enough to work in, and light if they run on it.', 'burst by a virus': 'A virus fitted one of its surface complexes, got inside and had copies of itself built. It fits only that version of the complex: lose it, or take another version from the web, and it cannot get in; a thicker wall or slime makes it harder.', 'denatured by the water': 'The water was hotter, or more acidic or alkaline, than its complexes can stand. Cold only slows them down. Watch the bands on the gauges.' }[why] || 'Keep away from cells that chase you, thicken the wall, or change what it is made of.'}</p><p>${m.successor() ? 'You can carry on as an uninfected sister cell nearby.' : 'No healthy sister is available. A dormant spore from this generation wakes up.'}</p><button class="go" data-close>Carry on</button>`); }
 }
 
 // ---------- HUD
 const GT = [0, 120], GP = [2, 12]; let rows = [];
 function band(el, lo, hi, f) { const st = []; for (let i = 0; i <= 24; i++) st.push(`rgba(127,220,154,${(f(lerp(lo, hi, i / 24)) * 0.95).toFixed(2)}) ${(i / 24 * 100).toFixed(1)}%`); el.style.background = `linear-gradient(90deg, ${st.join(',')}), #0a1d25`; }
 function buildHud() {
-  const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; $('spGen').textContent = 'Generation ' + m.gen;
+  const m = app.m, ph = m.sp.ph, it = m.sp.g.items; $('spName').textContent = m.name; generationLabel();
   const avg = f => { let s = 0, w = 0; for (const i of it) { s += f(i.p) * i.p.size; w += i.p.size; } return w ? s / w : 1; };
   band($('gT'), ...GT, T => avg(p => fit(p, T, p.pH))); band($('gP'), ...GP, q => avg(p => fit(p, p.T, q)));
   const list = [...new Set([GLC, AA, ...ph.use, ...ph.makes, ...ph.M.map((v, i) => (v ? i : -1)).filter(i => i >= 0)])].filter(i => !CHEM[i].unlimited);
@@ -227,7 +237,8 @@ function hud() {
   put(el, need.text);
   el.classList.toggle('single', need.i != null);
   if (need.i != null) el.style.setProperty('--food', CHEM[need.i].col);
-  $('aDivide').disabled = p.grow < 1; $('aDivide').classList.toggle('ready', p.grow >= 1); $('aAttach').classList.toggle('on', !!p.hold);
+  const ready = app.swimming && app.m.canDivide;
+  $('aDivide').disabled = !ready; $('aDivide').classList.toggle('ready', ready); $('aAttach').classList.toggle('on', !!p.hold);
   const grip = $('aAttach').firstChild;
   const action = p.hold ? 'Let go' : 'Attach';
   if (grip.nodeValue !== action) grip.nodeValue = action;
@@ -257,10 +268,28 @@ function hints() {
 }
 
 // ---------- sheets
-let onClose = null;
-function sheet(html, done) { app.paused = true; $('sheet').innerHTML = html; $('modal').hidden = false; onClose = done || null; ($('sheet').querySelector('.go') || $('sheet')).focus({ preventScroll: true }); $('sheet').scrollTop = 0; }
-function closeSheet() { if ($('modal').hidden) return; $('modal').hidden = true; app.paused = false; $('bPause').textContent = 'Pause'; const f = onClose; onClose = null; if (f) f(); }
-$('modal').addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === $('modal') && !onClose)) closeSheet(); if (e.target.closest('[data-new]')) { onClose = null; closeSheet(); toTitle(); } if (e.target.closest('#bSound')) e.target.textContent = sound.toggle() ? 'Sound is on' : 'Sound is off'; });
+// A native modal blocks focus and clicks outside it. Opening and closing
+// the Guide never writes the player's pause choice.
+function sheet(html) {
+  stopSteering();
+  const el = $('sheet');
+  el.innerHTML = html;
+  el.querySelector('h2').id = 'sheetTitle';
+  modal.showModal();
+  (el.querySelector('.go') || el).focus({ preventScroll: true });
+  el.scrollTop = 0;
+}
+function closeSheet() {
+  if (!modal.open) return;
+  modal.close();
+  if (app.mode === 'dead') { app.m.rebirth(); buildHud(); save(); }
+}
+modal.addEventListener('cancel', e => { e.preventDefault(); closeSheet(); });
+modal.addEventListener('click', e => {
+  if (e.target.closest('[data-new]')) { save(); modal.close(); toTitle(); }
+  else if (e.target.closest('[data-close]') || (e.target === modal && app.mode !== 'dead' && app.mode !== 'editor')) closeSheet();
+  else if (e.target.closest('#bSound')) e.target.textContent = sound.toggle() ? 'Sound is on' : 'Sound is off';
+});
 function mineralGuide() {
   const rows = definitions.filter(d => d.rx?.abiotic).map(d =>
     `<tr><td>${esc(d.name || d.id)}</td><td>${formula(d.rx, true)}</td></tr>`);
@@ -268,7 +297,7 @@ function mineralGuide() {
   const map = `<p><a href="${url}" target="_blank" rel="noopener">Explore the planet’s geology map ↗</a></p>`;
   if (!rows.length) return map;
   return map + `<details><summary>Geological reactions</summary>
-    <p>These reactions include mineral chemistry and the combined activity of microbes in seafloor sediments. The numbers count molecules or mineral formula units. Your cell can use the dissolved compounds, while the rock stays outside it.</p>
+    <p>These reactions can happen without cells. The numbers count molecules or mineral formula units. Your cell can use the dissolved compounds, while the rock stays outside it.</p>
     <table><tr><th>Process</th><th>Balanced reaction</th></tr>${rows.join('')}</table></details>`;
 }
 function guide() {
@@ -288,14 +317,32 @@ ${mineralGuide()}
 }
 app.victory = () => {
   const m = app.m; sound.play('win'); save(); const h = m.history, max = Math.max(...h.map(x => x.L), m.sp.ph.L);
-  sheet(`<canvas id="vic"></canvas><h2>Phagocytosis</h2><p><i>${esc(m.name)}</i> can fold its membrane around another cell. Swallowing something without digesting it is how mitochondria began, so the prokaryotic stage ends here.</p><div class="big3"><div><b>${m.gen}</b>${m.gen === 1 ? 'generation' : 'generations'}</div><div><b>${Math.max(1, Math.round(m.time / 60))}</b>minutes swimming</div><div><b>${m.g.items.length}</b>complexes</div></div><div class="lineage" title="Cell length by generation">${h.map(x => `<i style="height:${Math.round(x.L / max * 100)}%"></i>`).join('')}</div><p class="note">Cell length by generation, from ${h[0] ? h[0].L.toFixed(1) : m.sp.ph.L.toFixed(1)} to ${m.sp.ph.L.toFixed(1)} µm.</p><div class="row"><button class="go" data-close>Keep swimming and engulf</button><button data-new>New lineage</button></div>`, () => {});
+  sheet(`<canvas id="vic"></canvas><h2>Phagocytosis</h2><p><i>${esc(m.name)}</i> can fold its membrane around another cell. Swallowing something without digesting it is how mitochondria began, so the prokaryotic stage ends here.</p><div class="big3"><div><b>${m.gen}</b>${m.gen === 1 ? 'generation' : 'generations'}</div><div><b>${Math.max(1, Math.round(m.time / 60))}</b>minutes swimming</div><div><b>${m.g.items.length}</b>complexes</div></div><div class="lineage" title="Cell length by generation">${h.map(x => `<i style="height:${Math.round(x.L / max * 100)}%"></i>`).join('')}</div><p class="note">Cell length by generation, from ${h[0] ? h[0].L.toFixed(1) : m.sp.ph.L.toFixed(1)} to ${m.sp.ph.L.toFixed(1)} µm.</p><div class="row"><button class="go" data-close>Keep swimming and engulf</button><button data-new>New lineage</button></div>`);
   portrait($('vic'), m.g, m.sp.hue, Math.min(620, innerWidth - 80), 190);
 };
 
 // ---------- saving
-function save() { if (!app.m || app.mode === 'title') return; try { localStorage.setItem(KEY, JSON.stringify(app.m.save())); } catch { /* private mode: play on without it */ } }
-function stored() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
-setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); keys.clear(); ptr.down = false; });
+const slot = new SaveSlot(KEY);
+const TAB_ONLY = 'Progress will last only in this tab. Reloading or closing it will lose your changes.';
+const UNREADABLE = 'This save could not be opened. Starting a new game will replace it.';
+function generationLabel() {
+  $('spGen').textContent = 'Generation ' + app.m.gen + (slot.temporary ? ' · Tab only' : '');
+  $('spGen').title = slot.temporary ? TAB_ONLY : '';
+}
+function save() {
+  if (app.mode === 'title') return;
+  const wasTemporary = slot.temporary;
+  slot.write(app.m.save());
+  if (wasTemporary !== slot.temporary) {
+    generationLabel();
+    hint(slot.temporary ? TAB_ONLY : 'Progress saved in this browser.');
+  }
+}
+function saveNotice(text) {
+  $('saveNotice').hidden = !text;
+  $('saveNotice').textContent = text;
+}
+setInterval(() => { if (app.mode === 'swim') save(); }, 12000); addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); stopSteering(); });
 
 // ---------- title
 let chosen = 'fermenter', hello = 0;
@@ -309,10 +356,14 @@ function warm() {
 $('inSeed').addEventListener('input', warm);
 function useGame(m) {
   app.m?.world.planet.solver?.close();
-  app.m = m; forgetSprites(); app.water.bind(m.world);
+  app.m = m; app.agent = 0; setPause(false); forgetSprites(); app.water.bind(m.world);
 }
 function toTitle() {
-  app.mode = 'title'; app.paused = false; $('title').hidden = false; $('hud').hidden = true; app.ed.close(); const d = stored(); $('bResume').hidden = !d; if (d) $('bResume').textContent = `Resume ${d.name.split(' ')[0]}, generation ${d.gen}`;
+  $('title').hidden = false; $('hud').hidden = true; app.ed.close();
+  const { data, invalid, temporary } = slot.read();
+  saveNotice(invalid ? UNREADABLE : temporary ? TAB_ONLY : '');
+  $('bResume').hidden = !data;
+  if (data) $('bResume').textContent = `Resume ${data.name.split(' ')[0]}, generation ${data.gen}`;
   // Just water: there is no lineage yet
   useGame({ world: new World('mat', 'shallows') }); showcase(); cards(); $('inSeed').value = Math.random().toString(36).slice(2, 8); rename(); warm();
 }
@@ -354,9 +405,14 @@ $('starts').addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowL
 function begin(m) {
   clearTimeout(warmup);
   m.world.planet.solver = backgroundSolver();
-  useGame(m); $('title').hidden = true; keys.clear(); ptr.down = false; app.star = null;
+  useGame(m); $('title').hidden = true; app.star = null;
   const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 });
-  if (m.phase === 'editor') enterEditor(); else { app.mode = 'swim'; $('hud').hidden = false; buildHud(); }
+  if (m.phase === 'editor') enterEditor();
+  else {
+    $('hud').hidden = false;
+    buildHud();
+    if (m.phase === 'dead') events();
+  }
 }
 $('bStart').onclick = async () => {
   const button = $('bStart');
@@ -392,31 +448,79 @@ function resume(save) {
     return true;
   } catch (e) { console.error(e); discardOpening(); return false; }
 }
-$('bResume').onclick = () => { sound.wake(); if (!resume(stored())) $('bResume').hidden = true; };
+$('bResume').onclick = () => {
+  sound.wake();
+  if (!resume(slot.read().data)) {
+    $('bResume').hidden = true;
+    saveNotice(UNREADABLE);
+  }
+};
 $('bHelp').onclick = $('bHelp2').onclick = guide;
 
 // ---------- input
 const sc = $('scene');
-sc.addEventListener('pointerdown', e => { sound.wake(); ptr.x = e.clientX; ptr.y = e.clientY; if (e.button === 2) { if (app.mode === 'swim') secrete(); return; } ptr.down = true; sc.setPointerCapture(e.pointerId); if (e.pointerType === 'mouse') ptr.seen = app.t; });
+sc.addEventListener('pointerdown', e => {
+  if (!app.swimming) return;
+  sound.wake(); ptr.x = e.clientX; ptr.y = e.clientY;
+  if (e.button === 2) return act(' ');
+  ptr.down = true; sc.setPointerCapture(e.pointerId); if (e.pointerType === 'mouse') ptr.seen = app.t; });
 sc.addEventListener('pointermove', e => { ptr.x = e.clientX; ptr.y = e.clientY; if (e.pointerType === 'mouse') ptr.seen = app.t; }); for (const k of ['pointerup', 'pointercancel']) sc.addEventListener(k, () => { ptr.down = false; });
 sc.addEventListener('contextmenu', e => e.preventDefault()); sc.addEventListener('wheel', e => { e.preventDefault(); app.zoom = clamp(app.zoom * Math.exp(-e.deltaY * 0.001), 13, 74); }, { passive: false });
-const pause = () => { app.paused = !app.paused; $('bPause').textContent = app.paused ? 'Play' : 'Pause'; };
+function setPause(paused) {
+  stopSteering();
+  app.manualPause = paused;
+  $('bPause').textContent = paused ? 'Play' : 'Pause';
+  for (const b of $('acts').children) b.disabled = paused;
+}
+function pause() {
+  if (app.mode !== 'swim' || modal.open) return;
+  setPause(!app.manualPause);
+  hud();
+}
 $('mHead').onclick = toggleMetab; $('mRows').addEventListener('scroll', more, { passive: true });
 const sides = new ResizeObserver(place); sides.observe($('who')); sides.observe($('topright')); // their text and fonts arrive after the panel does
 const rowOf = e => { const b = e.target.closest && e.target.closest('[data-k]'); return b ? procs[b.dataset.k] : null; };
 $('mRows').addEventListener('click', e => { const g = rowOf(e); if (!g) return; picked = picked === g ? null : g; pickedPart = picked?.p; if (e.detail) { over = null; g.el.b.blur(); } sound.play('tick'); mark(); });
 $('mRows').addEventListener('pointerover', e => { const g = e.pointerType === 'mouse' ? rowOf(e) : null; if (g !== over) { over = g; mark(); } }); $('mRows').addEventListener('pointerleave', () => { if (over) { over = null; mark(); } });
-$('bPause').onclick = pause; $('aDivide').onclick = divide; $('aSecrete').onclick = secrete; $('aSwap').onclick = () => { app.agent++; sound.play('tick'); hud(); }; $('aAttach').onclick = attach; $('aEngulf').onclick = engulf;
+// Keyboard, pointer and button actions all pass through the same gate.
+const actions = new Map();
+function bind(key, id, action) {
+  actions.set(key, action);
+  $(id).onclick = () => act(key);
+}
+function act(key) {
+  if (!app.swimming) return;
+  actions.get(key)();
+}
+$('bPause').onclick = pause;
+bind('r', 'aDivide', divide);
+bind(' ', 'aSecrete', secrete);
+bind('e', 'aAttach', attach);
+bind('q', 'aEngulf', () => { if (app.m.won) engulf(); });
+bind('tab', 'aSwap', () => {
+  if (app.m.sp.ph.sec.length < 2) return;
+  app.agent++; sound.play('tick'); hud();
+});
 $('stores').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.i, on = b.getAttribute('aria-pressed') !== 'true'; app.m.sensed = { ...app.m.sensed, [i]: on }; app.water.show[i] = on; b.setAttribute('aria-pressed', on); app.water.refresh(); app.stale = true; b.blur(); });
 for (const b of document.querySelectorAll('#hud button')) b.addEventListener('pointerup', () => b.blur());
 addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('input')) { if (e.key === 'Enter') $('bStart').click(); return; } const k = e.key.toLowerCase(); sound.wake();
-  if (!$('modal').hidden) { if (k === 'escape' ) closeSheet(); return; }
-  if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.sel = null; app.ed.ghost = null; app.ed.pick = -1; app.ed.panel(); app.ed.tip(); } return; }
-  if (app.mode !== 'swim' || e.ctrlKey || e.metaKey || e.altKey) return; if ('wasd'.includes(k) || k.startsWith('arrow')) { keys.add(k); e.preventDefault(); } if (e.repeat) return;
-  if (k === ' ') { e.preventDefault(); if (!app.paused) secrete(); } if (k === 'tab' && app.m.sp.ph.sec.length > 1) { e.preventDefault(); app.agent++; } if (k === 'e' && !app.paused) attach(); if (k === 'q' && app.m.won && !app.paused) engulf(); if (k === 'r' && !app.paused) divide(); if (k === 'p') pause(); if (k === 'm') toggleMetab(); if (k === 'h') guide();
+  if (modal.open) return;
+  if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.deselect(); app.ed.panel(); app.ed.tip(); } return; }
+  if (app.mode !== 'swim' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (app.swimming && ('wasd'.includes(k) || k.startsWith('arrow'))) { keys.add(k); e.preventDefault(); }
+  if (e.repeat) return;
+  if (k === 'p') pause();
+  else if (k === 'm') toggleMetab();
+  else if (k === 'h') guide();
+  else if (actions.has(k) && app.swimming) {
+    if (k === 'tab' && $('aSwap').hidden) return;
+    if (k === ' ' && e.target.closest?.('button')) return;
+    e.preventDefault();
+    act(k);
+  }
 });
-addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { keys.clear(); ptr.down = false; }); addEventListener('resize', resize);
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase())); addEventListener('blur', stopSteering); addEventListener('resize', resize);
 
 // ---------- start
 document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: $('fonts').href })); // preloaded in the page; added here so a slow font host cannot hold up the game
