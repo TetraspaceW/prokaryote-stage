@@ -44,10 +44,13 @@ python3 tools/batch.py --local --era all --reuse results/compute-pilot \
 ```
 
 The runner checks the Node version, mod selection, model files and exact
-simulation arguments. It validates completed histories with the ordinary
-scorer before submitting work. A missing file or different job arguments
-will queue that world again. A changed model or invalid history stops
-reuse. The original directory stays untouched. Each new batch records
+simulation arguments. A change to the planner and scorer in
+`tools/ensemble.mjs` alone permits reuse if the planet commands still
+match. The runner validates the histories with the current scorer before
+submitting work. The simulation imports `tools/goe.mjs` for its sulfate
+sampling age, so changes to that file still invalidate reuse. A missing
+file or different job arguments will queue that world again. A changed
+model or invalid history stops reuse. The original directory stays untouched. Each new batch records
 the reused seeds in its plan and computes fresh summaries over all
 requested worlds. Use the same host environment for reproducibility.
 

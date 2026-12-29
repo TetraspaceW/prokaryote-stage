@@ -55,6 +55,23 @@ class ReuseTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "chem.js"):
             self.read()
 
+    def test_rescore_under_new_criteria_without_reusing_changed_simulations(self):
+        for root in (self.current, self.saved / "model"):
+            (root / "tools").mkdir()
+            for name in ("ensemble", "goe", "planet"):
+                (root / "tools" / (name + ".mjs")).write_text("original")
+        (self.current / "tools/ensemble.mjs").write_text("new analysis")
+        with patch.object(batch.subprocess, "run") as run:
+            self.assertEqual(len(self.read()), 2)
+            run.assert_called_once()
+            self.assertEqual(run.call_args.kwargs["cwd"], self.current)
+        for source in ("goe.mjs", "planet.mjs"):
+            path = self.current / "tools" / source
+            path.write_text("new simulation")
+            with self.assertRaisesRegex(SystemExit, source):
+                self.read()
+            path.write_text("original")
+
     def test_scorer_errors_abort_reuse(self):
         error = batch.subprocess.CalledProcessError(1, "analyse")
         with patch.object(batch.subprocess, "run", side_effect=error):

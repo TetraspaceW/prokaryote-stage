@@ -50,7 +50,10 @@ def reusable(previous, model, node, mod, tasks, flags):
             raise SystemExit("Cannot reuse a batch with a different Node version or geology mod")
         old = previous / "model"
         for source in model.rglob("*"):
-            if source.is_file():
+            # planet.mjs never loads the planner/scorer. We compare its
+            # generated arguments below and rerun its analysis on every hit.
+            # Keep checking goe.mjs, which also defines a sampling age.
+            if source.is_file() and source.relative_to(model) != Path("tools/ensemble.mjs"):
                 saved = old / source.relative_to(model)
                 if saved.read_bytes() != source.read_bytes():
                     raise SystemExit(f"Cannot reuse a batch with different model inputs ({saved})")
