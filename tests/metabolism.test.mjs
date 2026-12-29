@@ -296,7 +296,7 @@ test('accepted substeps move the same material into water and biomass', () => {
 // At capacity this population consumes acetate at a first-order rate
 // of 8/s. At half the starting concentration it can no longer maintain
 // itself. The geological clock makes the loss of activity almost a step.
-function isolatedPulse({ fast = true, cancel = false, recycle = false, tolerance = 0.05 } = {}) {
+function isolatedPulse({ parts = 1, reject = false, recycle = false, tolerance = 0.05 } = {}) {
   const p = planet(), life = p.lives.spring, pool = life.pool;
   p.activityTolerance = tolerance;
   p.flows = []; // closed for this experiment
@@ -325,35 +325,23 @@ function isolatedPulse({ fast = true, cancel = false, recycle = false, tolerance
     record() {},
   };
   const b = new System([pool], [], recycle ? [life, reverse] : [life]);
-  let factors = 0, proposed = 0, revisions = 0;
-  if (fast) b.revisePulse = (...args) => {
-    const revised = p.bulk.revisePulse(...args);
-    if (revised) revisions++;
-    return revised;
-  };
+  let factors = 0;
   const factor = b.factor.bind(b);
   b.factor = () => { factors++; factor(); };
-  if (fast) b.subcycle = (...args) => {
-    const abort = p.bulk.subcycle(...args);
-    assert.equal(typeof abort, 'function');
-    proposed++;
-    assert.equal(life.water, 0);
-    assert.equal(life.opening().rows[0].accepted, undefined);
-    return abort;
-  };
   b.refine = h => {
-    if (cancel && proposed) {
-      cancel = false;
-      // An external flow changed an input after local integration.
+    if (reject) {
+      reject = false;
+      assert.equal(life.water, 0);
+      assert.equal(life.opening().rows[0].accepted, undefined);
+      assert.equal(p.bulk.refine(h), false);
+      // Reject an otherwise acceptable trial after disturbing its water.
       pool.c[IX.aa] *= 0.5;
-      assert.ok(p.bulk.refine(h));
       return true;
     }
     return p.bulk.refine(h);
   };
-  b.step(0.5);
+  for (let i = 0; i < parts; i++) b.step(0.5 / parts, i > 0);
   assert.ok(!b.skipped);
-  assert.equal(proposed, fast ? 1 : 0);
   const { born } = life.opening().rows[0].accepted;
   life.commit();
   assert.equal(s.pop, 0);
@@ -362,29 +350,29 @@ function isolatedPulse({ fast = true, cancel = false, recycle = false, tolerance
   close(delta(IX.aa), body[IX.aa] / p.squaresPerPopulation);
   close(delta(IX.ch4), -delta(IX.ace));
   close(delta(IX.co2), -delta(IX.ace));
-  // The reference may use hundreds of ordinary 1e-8 residual tests.
   close(delta(IX.h2), -life.water, 1e-8);
   close(delta(IX.o2), -life.water / 2, 1e-8);
   life.flow(() => assert.fail('previous pulse leaked into the next interval'));
-  return { factors, revisions, acetate: pool.c[IX.ace], born, water: life.water };
+  return { factors, acetate: pool.c[IX.ace], born, water: life.water };
 }
 
-test('a local food pulse tracks fine coupled steps without repeatedly factoring every pool', () => {
-  const fast = isolatedPulse(), reference = isolatedPulse({ fast: false, tolerance: 0.01 });
-  assert.ok(fast.factors < 10 && fast.factors < reference.factors / 10);
-  close(fast.acetate, 0.5, 0.01);
-  for (const key of ['acetate', 'born', 'water']) close(fast[key], reference[key], 0.05);
+test('a food pulse ends near maintenance and tracks a finer integration', () => {
+  const pulse = isolatedPulse(), fine = isolatedPulse({ tolerance: 0.01 });
+  assert.ok(pulse.factors < fine.factors);
+  close(pulse.acetate, 0.5, 0.01);
+  for (const key of ['acetate', 'born', 'water']) close(pulse[key], fine[key], 0.05);
 });
 
-test('a coupled reaction can resupply a local pulse without double booking its fluxes', () => {
-  const result = isolatedPulse({ recycle: true });
-  assert.ok(result.revisions > 0 && result.revisions <= 4);
-  assert.ok(result.factors < 16);
-  assert.ok(result.water < isolatedPulse().water);
+test('a coupled reaction can resupply a pulse without double booking its fluxes', () => {
+  const pulse = isolatedPulse(), recycled = isolatedPulse({ recycle: true });
+  assert.ok(recycled.born > pulse.born);
+  assert.ok(recycled.water < pulse.water);
+  assert.ok(recycled.acetate > pulse.acetate);
 });
 
-test('a rejected local pulse returns to the original coupled material budget', () => {
-  const rejected = isolatedPulse({ cancel: true }), reference = isolatedPulse({ fast: false });
+test('rejecting a food pulse spends exactly the material of two accepted halves', () => {
+  const rejected = isolatedPulse({ reject: true, tolerance: 0.9 });
+  const reference = isolatedPulse({ parts: 2, tolerance: 0.9 });
   for (const key of ['acetate', 'born', 'water']) close(rejected[key], reference[key]);
 });
 
@@ -425,7 +413,7 @@ test('a measured exchange cannot be changed independently of its body or water',
   assert.throws(() => { q.paths[0].water = 0; }, TypeError);
 });
 
-test('skipping unused and saturated inputs preserves the entire biological Jacobian', () => {
+test('one metabolic plan per lineage suffices for every water probe', t => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const body = new Float64Array(NF);
   body[IX.ace] = body[IX.glc] = 1;
@@ -434,32 +422,40 @@ test('skipping unused and saturated inputs preserves the entire biological Jacob
   sum.run(RX['co2+h2o>glc+o2'], 3);
   const q = sum.exchange(1, 1, body, 0);
   c.fill(1);
-  const species = [1, 2].map(pop => ({ pop, mass: body, dying: 0, ex: { q, c: c.slice() } }));
+  const species = [1, 2].map(pop => ({
+    pop, capacity: 4, mass: body.map(n => n * pop), ex: { q, c: c.slice() },
+  }));
   p.living = () => species;
   species[1].ex.c[IX.ace] = 2;
   species[1].ex.c[IX.co2] = 3;
   const system = new System([], [life.pool], [life]);
   for (let i = 0; i < NF; i++) system.H[i] = life.pool.holds(i);
-  for (const acetate of [0, 1, 2 - 1e-8, 2]) {
+  const evaluations = t.mock.method(CellBudget.prototype, 'evaluate');
+  c[IX.ace] = 2;
+  life.forecast(1);
+  for (const [acetate, carbon] of [[0, 1], [1, 1], [2 - 1e-8, 1], [2, 1], [2, 0.5]]) {
     c[IX.ace] = acetate;
+    c[IX.co2] = carbon;
+    system.residual(1);
+    const rates = system.R.slice();
+    // Continuation changes the trial duration while finding an endpoint.
+    // Even at a shorter trial, the plan still comes from the opening water.
+    system.residual(0.25);
+    assert.deepEqual(system.R, rates);
     system.residual(1);
     assert.equal(life.unchanged(IX.ace), acetate === 2);
-    assert.equal(life.unchanged(IX.glc), true); // plentiful in clumps
-    assert.equal(life.unchanged(IX.co2), false); // separate pathway
+    assert.equal(life.unchanged(IX.glc), true); // produced internally
+    assert.equal(life.unchanged(IX.co2), carbon === 1);
     assert.equal(life.unchanged(IX.ch4), true); // unused
     system.jacobian(1);
     const fast = system.J.slice();
-    // Force full evaluation of every species as well as every compound.
-    const flow = life.flow.bind(life);
+    // Compare with perturbing every concentration, including saturated ones.
     life.unchanged = () => false;
-    life.flow = add => flow(add);
     system.jacobian(1);
-    delete life.flow;
     delete life.unchanged;
-    system.residual(1);
     assert.deepEqual(fast, system.J);
-    assert.equal(life.unchanged(IX.ace), acetate === 2);
   }
+  assert.equal(evaluations.mock.callCount(), species.length);
 });
 
 test('one plentiful input cannot compensate for another shortage', () => {
@@ -666,7 +662,7 @@ test('a fermenter can earn ATP without constructing a genome or reporting a birt
   assert.equal(empty[IX.ch4], 0);
 });
 
-test('continuation through a nutrient tie only books the sharp growth minimum', () => {
+test('two equally scarce imports pay once for the same new bodies', () => {
   const p = planet(), life = p.lives.open, pool = life.pool, c = pool.c;
   c.fill(1);
   const body = new Float64Array(NF), draw = new Float64Array(NF);
@@ -678,17 +674,18 @@ test('continuation through a nutrient tie only books the sharp growth minimum', 
   const s = { pop: 1, mass: body.slice(), ex: { q, c: c.slice() } };
   p.living = () => [s];
   const system = new System([], [pool], [life]), h = 1 / p.turnover;
-  system.step(0);
-  system.residual(h, 0.1);
-  assert.ok(s.ex.scratch.rate < 0.25);
-  assert.ok(!life.unchanged(IX.aa) && !life.unchanged(IX.nuc));
-  assert.ok(system.continueGrowth(h));
+  p.lifeScale *= p.squaresPerPopulation; // make the finite withdrawal measurable
+  system.step(h);
+  assert.ok(!system.skipped);
   assert.equal(s.pop, 1);
-  const rate = Math.min(c[IX.aa], c[IX.nuc]) * 0.25;
-  close(s.ex.scratch.rate, rate);
-  life.record(null, h);
+  const share = Math.min(c[IX.aa], c[IX.nuc]);
+  assert.ok(share > 0 && share < 1);
   life.commit();
-  close(s.pop, Math.exp(rate));
+  close(s.pop, 1 + share * Math.expm1(0.25), 1e-9);
+  for (const i of [IX.aa, IX.nuc]) {
+    const spent = (1 - c[i]) * pool.holds(i) * HOLDS[i] * p.squaresPerPopulation;
+    close(s.mass[i] - 1, spent, 1e-9);
+  }
 });
 
 test('consumption and growth share one transport budget, with internally made product credited once', () => {

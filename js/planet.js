@@ -194,19 +194,13 @@ export class Planet {
   set waterMol(value) { this.inventory.mol.water.h2o = value; }
   processes(calls = biology) {
     this.bulk = install(this, calls);
-    const { lives, predictions } = this;
+    const { predictions } = this;
     this.bulk.ptc = true; // same fallback as the calibration ensemble
     if (predictions.length) this.bulk.predict = dx => {
       for (const { pool, predict } of predictions) predict(pool.c, dx, this.bulk.at.get(pool) * NF);
     };
     this.activityTolerance = 0.1; // ATP/copy refinement and oxygen/ice response threshold
-    const populations = Object.values(lives);
-    this.bulk.refine = h => populations.some(life => life.refine(h, this.activityTolerance));
-    this.bulk.subcycle = (pool, h) => lives[pool.id]?.subcycle(h);
-    this.bulk.revisePulse = (pool, h, rates) => {
-      const life = lives[pool.id];
-      return life.refine(h, this.activityTolerance) && life.subcycle(h, rates);
-    };
+    this.bulk.refine = h => this.bulk.populations.some(life => life.refine(h, this.activityTolerance));
   }
   // Equilibrium DIC at a given atmospheric pressure. The water layers
   // themselves carry all dissolved carbon, so air holds gas only.
@@ -942,7 +936,7 @@ export class Planet {
       for (const { s, growth, fits, j, m, n, potential, fraction, demand, unit } of claims) {
         // Reserve the physical attachment area rather than the number
         // of births predicted before the chemistry step. Solutes can
-        // recover and yield faster growth during the accepted solve.
+        // recover and yield faster growth on a later substep.
         share ??= volume ? 1 : remaining / demand;
         s.capacity = volume ? Infinity : share * potential;
         s.dying = 0;

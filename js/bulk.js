@@ -137,86 +137,6 @@ export class Transfer {
       add(a, i, m); add(b, i, -m * this.share);
     }
   }
-  // flow() for the solver: what it moves into a goes to row A, and into b to
-  // row B, either of them null for a pool outside the solve.
-  flowTo(A, B) {
-    const { a, b, batch, flux } = this;
-    if (batch?.kinds && !flux) return this.exchangeTo(A, B);
-    if (batch) batch.refresh();
-    const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
-    const compounds = this.compounds;
-    for (let j = 0; j < compounds.length; j++) {
-      const i = compounds[j];
-      let m;
-      if (flux) { m = flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
-      else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
-      if (!m) continue;
-      if (A) A[i] += m;
-      if (B) B[i] += -m * this.share;
-    }
-  }
-  // flowTo for the residual: write every output of rows A and B (0 where
-  // nothing moves) and add the same amounts to R at offsets oa and ob.
-  // Each output receives one term, so R sums exactly as a copy of A and B.
-  flowInto(A, B, R, oa, ob) {
-    const { a, b, batch, flux } = this;
-    if (batch?.kinds && !flux) return this.exchangeInto(A, B, R, oa, ob);
-    if (batch) batch.refresh();
-    const rates = batch ? batch.coefficients : this.k, eq = batch ? batch.eq : this.eq;
-    const compounds = this.compounds, share = this.share;
-    for (let j = 0; j < compounds.length; j++) {
-      const i = compounds[j];
-      let m;
-      if (flux) { m = flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
-      else { const k = rateOf(rates, i); m = k > 0 ? k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i) : 0; }
-      if (!m) {
-        if (A) A[i] = 0;
-        if (B) B[i] = 0;
-        continue;
-      }
-      if (A) { A[i] = m; R[oa + i] += m; }
-      if (B) { const v = B[i] = -m * share; R[ob + i] += v; }
-    }
-  }
-  // flowTo and flowInto for gas exchange with a table of equilibrium laws
-  // (processes.js exchange): the same arithmetic without a closure for most
-  // compounds. rateOf(coefficients, i) is coefficients[i] || 0.
-  exchangeTo(A, B) {
-    const { a, b, batch } = this;
-    batch.refresh();
-    const rates = batch.coefficients, kinds = batch.kinds, ratios = batch.ratios, ac = a.c, bc = b.c;
-    const compounds = this.compounds, share = this.share;
-    for (let j = 0; j < compounds.length; j++) {
-      const i = compounds[j], k = rates[i] || 0;
-      if (!(k > 0)) continue;
-      const v = bc[i], kind = kinds[i];
-      const m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : kind === 3 ? batch.eqs[i](v) : v) - ac[i]) * a.holds(i);
-      if (!m) continue;
-      if (A) A[i] += m;
-      if (B) B[i] += -m * share;
-    }
-  }
-  exchangeInto(A, B, R, oa, ob) {
-    const { a, b, batch } = this;
-    batch.refresh();
-    const rates = batch.coefficients, kinds = batch.kinds, ratios = batch.ratios, ac = a.c, bc = b.c;
-    const compounds = this.compounds, share = this.share;
-    for (let j = 0; j < compounds.length; j++) {
-      const i = compounds[j], k = rates[i] || 0;
-      let m = 0;
-      if (k > 0) {
-        const v = bc[i], kind = kinds[i];
-        m = k * ((kind === 1 ? ratios[i] * v : kind === 2 ? batch.carbonate(v) : kind === 3 ? batch.eqs[i](v) : v) - ac[i]) * a.holds(i);
-      }
-      if (!m) {
-        if (A) A[i] = 0;
-        if (B) B[i] = 0;
-        continue;
-      }
-      if (A) { A[i] = m; R[oa + i] += m; }
-      if (B) { const v = B[i] = -m * share; R[ob + i] += v; }
-    }
-  }
   // What it moved into a over a step of h, as the step ended
   record(into, h, more) { for (let i = 0; i < NF; i++) this.moved[i] = (more ? this.moved[i] : 0) + (into ? into[i] * h : 0); }
   // Positive relaxation coefficient in pool a with pool b held fixed.
@@ -330,56 +250,42 @@ export class Reaction {
 // the step). A step whose Newton's method gets nowhere near settling is undone and taken in two halves, and those likewise, so that
 // a short transient can take much smaller steps. Bound the total work as well as the depth. Retrying identical failed
 // subdivisions from unchanged pools can otherwise stall an entire simulation.
-// A net rate change of ~1e-10 copies per cell per assay second can
-// double a population over a geological step. A coarse difference can
-// cross that entire growth transition, or overstep a limiting substrate.
-// Try a finer local slope if the usual, less noisy estimate stalls.
+// A coarse difference can cross a change of limiting substrate.
+// Try a finer local slope when the usual estimate stalls.
 const FINE = 1e-11;
 const PROBE_INTERVAL = 8;
-// Call a transfer's rows directly unless its flow has been replaced.
-const TRANSFER_FLOW = Transfer.prototype.flow;
 // A process writes only its outputs. Reset just those entries of a row.
 function clear(row, outputs) {
   if (outputs.length === NF) row.fill(0);
   else for (let t = 0; t < outputs.length; t++) row[outputs[t]] = 0;
 }
 const ABS_TOL = 1e-14;
-export const tolerance = (value, initial) => 1e-8 * Math.max(Math.abs(value), initial) + ABS_TOL;
+export const tolerance = (value, initial) => 1e-10 * Math.max(Math.abs(value), initial) + ABS_TOL;
 // Trial concentrations must support the cubic concentration terms in
 // mineral rate laws. A divergent correction can overflow those terms
 // well before the concentration itself becomes infinite.
 const validTrial = v => Number.isFinite(v * v * v);
 const MAX_DEPTH = 40;
-const UNSETTLED = 1e5; // a step that leaves no concentration further from solving it than a thousandth of itself is near enough
+const UNSETTLED = 1e5; // fallback ceiling in units of the residual tolerance
 export class System {
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
+    this.populations = procs.filter(p => typeof p.forecast === 'function');
     this.reactions = procs.filter(p => p instanceof Reaction);
     this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
     // Pair base and trial fluxes by destination so a process that starts
     // or stops moving a compound still contributes its full derivative.
     this.flows = procs.map(proc => {
       const rows = [], destinations = new Map();
-      function adder(field) {
-        // Most calls target the same one or two pools. Other destinations
-        // (e.g. carbon supplied by a third pool) still use the map.
-        const first = proc.a || proc.pool, second = proc.b;
-        let a, b;
-        return (pool, i, v) => {
-          if (pool === first && a) { a[i] += v; return; }
-          if (pool === second && b) { b[i] += v; return; }
-          let row = destinations.get(pool);
-          if (!row) {
-            const k = at.get(pool);
-            if (k === undefined) return;
-            row = { offset: k * NF, base: new Float64Array(NF), trial: new Float64Array(NF) };
-            destinations.set(pool, row);
-            rows.push(row);
-          }
-          if (pool === first) a = row[field];
-          if (pool === second) b = row[field];
-          row[field][i] += v;
-        };
+      function destination(pool) {
+        if (!at.has(pool)) return;
+        let row = destinations.get(pool);
+        if (!row) {
+          row = { offset: at.get(pool) * NF, base: new Float64Array(NF), trial: new Float64Array(NF) };
+          destinations.set(pool, row);
+          rows.push(row);
+        }
+        return row;
       }
       // A reaction changes only its substrates and products. Deduplicate
       // the indices as each row already sums all terms for that compound.
@@ -391,40 +297,38 @@ export class System {
         ? proc.channels.filter(([, , p]) => at.has(p)).map(([i, n, p]) => ({
           row: at.get(p) * NF + i, n, holds: HOLDS[i], value: 0,
         })) : null;
-      const inputs = proc.dependsOn ? ALL.filter(i => proc.dependsOn.includes(i)) : ALL;
-      const f = { proc, rows, destinations, outputs, channels, inputs, base: adder('base'), trial: adder('trial'),
-        transfer: proc instanceof Transfer, rowA: null, rowB: null };
-      if (f.transfer) {
-        // Rows in the order flow() would first reach them: a, then b.
-        for (const pool of [proc.a, proc.b]) {
-          const k = at.get(pool);
-          if (k === undefined || destinations.has(pool)) continue;
-          const row = { offset: k * NF, base: new Float64Array(NF), trial: new Float64Array(NF) };
-          destinations.set(pool, row);
-          rows.push(row);
-        }
-        f.rowA = destinations.get(proc.a) ?? null;
-        f.rowB = destinations.get(proc.b) ?? null;
+      // Compile the two endpoints once. A pool outside the solve takes
+      // part in the rate law but has no row of its own.
+      function adder(field) {
+        // Direct reaction channels need no buffers unless a replacement
+        // flow actually writes to a row through this callback.
+        const first = channels ? null : proc.a || proc.pool, second = proc.b;
+        const a = destination(first)?.[field], b = destination(second)?.[field];
+        return (pool, i, v) => {
+          const row = pool === first ? a : pool === second ? b : destination(pool)?.[field];
+          if (row) row[i] += v;
+        };
       }
-      return f;
+      const inputs = proc.dependsOn ? ALL.filter(i => proc.dependsOn.includes(i)) : ALL;
+      return { proc, rows, destinations, outputs, channels, inputs, base: adder('base'), trial: adder('trial') };
     });
     // Trials of an independent transfer can perturb all compounds in the
     // same pool together. Each output sees only its own concentration.
     this.original = new Float64Array(NF);
     this.raised = new Float64Array(NF);
     this.readers = order.map(pool => this.flows.filter(f => f.proc.reads.includes(pool)));
-    this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N); this.J = new Float64Array(N * N);
-    // Dimensions do not change during a history. Refill the same factor
-    // blocks and local right-hand sides on every Newton solve.
-    const nc = this.nc;
+    this.c0 = new Float64Array(N); this.H = new Float64Array(N); this.R = new Float64Array(N); this.F = new Float64Array(N);
+    // A leaf only touches its own compounds and the core. The last nc
+    // rows span the entire planet. There are no leaf-to-leaf blocks.
+    const L = this.nl * NF, nc = this.nc;
+    this.J = new Float64Array(L * (NF + nc) + nc * N);
+    // Reuse the factor blocks and right-hand sides. Each leaf only
+    // allocates space for the core columns it has needed so far.
     this.leaf = leaves.map(() => ({
-      A: new Float64Array(NF * NF), Y: new Float64Array(NF * nc), C: new Float64Array(nc * NF),
+      A: new Float64Array(NF * NF), Y: new Float64Array(0),
       piv: new Int32Array(NF), y: new Float64Array(NF),
-      // Sparsity of the current factors (factor, pattern).
-      sparse: false, m: 0, cols: new Int32Array(nc), cn: 0, ca: new Int32Array(nc * NF), cr: new Int32Array(nc * NF),
-      nf: 0, fk: new Int32Array(NF * NF), fr: new Int32Array(NF * NF), fv: new Float64Array(NF * NF),
-      br: new Int32Array(NF * NF), bv: new Float64Array(NF * NF), bs: new Int32Array(NF), be: new Int32Array(NF),
-      diag: new Float64Array(NF),
+      // Active columns of B and individual entries of C, in matrix order.
+      m: 0, cols: new Int32Array(nc), cn: 0, ca: [], cr: [], C: [],
     }));
     this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
     this.coreRhs = new Float64Array(nc);
@@ -435,17 +339,21 @@ export class System {
     this.carry = Infinity; // the substep limit at the end of the last whole step (step)
     this.start = new Float64Array(N); this.increment = new Float64Array(N); this.drift = new Float64Array(N); this.lastH = undefined; this.predicted = null; // step's first trial point
     this.calm = 0; // substeps settled since the last failure
-    // Processes that solve for unknowns of their own inside their pool's
-    // block (couple, mismatch, schur, adjust, advance), e.g. populations.
-    this.coupled = procs.filter(p => typeof p.couple === 'function');
-    this.coupling = false; this.coupledError = 0;
-    this.delta = new Float64Array(N); this.moved = new Float64Array(N); this.saved = new Float64Array(N);
+  }
+  // Offset of a derivative in the packed Jacobian.
+  jacobianIndex(r, c) {
+    const L = this.nl * NF, width = NF + this.nc;
+    if (r >= L) return L * width + (r - L) * this.N + c;
+    if (c >= L) return r * width + NF + (c - L);
+    if (Math.floor(r / NF) !== Math.floor(c / NF)) throw Error('Direct interaction between leaf pools');
+    return r * width + c % NF;
   }
   // Balance inventory changes against accepted flux, in inventory units.
-  residual(h, smooth = 0) {
+  // A backtracking trial may test just the pool that failed last. Its
+  // error bounds the full residual from below and can only reject a trial.
+  residual(h, only) {
     const { order, R, F, c0, H } = this; R.fill(0);
-    this.hNow = h;
-    for (const f of this.flows) {
+    for (const f of only === undefined ? this.flows : this.screens[only]) {
       if (f.channels && f.proc.flow === Reaction.prototype.flow) {
         const p = f.proc, x = p.extent(h);
         for (let i = 0; i < f.channels.length; i++) {
@@ -456,32 +364,23 @@ export class System {
         continue;
       }
       const { rows, outputs } = f, no = outputs.length;
-      if (f.transfer && f.proc.flow === TRANSFER_FLOW && rows.length === (f.rowA ? 1 : 0) + (f.rowB ? 1 : 0)) {
-        f.proc.flowInto(f.rowA && f.rowA.base, f.rowB && f.rowB.base, R, f.rowA ? f.rowA.offset : 0, f.rowB ? f.rowB.offset : 0);
-        continue;
-      }
       for (let q = 0; q < rows.length; q++) clear(rows[q].base, outputs);
-      if (f.transfer && f.proc.flow === TRANSFER_FLOW) f.proc.flowTo(f.rowA && f.rowA.base, f.rowB && f.rowB.base);
-      else f.proc.flow(f.base, false, undefined, h, smooth);
+      f.proc.flow(f.base, false, undefined, h);
       for (let q = 0; q < rows.length; q++) {
         const { offset, base } = rows[q];
         for (let t = 0; t < no; t++) { const i = outputs[t]; R[offset + i] += base[i]; }
       }
     }
     let worst = 0;
-    for (let k = 0; k < order.length; k++) {
-      const p = order[k];
+    const end = only === undefined ? order.length : only + 1;
+    for (let k = only ?? 0; k < end; k++) {
+      const p = order[k], previous = worst;
       for (let i = 0; i < NF; i++) {
         const r = k * NF + i, q = p.level(i);
         F[r] = q - c0[r] - h * R[r] / H[r];
         worst = Math.max(worst, Math.abs(F[r]) / tolerance(q, c0[r]));
       }
-    }
-    if (this.coupling) {
-      let g = 0;
-      for (const p of this.coupled) g = Math.max(g, p.mismatch());
-      this.coupledError = g;
-      worst = Math.max(worst, g);
+      if (worst > previous) this.worstPool = k;
     }
     return Number.isFinite(worst) ? worst : Infinity; // at most 1 once settled
   }
@@ -490,14 +389,13 @@ export class System {
   // if every unresolved row is within that rounding error and the whole
   // solution already meets the usual end-of-iteration acceptance test.
   atPrecision() {
-    const { order, N, J, F, c0 } = this;
-    if (this.coupling && !(this.coupledError <= 1)) return false;
+    const { order, J, F, c0 } = this;
     for (let k = 0; k < order.length; k++) {
       const pool = order[k];
       for (let i = 0; i < NF; i++) {
         const r = k * NF + i, error = Math.abs(F[r]);
         if (error <= tolerance(pool.level(i), c0[r])) continue;
-        const slope = Math.abs(J[r * (N + 1)]);
+        const slope = Math.abs(J[this.jacobianIndex(r, r)]);
         if (!Number.isFinite(slope)) return false;
         if (error <= slope * Math.abs(pool.level(i)) * Number.EPSILON) continue;
         if (!this.continuing) return false;
@@ -506,7 +404,9 @@ export class System {
         // bound through this whole row, keeping the outer error test.
         let bound = 0;
         for (let j = 0; j < order.length; j++) {
-          for (let t = 0; t < NF; t++) bound += Math.abs(J[r * N + j * NF + t] * order[j].level(t));
+          if (j !== k && j < this.nl && k < this.nl) continue;
+          const row = this.jacobianIndex(r, j * NF);
+          for (let t = 0; t < NF; t++) bound += Math.abs(J[row + t] * order[j].level(t));
         }
         if (!Number.isFinite(bound) || error > bound * Number.EPSILON) return false;
       }
@@ -514,24 +414,14 @@ export class System {
     return true;
   }
   // dF/d(inventory), trying each concentration of each pool a little different in the processes that read it
-  jacobian(h, relative = 1e-7, probe = 1e-200, smooth = 0) {
+  jacobian(h, relative = 1e-7, probe = 1e-200) {
     const { order, J, N, H, original, raised } = this;
-    // factor() reads only each leaf's own columns and the core's, and
-    // nothing outside those blocks: leave the rest of J alone.
-    const L = this.nl * NF;
-    for (let l = 0; l < this.nl; l++) for (let r = l * NF; r < (l + 1) * NF; r++) {
-      J.fill(0, r * N + l * NF, r * N + (l + 1) * NF);
-      J.fill(0, r * N + L, (r + 1) * N);
-    }
-    J.fill(0, L * N);
-    for (let r = 0; r < N; r++) J[r * N + r] = 1;
+    J.fill(0);
+    for (let r = 0; r < N; r++) J[this.jacobianIndex(r, r)] = 1;
     for (let k = 0; k < order.length; k++) {
       const c = order[k].c, start = k * NF;
       original.set(c);
       for (let i = 0; i < NF; i++) raised[i] = c[i] + (relative * Math.abs(c[i]) + probe);
-      if (this.coupling) for (let i = 0; i < NF; i++) {
-        c[i] = raised[i]; this.delta[start + i] = order[k].change(i, original[i]); c[i] = original[i];
-      }
       // Each column must accumulate in process order. Visiting all
       // columns of one process together also keeps its operands hot.
       for (const f of this.readers[k]) {
@@ -539,12 +429,11 @@ export class System {
         if (p.independent) {
           c.set(raised);
           for (let q = 0; q < f.rows.length; q++) clear(f.rows[q].trial, f.outputs);
-          if (f.transfer && p.flow === TRANSFER_FLOW) p.flowTo(f.rowA && f.rowA.trial, f.rowB && f.rowB.trial);
-          else p.flow(f.trial);
+          p.flow(f.trial);
           // Use the actual representable increment in the pool's array.
           for (const { offset, base, trial } of f.rows) for (let t = 0; t < f.inputs.length; t++) {
             const i = f.inputs[t], dv = trial[i] - base[i];
-            if (dv && !p.unchanged?.(i)) J[(offset + i) * N + start + i] -= h * dv / order[k].change(i, original[i]) / H[offset + i];
+            if (dv && !p.unchanged?.(i)) J[this.jacobianIndex(offset + i, start + i)] -= h * dv / order[k].change(i, original[i]) / H[offset + i];
           }
           c.set(original);
           continue;
@@ -560,22 +449,20 @@ export class System {
             for (let r = 0; r < f.channels.length; r++) {
               const ch = f.channels[r];
               const dv = (x ? ch.n * x * p.depth / ch.holds : 0) - ch.value;
-              if (dv) J[ch.row * N + col] -= h * dv / d / H[ch.row];
+              if (dv) J[this.jacobianIndex(ch.row, col)] -= h * dv / d / H[ch.row];
             }
           } else {
             for (let q = 0; q < f.rows.length; q++) clear(f.rows[q].trial, f.outputs);
-            if (f.transfer && p.flow === TRANSFER_FLOW) p.flowTo(f.rowA && f.rowA.trial, f.rowB && f.rowB.trial);
-            else p.flow(f.trial, true, i, h, smooth);
+            p.flow(f.trial, true, i, h);
             for (const { offset, base, trial } of f.rows) for (let r = 0; r < f.outputs.length; r++) {
               const n = f.outputs[r], dv = trial[n] - base[n];
-              if (dv) J[(offset + n) * N + col] -= h * dv / d / H[offset + n];
+              if (dv) J[this.jacobianIndex(offset + n, col)] -= h * dv / d / H[offset + n];
             }
           }
           c[i] = v;
         }
       }
     }
-    if (this.coupling) for (const p of this.coupled) p.schur(J, N, H, h, this.delta, this.at.get(p.pool) * NF);
   }
   // Is the stalled solve dominated by one leaf? Rapid gas exchange
   // can leave smaller residuals in the other pools. This comparison
@@ -596,8 +483,8 @@ export class System {
     }
     return leaf;
   }
-  step(h, more = false, depth = 0, allowLocal = true) {
-    if (depth) return this.solveStep(h, more, depth, allowLocal);
+  step(h, more = false, depth = 0) {
+    if (depth) return this.solveStep(h, more, depth);
     // Successive whole steps often repeat the same change: the biomes draw
     // the air's CO2 down through fast exchange and the carbon cycle refills
     // it between steps. Start Newton's method from the last step's change
@@ -608,7 +495,7 @@ export class System {
     for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) start[k * NF + i] = p.level(i); }
     this.predicted = this.lastH === h ? this.increment : null;
     const drift = this.drift.fill(0);
-    const out = this.solveStep(h, more, depth, allowLocal);
+    const out = this.solveStep(h, more, depth);
     this.carry = this.maxStep < h ? this.maxStep : Infinity;
     // Predict what the accepted fluxes moved (h R / holds), leaving out
     // the residual each substep was accepted with. A start accepted as it
@@ -619,7 +506,7 @@ export class System {
     this.lastH = h; this.predicted = null;
     return out;
   }
-  solveStep(h, more, depth, allowLocal) {
+  solveStep(h, more, depth) {
     const { order, c0, H, F } = this;
     if (depth === 0) {
       this.rejects = 0; this.substeps = 0; this.calm = 0;
@@ -647,6 +534,7 @@ export class System {
         H[k * NF + i] = p.scale(i);
       }
     }
+    for (const life of this.populations) life.forecast(h);
     if (depth === 0 && this.predicted) {
       const inc = this.predicted; this.predicted = null;
       for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) { const r = k * NF + i; writeLevel(p, i, Math.max(c0[r] + inc[r], 1e-3 * c0[r])); } }
@@ -663,55 +551,11 @@ export class System {
         }
       }
     }
-    // Processes with unknowns of their own (couple) solve them with the
-    // pools in this iteration only. Every rescue below goes back to the
-    // processes' own fluxes at the trial concentrations.
-    this.couple(true);
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, was2 = Infinity, e, valid = true, cancel, leaf, revisions = 0, stalls = 0, stalled = false;
+    let n = 0, was = Infinity, was2 = Infinity, e, valid = true, stalls = 0, stalled = false;
     for (; n < 16; n++) {
       e = this.residual(h);
-      if (e <= 1 || (n >= 2 && e <= UNSETTLED && this.atPrecision())) {
-        // Coupled reactions can return food during a local pulse. Feed
-        // the solved rates back to its provisional history, then require
-        // convergence from scratch. Bound the number of corrections
-        // before reverting to the ordinary coupled solve.
-        if (leaf && revisions < 4 && this.revisePulse?.(leaf, h, this.R.subarray(this.at.get(leaf) * NF))) {
-          revisions++;
-          n = -1;
-          was = was2 = Infinity;
-          this.h = undefined;
-          continue;
-        }
-        break;
-      }
-      // A food pulse in a single isolated water body can switch from
-      // growth to starvation and back on successive Newton trials. Try
-      // resolving that site's exchanges on a finer clock. Require the
-      // coupled residual and accuracy checks again before committing.
-      if (n >= 3 && !depth && !more && allowLocal && this.subcycle && e > UNSETTLED && e > 0.03 * was) {
-        const pool = this.dominantLeaf(e);
-        if (pool) {
-          allowLocal = false;
-          cancel = this.subcycle(pool, h);
-          if (cancel) { leaf = pool; this.h = undefined; stalls = 0; continue; }
-          // A declined attempt may have reused the process's scratch
-          // space. Restore the base fluxes before differencing them.
-          this.residual(h);
-        }
-      }
-      // Once subdivision is necessary, the first Newton prediction can
-      // already show that activity changes too much for one interval.
-      // Use that prediction only to request smaller steps, at every
-      // substep: a binary subdivision tries each larger interval before
-      // the ones it accepts. refine only reads the processes, so the
-      // base fluxes stay valid if continuing.
-      if (depth && depth < MAX_DEPTH && n === 1 && this.refine) {
-        if (this.refine(h)) {
-          for (const p of order) p.c.set(p.c0);
-          return this.split(h, more, depth);
-        }
-      }
+      if (e <= 1 || (n >= 2 && e <= UNSETTLED && this.atPrecision())) break;
       // Once a transient is underway a stalled local site can often
       // settle in two shorter steps. In a sustained stall, keep that
       // smaller limit across siblings. Deep failures still reach the
@@ -722,7 +566,6 @@ export class System {
         // growth/starvation boundary thousands of times. Once the stall
         // persists, backtrack the correction before shortening time again.
         if (this.continuing && this.ptc) {
-          this.couple(false);
           if (this.retry(h, FINE * ABS_TOL, true)) break;
         }
         this.rejects++;
@@ -743,41 +586,25 @@ export class System {
       valid = this.correct(n >= 4 ? this.predict : undefined);
       if (!valid) break;
     }
-    // Newton convergence certifies the implicit endpoint only. Before
-    // committing any flow (or trying expensive fallbacks), check whether
-    // the endpoint rates can represent the interval. Accuracy splits do
-    // not lower the step limit once the transient has passed.
     let settled = valid && n < 16 && !stalled;
     if (!settled) {
       this.misses++;
-      // Short steps can hide an alternation between living and dead
-      // cells under the loose last-iteration tolerance. In a transient
-      // require normal convergence before accepting an undamped trial.
+      // After a rejection require normal convergence or an error
+      // consistent with the precision of the inputs.
       if (valid) {
         e = this.residual(h);
         settled = e <= 1 || (e <= UNSETTLED && (!this.rejects || this.atPrecision()));
       }
     }
-    let refine = this.refine?.(h);
-    if (cancel && (!settled || refine)) {
-      cancel();
-      for (const p of order) p.c.set(p.c0);
-      this.h = undefined;
-      return this.step(h, more, depth, false);
-    }
-    if (!settled && (!refine || depth === MAX_DEPTH)) {
-      this.couple(false);
+    if (!settled) {
       // The relative probe vanishes in exhausted pools. An absolute
       // increment scaled by the residual tolerance can reveal a slope
       // hidden by cancellation against a replenishing flux. Only the
       // Jacobian uses this increment, never the acceptance test.
-      // For sustained stalls such as alternating growth constraints,
-      // remember the local trend. Try smoothing on the same schedule
-      // as stabilization instead of at every failed subdivision.
       this.continuing = !!(this.refine && this.substeps && this.rejects >= 16);
       const rescue = h <= this.known;
-      settled = rescue && ((this.continuing && this.rejects % PROBE_INTERVAL === 0 && this.continueGrowth(h))
-        || this.retry(h, FINE * ABS_TOL) || (this.ptc && this.stabilize(h))
+      settled = rescue && (this.retry(h, FINE * ABS_TOL)
+        || (this.ptc && this.stabilize(h))
         || (depth === 8 && this.continueStep(h))
         || (depth === 0 && this.ptc && this.retry(h, FINE * ABS_TOL, true)));
       // Retain the original relative probe as a fallback when a
@@ -789,8 +616,7 @@ export class System {
         // range and require the full residual tolerance on this last try.
         if (!settled) settled = this.retry(h, ABS_TOL) && this.residual(h) <= 1;
       }
-      if (settled) refine = this.refine?.(h);
-      else {
+      if (!settled) {
         // Halve the substep limit after every failure, and grow it again
         // only after a run of successes (calm), rather than after a fixed
         // number of failures and substeps.
@@ -800,7 +626,9 @@ export class System {
         this.calm = 0;
       }
     }
-    if (!settled || refine) {
+    // Check the accuracy of the proposed activity at the solved
+    // endpoint. An accuracy split leaves the next step limit alone.
+    if (!settled || this.refine?.(h)) {
       for (const p of order) p.c.set(p.c0);
       return this.split(h, more, depth);
     }
@@ -813,17 +641,15 @@ export class System {
       retry = true;
     }
     if (retry) {
-      cancel?.();
       for (const p of order) p.c.set(p.c0);
       this.h = undefined;
-      return this.step(h, more, depth, allowLocal);
+      return this.step(h, more, depth);
     }
     if (!this.conserve(h)) {
       this.rejects++;
       this.maxStep = Math.min(this.maxStep, h / 2);
       this.known = Math.min(this.known, h / 2);
       this.calm = 0;
-      cancel?.();
       for (const p of order) p.c.set(p.c0);
       return this.split(h, more, depth);
     }
@@ -841,7 +667,6 @@ export class System {
     if (++this.calm % 8 === 0) this.maxStep *= 2;
     for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
-    this.couple(false);
     return F;
   }
   // An endpoint can be accepted beyond tolerance: near enough to the
@@ -854,8 +679,8 @@ export class System {
   // (atPrecision): through its own steep flux the implicit level is the
   // closer one. Split a step that would empty a pool instead.
   conserve(h) {
-    const { order, F, R, c0, H, J, N } = this, last = order.length * NF;
-    const own = r => Math.abs(F[r]) <= Math.abs(J[r * (N + 1)] * order[Math.floor(r / NF)].level(r % NF)) * Number.EPSILON;
+    const { order, F, R, c0, H, J } = this, last = order.length * NF;
+    const own = r => Math.abs(F[r]) <= Math.abs(J[this.jacobianIndex(r, r)] * order[Math.floor(r / NF)].level(r % NF)) * Number.EPSILON;
     let loose = false;
     for (let r = 0; r < last && !loose; r++)
       loose = Math.abs(F[r]) > tolerance(order[Math.floor(r / NF)].level(r % NF), c0[r]) && !own(r);
@@ -869,11 +694,6 @@ export class System {
     }
     return true;
   }
-  couple(on) {
-    if (!this.coupled.length || (!on && !this.coupling)) return;
-    this.coupling = on;
-    for (const p of this.coupled) p.couple(on);
-  }
   split(h, more, depth) {
     if (depth < MAX_DEPTH && this.rejects <= 512 && this.substeps < 16384) {
       const skipped = this.skipped;
@@ -881,7 +701,6 @@ export class System {
       if (this.skipped === skipped) this.step(h / 2, true, depth + 1);
     } else {
       this.skipped = (this.skipped || 0) + 1;
-      this.couple(false);
       for (const q of this.procs) q.record(null, 0, more);
     }
     return this.F;
@@ -905,14 +724,7 @@ export class System {
     return true;
   }
   correct(predict) {
-    const coupling = this.coupling, { F, H } = this;
-    let dx;
-    if (coupling) {
-      this.saved.set(F);
-      for (const p of this.coupled) p.adjust(F, this.hNow, H, this.at.get(p.pool) * NF);
-      dx = this.solve();
-      F.set(this.saved);
-    } else dx = this.solve();
+    const dx = this.solve();
     // A kink in a rate law can make Newton alternate across the kink.
     // On slow convergence let the process suggest a better trial point.
     // This never changes the residual, acceptance test, or recorded flux.
@@ -929,28 +741,9 @@ export class System {
           return false;
         }
         writeLevel(p, i, Math.max(v, 1e-3 * q));
-        if (coupling) this.moved[k * NF + i] = p.level(i) - q;
       }
     }
-    if (coupling) for (const p of this.coupled) p.advance(this.moved, this.at.get(p.pool) * NF);
     return true;
-  }
-  // Large cohorts can alternate between two limiting nutrients on
-  // successive Newton iterations. Approach the sharp minimum through
-  // progressively narrower rounded ones. Only the original equations
-  // may accept a step, and only their fluxes reach record().
-  continueGrowth(h) {
-    for (const p of this.order) p.c.set(p.c0);
-    this.h = undefined; // never reuse a regularised factorisation
-    for (const smooth of [0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 0]) {
-      for (let n = 0; n < 9; n++) {
-        if (this.residual(h, smooth) <= 1) break;
-        this.jacobian(h, undefined, undefined, smooth);
-        this.factor();
-        if (!this.correct()) return false;
-      }
-    }
-    return this.residual(h) <= 1;
   }
   // Near depletion a clipped Newton step can alternate between two concentrations.
   // Retry from the original pools with a fresh Jacobian and backtrack until the
@@ -965,13 +758,13 @@ export class System {
       if (e <= UNSETTLED && this.atPrecision()) break;
       const dx = this.solve();
       for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) base[k * NF + i] = order[k].level(i);
-      let next;
+      let next, screen;
       // Shorten the entire correction before a scarce reactant would go
       // negative. Clipping that row alone breaks coupled transfer balances.
       let limit = 1;
       for (let i = 0; i < N; i++) if (dx[i] < 0 && base[i] > 1e-25) limit = Math.min(limit, -0.99 * base[i] / dx[i]);
       // Near maintenance a tiny change in ATP can switch a whole
-      // population between growth and starvation. On the final
+      // population between two limiting inputs. On the final
       // full-step attempt allow smaller corrections before splitting.
       const smallest = limit * (extend ? Math.sqrt(Number.EPSILON) : 1 / 4096);
       for (let scale = limit; scale >= smallest && scale > 0; scale /= 2) {
@@ -982,8 +775,13 @@ export class System {
             writeLevel(order[k], i, q);
           }
         }
+        // If the same pool still fails, halve the correction without
+        // evaluating the other habitats. A success and the last point
+        // before returning both need the whole balance for record().
+        if (screen !== undefined && this.residual(h, screen) >= e) continue;
         next = this.residual(h);
         if (next < e) break;
+        if (this.screens) screen = this.worstPool;
       }
       if (!(next < e)) break;
       e = next;
@@ -1010,7 +808,7 @@ export class System {
       was = e;
       this.jacobian(h, FINE);
       const boost = n < 48 ? 2 ** (40 - n) : 0;
-      for (let i = 0; i < this.N; i++) this.J[i * (this.N + 1)] += boost;
+      for (let i = 0; i < this.N; i++) this.J[this.jacobianIndex(i, i)] += boost;
       this.factor();
       this.h = undefined; // never reuse a regularised factorisation
       const dx = this.solve();
@@ -1030,53 +828,45 @@ export class System {
   }
   // Factors of J by blocks: each leaf's own block A and A⁻¹B (B, how it feels the core), and the core's block once the leaves are
   // folded in, S = D - Σ C A⁻¹B (C, how the core feels the leaf)
-  // A leaf block holds a few dozen of its 324 entries and touches only some
-  // core compounds. Visit only the nonzero terms, in the order the dense
-  // loops would, so every nonzero partial sum is the same as theirs.
+  // Only a few core concentrations affect each leaf. Pack those columns
+  // together so all blocks use the same LU solve. Rebuild the list every
+  // time, since even a dormant exchange can start again on the next trial.
   factor() {
     const { J, N, nl, nc, S } = this, L = nl * NF;
-    for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) S[a * nc + b] = J[(L + a) * N + L + b];
+    const width = NF + nc, core = L * width;
+    for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) S[a * nc + b] = J[core + a * N + L + b];
     for (let l = 0; l < nl; l++) {
-      const o = l * NF, leaf = this.leaf[l], { A, Y, C, piv, cols } = leaf;
-      let finite = true;
-      for (let r = 0; r < NF; r++) {
-        const row = (o + r) * N;
-        for (let q = 0; q < NF; q++) A[r * NF + q] = J[row + o + q];
-        for (let b = 0; b < nc; b++) { const v = Y[r * nc + b] = J[row + L + b]; if (!Number.isFinite(v)) finite = false; }
-      }
-      let cn = 0;
-      for (let a = 0; a < nc; a++) {
-        const row = (L + a) * N;
-        for (let r = 0; r < NF; r++) {
-          const v = C[a * NF + r] = J[row + o + r];
-          if (v) { leaf.ca[cn] = a; leaf.cr[cn] = r; cn++; }
-          if (!Number.isFinite(v)) finite = false;
-        }
-      }
-      leaf.cn = cn;
-      lu(A, NF, piv);
-      for (let k = 0; k < NF * NF; k++) if (!Number.isFinite(A[k])) finite = false;
-      leaf.sparse = finite;
-      if (!finite) {
-        // Keep the dense arithmetic, including any NaN it propagates.
-        luSolve(A, piv, NF, Y, nc);
-        for (let a = 0; a < nc; a++) for (let r = 0; r < NF; r++) { const Ca = C[a * NF + r]; if (Ca) for (let b = 0; b < nc; b++) S[a * nc + b] -= Ca * Y[r * nc + b]; }
-        continue;
-      }
-      pattern(A, NF, leaf);
-      // A column of B with no entries stays zero through the solve.
+      const o = l * NF, leaf = this.leaf[l], { A, C, piv, cols, ca, cr } = leaf;
       let m = 0;
       for (let b = 0; b < nc; b++) {
-        let any = false;
-        for (let r = 0; r < NF; r++) if (Y[r * nc + b]) { any = true; break; }
-        if (any) cols[m++] = b;
+        for (let r = 0; r < NF; r++) if (J[(o + r) * width + NF + b] !== 0) {
+          cols[m++] = b;
+          break;
+        }
       }
       leaf.m = m;
-      sparseSolve(leaf, piv, Y, nc, cols, m);
-      for (let t = 0; t < cn; t++) {
-        const a = leaf.ca[t], r = leaf.cr[t], Ca = C[a * NF + r];
-        for (let j = 0; j < m; j++) { const b = cols[j]; S[a * nc + b] -= Ca * Y[r * nc + b]; }
+      if (leaf.Y.length < NF * m) leaf.Y = new Float64Array(NF * m);
+      const Y = leaf.Y;
+      for (let r = 0; r < NF; r++) {
+        const row = (o + r) * width;
+        for (let q = 0; q < NF; q++) A[r * NF + q] = J[row + q];
+        for (let j = 0; j < m; j++) Y[r * m + j] = J[row + NF + cols[j]];
       }
+      lu(A, NF, piv);
+      if (m) luSolve(A, piv, NF, Y, m);
+      // Keep the nonzeros of C for every right-hand side that reuses
+      // this factorisation. Sum each row in its original compound order.
+      let n = 0;
+      for (let a = 0; a < nc; a++) {
+        const row = core + a * N + o;
+        for (let r = 0; r < NF; r++) {
+          const v = J[row + r];
+          if (v === 0) continue;
+          ca[n] = a; cr[n] = r; C[n++] = v;
+          for (let j = 0; j < m; j++) S[a * nc + cols[j]] -= v * Y[r * m + j];
+        }
+      }
+      leaf.cn = n;
     }
     lu(S, nc, this.Sp);
   }
@@ -1085,76 +875,28 @@ export class System {
     const { F, nl, nc, leaf: leaves } = this, L = nl * NF, g = this.coreRhs, dx = this.dx;
     for (let a = 0; a < nc; a++) g[a] = F[L + a];
     for (let l = 0; l < nl; l++) {
-      const leaf = leaves[l], { A, piv, C, y } = leaf;
-      let finite = true;
-      for (let i = 0; i < NF; i++) { const v = y[i] = F[l * NF + i]; if (!Number.isFinite(v)) finite = false; }
-      if (leaf.sparse && finite) {
-        sparseSolve(leaf, piv, y, 1, ONE, 1);
-        for (let i = 0; i < NF; i++) if (!Number.isFinite(y[i])) finite = false;
-      } else luSolve(A, piv, NF, y, 1);
-      if (leaf.sparse && finite) {
-        // Each core row subtracts its own sum, accumulated in leaf order.
-        for (let t = 0, cn = leaf.cn; t < cn;) {
-          const a = leaf.ca[t];
-          let s = 0;
-          for (; t < cn && leaf.ca[t] === a; t++) { const r = leaf.cr[t]; s += C[a * NF + r] * y[r]; }
-          g[a] -= s;
-        }
-      } else for (let a = 0; a < nc; a++) { let s = 0; for (let r = 0; r < NF; r++) s += C[a * NF + r] * y[r]; g[a] -= s; }
+      const { A, piv, C, ca, cr, cn, y } = leaves[l];
+      for (let i = 0; i < NF; i++) y[i] = F[l * NF + i];
+      luSolve(A, piv, NF, y, 1);
+      for (let t = 0; t < cn;) {
+        const a = ca[t];
+        let s = 0;
+        for (; t < cn && ca[t] === a; t++) s += C[t] * y[cr[t]];
+        g[a] -= s;
+      }
     }
-    for (let a = 0; a < nc; a++) g[a] = -g[a]; luSolve(this.S, this.Sp, nc, g, 1);
-    let finite = true;
-    for (let a = 0; a < nc; a++) { dx[L + a] = g[a]; if (!Number.isFinite(g[a])) finite = false; }
+    for (let a = 0; a < nc; a++) g[a] = -g[a];
+    luSolve(this.S, this.Sp, nc, g, 1);
+    dx.set(g, L);
     for (let l = 0; l < nl; l++) {
-      const leaf = leaves[l], { Y, y, cols } = leaf, m = leaf.sparse && finite ? leaf.m : -1;
+      const { Y, y, cols, m } = leaves[l];
       for (let r = 0; r < NF; r++) {
         let s = y[r];
-        if (m < 0) for (let b = 0; b < nc; b++) s += Y[r * nc + b] * g[b];
-        else for (let j = 0; j < m; j++) { const b = cols[j]; s += Y[r * nc + b] * g[b]; }
+        for (let j = 0; j < m; j++) s += Y[r * m + j] * g[cols[j]];
         dx[l * NF + r] = -s;
       }
     }
     return dx;
-  }
-}
-const ONE = Int32Array.of(0);
-// The nonzero multipliers of LU factors, in the order luSolve applies them.
-function pattern(A, n, o) {
-  let f = 0, b = 0;
-  for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) {
-    const v = A[r * n + k];
-    if (v) { o.fk[f] = k; o.fr[f] = r; o.fv[f] = v; f++; }
-  }
-  for (let k = n - 1; k >= 0; k--) {
-    o.bs[k] = b;
-    for (let r = k + 1; r < n; r++) {
-      const v = A[k * n + r];
-      if (v) { o.br[b] = r; o.bv[b] = v; b++; }
-    }
-    o.be[k] = b;
-    o.diag[k] = A[k * n + k];
-  }
-  o.nf = f;
-}
-// luSolve for the listed columns of B (row stride m), skipping the zero
-// multipliers that luSolve itself skips.
-function sparseSolve(o, piv, B, stride, cols, m) {
-  const n = NF, { fk, fr, fv, br, bv, bs, be, diag } = o;
-  for (let k = 0; k < n; k++) {
-    const p = piv[k];
-    if (p !== k) for (let j = 0; j < m; j++) { const q = cols[j], t = B[k * stride + q]; B[k * stride + q] = B[p * stride + q]; B[p * stride + q] = t; }
-  }
-  for (let t = 0, nf = o.nf; t < nf; t++) {
-    const k = fk[t] * stride, r = fr[t] * stride, f = fv[t];
-    for (let j = 0; j < m; j++) { const q = cols[j]; B[r + q] -= f * B[k + q]; }
-  }
-  for (let k = n - 1; k >= 0; k--) {
-    const d = diag[k], row = k * stride;
-    for (let t = bs[k]; t < be[k]; t++) {
-      const r = br[t] * stride, f = bv[t];
-      for (let j = 0; j < m; j++) { const q = cols[j]; B[row + q] -= f * B[r + q]; }
-    }
-    for (let j = 0; j < m; j++) { const q = cols[j]; B[row + q] = d ? B[row + q] / d : 0; }
   }
 }
 // LU factors of the n by n matrix A, in place, with partial pivoting; and solving with them for the m columns of B, in place

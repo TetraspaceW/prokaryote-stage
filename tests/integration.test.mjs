@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Pool, System, Transfer } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
+import { AVOGADRO } from '../js/molecules.js';
+import { globalMol } from '../js/processes.js';
 import { RX, IX, HOLDS, NF } from '../js/chem.js';
 import { headlessPlanet } from './fixtures/planet.mjs';
 
@@ -92,34 +94,51 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
   assert.equal(system.atPrecision(), false);
 });
 
-test('a food probe changes cell-time only once an attached population fills its space', () => {
+test('probing food can change the feeding fraction but cannot book a trial population', () => {
   const p = headlessPlanet(), life = p.lives.seep, pool = life.pool;
-  const sum = new ReactionSum(), body = new Float64Array(NF);
   pool.c.fill(1);
+  const sum = new ReactionSum(), body = new Float64Array(NF);
   body[IX.fe2] = 1;
   sum.run(RX['ace>ch4+co2'], 1, 2);
   const q = sum.exchange(1, 0.02, body, 1, 0, 10);
   const s = { pop: 1, capacity: 2, mass: body, ex: { q, c: pool.c.slice() } };
   p.living = () => [s];
   const h = 0.5;
-  // Just above maintenance. An ordinary Jacobian probe spans hundreds
-  // of potential doublings, but holds the solver's population fixed.
-  for (const full of [false, true]) {
-    life.couple(true);
-    pool.c[IX.ace] = 0.5 + (full ? 1e-7 : 1 / (h * p.turnover));
-    life.flow(() => {}, false, undefined, h);
-    const ex = s.ex.scratch;
-    const start = life.census(s, ex.rate, ex.starve, h);
-    assert.equal(start.pop === s.capacity, full);
-    pool.c[IX.ace] += 1e-7;
-    let methane = 0;
-    life.flow((_, i, v) => { if (i === IX.ch4) methane += v; }, true, IX.ace, h);
-    const probe = life.census(s, ex.rate, ex.starve, h);
-    assert.equal(probe.pop, s.capacity);
-    const seconds = full ? probe.seconds : start.seconds;
-    const released = methane * h * p.squaresPerPopulation * HOLDS[IX.ch4] / pool.depth;
-    assert.ok(Math.abs(released / (seconds * ex.chemistry[IX.ch4]) - 1) < 1e-12);
+  life.forecast(h);
+  const ex = s.ex.scratch, fed = life.census(s, ex.rate, ex.starve, h);
+  assert.equal(fed.pop, 2);
+  function methane(acetate, trial) {
+    pool.c[IX.ace] = acetate;
+    let released = 0;
+    life.flow((_, i, v) => { if (i === IX.ch4) released += v; }, trial, IX.ace, h);
+    return released * h * p.squaresPerPopulation * HOLDS[IX.ch4] / pool.depth;
   }
+  const full = fed.seconds * ex.chemistry[IX.ch4];
+  assert.ok(Math.abs(methane(0.5, false) / full - 0.5) < 1e-12);
+  assert.ok(Math.abs(methane(2, true) / full - 1) < 1e-12);
+  assert.equal(methane(0, true), 0);
+  assert.equal(life.opening().rows[0].accepted, undefined);
+  assert.equal(s.pop, 1);
+  life.record(null, h);
+  const a = life.opening().rows[0].accepted;
+  assert.equal(a.born, fed.born / 2);
+  assert.equal(a.pop, 1.5);
+  life.commit();
+  assert.equal(s.pop, 1.5);
+});
+
+test('less than one molecule in a habitat cannot fund a bloom or erase the trace stock', () => {
+  const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+  const i = IX.ace, body = new Float64Array(NF);
+  body[i] = 1;
+  const one = w.depth / (w.holds(i) * HOLDS[i] * p.volume('open') * globalMol * AVOGADRO);
+  w.c[i] = 2 * one;
+  const q = new ReactionSum().exchange(1, 0.1, body, 0);
+  p.living = () => [{ pop: 1, mass: body, ex: { q, c: w.c.slice() } }];
+  assert.equal([...life.going()][0][1], 0.1);
+  w.c[i] = one / 2;
+  assert.equal([...life.going()][0][1], 0);
+  assert.equal(w.c[i], one / 2);
 });
 
 test('near capacity a tiny growth rate cannot create more cell time than the habitat allows', () => {
@@ -185,22 +204,20 @@ test('an accuracy check leaves the fluxes that Jacobian trials start from', () =
   const s = { pop: 1, capacity: 1, mass: body, dying: 0, ex: { q, c } };
   p.living = () => [s];
   // The substep started with more acetate than its endpoint has.
-  pool.c0 = c.slice();
-  pool.c0[IX.ace] = 2;
   pool.c.set(c);
+  pool.c[IX.ace] = 2;
+  life.forecast(0.5);
+  pool.c[IX.ace] = 1;
   const fluxes = (trial, compound) => {
     const out = new Float64Array(NF);
     life.flow((_, i, v) => { out[i] += v; }, trial, compound, 0.5);
     return out;
   };
   fluxes(false);
-  assert.ok(s.ex.scratch.limited & (1 << IX.fe2));
-  const expected = fluxes(true, IX.fe2);
-  fluxes(false);
-  // Activity changes little enough for the solver to continue with this
-  // residual: the trial must not see the start of the substep.
+  assert.equal(life.unchanged(IX.ace), false);
+  const expected = fluxes(true, IX.ace);
   assert.equal(life.refine(0.5, 0.1), false);
-  assert.deepEqual(fluxes(true, IX.fe2), expected);
+  assert.deepEqual(fluxes(true, IX.ace), expected);
 });
 
 test('a release into a depleted pool can cross a sharp substrate response', () => {
@@ -306,5 +323,62 @@ test('aggregation integrates cell-time for rare founders, stalled cells and satu
     assert.ok(Math.abs(step.seconds * k / log - 1) < 1e-12);
     assert.equal(step.intrinsic, step.dead);
     assert.ok(Math.abs((step.born - step.dead) - step.change) < 1e-12 * (pop + step.born));
+  }
+});
+
+test('two consumers share a finite meal regardless of which lineage is listed first', () => {
+  function compete(order) {
+    const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+    w.c.fill(0);
+    w.c[IX.ace] = 1;
+    // At full activity, over half a Myr each cell could take all the acetate.
+    p.lifeScale = 2 * p.world.F[0].length * HOLDS[IX.ace];
+    const species = order.map(([rx, pop]) => {
+      const sum = new ReactionSum(), body = new Float64Array(NF);
+      sum.run(RX[rx], rx === 'ace>glc' ? 1 / 3 : 1);
+      return { pop, mass: body, ex: { q: sum.exchange(1, 0, body, 0), c: w.c.slice() } };
+    });
+    p.living = () => species;
+    const system = new System([], [w], [life]);
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    life.commit();
+    const fraction = i => w.amount(i) * HOLDS[i] / (w.depth * HOLDS[IX.ace]);
+    const food = fraction(IX.ace), methane = fraction(IX.ch4), glucose = fraction(IX.glc);
+    assert.ok(Math.abs(food + methane + 3 * glucose - 1) < 1e-8);
+    return [food, methane, glucose];
+  }
+  const ferment = ['ace>ch4+co2', 1], build = ['ace>glc', 2];
+  const [, alone] = compete([ferment]);
+  const shared = compete([ferment, build]);
+  assert.deepEqual(shared, compete([build, ferment]));
+  const [food, methane, glucose] = shared;
+  assert.ok(food > 0 && methane > 0 && glucose > 0 && methane < alone);
+  assert.ok(Math.abs(methane - food) < 1e-8);
+  assert.ok(Math.abs(3 * glucose - 2 * methane) < 1e-8);
+});
+
+test('the last cell is counted across feeding and resting patches together', () => {
+  for (const share of [0.05, 0.15]) {
+    const p = headlessPlanet(), life = p.lives.open, w = life.pool;
+    const one = life.oneCell, h = 1 / p.turnover;
+    const body = new Float64Array(NF);
+    body[IX.fe2] = 1;
+    w.c.fill(1);
+    const q = new ReactionSum().exchange(1, 2, body, 0);
+    const s = { pop: 2 * one, capacity: 4 * one, dying: 1, mass: body.map(n => n * 2 * one), ex: { q, c: w.c.slice() } };
+    p.living = () => [s];
+    life.forecast(h);
+    w.c[IX.fe2] = share;
+    let iron = 0;
+    life.flow((_, i, v) => { if (i === IX.fe2) iron += v; }, false, undefined, h);
+    life.record(null, h);
+    const { born, dead } = life.opening().rows[0].accepted;
+    life.commit();
+    // Fed patches fill up, while the resting population decays exponentially.
+    const survivors = 4 * share + (1 - share) * 2 / Math.E;
+    assert.ok(Math.abs(s.pop / one - (survivors < 1 ? 0 : survivors)) < 1e-12);
+    assert.ok(Math.abs((s.pop + dead - born) / one - 2) < 1e-12);
+    assert.ok(Math.abs((s.mass[IX.fe2] + iron * h * p.squaresPerPopulation * HOLDS[IX.fe2]) / one - 2) < 1e-12);
   }
 });

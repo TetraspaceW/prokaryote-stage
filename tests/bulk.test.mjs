@@ -182,6 +182,39 @@ test('pseudo-transient continuation only records the original implicit balance',
   assert.ok(Math.abs(x - 1 - records[0]) < 1e-8);
 });
 
+test('leaf elimination follows exchanges that stop and restart across factorizations', () => {
+  const water = new Pool('water'), coast = new Pool('coast'), air = new Pool('air');
+  const system = new System([water, coast], [air], []), { N, F } = system;
+  const J = new Float64Array(N * N);
+  const n = water.c.length, last = N - 1;
+  assert.equal(system.J.length, J.length - 2 * n * n);
+  assert.throws(() => system.jacobianIndex(0, n), /leaf pools/);
+  for (const columns of [[0, 4, n - 1], [], [n - 1], [2, 7]]) {
+    J.fill(0);
+    for (let r = 0; r < N; r++) J[r * N + r] = 4;
+    // Pivot within the first leaf. The second leaf only supplies the core.
+    J[0] = 0; J[1] = 4; J[N] = 2;
+    J[last * N + n] = -0.5;
+    for (const i of columns) {
+      J[i * N + 2 * n + i] = -1;
+      J[last * N + i] = 0.25;
+    }
+    system.J.fill(0);
+    for (let r = 0; r < N; r++) for (let i = 0; i < N; i++) {
+      if (J[r * N + i]) system.J[system.jacobianIndex(r, i)] = J[r * N + i];
+    }
+    system.factor();
+    // Two right-hand sides exercise reuse, with known solutions to J dx = -F.
+    for (const scale of [1, -0.5]) {
+      const expected = F.map((_, i) => (i + 1) * scale);
+      F.fill(0);
+      for (let r = 0; r < N; r++) for (let i = 0; i < N; i++) F[r] -= J[r * N + i] * expected[i];
+      const dx = system.solve();
+      for (let i = 0; i < N; i++) assert.ok(Math.abs(dx[i] - expected[i]) < 1e-12);
+    }
+  }
+});
+
 test('independent transfers give the full Jacobian even as fluxes start and stop', () => {
   const a = new Pool('water'), b = new Pool('air', new Float32Array(a.c.length));
   const transfer = new Transfer('exchange', a, b, i => i + 1, {
@@ -318,6 +351,30 @@ test('backtracking can resolve a response narrower than a thousandth of a correc
   assert.ok(system.retry(1, 1e-25, true));
   assert.ok(pool.c[0] > 1);
   assert.ok(Math.abs(pool.c[0] - 1 - flux(pool.c[0])) < 1e-8);
+});
+
+test('one pool can reject a shorter correction, but only a full balance can accept it', () => {
+  function replay(screen) {
+    const lake = new Pool('lake'), sea = new Pool('sea');
+    lake.c[0] = sea.c[0] = 1;
+    let visits = 0;
+    const system = new System([lake], [sea], [{
+      pool: lake, reads: [lake],
+      flow(add) { add(lake, 0, 1 - 1e12 * (lake.c[0] - 1) ** 2); },
+      record() {},
+    }, {
+      pool: sea, reads: [sea],
+      flow(add) { visits++; add(sea, 0, -0.1 * sea.c[0]); },
+      record() {},
+    }]);
+    if (screen) system.screens = system.readers;
+    system.step(0);
+    assert.ok(system.retry(1, 1e-25, true));
+    return { visits, result: [lake.c, sea.c, system.F, system.R] };
+  }
+  const fast = replay(true), full = replay(false);
+  assert.ok(fast.visits < full.visits);
+  assert.deepEqual(fast.result, full.result);
 });
 
 test('a recurring local stall remembers the shorter successful step', () => {

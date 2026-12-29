@@ -75,71 +75,46 @@ $1 + 6(1-f) + 24L + 8S$, where $f$ is environmental fit, $L$ is local
 light and $S$ is silt. Each hazard adds to the same decay rate. The
 swimming game and population model use this rule together.
 
-## Rapid food depletion during settlement
+## How a habitat shares food
 
-New founders can exhaust a lake's food before the end of the first
-half-million-year interval. Near starvation the implicit solver could
-alternate between a growing population and a dying one. Each retry
-refactored the matrices for all the oceans, the atmosphere and the
-other habitats.
+At the start of a chemistry substep, [each lineage](../js/biology.js)
+works out what it can do in the opening water. A stock smaller than one
+molecule across the entire habitat counts as unavailable for feeding.
+The stock stays in the water.
 
-When one disconnected water body dominates a stalled solve,
-[the solver](../js/bulk.js) tries
-[short biological steps](../js/planet.js) in that habitat. It integrates
-the population and material exchanges together, using the trial
-atmosphere to estimate local gas exchange and rain. The global solve
-still books these transfers once. It must converge with the integrated
-biological flux and reproduce the predicted substrate concentrations
-within the local tolerance.
+The census predicts two outcomes for the same interval. In a fed patch
+the cells run that metabolism and can reproduce. In a resting patch they
+neither run reactions nor copy themselves. Both experience the opening
+starvation rate, infection and density losses. Dead bodies recycle
+locally. A compound completely supplied by recycling needs no extra draw
+from the water.
 
-Oxygen can turn the sulfide that cells release back into sulfate, feeding
-the same population again. If the local estimate misses such a source,
-the solver subtracts the previous biological contribution from the
-coupled rates and replays the population from its original stocks. It
-checks convergence again after each correction. After four unsuccessful
-corrections it discards the trial and retries with coupled steps.
+For each remaining import, divide the planned per-cell uptake by the
+membrane's collection rate per unit concentration. This gives the water
+concentration needed to support the plan. The smallest ratio of available
+to required concentration, capped at one, sets the fraction of patches
+that can feed. For example, if the water supplies only half the required
+acetate, half the patches can run the plan. They also account for half
+its births, solvent use and exports.
 
-In three captured acid spring intervals from `hadean-08`, ending at
-1,531.5, 1,534.5 and 1,537.5 Myr, this reduced whole-planet matrix
-factorizations from 1,293, 1,072 and 1,062 to 7, 6 and 6 respectively.
-The largest change in an atmospheric oxygen endpoint was about 1.7%.
-The [recycling test](../tests/metabolism.test.mjs) checks the material
-budget. Changing the integration order can still affect survival near
-starvation and alter later evolution.
+The [water solver](../js/bulk.js) finds these fractions together with
+mixing, weathering and reactions. It never awards the first species in
+the list first access to the food. A reaction that returns a limiting
+substrate can sustain more activity during the same interval. A pathway
+that needs a new substrate or a different allocation can start at the
+next substep. A large loss of ATP supply triggers a shorter step to resolve
+starvation. The [pulse and recycling tests](../tests/metabolism.test.mjs)
+compare this approximation with finer time steps.
 
-After subdivision starts, the first Newton prediction can show that
-the interval is still too long to resolve the change in activity. The
-solver can then halve it immediately. It makes this check at every
-substep, because halving tries each longer interval before the shorter
-ones it accepts. The check evaluates the cells at the start of the
-substep in budgets of their own. The fluxes that the next Jacobian
-starts from are left as they were, so continuing needs no second
-residual. Later in the transient it can
-also split a stalled site before trying more expensive methods. It
-retains the full fallback for a coupled failure, deep recursion or
-repeated stalls. After a rejection, ordinary Newton iterations need
-convergence or a residual consistent with floating-point precision.
-This prevents a small concentration error from hiding alternation
-between survival and starvation.
+A trial changes no living population. The accepted census counts deaths
+across all patches before retiring parent bodies. It uses the same body
+composition for the water balance, the inventory check and the population
+passed on to evolution.
 
-Successive whole steps often repeat the same change, so when the step
-length repeats Newton's method starts from the change the last step made.
-This moves only the first trial point, never the equations or the
-acceptance tests. An iteration that twice fails to halve an error beyond
-the fallback limit, including one alternating between two values, hands
-over to the rescues and splits after six iterations. The largest substep
-carries over from one whole step to the next. It halves after every
-failure and doubles after eight substeps settle.
-
-For the `play8` cyanobacterium this cut the first step from 419 to 247
-matrix factorizations with the same 63 accepted substeps. In a captured
-interval ending at 1,149 Myr in `hadean-20` it cut the count from 969 to
-188. The two calculations differed in atmospheric oxygen by about
-3 × 10⁻⁹ relative. Starting all habitats simultaneously in the ensemble
-can still require over a thousand factorizations in the first step.
-Checking at every substep cut the first 0.6 Myr of the oxic
-`hadean-05` opening from 2,097 residuals and 804 factorizations to
-1,526 and 607, with 230 accepted substeps instead of 228.
+Each habitat interacts with its own water and the shared reservoirs.
+The solver stores just those derivatives for each habitat, plus the full
+rows for shared reservoirs. During backtracking, an error in one pool can
+rule out a trial. Only a full balance can accept one.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
@@ -157,8 +132,8 @@ The player runs at game speed.
 
 For each accepted chemistry substep, the population solver integrates
 constant per-cell birth and death rates over that biological duration.
-The integral of living cells over time sets metabolic exchange, solvent
-use and the cell-minutes recorded for selection. Each death returns the full
+The time lived by feeding cells sets metabolic exchange and solvent
+use. The cell-minutes recorded for selection include resting cells too. Each death returns the full
 body to its biome's water, including the last cells at extinction. A
 population that dies out partway through a step cannot continue consuming
 resources.
