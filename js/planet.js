@@ -780,7 +780,11 @@ export class Planet {
     // uptake flip the winner on every subdivision. CellBudget
     // still evaluates substrate availability, ATP and growth throughout.
     // Keep the opening pulse's separate deep-ocean mixing checkpoint.
-    if (this.stepLeft ? this.firstInterval : remaining !== STEP) {
+    // At most once in ten intervals: a refit to one interval's endpoint
+    // can upset the next, which subdivides and refits back, so that
+    // populations flip every interval and every interval subdivides.
+    if (this.stepLeft ? this.firstInterval : remaining !== STEP && !(this.t - this.reassayed < 10 * STEP)) {
+      this.reassayed = this.t;
       for (const s of this.everyone()) this.freshen(s);
     }
     if (this.stepLeft) return true;
