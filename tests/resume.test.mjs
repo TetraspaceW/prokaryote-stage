@@ -71,6 +71,8 @@ test('a virus keeps the same regional identity from docking through infection an
   w.virions.push({ s, x: c.x, y: c.y, c, at: [0, 0.5, 0], n: 5, t: 1.49 });
   const a = resume(m), v = a.world.virions.find(x => x.c === a.world.player);
   assert.equal(v.s, a.world.life.get(k).strains[id]);
+  // A free virion can query the window before the first simulation step.
+  assert.ok(a.world.near(v.x, v.y, 3).includes(a.world.player));
   stepViruses(a.world, 0.02);
   const b = resume(a), load = b.world.player.load;
   assert.equal(load.s, b.world.life.get(k).strains[id]);

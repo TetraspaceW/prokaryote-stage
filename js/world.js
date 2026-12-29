@@ -171,7 +171,7 @@ export class World {
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.species = []; this.fx = [];
     this.life = new Map(); // what lives in each biome: those the window has been to, and those the planet has settled since (planet.js)
-    this.player = null; this.log = []; this.all = []; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
+    this.player = null; this.log = []; this.all = null; this.longest = 0; this.found = []; this.head = new Int32Array(HX * HY); this.link = new Int32Array(256);
     this.conj = {}; this.eaten = 0; this.moves = 0;
     // A fresh game can fund its founders before filling the grid.
     this.deferWater = deferWater;
@@ -183,7 +183,7 @@ export class World {
   focus(x, y) {
     if (Math.abs(x - this.ox - W / 2) <= 30 && Math.abs(y - this.oy - H / 2) <= 20) return;
     const nx = Math.round((x - W / 2) / SLIDE) * SLIDE, ny = Math.round((y - H / 2) / SLIDE) * SLIDE, dx = nx - this.ox, dy = ny - this.oy, jump = !(Math.abs(dx) < W && Math.abs(dy) < H);
-    this.ox = nx; this.oy = ny; this.moves++; // drawing code watches this
+    this.ox = nx; this.oy = ny; this.all = null; this.moves++; // drawing code watches this
     this.layRocks(); if (!this.deferWater) this.slide(jump ? GX : dx / GS, jump ? GY : dy / GS);
     const inn = (o, m) => this.inside(o.x, o.y, m);
     this.wells = this.wells.filter(o => inn(o, 0)); this.flakes = this.flakes.filter(o => inn(o, 2)); this.puffs = this.puffs.filter(o => inn(o, 4)); this.virions = this.virions.filter(o => inn(o, 0)); this.cull();
@@ -1132,13 +1132,15 @@ export class World {
   }
 
   buildHash() {
-    const all = this.all; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
+    const all = this.all ??= []; all.length = 0; for (const c of this.cells) all.push(c); if (this.player && !this.player.dead) all.push(this.player);
     this.head.fill(-1); this.longest = 0; if (this.link.length < all.length) this.link = new Int32Array(all.length * 2);
     for (let i = 0; i < all.length; i++) { const c = all[i], k = clamp((c.y - this.oy) >> 3, 0, HY - 1) * HX + clamp((c.x - this.ox) >> 3, 0, HX - 1); c.ix = i; this.longest = Math.max(this.longest, reachOf(c)); this.link[i] = this.head[k]; this.head[k] = i; }
     return all;
   }
   near(x, y, r) {
-    const out = this.found, X = x - this.ox, Y = y - this.oy, x0 = clamp((X - r - 1) >> 3, 0, HX - 1), x1 = clamp((X + r + 1) >> 3, 0, HX - 1), y0 = clamp((Y - r - 1) >> 3, 0, HY - 1), y1 = clamp((Y + r + 1) >> 3, 0, HY - 1), all = this.all; out.length = 0;
+    // Input and docking can precede the first tick in a new window.
+    const all = this.all ?? this.buildHash();
+    const out = this.found, X = x - this.ox, Y = y - this.oy, x0 = clamp((X - r - 1) >> 3, 0, HX - 1), x1 = clamp((X + r + 1) >> 3, 0, HX - 1), y0 = clamp((Y - r - 1) >> 3, 0, HY - 1), y1 = clamp((Y + r + 1) >> 3, 0, HY - 1); out.length = 0;
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) for (let k = this.head[j * HX + i]; k >= 0; k = this.link[k]) { const c = all[k], dx = c.x - x, dy = c.y - y; if (dx * dx + dy * dy < r * r) out.push(c); }
     return out; // reused by the next call
   }
