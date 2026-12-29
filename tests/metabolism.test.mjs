@@ -55,6 +55,41 @@ test('a full ATP store slows acetate production only when no other enzyme needs 
   assert.ok(atVent(part, 66, { useAcetate: true, fullAcetate: true }) < supplied);
 });
 
+// Read the first enzyme before its consumers have had a turn to draw down their stores.
+function production(rx, consumers, full = [], atp = 1) {
+  const g = enzymeGenome(rx);
+  for (const key of consumers) g.items.push(...enzymeGenome(key).items);
+  const ph = express(g), c = newCell({ g, ph }, 0, 0);
+  const env = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} };
+  c.atp = atp * ph.atpCap;
+  for (const [i] of RX[rx].reL) c.st[i] = ph.cap / 2;
+  for (const i of full) c.st[i] = ph.caps[i];
+  live(c, env, 1 / 40, { trace: true });
+  return reading(c, processes(ph, env.T).find(row => row.enz.includes(0)), env);
+}
+
+test('nitrite supply follows downstream use and remaining storage room', () => {
+  const rx = 'nh3+o2>h2o+no2', consumers = ['no2+o2>no3'];
+  const needed = production(rx, consumers), unused = production(rx, []);
+  assert.ok(needed.made > unused.made && unused.made > 0);
+  assert.equal(unused.text, 'Enough ATP for now');
+  close(needed.made, production(rx, consumers, [], 0.5).made);
+  const full = production(rx, consumers, [IX.no2]);
+  assert.equal(full.made, 0);
+  assert.match(full.text, /Enough HNO₂/);
+});
+
+test('a full product store leaves a reaction running for its other useful product', () => {
+  const rx = 'fe2+h2o+no3>fe3+no2', consumers = ['no2+o2>no3', 'fe3+h2>fe2+h2o'];
+  const empty = production(rx, consumers);
+  assert.ok(empty.made > 0);
+  for (const i of [IX.fe3, IX.no2]) close(production(rx, consumers, [i]).made, empty.made);
+  const full = production(rx, consumers, [IX.fe3, IX.no2]);
+  assert.equal(full.made, 0);
+  assert.equal(full.text, 'Enough products for now');
+  assert.equal(production(rx, consumers.slice(0, 1), [IX.no2]).made, 0);
+});
+
 test('temperature cannot reverse the ATP balance of a reaction', () => {
   for (const r of REACTIONS) {
     const step = QUANTUM * r.norm;

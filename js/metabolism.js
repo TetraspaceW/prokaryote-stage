@@ -39,6 +39,7 @@ function because(k, g, ph, at) {
   if (k === 'push') return g.source !== 'light' ? 'Saving ATP' : share(ph, SUN, at) < sunlit(at.light) ? 'Short of pigment' : 'Too dark'; // what the cell's pigment would catch in full sun, against the dark
   if (k === 'atp') return 'Enough ATP for now';
   if (k === 'want') return 'Nothing uses what it makes';
+  if (k === '+products') return 'Enough products for now';
   if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
   if (k[0] === '-') return `Short of ${symbol(+k.slice(1))}`;
   let t = 0, a = 0; for (const j of g.enz) { const { p } = ph.enz[j]; t += (at.T - p.T) / p.Tw; a += (at.pH - p.pH) / p.pHw; }
