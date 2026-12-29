@@ -5,7 +5,7 @@ import { AA, NUC, COPY_ATP, express, live, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
 import { NUC_UNITS } from '../js/chem.js';
-import { bodyLeft, costOf, release, replicate, stepViruses } from '../js/virus.js';
+import { bodyLeft, clearInfection, costOf, release, replicate, stepViruses } from '../js/virus.js';
 import { webSeed } from './fixtures/cells.mjs';
 
 function spring() {
@@ -135,6 +135,31 @@ test('viral work spends the same amount of each ingredient it puts into copies',
       close(nuc(), n);
       close(fuel - c.atp, (q.n - 1) * (one.aa + one.nuc) * COPY_ATP);
     }
+});
+
+test('an infection respects the remaining genome when the host gets smaller', () => {
+  const { w, host: c, v } = spring();
+  const nuc = c.sp.ph.cost.nuc, n = nuc / costOf(v.s.p).nuc;
+  c.load = { s: v.s, n, nuc, t: 1 };
+  c.sp.g.items.pop();
+  c.sp.ph = express(c.sp.g);
+  assert.ok(c.sp.ph.cost.nuc < nuc);
+  w.refit(c);
+  assert.equal(bodyLeft(c).nuc, 0);
+  assert.equal(c.load.n, n);
+  w.lyse(c);
+  assert.equal(w.virions.length, Math.floor(n));
+});
+
+test('clearing an infection restores the host DNA and recovers only the remaining material', () => {
+  const { host: c, v } = spring(), one = costOf(v.s.p);
+  c.load = { s: v.s, n: 2, nuc: one.nuc, t: 1 };
+  c.st.fill(0);
+  clearInfection(c);
+  clearInfection(c);
+  close(c.st[AA], 2 * one.aa);
+  close(c.st[NUC] * NUC_UNITS, one.nuc);
+  assert.equal(c.load, null);
 });
 
 test('burst size and leftover food share the same paid viral material after mutation', () => {

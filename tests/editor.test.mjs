@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { HOLDS } from '../js/chem.js';
 import { BUILD, newCell } from '../js/cell.js';
 import { Game, REMOVE_COST } from '../js/game.js';
 import { placeCost, TYPES } from '../js/parts.js';
@@ -45,6 +46,29 @@ test('a refund belongs to the placed copy through moves, removals and a saved dr
   divide(r);
   assert.ok(r.remove(i));
   assert.equal(r.mp, start + r.gained - placeCost(p) - 2 * REMOVE_COST);
+});
+
+test('editing a smaller cell recovers excess stores and unfinished building blocks once', () => {
+  const m = draft(), w = m.world, p = w.player, [sister] = m.kin;
+  for (const field of w.F) field.fill(0);
+  for (const c of [p, sister]) c.st.set(m.sp.ph.caps);
+  for (const b of BUILD) sister[b.g] = m.sp.ph.cost[b.k] * 0.98;
+  const stock = () => w.F.map((field, i) => {
+    const b = BUILD.find(b => b.i === i);
+    const copying = b ? sister[b.g] / b.per : 0;
+    return field.reduce((n, v) => n + v * HOLDS[i], copying + p.st[i] + sister.st[i]);
+  });
+  const before = stock();
+  assert.ok(m.remove(0) && m.remove(0) && m.closeEditor());
+  const after = stock();
+  assert.ok(sister.grow >= 0.98);
+  assert.ok(w.F.some(field => field.some(v => v > 0)));
+  for (const [i, n] of after.entries()) {
+    assert.ok(Math.abs(n - before[i]) < 1e-6 * before[i] + 1e-12);
+    for (const c of [p, sister]) assert.ok(c.st[i] <= m.sp.ph.caps[i]);
+  }
+  w.refit(sister);
+  assert.deepEqual(stock(), after);
 });
 
 test('a rejected edit leaves points, genome and redo untouched', () => {

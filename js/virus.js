@@ -198,6 +198,16 @@ export function replicate(c, env, dt) {
   if (q.t > p.hold && q.n >= 1) { c.hp = -99; c.why = 'burst by a virus'; }
 }
 
+// Editing clears the player's infection. Dismantle the particles, using
+// any stolen host DNA to restore that genome before returning the rest.
+export function clearInfection(c) {
+  if (!c.load) return;
+  const { n, s, nuc } = c.load, paid = material(n * s.p.size);
+  c.st[AA] += paid.aa;
+  c.st[NUC] += Math.max(0, paid.nuc - nuc) / NUC_UNITS;
+  c.load = null;
+}
+
 // Mutation changes the size of a particle after the cell has paid for
 // its contents. Only whole particles that fit that investment can leave.
 export function release(w, c) {

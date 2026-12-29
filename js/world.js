@@ -779,6 +779,28 @@ export class World {
     this.gather(); return d;
   }
 
+  // A new genome can need a smaller copy or have less room for food.
+  // Recover unused building blocks, then spill only what cannot fit.
+  refit(c) {
+    const ph = c.sp.ph;
+    c.hp = Math.min(c.hp, ph.hpMax);
+    c.atp = Math.min(c.atp, ph.atpCap);
+    // A virus keeps every copy it made. The host can owe at most its
+    // current genome, even when the previous one was longer.
+    if (c.load) c.load.nuc = Math.min(c.load.nuc, ph.cost.nuc);
+    for (const b of BUILD) {
+      const need = ph.cost[b.k];
+      if (c[b.g] <= need) continue;
+      c.st[b.i] += (c[b.g] - need) / b.per;
+      c[b.g] = need;
+    }
+    for (let i = 0; i < NF; i++) {
+      if (c.st[i] <= ph.caps[i]) continue;
+      this.add(i, c.x, c.y, c.st[i] - ph.caps[i]);
+      c.st[i] = ph.caps[i];
+    }
+  }
+
   // Between generations everyone else evolves too, each biome by itself.
   evolve(ring) {
     const r = this.rng, news = [], first = [], n = this.census(), item = (s, text) => ({ sp: s.name, id: s.id, text }); this.ring = ring;
@@ -801,7 +823,7 @@ export class World {
     this.gather();
     LOST.did.clear(); news.unshift(...first);
     // cells keep living, but on their updated genome
-    for (const c of this.cells) if (!c.sp.kin) { c.hp = Math.min(c.hp, c.sp.ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], c.sp.ph.cost[b.k] * 0.9); }
+    for (const c of this.cells) if (!c.sp.kin) this.refit(c);
     news.unshift(...this.planet.evolve([SPLIT_MIN, SPLIT_ODDS]));
     return this.log = news;
   }

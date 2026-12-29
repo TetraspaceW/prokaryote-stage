@@ -2,10 +2,10 @@
 import { World, biota } from './world.js';
 import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, enzymeName } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
-import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC, unlaid } from './cell.js';
+import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC } from './cell.js';
 import { dress, setNextId, cloneG } from './species.js';
 import { IX, NF } from './chem.js';
-import { infects } from './virus.js';
+import { clearInfection, infects } from './virus.js';
 
 export const MP_GEN = 100, WALL_OPENS = 6, WALL_SWITCH = 40, CONJ_MP = 20, REMOVE_COST = 3;
 export const FIRST_WALL = 'peptidoglycan'; // the wall a bare membrane can grow before the wall is open
@@ -193,9 +193,12 @@ export class Game {
     this.#draft = null;
     this.gen++;
     dress(this.sp, w.rng); this.sp.hunter = false;
-    const ph = this.sp.ph; p.hp = ph.hpMax; p.atp = Math.max(p.atp, ph.atpCap * 0.55); unlaid(p); p.load = null; // only the cell that was edited comes out refreshed, and rid of viruses
-    for (const c of this.kin) { c.hp = Math.min(c.hp, ph.hpMax); for (const b of BUILD) c[b.g] = Math.min(c[b.g], ph.cost[b.k] * 0.9); } // relatives carry on, as wild cells do
-    for (const c of [p, ...this.kin]) { c.atp = Math.min(c.atp, ph.atpCap); for (let i = 0; i < c.st.length; i++) c.st[i] = Math.min(c.st[i], ph.caps[i]); }
+    // Only the edited cell receives the new generation's recovery.
+    p.hp = this.sp.ph.hpMax;
+    p.atp = Math.max(p.atp, this.sp.ph.atpCap * 0.55);
+    clearInfection(p);
+    w.refit(p);
+    for (const c of this.kin) w.refit(c);
     return true;
   }
 
