@@ -1,7 +1,7 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
 import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt } from './chem.js';
-import { BIOMES, lit, CORE, caught, SUN } from './biomes.js';
+import { BIOMES, lit, CORE, caught, SUN, photonCost, photoATP } from './biomes.js';
 import { START_TEXT } from './copy.js';
 import { pigmentOf, PIGMENTS } from './pigment.js';
 
@@ -147,7 +147,7 @@ export function payment(p, T = p.T, E) {
   if (p.type !== 'enzyme' || (E ?? energyOf(p, T)) <= 0) return '';
   return byLight(p, T) ? 'light' : 'ATP';
 }
-export const coreShare = (r, light, E) => clamp(caught(light, CORE) * r.norm / E);
+export const coreShare = (r, light, E) => clamp(caught(light, CORE) * r.norm / photonCost(r, E));
 function namingOf(p) {
   const r = rxOf(p);
   return r.ligase && p.source === 'atp' && energyOf(p) > 0 ? r.ligase : r;
@@ -178,10 +178,15 @@ export function facts(p, html = false, T = p.T) {
     const source = payment(p, T, E);
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
     if (neutralAt(r, T) && E === energyAt(r, T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
-    else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : source === 'light' ? ['Needs', E.toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
+    else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : source === 'light' ? ['Needs', photonCost(r, E).toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
     const rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     const pg = pigmentOf(p);
-    if (source === 'light') f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + Math.round(100 * coreShare(r, SUN, E)) + '% of the ' + (p.rate * E / r.norm).toFixed(2) + ' MJ/s needed at full rate in full sun']);
+    if (source === 'light') {
+      const share = 100 * coreShare(r, SUN, E), percent = Number(share.toPrecision(2));
+      const power = p.rate * photonCost(r, E) / r.norm;
+      f.push(['Pigment', (pg ? PIGMENTS[pg].name + ', which catches ' : 'Its own catches ') + percent + '% of the ' + power.toFixed(2) + ' MJ/s needed at full rate in full sun']);
+      if (photoATP(r)) f.push(['Light yield', +photoATP(r).toFixed(2) + ' ATP per reaction. Idle centres can also use light to make ATP.']);
+    }
     if (r.toll > 0) f.push(['Shield', r.toll.toFixed(2) + ' MJ/mol of that (' + (r.toll * ATP_PER_MJ).toFixed(1) + ' ATP), keeping ' + rad + ' from its electrons']);
   }
   if (p.type === 'virus') f.push(['Fits', socketName(p.on)], ['Bursts a cell after', p.hold + ' s']);

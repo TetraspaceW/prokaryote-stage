@@ -536,7 +536,10 @@ function makeReaction(set, q, dir) {
   // dS: the entropy it makes, at 25 °C, and dn: the molecules it makes, both leaving out water (see energyAt).
   // toll: what attaching ATP costs, to keep a radical from its reductions (rule 4). E leaves it out, as webs judge reactions without it.
   const tally = f => kept(pr).reduce((t, [i, n]) => t + f(i) * n, 0) - kept(re).reduce((t, [i, n]) => t + f(i) * n, 0);
-  const reaction = { key, mask: bits(kept), norm: most(kept), known: !!known, who: known?.who ?? null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
+  // Each transfer is counted once on the reducing side. Subtract oxidation
+  // numbers for the whole balanced reaction, including solvent water.
+  const pairs = EL.reduce((n, e) => n + Math.max(0, charge(re, e) - charge(pr, e)), 0) / 2;
+  const reaction = { key, pairs, mask: bits(kept), norm: most(kept), known: !!known, who: known?.who ?? null, re, pr, reL: kept(re), prL: kept(pr), E, mainP, atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ, dS: tally(i => ENTROPY[i]), dn: tally(() => 1), toll: tollOf(reach) };
   return Object.assign(reaction, displayNames(reaction, known));
 }
 

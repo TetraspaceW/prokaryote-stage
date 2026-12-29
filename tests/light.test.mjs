@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF, RX, energyAt, ATP_PER_MJ } from '../js/chem.js';
 import { express, exchange, cyclicATP, CellBudget, share, newCell, live, drive } from '../js/cell.js';
-import { energyOf, facts } from '../js/parts.js';
+import { energyOf, facts, makePart } from '../js/parts.js';
 import { appraise } from '../js/species.js';
-import { SUN } from '../js/biomes.js';
+import { Rng } from '../js/util.js';
+import { CORE, SUN, caught, photoATP, photonCost } from '../js/biomes.js';
 import { processes, samePayments } from '../js/metabolism.js';
 import { enzymeGenome } from './fixtures/cells.mjs';
 
@@ -14,13 +15,16 @@ test('carbon fixation and cyclic flow cannot both spend the same light', () => {
   for (const rx of ['co2+h2o>glc+o2', 'co2+h2o+h2s>glc+so4', 'co2+fe2+h2o>fe3+glc']) {
     const g = genome(rx), ph = express(g), [e] = ph.enz;
     assert.equal(cyclicATP(e, 2, 2), 0);
-    assert.equal(cyclicATP(e, 2, 1), e.price);
+    assert.equal(cyclicATP(e, 2, 1), e.atp);
+    assert.ok(e.atp > 0);
     for (const light of [0, SUN / 2, SUN]) {
       const at = { T: 25, pH: 8, light, c: new Float64Array(NF) };
       const q = exchange(g, at), b = new CellBudget(q);
       b.evaluate(at.c, at.c);
-      const power = share(ph, light, at) * e.rate * e.price / e.rx.norm;
-      assert.ok(Math.abs(b.atp - power) < 1e-10);
+      const capacity = share(ph, light, at) * e.rate / e.rx.norm;
+      const power = capacity * (e.price + e.atp);
+      assert.ok(power <= caught(light, CORE * e.rate) * ATP_PER_MJ + 1e-10);
+      assert.ok(Math.abs(b.atp - capacity * e.atp) < 1e-10);
       assert.equal(b.rate, 0);
       assert.equal(b.water, 0);
       assert.ok(b.net.every(v => !v));
@@ -31,7 +35,9 @@ test('carbon fixation and cyclic flow cannot both spend the same light', () => {
       assert.ok(fed.atp + fixed * e.price <= power + 1e-10);
     }
   }
-  assert.equal(cyclicATP(express(genome('h2o>h2+o2')).enz[0], 1, 0), 0);
+  assert.equal(RX['h2o>h2+o2'].pairs, 2);
+  assert.equal(RX['co2+h2o>glc+o2'].pairs, 12);
+  assert.equal(photoATP(RX['glc>ace']), 0);
 });
 
 test('opposite nitrogen reactions cannot bank ATP from different enzyme optima in one cell', () => {
@@ -69,7 +75,9 @@ test('forecast and pond assay charge the same light budget at the water temperat
   const ph = express(g), [e] = ph.enz;
   const like = Math.exp(-0.5 * ((at.T - p.T) / p.Tw) ** 2);
   const light = share(ph, at.light, at) * like * e.rate / e.rx.norm;
-  const power = light * energyAt(e.rx, at.T) * ATP_PER_MJ;
+  const power = light * photoATP(e.rx);
+  const cost = light * photonCost(e.rx, energyOf(p, at.T));
+  assert.ok(Math.abs(cost - caught(SUN, CORE * e.rate * like)) < 1e-10);
   const b = new CellBudget(exchange(g, at));
   b.evaluate(at.c, at.c);
   assert.ok(power > 0);
@@ -95,6 +103,69 @@ test('the editor shows how much of each reaction its bare core can power in full
     const g = genome(rx), p = g.items[0].p, ph = express(g);
     const ratio = share(ph, SUN, { T: p.T, pH: p.pH });
     assert.ok(Math.abs(drive(p, SUN) - ratio) < 1e-12);
-    assert.ok(Object.fromEntries(facts(p)).Pigment.includes(Math.round(ratio * 100) + '%'));
+    const label = Object.fromEntries(facts(p)).Pigment;
+    const percent = Number(label.match(/([\d.]+)%/)[1]);
+    assert.ok(Math.abs(percent / 100 - ratio) < 0.05 * ratio, label);
   }
+});
+
+function antenna() {
+  return { p: makePart('antenna', { T: 25, pH: 8, size: 1, ant: 2 }, Rng('light')), s: 0.2 };
+}
+
+test('a bare reaction centre catches light but usually needs an antenna to cover upkeep', () => {
+  for (const rx of ['co2+h2o>glc+o2', 'co2+h2o+n2>ace+no3', 'h2o>h2+o2']) {
+    const g = genome(rx), a = antenna();
+    for (const items of [g.items, [a], [...g.items, a]]) {
+      const cell = { ...g, items }, ph = express(cell);
+      for (const light of [0, SUN / 2, SUN]) {
+        const at = { T: 25, pH: 8, light, c: new Float64Array(NF) };
+        const c = newCell({ g: cell, ph }, 0, 0, () => 0.5);
+        c.st.fill(0);
+        const t0 = c.atp, dt = 0.01;
+        live(c, { ...at, conc: () => 0, avail: () => 0, give() {} }, dt, { growth: 0 });
+        const margin = (c.atp - t0) / dt;
+        const b = new CellBudget(exchange(cell, at));
+        b.evaluate(at.c, at.c);
+        assert.equal(margin > 0, light > 0 && items.length === 2);
+        if (light && items === g.items) assert.ok(margin > -ph.keepUp);
+        assert.ok(Math.abs(margin - appraise(cell, at).atp) < 1e-10);
+        assert.ok(Math.abs(margin - (b.supplyATP - ph.keepUp)) < 1e-10);
+      }
+    }
+  }
+});
+
+test('a working light-driven acetate producer earns ATP alongside its byproducts', () => {
+  const g = genome('co2+h2o+n2>ace+no3');
+  g.items.push(antenna());
+  const ph = express(g), [e] = ph.enz, c = newCell({ g, ph }, 0, 0, () => 0.5);
+  c.st.fill(0);
+  c.st[IX.n2] = c.st[IX.co2] = ph.cap / 2;
+  const at = { T: 25, pH: 8, light: SUN };
+  const t0 = c.atp, dt = 0.02;
+  let fixed = 0, paid = 0, cycled = 0;
+  const reactions = {
+    run(rx, extent, gain) { fixed += extent; paid += extent * gain; },
+    cycle(z, cap, extent) { cycled += cyclicATP(z, cap, extent); },
+  };
+  live(c, { ...at, conc: () => 0, avail: () => 0, give() {} }, dt, { growth: 0, reactions });
+  const caughtMJ = caught(SUN, CORE * e.rate + ph.ants[0].ant) * dt;
+  assert.ok(fixed > 0 && paid > 0 && cycled > 0);
+  assert.ok(Math.abs(c.atp - t0 + ph.keepUp * dt - paid - cycled) < 1e-10);
+  assert.ok(fixed * e.E + (paid + cycled) / ATP_PER_MJ <= caughtMJ + 1e-10);
+  assert.ok(paid + cycled <= dt * e.rate * e.atp / e.rx.norm + 1e-10);
+});
+
+test('centres share each antenna once and stop at their individual rates', () => {
+  const g = genome('co2+h2o>glc+o2');
+  g.items.push(...genome('co2+h2o+n2>ace+no3').items, antenna());
+  const ph = express(g);
+  const demand = ph.enz.reduce((s, e) => s + e.rate * photonCost(e.rx, e.E) / e.rx.norm, 0);
+  const harvest = ph.ants[0].ant + CORE * ph.enz.reduce((s, e) => s + e.rate, 0);
+  const fraction = share(ph, SUN / 2);
+  assert.ok(fraction > 0 && fraction < 1);
+  assert.ok(Math.abs(fraction * demand - caught(SUN / 2, harvest)) < 1e-10);
+  for (let i = 0; i < 6; i++) g.items.push(antenna());
+  assert.equal(share(express(g), SUN), 1);
 });

@@ -85,7 +85,7 @@
     },
     "ecology": {
       "type":"object","additionalProperties":false,
-      "required":["squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","reserveFraction","phageLoss"],
+      "required":["squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","antennaGain","photoATPPerPair","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","reserveFraction","phageLoss"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "squareM3":{"$ref":"#/$defs/positive"},
@@ -93,6 +93,8 @@
         "doublingHours":{"$ref":"#/$defs/positive"},
         "copySeconds":{"$ref":"#/$defs/positive"},
         "substrateHalf":{"$ref":"#/$defs/positive"},
+        "antennaGain":{"$ref":"#/$defs/positive"},
+        "photoATPPerPair":{"$ref":"#/$defs/number"},
         "phageHalfLife":{"$ref":"#/$defs/positive"},
         "wallHalfNm":{"$ref":"#/$defs/positive"},
         "sticking":{"$ref":"#/$defs/fraction"},

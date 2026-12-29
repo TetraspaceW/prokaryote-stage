@@ -11,6 +11,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Surface cell counts and picocyanobacterial phosphorus quotas — [Orcutt2011](https://doi.org/10.1128/MMBR.00039-10), [Bertilsson2003](https://doi.org/10.4319/lo.2003.48.5.1721)
 - Plankton encounters by diffusion and swimming — [Slomka2023](https://doi.org/10.1098/rsfs.2022.0059)
 - Cyclic photophosphorylation in anoxygenic phototrophs — [Klamt2008](https://doi.org/10.1038/msb4100191)
+- Pigment antenna structure and light-driven electron transport — [Lokstein2021](https://doi.org/10.3390/molecules26113378), [Erdrich2014](https://doi.org/10.1186/s12934-014-0128-x)
 - Evolution of photosynthetic reaction centres — [Cardona2019](https://doi.org/10.1098/rsob.180246)
 - Host nutrients and cyanophage infection — [Wilson1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
 - Atmospheric oxygen constraints — [Holland2006](https://doi.org/10.1098/rstb.2006.1838), [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Liu2021](https://doi.org/10.1038/s41467-020-20484-7), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)

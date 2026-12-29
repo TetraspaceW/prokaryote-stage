@@ -1,7 +1,8 @@
 // The lie of the land: an endless map of big regions, worked out from the seed alone, so any spot can be asked about
 // at any time. The live part of the world (world.js) is a small window that slides over it.
 import { Rng, clamp, lerp, hashStr, TAU } from './util.js';
-import { CHEM, IX, NF, RESOURCES, RX } from './chem.js';
+import { CHEM, IX, NF, RESOURCES, RX, ATP_PER_MJ } from './chem.js';
+import { ecology } from './geology.js';
 import { BIOME, BIOMES, sunlit } from './habitats.js';
 export { BIOME, BIOMES, SUN, sunlit } from './habitats.js';
 
@@ -27,16 +28,22 @@ const plumes = new Map(BIOMES.filter(b => b.vent).map(b => [b,
   Object.entries(b.vent.enrichment ?? {}).map(([id,v]) => [IX[id],v]),
 ]));
 
-// Light is a budget. A run of an uphill reaction needs E, and a rate counts its busiest compound, so each unit of rate needs
-// E / norm. Full sun gives each unit of rate as much as the oxygenic photosystem needs, so that runs flat out in the shallows;
-// anything needing less gets by on dimmer light, and nothing goes faster than its own rate, however bright.
+// Light must pay for both the uphill chemistry and any ATP kept by the
+// cell. One ATP per net electron pair is a game abstraction, inspired by
+// linear electron transport in cyanobacteria [@Erdrich2014]. It is not a
+// measured net yield after fixation. A rearrangement earns no light ATP.
+export const photoATP = rx => rx.pairs * ecology.photoATPPerPair;
+export const photonCost = (rx, E = rx.E) => E + photoATP(rx) / ATP_PER_MJ;
+
+// Keep the unit of collected light tied to the chemical energy of oxygenic
+// carbon fixation. A centre can only use what its own rate allows.
 const OXY = RX['co2+h2o>glc+o2'], FULL_SUN = OXY.E / OXY.norm;
-export const lit = (rx, light, E = rx.E) => clamp(sunlit(light) * FULL_SUN * rx.norm / E); // E: what the complex's reaction needs, if not its energy at 25 °C
-// The light pigment catches, as energy per second, for so much antenna: in full sun, a unit catches what a unit of rate of oxygenic
-// photosynthesis needs before its shield against oxygen
+export const lit = (rx, light, E = rx.E) => clamp(caught(light, 1) * rx.norm / photonCost(rx, E));
 export const caught = (light, ant) => sunlit(light) * FULL_SUN * ant;
-// A bare reaction centre's own core of pigment catches this share of the light it could use; antennae must catch the rest
-export const CORE = 0.15;
+// A reaction centre can collect a little light by itself. Antennae can
+// serve multiple centres. The gain is a scenario at the scale of hundreds
+// of pigments [@Lokstein2021], not a universal pigment-count conversion.
+export const CORE = 1 / ecology.antennaGain;
 
 // What stands out in some water: compounds well above what they are elsewhere, most striking first
 const USUAL = RESOURCES.map((_, i) => BIOMES.reduce((s, b) => s + b.c[i], 0) / BIOMES.length);

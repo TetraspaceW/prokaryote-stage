@@ -2,7 +2,7 @@
 import { clamp, TAU } from './util.js';
 import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
-import { sunlit, lit, caught, CORE } from './biomes.js';
+import { sunlit, lit, caught, CORE, photoATP, photonCost } from './biomes.js';
 import { ecology } from './geology.js';
 import { replicate } from './virus.js';
 
@@ -42,15 +42,16 @@ export function enzymeAt(e, T = e.p.T) {
   const E = energyOf(p, T, e.E);
   const light = E > 0 && byLight(p, T);
   if (e.E === E && e.light === light) return e;
-  const cyclic = light && rx.reL.some(([i]) => i === IX.co2) && rx.prL.some(([i]) => i === GLC);
+  const cyclic = light && photoATP(rx) > 0;
   return { p, rx, i, rate, wanted, E, light, cyclic,
-    atp: Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
+    atp: light ? photoATP(rx) : Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
 }
 // Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
-// Here a complete photosystem shares pigment and reaction centre capacity
-// between carbon fixation and ATP production. Water splitting alone cannot cycle.
+// Model light-driven redox complexes as complete electron transport chains.
+// Active centres earn ATP with their products. Only the unused part of the
+// same photon-limited throughput can cycle without converting substrates.
 export function cyclicATP(e, capacity, extent) {
-  return e.cyclic ? Math.max(0, capacity - extent) * e.price : 0;
+  return e.cyclic ? Math.max(0, capacity - extent) * e.atp : 0;
 }
 // Reaction centres (complexes paid with light, centre in parts.js) share what the cell's pigment catches: their own small cores and its
 // antennae. Each gets the same share of what it could use, so none runs faster than its own rate. In water at (its T and pH; without
@@ -62,10 +63,10 @@ export const share = (ph, light, at, extra, priced) => {
   let need = 0, ant = 0;
   const add = (p, rate, E, norm) => { need += rate * like(p) * E / norm; ant += CORE * rate * whole(p); };
   for (const e of priced || (at ? ph.enz.map(e => enzymeAt(e, at.T)) : ph.enz))
-    if (e.light) add(e.p, e.rate, e.E, e.rx.norm);
+    if (e.light) add(e.p, e.rate, photonCost(e.rx, e.E), e.rx.norm);
   if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) {
     const rx = rxOf(extra), T = at?.T ?? extra.T, E = energyOf(extra, T);
-    if (E > 0 && byLight(extra, T)) add(extra, extra.rate * ph.boost, E, rx.norm);
+    if (E > 0 && byLight(extra, T)) add(extra, extra.rate * ph.boost, photonCost(rx, E), rx.norm);
   }
   for (const a of ph.ants) ant += a.ant * whole(a.p);
   return need > 0 ? clamp(caught(light, ant) / need) : 1;
@@ -999,7 +1000,7 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
       const want = k * sat * (block * idle * thrift) / norm * dt;
       let ext = Math.min(want, lim * 0.9);
       if (buy) ext = Math.min(ext, Math.max(0, atp - RESERVE * atpCap) / z.price);
-      const cycle = z.cyclic ? Math.max(0, k * dt / norm - ext) * z.price : 0;
+      const cycle = z.cyclic ? Math.max(0, k * dt / norm - ext) * z.gain : 0;
       if (cycle) {
         atp += cycle;
         reactions?.cycle(z.e, k * dt / norm, ext);

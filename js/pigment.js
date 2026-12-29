@@ -5,7 +5,7 @@
 import { rgbToHex } from './colour.js';
 import { RX, CHEM, neutralAt, movesElectrons } from './chem.js';
 import { rxOf, energyOf } from './parts.js';
-import { CORE } from './biomes.js';
+import { CORE, photonCost } from './biomes.js';
 
 // Absorbance bands in a living cell, where proteins shift them: [peak nm, width nm (sigma), height]. Only 380 to 720 nm is seen, so the
 // near-infrared bands of the bacteriochlorophylls count only by the edge of them that reaches the red.
@@ -73,7 +73,7 @@ const dim = T => T.reduce((s, t) => s + (1 - t), 0) / T.length; // the share of 
 // rate of the oxygenic photosystem uses. A reaction centre (centre in parts.js) holds its own small core, CORE of its rate; its antennae
 // are parts of their own.
 const OXY = RX['co2+h2o>glc+o2'], FULL = OXY.E / OXY.norm;
-const uses = p => p.rate * energyOf(p) / rxOf(p).norm / FULL;
+const uses = p => p.rate * photonCost(rxOf(p), energyOf(p)) / rxOf(p).norm / FULL;
 
 // Light through an absorbance spectrum A, as a colour
 const OWN = {};

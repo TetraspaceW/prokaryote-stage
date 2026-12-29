@@ -47,11 +47,11 @@ export function compileClimate(c, habitatsById = BIOME) {
 }
 
 export function compileEcology(e, habitatsById = BIOME) {
-  settings(e,'ecology',['squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','phageHalfLife','wallHalfNm'],
+  settings(e,'ecology',['squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
     ['sticking','reserveFraction','phageDispersal','phageMutation'],
-    ['plankton','maintenance','maintenancePerMass','phageLoss']);
+    ['plankton','maintenance','maintenancePerMass','photoATPPerPair','phageLoss']);
   check(e.reserveFraction < 1,'ecology.reserveFraction');
-  for (const key of ['maintenance','maintenancePerMass']) check(Number.isFinite(e[key]) && e[key] >= 0,'ecology.'+key);
+  for (const key of ['maintenance','maintenancePerMass','photoATPPerPair']) check(Number.isFinite(e[key]) && e[key] >= 0,'ecology.'+key);
   check(Array.isArray(e.plankton) && e.plankton.every(k => Object.hasOwn(habitatsById,k)) &&
     new Set(e.plankton).size === e.plankton.length,'ecology.plankton');
   const secondsPerTick = 3600 * e.doublingHours / e.copySeconds;

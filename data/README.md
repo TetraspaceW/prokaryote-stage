@@ -171,6 +171,14 @@ methane warming while keeping methane chemistry.
   and `reserveFraction` are fractions of cell storage. `phageLoss` is a
   positive multiplier on the decay rate from `phageHalfLife` in cell seconds.
   It reads local `fit`, `light` and `silt`.
+  `antennaGain` compares the light caught by one antenna unit with the
+  light caught by a bare reaction centre per unit of rate. All centres
+  share the same light. `photoATPPerPair` is the ATP made per net electron
+  pair transferred by a light-driven reaction. The collected energy pays
+  for the reaction and the ATP. An idle centre can use its spare capacity
+  for cyclic flow, making ATP without releasing products. Both values
+  are gameplay assumptions. Set `photoATPPerPair` to zero to uncouple
+  light harvesting from ATP production.
 
 ## Molecule catalogue
 
