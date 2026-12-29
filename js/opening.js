@@ -59,21 +59,21 @@ export function prepareOpening(options) {
   const { save } = options, { seed, start } = save || options;
   if (!save && pending?.seed === seed && pending.start === start) return pending;
   discardOpening();
-  let worker, web, solve;
-  const webSeed = new Promise(resolve => { web = resolve; });
+  let worker, prepare, solve;
+  const initial = new Promise(resolve => { prepare = resolve; });
   const chemistry = new Promise(resolve => { solve = resolve; });
   const finish = result => {
     worker?.terminate();
     worker = null;
-    web(null);
+    prepare(null);
     solve(result);
   };
-  pending = { seed, start, webSeed, chemistry, cancel: () => finish(null) };
+  pending = { seed, start, initial, chemistry, cancel: () => finish(null) };
   try {
     worker = startWorker('./opening-worker.js');
     worker.onmessage = ({ data }) => {
       if (data.ready) worker?.postMessage({ seed, start, save });
-      else if (data.webSeed != null) web(data.webSeed);
+      else if (data.webSeed != null) prepare({ webSeed: data.webSeed, founders: data.founders });
       else finish(data.opening);
     };
     worker.onerror = worker.onmessageerror = () => finish(null);

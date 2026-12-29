@@ -365,7 +365,7 @@ $('bStart').onclick = async () => {
   button.setAttribute('aria-busy', 'true');
   try {
     const ready = prepareOpening(options);
-    const m = new Game({ ...options, webSeed: await ready.webSeed });
+    const m = new Game({ ...options, ...await ready.initial });
     m.world.planet.waitForOpening(ready.chemistry);
     begin(m); sound.play('split'); save();
   } finally {

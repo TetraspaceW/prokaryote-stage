@@ -153,6 +153,8 @@ function simpleGenome(rng, at, ring, power) {
 
 let nextId = 1;
 export const setNextId = n => { nextId = n; };
+// IDs belong to this game. A worker-selected founder already has a name.
+export const restoreFounder = s => dress({ ...s, id: nextId++ });
 export function dress(sp, rng) {
   sp.ph = express(sp.g);
   const k = sp.g.items.filter(i => i.p.type === 'enzyme').map(i => i.p.rx).join(' ');

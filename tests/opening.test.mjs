@@ -28,10 +28,10 @@ test('cyanobacterium startup resolves the first activity transient without solvi
   assert.ok(count < 350, `opening took ${count} factorizations`);
 });
 
-test('opening chemistry matches an ordinary step and the planet catches up without dropping time', async () => {
+test('opening chemistry matches an ordinary step and the planet catches up without dropping time', async t => {
   const original = new Game(options), p = original.world.planet;
-  const prepared = { ...options, webSeed: original.web.seed };
-  const copy = new Game(prepared), worker = copy.world.planet;
+  const prepared = { ...options, webSeed: original.web.seed }, founders = new Map();
+  const copy = new Game({ ...prepared, founders }), worker = copy.world.planet;
   for (const id of ['0,0', '0,2', '1,-3', '-5,8']) assert.deepEqual(copy.web.tile(id), original.web.tile(id));
 
   // Count work instead of asserting a wall time. The iron / phosphate
@@ -44,7 +44,14 @@ test('opening chemistry matches an ordinary step and the planet catches up witho
   assert.ok(!worker.bulk.skipped);
   p.step(0.5);
 
-  const live = new Game(prepared).world.planet;
+  const snapshot = structuredClone(founders);
+  const search = t.mock.method(World.prototype, 'newKind', () => assert.fail('repeated founder search'));
+  const live = new Game({ ...prepared, founders: snapshot }).world.planet;
+  search.mock.restore();
+  assert.deepEqual(snapshot, founders);
+  assert.deepEqual(live.bulk.order.map(x => x.c), result.initial);
+  assert.deepEqual(live.everyone().map(s => s.g), worker.everyone().map(s => s.g));
+  assert.ok(live.everyone().every(s => !s.id || !worker.everyone().some(w => w.id === s.id)));
   const { promise, resolve } = Promise.withResolvers();
   const waiting = live.waitForOpening(promise);
   live.step(1.25);
@@ -144,17 +151,18 @@ test('changing seeds cancels old work and a worker failure releases both waiters
   assert.equal(prepareOpening({ ...options, name: 'Renamed' }), a);
   const b = prepareOpening({ ...options, seed: 'new' });
   assert.equal(workers[0].stopped, true);
-  assert.equal(await a.webSeed, null);
+  assert.equal(await a.initial, null);
   assert.equal(await a.chemistry, null);
-  workers[1].onmessage({ data: { webSeed: 0 } });
-  assert.equal(await b.webSeed, 0);
+  const initial = { webSeed: 0, founders: new Map() };
+  workers[1].onmessage({ data: initial });
+  assert.deepEqual(await b.initial, initial);
   assert.ok(!workers[1].stopped);
   workers[1].onmessage({ data: { opening: { seed: 'new' } } });
   assert.deepEqual(await b.chemistry, { seed: 'new' });
   assert.equal(workers[1].stopped, true);
   const c = prepareOpening(options);
   workers[2].onerror();
-  assert.equal(await c.webSeed, null);
+  assert.equal(await c.initial, null);
   assert.equal(await c.chemistry, null);
 });
 

@@ -1,17 +1,14 @@
-// Let the player start as soon as the web is chosen. Only the background
-// ocean needs the result of the much slower first chemistry calculation.
+// Share the winning genomes before solving the ocean. The swimming thread
+// can populate the opening window without repeating hundreds of assays.
 import { Game } from './game.js';
-import { makeWeb } from './web.js';
-import { STARTS } from './parts.js';
 
 self.onmessage = ({ data: { seed, start, save } }) => {
   let game;
   if (save) game = Game.load(save);
   else {
-    const lineage = STARTS.find(s => s.id === start);
-    const webSeed = makeWeb(seed + start, lineage).seed;
-    self.postMessage({ webSeed });
-    game = new Game({ seed, start, webSeed, name: '' });
+    const founders = new Map();
+    game = new Game({ seed, start, founders, name: '' });
+    self.postMessage({ webSeed: game.web.seed, founders });
   }
   self.postMessage({ opening: game.world.planet.solveOpening() });
 };

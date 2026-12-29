@@ -3,7 +3,7 @@
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
 import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
-import { newSpecies, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
+import { newSpecies, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
@@ -448,9 +448,9 @@ export class World {
   }
   // The dissolved fraction is already in F. Start unseen water with
   // the particulate remainder of that same biome inventory.
-  populate(ring, remains, preview = false) {
+  populate(ring, remains, preview = false, founders) {
     this.preview = preview;
-    this.ring = ring; this.peopled = true; this.people();
+    this.ring = ring; this.peopled = true; this.people(founders);
     if (!preview) {
       const p = this.planet;
       p.work(1e9);
@@ -503,7 +503,7 @@ export class World {
       missing -= want[j];
     }
   }
-  people() {
+  people(founders) {
     if (!this.peopled) return; const was = this.share, share = this.share = {}, sites = this.sites = {}, L = this.land;
     for (const u of [0.1, 0.5, 0.9]) for (const v of [0.1, 0.5, 0.9]) { L.blend(this.ox + u * W, this.oy + v * H); for (let k = 0; k < 9; k++) if (L.W[k] > 0.01) { const q = L.hood[k].b.id; sites[q] = L.hood[k]; share[q] = (share[q] || 0) + L.W[k] / 9; } }
     for (const k in share) if (share[k] < 0.08) delete share[k];
@@ -511,13 +511,26 @@ export class World {
     for (const k in was) if (!(k in share) && this.life.has(k)) this.learn(this.life.get(k)); // while its species are still what they were
     for (const k in share) {
       if (this.life.has(k)) this.catchUp(this.life.get(k));
-      else this.planet.foundCommunity(k, this.catchUp(this.settlers(k, sites[k])));
+      else this.planet.foundCommunity(k, this.catchUp(this.settlers(k, sites[k], founders)));
     }
     this.gather();
   }
   gather() { this.species = this.species.filter(s => s.kin).concat(...Object.keys(this.share).map(k => this.life.get(k).list)); }
   // Life starts out simple everywhere, however late the window gets there
-  settlers(k, site) { return finish(this.founders(k, site)); }
+  settlers(k, site, founders) {
+    // Only the opening worker and its matching seed/start share this map.
+    // Record the inoculum before any biomass or phages are funded. Each
+    // world settles it against its own water exactly once.
+    if (founders?.has(k)) {
+      const { list, strains } = structuredClone(founders.get(k));
+      return biota({ list: list.map(restoreFounder), strains });
+    }
+    const l = finish(this.founders(k, site));
+    if (founders) founders.set(k, structuredClone({
+      list: l.list.map(({ id, ph, hunter, ...s }) => s), strains: l.strains,
+    }));
+    return l;
+  }
   *founders(k, site) {
     const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota();
     // Offer independently established plankton lineages in lit water.

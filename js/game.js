@@ -35,7 +35,7 @@ export class Game {
     const home = this.world.land.site(0, 0);
     this.sp = { id: 0, kin: true, name: o.name, hue: s.hue, g: this.g, ph: express(this.g), nerve: 0, home: { x: home.x, y: home.y, T: s.parts[0].T, pH: s.parts[0].pH, k: home.b.id }, pop: 1 + COMPANY, born: 0, deaths: 0, kills: 0 };
     this.world.species.push(this.sp);
-    if (!o.bare) { this.world.populate(0); this.spawn(this.startSpot(), true); }
+    if (!o.bare) { this.world.populate(0, undefined, false, o.founders); this.spawn(this.startSpot(), true); }
   }
   startSpot() {
     const w = this.world, { x, y } = w.land.site(0, 0); w.focus(x, y);
