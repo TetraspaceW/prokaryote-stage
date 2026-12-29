@@ -597,8 +597,8 @@ preserves its mineral stocks and ignores its separate reducing capacity.
 | `sulfur` | 0 mol S | Atmospheric elemental sulfur fallout | None |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation from sulfide and ferrous iron or rust | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
-| `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Serpentinization, terrestrial oxidation and river export |
-| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, terrestrial oxidation and rust settling from waters | No return route in the default model |
+| `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Serpentinization, basalt oxidation, terrestrial oxidation and river export |
+| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, basalt oxidation, terrestrial oxidation and rust settling from waters | No return route in the default model |
 
 [Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
 provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
@@ -854,6 +854,24 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | [Gypsum weathering](#finite-crustal-inventories) at the modern inventory | 1.5 × 10¹² |
 | [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
 | [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
+
+### Oxidation by water circulating through basalt
+
+Cold seawater circulates through the flanks of ocean ridges. Its oxygen
+can oxidize ferrous minerals even when little dissolved iron remains.
+
+$$
+4\,\mathrm{FeO}+\mathrm{O_2}\longrightarrow 2\,\mathrm{Fe_2O_3}
+$$
+
+[Stolper et al. (2021), p. 1396](https://doi.org/10.2475/10.2021.01)
+estimate that a flow of $3.7\times10^{15}$ kg/yr carrying 180 µmol O₂/kg
+supplies about 0.67 Tmol O₂/yr. Their iron oxidation estimate is
+0.45 Tmol O₂/yr. We use the ratio as a constant extraction fraction
+of the O₂ in the circulating water. This extrapolation omits changes
+in reactive surface area and does not add the paper’s sulfide demand.
+The reaction debits bottom water and competes with serpentinization
+and weathering for the same finite ferrous inventory.
 
 ### Hydrogen from serpentinization
 

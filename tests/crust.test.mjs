@@ -321,7 +321,12 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
     for (const { stock, reaction } of p.weathering) {
       const exported = stock === 'ferrous' ? rivers.reduce((n,t) => n + mol(IX.fe2, t.moved[IX.fe2] * p.cover[t.a.id]),0) : 0;
       close(1e15 - p.crustMol[stock], mol(IX.o2, reaction.ran * reaction.units / HOLDS[IX.o2]) + exported);
-      assert.ok(p.crustMol[stock] >= 0 && p.crustMol[stock] < 1e7);
+      // The isolated solve excludes the deep reaction. Its independently
+      // reserved share must remain available after even extreme erosion.
+      const basalt = mineral(p, 'basalt oxidation');
+      const held = stock === 'ferrous' ? 4 * mol(IX.o2, basalt.limit * basalt.depth * 0.5 / HOLDS[IX.o2]) : 0;
+      assert.ok(p.crustMol[stock] >= 0 && Math.abs(p.crustMol[stock] - held) < 1e7,
+        stock + ' remaining ' + p.crustMol[stock] + ', reserved ' + held);
     }
   } finally { AIR_BUF.o2 = before; }
 });
@@ -385,6 +390,29 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
   p.inventory.settle();
   assert.ok(p.crustMol.organic > 0);
   close(p.crustMol.organic, deep - carbon(p.sea));
+});
+
+test('cold basalt circulation oxidizes four rock irons for each bottom-water O₂', () => {
+  for (const limited of ['neither', 'iron', 'oxygen']) {
+    const p = planet('oxic'), w = p.sea, i = IX.o2;
+    const basalt = mineral(p, 'basalt oxidation');
+    p.bulk = new PlanetSystem(p, [basalt]);
+    const kg = p.volume('sea') * geology.ocean.area * geology.ocean.mixedMetres * 1000;
+    w.c[i] = limited === 'oxygen' ? 0 : 180e-6 * kg / mol(i, w.holds(i));
+    if (limited === 'iron') p.crustMol.ferrous = 0;
+    const { ferrous, ferric } = p.crustMol;
+    const before = mol(i, w.amount(i)), air = p.oxygen();
+    if (limited === 'neither')
+      close(mol(i, -basalt.pace(i) * w.holds(i)) / (GEO.myr * 1e6), 3.7e15 * 180e-6 * 0.45 / 0.67);
+    p.step(0.5, 2);
+    const used = before - mol(i, w.amount(i));
+    assert.ok(!p.bulk.skipped);
+    if (limited === 'neither') assert.ok(used > 0 && used < before);
+    else assert.equal(used, 0);
+    close(ferrous - p.crustMol.ferrous, 4 * used);
+    close(p.crustMol.ferric - ferric, 4 * used);
+    assert.equal(p.oxygen(), air);
+  }
 });
 
 test('vent hydrogen transfers two irons from ferrous to ferric and consumes one water per H₂', () => {
