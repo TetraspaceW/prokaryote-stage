@@ -547,6 +547,14 @@ export class Life {
       if (exports) for (const i of MADE)
         this.P.excreted[this.k][i] += exports[i] / (this.P.squaresPerPopulation * HOLDS[i]);
       const body = s.ex.q.body;
+      // An unanticipated recovery supplies new phages only if it
+      // actually reached equilibrium. Infer their density from the
+      // accepted specific lysis rate, not a trial's growth forecast.
+      if (s.invasion && born > 0 && pop === s.capacity && deaths > intrinsic && minutes > 0) {
+        const { virus, beta } = s.invasion;
+        virus.pop = Math.max(virus.pop, (deaths - intrinsic) / (60 * minutes * beta));
+        s.phageLimit = true;
+      }
       if (observed) {
         // Population is per representative window.
         // Do not train the proposed genome on its parent’s metabolism.

@@ -587,6 +587,36 @@ test('aggregation can preclude a phage equilibrium even if the host grows when r
   assert.ok(s.dying > 0);
 });
 
+test('a host can reach phage equilibrium when growth resumes inside the chemistry step', () => {
+  for (const recovery of [false, true]) {
+    const { w, p, l, life, s } = setup('mud');
+    const v = l.strains[0], at = w.climate(p.near.mud.x, p.near.mud.y);
+    l.list = [s];
+    l.strains = [v];
+    const fade = decay(v.p, at.T, at.pH, at.light, BIOME.mud.silt) / LASTS
+      + WATERS.mud.exchangesPerYear * 1e6 / p.turnover;
+    const threshold = 200, h = 0.5;
+    const sum = new ReactionSum();
+    sum.run(RX['ace>ch4+co2'], 1, 10);
+    s.ex.q = sum.exchange(1, 0.1, s.ex.q.body, 0);
+    s.ex.meets = new Map([[v, { beta: fade / threshold, b: 2 }]]);
+    life.pool.c[IX.fe2] = 0; // A missing body ingredient blocks copying.
+    p.deaths(h);
+    assert.ok(!s.phageLimit);
+    assert.equal(v.pop, 0);
+    if (recovery) life.pool.c[IX.fe2] = 1;
+    life.record(null, h);
+    assert.equal(v.pop, 0); // Only committed lysis can sustain this strain.
+    life.commit(l);
+    assert.equal(v.pop > 0, recovery);
+    assert.equal(s.phageLimit, recovery);
+    if (recovery) {
+      assert.ok(Math.abs(s.pop - threshold) < 1e-6);
+      assert.ok(l.did.get(s).lysed > 0);
+    } else assert.ok(s.pop <= 120);
+  }
+});
+
 test('phage-limited hosts keep turning over while an uninfected lineage grows', () => {
   const { w, p, l, life, s } = setup();
   const other = l.list[1], v = l.strains[0];

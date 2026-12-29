@@ -75,7 +75,13 @@ for (const seed of SEEDS) {
     cells: Object.fromEntries(BIOMES.map(b => [b.id, r3(kinds(b.id, () => true, true))])),
     swimmers: Object.fromEntries(BIOMES.map(b => [b.id, r3(swimmers(kinds(b.id, () => true, true)))])),
   });
-  for (const b of BIOMES) { P.t = P.next; P.work(1e9); } P.next -= P.t; P.t = 0; rows.push(snap(1)); // every biome settled from the start
+  // Use the same opening as a newly visited biome. Fast-forwarding the
+  // dispersal clock here would give early founders extra migration turns.
+  for (const { id } of BIOMES) if (P.near[id]) {
+    P.settling = P.settle(id);
+    P.work(Infinity);
+  }
+  rows.push(snap(1));
   const checkpoints = {};
   checkpoint(P, checkpoints);
   const oxygen = args.includes('--trace-o2') ? [P.air.c[IX.o2]] : undefined;

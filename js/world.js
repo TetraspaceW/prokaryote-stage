@@ -6,7 +6,7 @@ import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROW
 import { newSpecies, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
-import { infects, stepViruses, settleViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
+import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
 import { WATERS } from './hydrology.js';
@@ -508,7 +508,10 @@ export class World {
     for (const k in share) if (share[k] < 0.08) delete share[k];
     const key = Object.keys(share).sort().join(' '); if (key === this.here) return; this.here = key;
     for (const k in was) if (!(k in share) && this.life.has(k)) this.learn(this.life.get(k)); // while its species are still what they were
-    for (const k in share) this.life.set(k, this.catchUp(this.life.get(k) || this.settlers(k, sites[k])));
+    for (const k in share) {
+      if (this.life.has(k)) this.catchUp(this.life.get(k));
+      else this.planet.foundCommunity(k, this.catchUp(this.settlers(k, sites[k])));
+    }
     this.gather();
   }
   gather() { this.species = this.species.filter(s => s.kin).concat(...Object.keys(this.share).map(k => this.life.get(k).list)); }
@@ -545,7 +548,7 @@ export class World {
   // of a dispersing cell reaching vacant water is its unoccupied fraction.
   disperse(k, l, free, sites = this.F[0].length) {
     if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / sites) return false;
-    return this.immigrate(k, l, false);
+    return this.immigrate(k, l, !!this.share?.[k]);
   }
   // Dispersal into empty patches. Sample established populations by
   // total abundance, screening for growth in the destination water.
@@ -586,6 +589,10 @@ export class World {
     l.list.push(s);
     this.planet.freshen(s);
     if (requested) this.planet.establish(s, requested);
+    // Settlement can happen just after the regional phage draw. A new
+    // colony with no accompanying strain meets the local phage pool
+    // before its first half-million years of growth, as founders do.
+    disperseViruses(this, this.planet.t + '/arrival', k, l, [s]);
     if (visible) {
       this.gather();
       for (let i = Math.round(this.localCount(s)); i > 0; i--) this.addCell(s);

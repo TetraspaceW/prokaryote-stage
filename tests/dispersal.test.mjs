@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, biota } from '../js/world.js';
 import { Rng } from '../js/util.js';
+import { infects } from '../js/virus.js';
 import { fermenter, richWater } from './fixtures/cells.mjs';
 
 function setup(source = 'open', target = 'shallows') {
@@ -43,19 +44,39 @@ test('vacancies cannot recruit from isolated water or create a new producer', ()
   assert.equal(a.pop, n);
 });
 
-test('settlement skips occupied surfaces, isolated water and the visible community', () => {
-  const { w, p, a, habitat, resident, source, target } = setup('mat');
+test('settlement skips occupied surfaces and isolated water', () => {
+  const { w, p, a, habitat, resident, source, target } = setup('mat', 'mud');
   const spring = biota();
   spring.list.push({ pop: 1 });
   w.life.set('spring', spring);
   // Only visit the existing habitats during this check.
   p.near = Object.fromEntries([...w.life.keys()].map(k => [k, p.near[k]]));
-  a.pop = w.F[0].length;
+  a.pop = resident.pop = w.F[0].length;
   w.share = { [target]: 1 };
   w.rng = () => assert.fail('no dispersal attempts expected');
   assert.ok(p.settle().next().done);
   assert.deepEqual(habitat.list, [resident]);
   assert.equal(w.life.get(source).list.length, 1);
+});
+
+test('currents reach the same residents on or off screen, sampling only local arrivals', () => {
+  function arrivals(visible) {
+    const { w, p, a, habitat, target } = setup();
+    const site = p.near[target];
+    p.near = w.sites = { [target]: site };
+    w.share = visible ? { [target]: 1 } : {};
+    const cells = [];
+    w.addCell = s => cells.push(s);
+    assert.equal(p.settle().next().done, false);
+    const migrant = habitat.list[1];
+    assert.ok(migrant.pop > 0);
+    assert.equal(habitat.strains.length, 1);
+    assert.ok(infects(habitat.strains[0].p, migrant.ex.active));
+    assert.equal(cells.length, visible ? Math.round(w.localCount(migrant)) : 0);
+    assert.ok(cells.every(s => s === migrant));
+    return [a.pop, migrant.pop, migrant.mass, habitat.strains];
+  }
+  assert.deepEqual(arrivals(true), arrivals(false));
 });
 
 test('currents can carry migrants into dense plankton with depleted deep water', () => {

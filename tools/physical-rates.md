@@ -290,13 +290,31 @@ clock lysis and eventual particle decay return a single booked body.
 provide evidence for nutrient-dependent infection. The protein allocation,
 burst sizes and dispersed fraction are game assumptions.
 
-After each accepted 0.5 Myr interval, each off-screen biome samples one
-uncovered host by abundance, if any exist. A strain on a related receptor
-can split off a variant targeting that host. Otherwise a strain can arrive
+Before drawing a new patch, project the funded founders through one
+ordinary population interval in the starting water. Let strains seek the
+uncovered hosts in that projection, then project again from the founders
+with those strains present. Only the resulting standing bodies draw
+material from the water. The forecast advances neither planetary time
+nor the geological reactions. The initial balance can change as nutrients
+mix or migrants arrive. Ensemble runs initialise each habitat this way
+at time zero, keeping migration on its ordinary schedule.
+
+After each completed 0.5 Myr interval, every biome samples one uncovered
+wild host by abundance, if any exist. A strain on a related receptor can
+split off a variant targeting that host. Otherwise a strain can arrive
 from the background population. A variant inherits a share of its parent's
-density. It must establish through the same infection dynamics. This
-opportunity is independent of solver retries. In view, individual infections
-and mutations still happen through play.
+density. A new colony that arrives without a matching strain also encounters
+this pool before it starts growing. Every strain must establish through the
+same infection dynamics. Solver retries give no extra arrivals. The camera
+only determines which arrivals are sampled locally. Individual infections
+and mutations still happen during play.
+
+Food can return during a chemistry step. When the host starts copying,
+a matching virus may then have enough material to hold it at the invasion
+density. The conditional limit only restricts additional growth. If the
+accepted population reaches it, the excess deaths count as lysis. Dividing
+the lysis count by integrated host time and the encounter coefficient gives
+the estimated virus density. A failed recovery gives the virus no credit.
 
 ### Wild evolution
 

@@ -488,8 +488,11 @@ test('vent settlement fills the aggregate wild deficit once, even on an opening 
   // individuals of other species still occupy the shared sample.
   const kin = w.cells.filter(c => c.sp.kin);
   const count = before.length - kin.length;
+  // The window already samples an established community. Increase the
+  // physical population, since adding 50 to a compressed count may shrink it.
+  const population = wild.reduce((n, s) => n + s.pop, 0);
   for (const s of wild) s.pop = 0;
-  wild[0].pop = count + 50;
+  wild[0].pop = 2 * population;
   w.planet.work = () => {};
   w.planet.step = () => { w.planet.t += 0.25; };
   w.step(0.001);

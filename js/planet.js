@@ -47,7 +47,7 @@ import { branch } from './species.js';
 import { Climate, MIX, GEO, P0, dissolvedCarbon, perSecond } from './climate.js';
 import { Pool } from './bulk.js';
 import { biology, MADE } from './biology.js';
-import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses } from './virus.js';
+import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses, disperseViruses } from './virus.js';
 
 import { COVER, WATERS, LAYERS } from './hydrology.js';
 import { Inventories } from './reservoirs.js';
@@ -409,7 +409,7 @@ export class Planet {
   // same measured metabolism as ordinary offspring. Re-evaluate after
   // taking intact material first. The budget already deducts the body,
   // so add the net exchange to water and the one body to standing stock.
-  establish(s, requested) {
+  establish(s, requested, elapsed = Math.min(this.t, SETTLE)) {
     const want = requested - s.pop;
     if (!(want > 0)) return;
     const k = s.home.k, pool = this.water[k], n = this.squaresPerPopulation;
@@ -418,9 +418,9 @@ export class Planet {
     budget.evaluate(s.ex.c, available);
     if (!(budget.rate > 0 && Number.isFinite(budget.rate))) return;
     const mol = this.volume(k) * globalMol / n;
-    // One founding attempt cannot draw on more time than has passed
-    // between arrivals, even when the measured copy rate is near zero.
-    let seconds = want * Math.min(1 / budget.rate, Math.min(this.t, SETTLE) * this.turnover);
+    // Limit the cell-time available for assembly even for an arbitrarily
+    // slow producer. An immigrant gets at most the gap between arrivals.
+    let seconds = want * Math.min(1 / budget.rate, elapsed * this.turnover);
     for (let i = 0; i < NF; i++) if (budget.net[i] < 0)
       seconds = Math.min(seconds, available[i] * HOLDS[i] * n / -budget.net[i]);
     if (budget.water < 0) seconds = Math.min(seconds, this.waterMol / (-budget.water * mol));
@@ -490,6 +490,40 @@ export class Planet {
     }
     s.mass = null; s.pop = 0;
   }
+  // Estimate the resident community in its starting water without
+  // advancing the planet. The first forecast lets phages find likely
+  // hosts, rather than drawing only against the small founder inocula.
+  // The second includes that feedback. Pay for the standing bodies
+  // once, without booking hypothetical generations of turnover.
+  foundCommunity(k, l) {
+    this.world.life.set(k, l);
+    if (this.world.preview) return;
+    for (const s of l.list) this.freshen(s);
+    const life = this.lives[k], local = [[k, l]];
+    const forecast = () => {
+      const hosts = [];
+      for (const [s, born, , , starve] of life.going()) {
+        if (s.kin) continue;
+        const { pop } = life.census(s, born, starve, STEP);
+        hosts.push({ s, pop, ex: s.ex });
+      }
+      return hosts;
+    };
+    this.deaths(STEP, [], local);
+    const r = Rng(this.world.seed + '/phages/' + k + '/founders'), hosts = forecast();
+    // Each arrival covers a previously uncovered host. Give each such
+    // niche a chance to establish, including rare competitors.
+    for (let i = 0; i < hosts.length; i++) if (!coloniseViruses(r, l, k, hosts)) break;
+    this.deaths(STEP, null, local);
+    const residents = forecast();
+    // Return excess material before any lineage draws on it. Founders
+    // have a single, known composition and no outstanding replacement.
+    for (const { s, pop } of residents) if (pop < s.pop) {
+      moveBiomass(this, s, this.squaresPerPopulation, pop ? pop - s.pop : null);
+      s.pop = pop;
+    }
+    for (const { s, pop } of residents) if (pop > s.pop) this.establish(s, pop, STEP);
+  }
   // A new biome tests hundreds of genomes. Yield between species, and
   // publish the community only if the player has not arrived there first.
   *settle(first) {
@@ -498,12 +532,7 @@ export class Planet {
       const l = yield* w.founders(k, this.near[k]);
       if (!w.life.has(k)) {
         yield* w.adapt(l);
-        if (!w.life.has(k)) {
-          w.life.set(k, l);
-          // Even when this frame's work budget runs out, the opening
-          // roster must be funded before the first solve.
-          if (first) for (const s of l.list) this.freshen(s);
-        }
+        if (!w.life.has(k)) this.foundCommunity(k, l);
       }
     }
     // A new game's background founders must match the opening worker.
@@ -513,7 +542,7 @@ export class Planet {
     for (const [id, biome] of w.life) {
       const visible = this.inView(id);
       if (biome.list.some(s => s.pop >= this.lives[id].oneCell)) {
-        if (!visible && this.near[id] && WATERS[id].exchangesPerYear) {
+        if (this.near[id] && WATERS[id].exchangesPerYear) {
           // Plankton arrive with currents even in densely populated water.
           // The destination must support their metabolism to keep them.
           const used = plankton(id) ? 0 : biome.list.reduce((n, s) => n + s.pop * feedingSquares(s.ex?.ph), 0);
@@ -822,8 +851,7 @@ export class Planet {
     if (this.stepLeft) return true;
     // One opportunity per completed planetary interval. A smaller
     // chemistry step, rejected trial or worker retry cannot create strains.
-    for (const [id, biome] of this.world.life) if (!this.inView(id))
-      coloniseViruses(Rng(this.world.seed + '/phages/' + id + '/' + this.t), biome, id);
+    for (const [k, l] of this.world.life) disperseViruses(this.world, this.t, k, l);
   }
   // The accepted solve already includes volcanic input and weathering.
   // Settle climate once with the resulting atmospheric composition.
@@ -848,9 +876,9 @@ export class Planet {
   // outbreaks for the same host and changes in food during infection.
   // Starvation follows the ATP balance of each chemistry substep. Store only the
   // virus contribution in s.dying to avoid counting starvation twice.
-  deaths(h, deferred) {
+  deaths(h, deferred, communities = this.world.life) {
     const w = this.world, [, , W, H] = w.window(), area = W * H;
-    for (const [k, l] of w.life) {
+    for (const [k, l] of communities) {
       const life = this.lives[k], here = this.living(k).filter(s => s.ex && s.pop > 0);
       const duration = h * this.turnover;
       const volume = plankton(k) ? this.world.F[0].length * M3_PER_SQUARE : 0;
@@ -868,7 +896,11 @@ export class Planet {
           let m = e.meets.get(v);
           if (!m) e.meets.set(v, (m = meeting(v.p, s, e, area, volume)));
           // Cache only the well-fed maximum. ATP supply varies with the water.
-          if (m.beta) fits.push([j, { beta: m.beta, b: poweredBurst(v.p, e.scratch, m.b, e.ph) }]);
+          if (m.beta) {
+            const b = poweredBurst(v.p, e.scratch, m.b, e.ph);
+            const copying = born > 0 ? b : poweredBurst(v.p, e.scratch, m.b, e.ph, true);
+            fits.push([j, { beta: m.beta, b, copying }]);
+          }
         });
         const [j, m, n] = fits.filter(([, m]) => m.b > 1).map(([j, m]) => [j, m, fade[j] / (m.beta * (m.b - 1))]).sort((a, b) => a[2] - b[2])[0] || [];
         // Residents and their potential surviving offspring compete for
@@ -904,6 +936,7 @@ export class Planet {
         s.capacity = volume ? Infinity : share * potential;
         s.dying = 0;
         s.phageLimit = false;
+        s.invasion = null;
         if (fraction <= Math.min(1, share)) {
           // A growing host can reach phage equilibrium within this step.
           // Thereafter new hosts replace lysed ones at the same rate.
@@ -913,6 +946,18 @@ export class Planet {
           share = undefined;
           held.set(j, Math.max(held.get(j) || 0, growth / m.beta));
         } else {
+          // Food can recover during the solve. Reserve the threshold
+          // a strain could enforce once its host starts copying again.
+          // This only constrains new growth. It neither kills existing
+          // hosts nor credits progeny until the census confirms lysis.
+          for (const [i, f] of fits) if (f.copying > 1) {
+            const onset = fade[i] / (f.beta * (f.copying - 1));
+            const cap = Math.max(s.pop, onset);
+            if (cap < s.capacity && (!volume || growth > 0)) {
+              s.capacity = cap;
+              s.invasion = { virus: l.strains[i], beta: f.beta };
+            }
+          }
           // A strain may invade the combined cohort even if each host
           // separately is below threshold. Each lysis uses one virion.
           for (const [i, f] of fits) if (f.b > 1) susceptible[i].push([f.beta, s.pop * (f.b - 1)]);

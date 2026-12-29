@@ -2,7 +2,7 @@
 // happens to be outside a cell. It fits one complex on a cell's surface: one kind, and of that kind only the version one
 // lineage carries, as a phage fits the exact shape of its receptor. A cell without it, or with a version that evolved separately, is safe.
 // Inside, the cell builds more of it as it would any complex of its own, out of its own matter, until it bursts.
-import { TAU, clamp } from './util.js';
+import { TAU, clamp, Rng } from './util.js';
 import { fit, brownian, LAG, AA, NUC, COPY_ATP, MIN_COPY_SECONDS, laid, cruise } from './cell.js';
 import { NUC_UNITS } from './chem.js';
 import { makePart, socket } from './parts.js';
@@ -40,7 +40,7 @@ export const burst = (p, ph, T, pH) => Math.max(1, Math.floor(ph.cost.all / MIN_
 // partitions existing biomass, so lysis still returns just one body after
 // phage decay. Stationary hosts have no such reserve. ATP must be earned.
 const COPYING_SHARE = 1 - Math.LN2;
-export function poweredBurst(p, budget, maximum, ph) {
+export function poweredBurst(p, budget, maximum, ph, growing = budget.rate > 0) {
   const { q, chemistry, supply } = budget, cost = costOf(p);
   const power = Math.max(0, budget.atp - q.upkeep);
   const energy = p.hold * power / (COPY_ATP * (cost.aa + cost.nuc));
@@ -49,7 +49,7 @@ export function poweredBurst(p, budget, maximum, ph) {
   // ledgers can still be used to study the energy bound in isolation.
   if (!q.draw) return Math.min(maximum, Math.floor(energy));
   const available = i => p.hold * Math.max(0, chemistry[i] + supply[i]);
-  const copying = budget.rate > 0 ? COPYING_SHARE * ph.cost.aa : 0;
+  const copying = growing ? COPYING_SHARE * ph.cost.aa : 0;
   const protein = (copying + available(AA)) / cost.aa;
   const genome = (ph.cost.nuc + available(NUC) * NUC_UNITS) / cost.nuc;
   return Math.max(1, Math.min(maximum, Math.floor(Math.min(protein, genome, energy))));
@@ -77,6 +77,12 @@ const kindFor = (r, g, at, ring) => { const q = r.pick(outer(g)).p; return makeP
 const retarget = (r, p, g, list) => { const there = list.flatMap(s => s.g.items.filter(i => socket(i.p) === p.on && i.p.seed !== p.fit)), roll = r(), q = roll < 0.25 && there.length ? r.pick(there).p : roll > 0.85 ? r.pick(outer(g)).p : null; return q ? { on: socket(q), fit: q.seed } : { on: p.on, fit: p.fit }; };
 const changed = (r, p, g, list, receptor) => makePart('virus', { size: clamp(p.size + r.norm() * 0.06, 0.25, 1), T: p.T + r.norm() * 2, pH: p.pH + r.norm() * 0.2, hold: clamp(p.hold * r.range(0.8, 1.25), 12, 120), ...(receptor ?? retarget(r, p, g, list)) }, r);
 
+function introduce(l, k, p, pop) {
+  const strain = { p, k, pop };
+  l.strains.push(strain);
+  return strain;
+}
+
 const add = (w, strain, x, y) => w.virions.push({ s: strain, x, y, a: w.rng() * TAU, n: STANDS, bx: 0, by: 0, ba: 0 });
 const sow = (w, strain, k, [x, y, W, H]) => { for (let i = Math.floor(k * w.sampleFraction() + w.rng()); i > 0; i--) { const u = w.rng.range(x, x + W), v = w.rng.range(y, y + H); if (w.land.regionAt(u, v).b.id === strain.k) add(w, strain, u, v); } };
 // A new kind turns up, fitting whatever lives here: the commoner a host, the likelier, whether it is wild or the player's kind
@@ -85,31 +91,36 @@ function arrive(w, r, l, k) {
   if (kin.length) { const c = r.pick(kin); hosts.push([c.sp.g, kin.length / Math.max(0.08, w.share[k] || 0), { T: w.T(c.x, c.y), pH: w.pH(c.x, c.y) }]); }
   const live = hosts.filter(([g, n]) => n > 0 && outer(g).length);
   if (!live.length) return;
-  const [g, , at] = r.weighted(live, h => h[1]); l.strains.push({ p: kindFor(r, g, at, l.ring), k, pop: SOWN });
+  const [g, , at] = r.weighted(live, h => h[1]);
+  introduce(l, k, kindFor(r, g, at, l.ring), SOWN);
 }
 
 // Between genome edits, sample one currently uncovered host by abundance.
 // A persisting relative on another version of its receptor can seed a
 // mutant. Otherwise draw from the same background pool as drift(). Keep
 // the parent's specificity intact. There is no guarantee of invasion.
-export function coloniseViruses(r, l, k) {
+export function coloniseViruses(r, l, k, hosts = l.list) {
   l.strains = l.strains.filter(v => v.pop > 0);
-  const list = l.list.filter(s => s.pop > 0 && s.ex?.active && outer(s.ex.active).length &&
+  const list = hosts.filter(s => s.pop > 0 && s.ex?.active && outer(s.ex.active).length &&
     !l.strains.some(v => infects(v.p, s.ex.active)));
   if (!list.length) return;
   const host = r.weighted(list, s => s.pop), g = host.ex.active;
   const receptors = outer(g).map(i => i.p);
   const parents = l.strains.filter(v => receptors.some(q => socket(q) === v.p.on));
-  if (!parents.length) {
-    l.strains.push({ p: kindFor(r, g, host.ex.at, l.ring), k, pop: SOWN });
-    return;
-  }
+  if (!parents.length) return introduce(l, k, kindFor(r, g, host.ex.at, l.ring), SOWN);
   const parent = r.weighted(parents, v => v.pop);
   const q = r.pick(receptors.filter(q => socket(q) === parent.p.on));
   const p = changed(r, parent.p, g, [], { on: parent.p.on, fit: q.seed });
   const pop = parent.pop * DRIFT;
   parent.pop -= pop;
-  if (pop) l.strains.push({ p, k, pop });
+  if (pop) return introduce(l, k, p, pop);
+}
+
+// Regional host coverage is independent of which water the player
+// visits. Only the local sample of a new arrival depends on the view.
+export function disperseViruses(w, t, k, l, hosts) {
+  const v = coloniseViruses(Rng(w.seed + '/phages/' + k + '/' + t), l, k, hosts);
+  if (v && w.share?.[k]) sow(w, v, v.pop * PATCHY * w.share[k], w.window());
 }
 
 export const settleViruses = (r, l, k) => { for (let i = 0; i < STRAINS; i++) arrive(null, r, l, k); };
@@ -128,6 +139,12 @@ export const exposure = (l, g) => Math.min(3, l.strains.reduce((s, q) => s + q.p
 export function countViruses(w) {
   const n = new Map(), count = s => n.set(s, (n.get(s) || 0) + 1);
   for (const v of w.virions) count(v.s); for (const c of w.player ? w.cells.concat(w.player) : w.cells) if (c.load) count(c.load.s);
+  // A strain lost from the regional population may still be spreading
+  // locally. Rejoin it by identity, including viruses inside cells.
+  for (const s of n.keys()) {
+    const l = w.life.get(s.k);
+    if (l && w.share[s.k] && !l.strains.includes(s)) l.strains.push(s);
+  }
   for (const k in w.share) {
     const l = w.life.get(k); if (!l) continue;
     for (const s of l.strains) if (!s.pop && n.has(s)) s.pop = n.get(s) / Math.max(w.share[k], 0.08);
