@@ -1,8 +1,114 @@
 # Planetary transport and biological calibration
 
-The results below describe earlier model versions. The [simplified climate
-and shared reaction rates](physical-rates.md#climate-and-environmental-feedbacks)
-have yet to be evaluated against all three ensembles.
+## Three starting eras under one calibration
+
+All three groups of 21 worlds meet their median targets in
+[`9282ba9`](https://github.com/TetraspaceW/prokaryote-stage/commit/9282ba9301bea259477b878025e899a609059053).
+The two older groups reach very similar oxygen levels by 1.7 Ga. Starting
+directly at 2.2 Ga gives a different trajectory, with a large early drop
+in oxygen and a lower final level.
+
+| Start | Median GOE | Sulfate at 2.5 Ga | Typical O₂ | Time in range | O₂ at 1.7 Ga | Individual passes |
+|---|---:|---:|---:|---:|---:|---:|
+| Hadean, 4.2 Ga | 2.379 Ga | 13.65 µM | 12.79% | 100% | 14.24% | 21/21 |
+| Neoarchean, 2.8 Ga | 2.366 Ga | 0.331 µM | 12.09% | 100% | 14.61% | 21/21 |
+| Paleoproterozoic, 2.2 Ga | — | — | 3.00% | 92.3% | 4.98% | 16/21 |
+
+Oxygen percentages refer to today's atmospheric oxygen inventory (PAL).
+Each column reports a separate median except the last, which counts
+worlds meeting every applicable check together. The youngest start
+postdates the GOE and sulfate checkpoints.
+
+* **Typical oxygen** is each world's median after the endpoint of the
+  selected rise, then the median across worlds. The youngest start uses
+  its full history.
+* **Time in range** ranks worlds by the fraction of the late interval
+  spent at 1–20% PAL. All 63 worlds entered the band at least once.
+  All 42 older worlds stayed in range throughout 2.22–1.70 Ga.
+  In the youngest group, seed 09 is the middle world at 461.5 of
+  500 Myr. The pointwise median curve spends 94.1% in range, since
+  different worlds supply the median at different times.
+
+### How much of the date comes from geology?
+
+All 42 dates fall inside the 2.43–2.23 Ga target. The Hadean group spans
+2.3845–2.354 Ga, with the middle half at 2.3805–2.378 Ga. The Neoarchean
+group spans 2.371–2.356 Ga, with the middle half at 2.368–2.365 Ga.
+Using the largest held rise anywhere in the run changes the first median
+by 0.5 Myr and leaves the second unchanged.
+
+The data prescribe a rise in the subaerial fraction of volcanism from
+0.2 to 0.7 around 2.4 Ga. The [model](../js/planet.js) also uses that
+fraction as a proxy for exposed land. As it rises, vents supply less H₂
+and rivers can supply more phosphorus. Both can favour oxygen accumulation.
+The date of that change is a [scenario assumption](physical-rates.md#climate-and-environmental-feedbacks).
+
+Changing only the midpoint of `history.land` from 2400 to 2300 Ma delayed
+the GOE by **94.5, 101 and 104 Myr** in Neoarchean seeds 01, 02 and 03.
+Those dates closely follow the input. This small paired experiment
+cannot separate the effects of the different processes that use it.
+
+### What the medians leave out
+
+* **Pre-GOE oxygen.** Median oxygen was 1.76 × 10⁻⁷ PAL over 3.5–2.7 Ga
+  in Hadean histories and 1.11 × 10⁻⁸ PAL over 2.8–2.7 Ga in Neoarchean
+  histories. In the 90 Myr immediately before the selected rise windows,
+  the medians were 6.34 × 10⁻⁶ and 3.66 × 10⁻⁸ PAL. Individual medians
+  exceeded the 10⁻⁶ PAL reference in that later interval in 18/21 and
+  0/21 worlds, respectively. These measures are separate from dating.
+* **Paleoproterozoic drawdown.** All 21 worlds started at 10% PAL and
+  fell below 1% PAL during the first 90 Myr. The median time below the
+  lower limit in that interval was 38.5 Myr, and the median of individual
+  minima was 4.36 × 10⁻⁷ PAL. During the remaining 410 Myr, 17/21 worlds
+  stayed in range the whole time. Both intervals count in the score.
+* **Nitrogen.** Final deep nitrate reached medians of 69.5, 61.2 and
+  22.0 mM in table order. For scale, modern bottom water averages about
+  [30 µmol/kg](https://repository.library.noaa.gov/view/noaa/60602/noaa_60602_DS1.pdf#page=68)
+  [@Garcia2024, Fig. 3.6]. Integrating the lightning laws on saved
+  concentrations gives roughly as much fixed nitrogen as the net nitrate
+  increase. This estimate cannot distinguish gross production from
+  recycling. The nitrogen cycle needs separate validation.
+
+### Settings and reproduction
+
+We varied three [settings](../data/README.md#calibration-controls) shared
+by every start. Each swimming cell represents 0.1× the reference number
+of planetary cells. Rock exposure at reference stock is 12 Pg/yr and
+volcanic H₂S delivery to water at reference activity is 10 Gmol/yr.
+The anoxic phosphorus feedback returns three phosphates for each one
+retained from buried nucleotides. The 12-hour minimum doubling time and
+the geological clock stay fixed.
+
+Initial communities differ by era. In sunlit plankton habitats,
+`ecology.sunlitFounders` offers eight producer lineages and six general
+candidates at 2.2 Ga, and one producer and seven general candidates in
+each older start. Local water, competition and infection determine which
+lineages establish. Later immigration uses the same rules in every era.
+
+The runs used Node 26.15.0, the unmodified geology, home `shallows`,
+seeds `hadean-01` through `hadean-21` and 0.5 Myr chemistry steps.
+All reached 1.7 Ga without skipping chemistry. The totals include the
+three pilot seeds per start. Restricting the comparison to seeds 04–21
+alone still passes in every era, as does leaving out any single seed.
+These are sensitivity checks on the same sample.
+
+To run a pilot and then expand it, use two new output directories.
+
+```sh
+python3 tools/batch.py --local --era all --count 3 --jobs 8 --out results/pilot
+python3 tools/batch.py --local --era all --jobs 8 --reuse results/pilot --out results/ensemble
+```
+
+To repeat the separate timing experiment, use this temporary
+[geology mod](../data/README.md) as `mods/later-land.json`.
+
+```json
+{"history":{"land":"0.2 + 0.5 / (1 + exp((ageMa - 2300) / 20))"}}
+```
+
+```sh
+GEOLOGY_MOD=later-land python3 tools/batch.py --local --era archean --count 3 --jobs 3 --out results/later-land
+```
 
 ## Timing and atmospheric oxygen
 
@@ -113,6 +219,11 @@ in `archeanSulfate`. The CSV records each prediction in `archeanSulfateUM`.
 `abundance.medianTargetsMet` requires oxygen and all applicable reservoir
 checks. Hadean and Neoarchean archives missing the 2.5 Gya measurement
 cannot pass. Sulfate does not enter GOE dating or individual oxygen counts.
+
+## Earlier calibrations
+
+The following experiments used different model versions. Each section
+records the assumptions and targets in use at the time.
 
 ### Calibration with sedimentary sulfate reduction
 
