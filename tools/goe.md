@@ -71,18 +71,20 @@ For each eligible world, measure its fraction of time in the band from
 2.22 to 1.7 Gya (2.20 to 1.7 Gya for the Paleoproterozoic start). A world
 that oxygenated earlier and then collapsed can therefore score zero.
 Rank these fractions and require their **median to be at least 90%**.
-Average the middle two for an even count. No eligible worlds means the
-check fails. The median at **1.7 Gya must still be in the band** across
-all worlds. The 90% tolerance allows up to 52 Myr out of range, or 50 Myr
-for the younger start.
+For an even count, average the two middle durations before dividing by
+the interval length. The check fails if no world qualifies. The median
+at **1.7 Gya must still be in the band** across all worlds. The 90%
+tolerance allows up to 52 Myr out of range, or 50 Myr for the younger
+start.
 
 Samples represent half a Myr each except for the first and last in the
 window, which represent a quarter Myr each. The CSV records each world's
-`everInBand`, fraction and longest excursions. In the JSON report,
-`abundance.persistenceRanking` lists the eligible seeds in ascending order,
-`neverInBand` lists the exclusions and `medianFractionInBand` gives the
-score. `worldsPersistentAtEnd` counts worlds meeting both the time and
-endpoint criteria individually.
+`everInBand`, `timeInBandMyr`, fraction and longest excursions. In the JSON
+report, `abundance.persistenceRanking` lists the eligible seeds in ascending
+order. The report also lists exclusions in `neverInBand`, the median
+duration in `medianTimeInBandMyr` and the score in `medianFractionInBand`.
+`worldsPersistentAtEnd` counts worlds meeting both the time and endpoint
+criteria individually.
 
 The median O₂ curve can switch worlds between samples. Its time in range
 (`medianCurveFractionInBand`), longest dip and overshoot, and continuous

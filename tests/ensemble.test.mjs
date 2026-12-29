@@ -381,6 +381,22 @@ test('oxygen persistence tolerates 10% out of band but still requires an in-band
   }
 });
 
+test('even ranks combine exact durations before checking the inclusive 90% limit', () => {
+  const late = [], rows = [187, 13].map(missing => {
+    const data = later('oxic', 500, 'open'), run = data.runs[0];
+    run.seed = 'missing-' + missing;
+    run.oxygen.fill(0.05 * TODAY);
+    run.oxygen.fill(0, 1, missing + 1);
+    late.push(run.oxygen);
+    return measure(data, run.seed, data);
+  });
+  // Averaging 0.813 and 0.987 directly gives 0.8999999999999999.
+  const { abundance } = assess(rows, late);
+  assert.equal(abundance.medianFractionInBand, 0.9);
+  assert.equal(abundance.medianTimeInBandMyr, 450);
+  assert.equal(abundance.medianTargetsMet, true);
+});
+
 test('staggered dips cannot hide poor persistence behind a steady median curve', () => {
   const late = [], rows = [1, 2, 3].map(i => {
     const data = later('oxic', 500, 'open'), run = data.runs[0];

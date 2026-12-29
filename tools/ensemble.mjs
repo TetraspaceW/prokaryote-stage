@@ -202,7 +202,7 @@ function persistence(pal) {
     longestBelowBandMyr = Math.max(longestBelowBandMyr, low);
     longestAboveBandMyr = Math.max(longestAboveBandMyr, high);
   }
-  return { fractionInBand: inside / ((pal.length - 1) / 2), longestBelowBandMyr, longestAboveBandMyr };
+  return { timeInBandMyr: inside, fractionInBand: inside / ((pal.length - 1) / 2), longestBelowBandMyr, longestAboveBandMyr };
 }
 
 // The world at the median can change from one sample to the next.
@@ -255,14 +255,19 @@ export function summarise(rows, range) {
   // Qualify on the full history, then rank by time in the common late
   // window. A world that oxygenated early and collapsed can score zero.
   const fraction = 'fractionInBand' + span;
-  const ranked = rows.filter(r => r.everInBand).map(r => ({ seed: r.seed, fractionInBand: r[fraction] }))
-    .sort((a, b) => a.fractionInBand - b.fractionInBand || a.seed.localeCompare(b.seed));
-  const complete = rows.every(r => typeof r.everInBand === 'boolean' && Number.isFinite(r[fraction]));
+  const ranked = rows.filter(r => r.everInBand)
+    .sort((a, b) => a[fraction] - b[fraction] || a.seed.localeCompare(b.seed));
+  const complete = rows.every(r => typeof r.everInBand === 'boolean' &&
+    Number.isFinite(r[fraction]) && Number.isFinite(r.timeInBandMyr));
   abundance.oxygenatedWorlds = complete ? ranked.length : null;
   abundance.neverInBand = rows.filter(r => r.everInBand === false).map(r => r.seed);
-  abundance.persistenceRanking = ranked;
+  abundance.persistenceRanking = ranked.map(r => ({ seed: r.seed, fractionInBand: r[fraction] }));
   abundance.requiredFractionInBand = requiredFraction;
-  abundance.medianFractionInBand = complete ? distribution(ranked.map(r => r.fractionInBand)).median : null;
+  // With even ranks, average exact quarter-Myr durations first. Averaging
+  // two rounded fractions can put an exact 90% just below the threshold.
+  const middle = complete ? distribution(ranked.map(r => r.timeInBandMyr)).median : null;
+  abundance.medianTimeInBandMyr = middle;
+  abundance.medianFractionInBand = middle === null ? null : middle / (duration(era) - lateStart(era) / 2);
   abundance.oxygenTargetsMet &&= abundance.medianFractionInBand >= requiredFraction;
   abundance.worldsPersistentAtEnd = rows.filter(r => r[fraction] >= requiredFraction && inBand(r.finalPAL)).length;
   if (range) {

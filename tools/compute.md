@@ -50,9 +50,10 @@ match. The runner validates the histories with the current scorer before
 submitting work. The simulation imports `tools/goe.mjs` for its sulfate
 sampling age, so changes to that file still invalidate reuse. A missing
 file or different job arguments will queue that world again. A changed
-model or invalid history stops reuse. The original directory stays untouched. Each new batch records
-the reused seeds in its plan and computes fresh summaries over all
-requested worlds. Use the same host environment for reproducibility.
+model or invalid history stops reuse. The original directory stays
+untouched. Each new batch records the reused seeds in its plan and
+computes fresh summaries over all requested worlds. Use the same host
+environment for reproducibility.
 
 ## Modal pilot
 
