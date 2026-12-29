@@ -335,10 +335,13 @@ export class Planet {
     // the substrate returns. Even the initial phosphate concentration is
     // below the old absolute cutoff. Ignore only numerical noise and
     // solutes that affect neither uptake, inhibition nor efflux.
-    if (e && e.g === s.g && e.ph.assayInputs.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
+    if (e?.at && e.g === s.g && e.at.T === at.T && e.at.pH === at.pH && e.at.light === at.light &&
+        e.ph.assayInputs.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
-    const ph = express(active);
+    // Changing the water reprices reactions, but the machinery being
+    // measured still belongs to the same genome.
+    const ph = e?.active === active ? e.ph : s.ph?.g === active ? s.ph : express(active);
     // A mixed cohort must still support the parent until the switch.
     if (r && !r.recipe) {
       // Older saves stored the incoming composition directly. Finish that

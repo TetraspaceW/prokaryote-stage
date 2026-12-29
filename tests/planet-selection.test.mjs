@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decay, LASTS, poweredBurst, coloniseViruses, infects, sweptVolume } from '../js/virus.js';
-import { BIOME } from '../js/biomes.js';
+import { BIOME, SUN } from '../js/biomes.js';
 import { WATERS } from '../js/hydrology.js';
 import { Transfer } from '../js/bulk.js';
 import { World, biota } from '../js/world.js';
@@ -37,6 +37,31 @@ test('a returning trace substrate can restart an inactive metabolic pathway', ()
   at.c[IX.glc] = 0;
   assert.equal(measure(), true);
   assert.equal(s.ex.q.rate, 0);
+});
+
+test('light, heat and acidity change a resident even when all solutes stay fixed', () => {
+  const w = new World('habitat', 'open'), p = w.planet;
+  const g = enzymeGenome('co2+h2o>glc+o2', { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
+  const s = { home: { k: 'open' }, g, pop: 1, mass: new Float64Array(NF) };
+  const at = richWater();
+  p.water.open.c.fill(0.1);
+  p.water.open.c[IX.o2] = 0;
+  p.water.open.c[IX.glc] = 0;
+  w.expect = () => ({ ...at, c: at.c.slice() });
+  at.light = SUN;
+  p.freshen(s);
+  const bright = s.ex.q[IX.o2];
+  assert.ok(bright > 0);
+  assert.equal(p.freshen(s), false);
+  for (const [what, value] of [['light', 0], ['T', 95], ['pH', 2]]) {
+    const saved = at[what];
+    at[what] = value;
+    assert.equal(p.freshen(s), true, what);
+    assert.equal(s.ex.q[IX.o2], 0, what);
+    at[what] = saved;
+    p.freshen(s);
+    assert.equal(s.ex.q[IX.o2], bright, what);
+  }
 });
 
 function changingPopulation() {

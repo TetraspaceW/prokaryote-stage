@@ -349,6 +349,9 @@ its ordinary schedule.
 The game and ensemble runner spread metabolic measurements across
 ten groups. With a stable community each group checks its water once
 per 5 Myr. New or changed machinery is assessed as soon as possible.
+Within a group the cell gets a new measurement if the temperature, pH
+or light at its home changed, or if a relevant solute changed by at
+least 20% plus a 10⁻¹² concentration allowance for numerical noise.
 Reassessing every species together at a nutrient minimum can suppress
 the whole community for the next measurement cycle, even if nutrients
 return earlier. Solver retries no longer trigger these measurements.
