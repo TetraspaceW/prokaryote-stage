@@ -1081,10 +1081,12 @@ version of the game. A genome carrying a pathway does not establish its actual f
 
 ## What can be fitted?
 
-The historical fit varied the mapping from activity in a representative
-patch to global throughput. Given a physical stock conversion and copy
-rate, that mapping is determined. A change in `--scale` is an explicit
-activity experiment and changes the biological clock.
+Fit the fraction of global activity represented by a swimming patch with
+`ecology.biologyMultiplier`. The same setting applies to every habitat
+and every starting era. It rescales the global number of cells, their
+biomass and their metabolic fluxes together. A cell still takes the same
+time to divide, and local populations still compete at the same density.
+Resource depletion can change later population sizes and birth rates.
 
 Other uncertain quantities have different observational checks.
 
@@ -1120,15 +1122,19 @@ are modelling assumptions. Other organisms pay for their own compositions.
 These choices do not establish the carbon content of real Archean cells.
 
 Write A for the number of grid squares and U for the mol/m³ represented
-by one bulk compound unit. The stock coefficient B is
-`(10⁻¹⁷ mol / 10⁻¹² m³) / U`. Founding, recruitment, replacement and
-death all use B/A. Changing the sole fitted activity multiplier S
-(`LIFE.scale`) cannot change the material already in living cells.
+by one bulk compound unit. At patch multiplier M, the stock coefficient
+B is `M × (10⁻¹⁷ mol / 10⁻¹² m³) / U`. Founding, recruitment, replacement
+and death all use B/A. Set M before founding so a cell always returns
+the inventory that paid for its body.
 
 At full speed, one 45-second copy takes 12 physical hours. One million
-years therefore represents T = 32,872,500,000 assay seconds. The default
-flux conversion S = B × T is about 585,729. The former 178× fit with the
-same standing stock implied one full-speed copy every 4.5 years.
+years therefore represents T = 32,872,500,000 assay seconds. The CLI
+accepts the equivalent flux conversion S = B × T as `--scale`
+(`LIFE.scale`). With these reference units, M = 1 gives S ≈ 585,729,
+and M = 0.1 gives S ≈ 58,573. Halving S halves the number of cells
+represented. In builds that held B fixed, a value of 178 instead implied
+one full-speed copy every 4.5 years. The planet output records the scale,
+multiplier and turnover so the two conventions can be distinguished.
 Substrate supply, ATP and maintenance determine the realised birth rate.
 The swimming game and the 90-second evolution interval are unchanged.
 
@@ -1173,11 +1179,12 @@ form. Player edits take effect locally as before, while planetary fluxes
 wait for replacement. Saves preserve pending transitions.
 
 Founder counts are limited by the scarcest required solute. Replenishing
-the player's background lineage uses the same resource check. When
-loading a save with a different stock conversion, return its recorded
-cell inventories to the corresponding waters once, then fund the saved
-populations at the current conversion. This can change water chemistry
-and reduce counts. New saves record the stock and turnover conversions.
+the player's background lineage uses the same resource check. Saves
+keep their own stock conversion across changes to the default. A legacy
+clock override becomes a stock-preserving conversion at today's copy rate.
+When an older save only supplies a throughput and turnover, recover its
+stock from their ratio, return the recorded bodies to water once and fund
+them again at the current conversion if it differs. This can reduce counts.
 
 ### Whole-cell biomass budget
 

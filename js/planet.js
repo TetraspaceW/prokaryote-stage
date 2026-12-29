@@ -77,18 +77,18 @@ export const MEMORY = [...Array(NF).keys()];
 const GAS = MEMORY.filter(i => CHEM[i].gas);
 // Submarine activity scales vent gases and hydrothermal iron with the same
 // history of land emergence [@Gaillard2011, @Kump2005].
-// Count a window as one nL of representative water per grid square.
-// This gives 10^6 cells/mL at one cell/square [@Orcutt2011]. A compound
+// The reference window samples one nL per grid square. One cell per
+// square represents 10^6 cells/mL at unit coverage [@Orcutt2011]. A compound
 // unit in one cell represents 10 amol. The reference phototroph's 3.48
 // nucleotide units hold 1.08 fg P (compare MED4, [@Bertilsson2003]).
 // These are census units, independent of biological activity.
 const { bodyUnitMol:MOLES_PER_BODY_UNIT, squareM3:M3_PER_SQUARE } = ecology;
-const STOCK = MOLES_PER_BODY_UNIT / M3_PER_SQUARE * (ocean.area * ocean.mixedMetres) / globalMol;
-// One copy per 12 hours at full speed. Derive the equivalent flux
-// multiplier from this clock and the census, not an atmospheric fit.
-// --scale can still override the clock for controlled experiments.
+const REFERENCE_STOCK = MOLES_PER_BODY_UNIT / M3_PER_SQUARE * (ocean.area * ocean.mixedMetres) / globalMol;
 const TURNOVER = GEO.myr * 1e6 * ecology.ticksPerYear;
-export const LIFE = { scale: STOCK * TURNOVER };
+// Keep --scale in the existing flux units. The mod sets the same
+// conversion relative to a fully representative swimming patch.
+const REFERENCE_SCALE = REFERENCE_STOCK * TURNOVER;
+export const LIFE = { scale: ecology.biologyMultiplier * REFERENCE_SCALE };
 // How many offspring per resident claim space over a step of h Myr, at net
 // growth rate net, with turnover active seconds per geological second.
 // Over a whole step the claim is the uncompounded expectation, net ×
@@ -279,7 +279,7 @@ export class Planet {
       const n = from[k], total = n[IX.nh3] + n[IX.no2] + n[IX.no3];
       pool.c[IX.nh3] = ammonia;
       if (ox && total > 0) for (const i of [IX.nh3, IX.no2, IX.no3]) pool.c[i] = ammonia * n[i] / total;
-      for (const i of MADE) pool.c[i] = from[k][i] * STOCK;
+      for (const i of MADE) pool.c[i] = from[k][i] * this.stock;
     }
     this.updateSources(0);
   }
@@ -349,10 +349,21 @@ export class Planet {
     if (!s.mass) this.found(s);
     return true;
   }
-  // Cells and their body masses are stored in gameplay units. Convert to
-  // bulk water units once wherever a living or dead cell crosses that boundary.
+  // Translate a local population into the number of cells it represents.
+  // Once the water has paid for them, repricing those cells would change
+  // the amount returned at death. Set the conversion before founding.
+  #scale;
+  #funded = false;
+  get lifeScale() { return this.#scale; }
+  set lifeScale(value) {
+    if (!(Number.isFinite(value) && value / TURNOVER > 0)) throw RangeError('Invalid biological scale');
+    if (this.#funded && value !== this.#scale) throw Error('Set biological scale before funding cells');
+    this.#scale = value;
+  }
+  get biologyMultiplier() { return this.lifeScale / REFERENCE_SCALE; }
+  get stock() { return REFERENCE_STOCK * this.biologyMultiplier; }
   get squaresPerFlux() { return this.world.F[0].length / this.lifeScale; }
-  get squaresPerPopulation() { return this.world.F[0].length / STOCK; }
+  get squaresPerPopulation() { return this.world.F[0].length / this.stock; }
   // A census is a density per swimming window. Multiply it by the
   // represented volume in mixed-layer units for an absolute inventory.
   volume(k) { return this.cover[k] * this.water[k].depth; }
@@ -368,7 +379,7 @@ export class Planet {
   // Mean active cell-seconds represented by one geological second.
   // Integrate reproduction, maintenance, lysis and metabolism over the
   // same time. One second of activity always moves the same mass.
-  get turnover() { return this.lifeScale / STOCK; }
+  get turnover() { return TURNOVER; }
   // A species' mass: all its cells in a window full of its biome, as what they would come apart into, in the units of an exchange
   // (cell.js). It is only ever what they took from their water to build themselves (found, births), less what their dead gave back
   // (Life), so nothing comes or goes but by chemistry.
@@ -385,6 +396,7 @@ export class Planet {
     for (let i = 0; i < NF; i++) if (b[i] > 0) count = Math.min(count, p.amount(i) / p.depth * n * HOLDS[i] / b[i]);
     if (!(count > 0)) return;
     moveBiomass(this, s, n, count);
+    this.#funded = true;
     // Recruits are already funded at the incoming composition.
     if (s.replacing && count) s.replacing.left *= s.pop / (s.pop + count);
     s.pop += count;
@@ -428,14 +440,18 @@ export class Planet {
     }
     const count = seconds * budget.rate;
     moveBiomass(this, s, n, count, budget, seconds);
+    this.#funded = true;
     s.pop += count;
   }
   // Saves using an earlier stock-to-throughput ratio must return
   // their actual inventory before founding the saved populations anew.
   restoreBiomass(savedTurnover) {
-    const scale = this.savedScale ?? this.lifeScale;
-    if (savedTurnover === scale / STOCK) return;
-    const n = this.world.F[0].length / scale * savedTurnover;
+    const old = this.savedStock ?? (this.savedScale ?? this.lifeScale) / savedTurnover;
+    if (Math.abs(old - this.stock) <= 2 * Number.EPSILON * this.stock) {
+      this.#funded = this.everyone().some(s => s.mass);
+      return;
+    }
+    const n = this.world.F[0].length / old;
     for (const s of this.everyone()) if (s.mass) {
       moveBiomass(this, s, n);
       s.mass = null;
@@ -592,7 +608,7 @@ export class Planet {
     const initial = this.bulk.order.map(p => p.c.slice());
     this.bulk.step(h);
     if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
-    return { ...this.solution(), h, seed: this.world.seed, modName, initial, inventory: structuredClone(this.inventory.mol) };
+    return { ...this.solution(), h, seed: this.world.seed, modName, lifeScale: this.lifeScale, initial, inventory: structuredClone(this.inventory.mol) };
   }
   solution() {
     return {
@@ -605,7 +621,7 @@ export class Planet {
     const lives = Object.values(this.lives);
     // Changed water or populations must be solved afresh. Check everything
     // before writing to any pool or accepting any population change.
-    if (this.t !== 0 || result.h !== this.openingStep() || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (this.t !== 0 || result.lifeScale !== this.lifeScale || result.h !== this.openingStep() || this.world.seed !== result.seed || result.modName !== modName) return false;
     if (!result.inventory || Object.values(this.inventory.accounts).some(a =>
       result.inventory[a.id]?.[a.key] !== a.mol)) return false;
     if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
@@ -993,7 +1009,7 @@ export class Planet {
     const custom = Object.keys(extra).length || Object.keys(stocks).length ? { pools:extra, stocks:structuredClone(stocks) } : {};
     if (this.stepLeft) custom.stepLeft = this.stepLeft;
     if (this.stepLimit) custom.stepLimit = this.stepLimit;
-    return { ...custom, column:true, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, stock: STOCK, turnover: this.turnover, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save() };
+    return { ...custom, column:true, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, stock: this.stock, turnover: this.turnover, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save() };
   }
   // World.restore then puts back each biome's water as it was
   load(d) {
@@ -1002,10 +1018,13 @@ export class Planet {
     this.stepLeft = d.stepLeft ?? (d.t > 0 && d.t < STEP ? STEP - d.t : 0);
     this.stepLimit = d.stepLimit;
     this.catchup = this.due >= STEP ? 0 : null;
-    // Before the physical clock, saves stored the fitted activity.
-    // Use it only to recover the mass paid for under the old conversion.
+    // Earlier --scale overrides altered time. Keep the mass originally
+    // paid for, even when the saved clock differs from today's clock.
     this.savedScale = d.lifeScale;
-    this.lifeScale = d.stock === STOCK && d.lifeScale != null ? d.lifeScale : LIFE.scale;
+    this.savedStock = d.stock;
+    this.#funded = false;
+    this.lifeScale = d.stock == null || d.lifeScale == null ? LIFE.scale :
+      d.turnover === TURNOVER ? d.lifeScale : d.stock * TURNOVER;
     this.oxicStart = !!d.oxic;
     for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;

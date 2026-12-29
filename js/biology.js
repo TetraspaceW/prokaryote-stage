@@ -86,7 +86,7 @@ export class Life {
   // Density in one patch for a single cell anywhere in this habitat.
   // Use the whole physical volume, including patches outside the map.
   get oneCell() {
-    return this.P.world.F[0].length * M3_PER_SQUARE / (this.P.volume(this.k) * ocean.area * ocean.mixedMetres);
+    return this.P.world.F[0].length * M3_PER_SQUARE / (this.P.biologyMultiplier * this.P.volume(this.k) * ocean.area * ocean.mixedMetres);
   }
   // Integrate constant per-cell rates over the biological time represented
   // by this chemistry substep. At capacity, further births displace cells.

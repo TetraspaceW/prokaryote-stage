@@ -5,8 +5,10 @@ background reading on possible changes to oxidative weathering separately.
 
 [Planet chemistry](../js/planet.js) converts years to simulated seconds with
 `GEO.myr × 10⁶`. Annual molar fluxes use `perSecond` and the receiving pool's
-inventory and area. The biological flux conversion follows the
-[physical copy time and cell mass](goe.md#standing-biomass-and-geological-turnover).
+inventory and area. The biological flux conversion combines the
+[physical copy time and cell mass](goe.md#standing-biomass-and-geological-turnover)
+with `ecology.biologyMultiplier`, the representation of local patches across
+the planet. Only `doublingHours` sets the physical duration of a copy.
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 

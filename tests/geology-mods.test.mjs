@@ -549,7 +549,7 @@ test('a shared kinetic term changes every user and carries trial pool dependenci
 test('climate, life and viral encounters use one patched set of inputs', t => {
   fixture(t,{
     climate:{initialCO2:{hadean:0.12},greenhouse:{nitrous:null},habitats:{open:{heat:0}}},
-    ecology:{copySeconds:60,doublingHours:24,phageHalfLife:100,phageLoss:'1 + silt',phageDispersal:0.25}
+    ecology:{biologyMultiplier:0.2,copySeconds:60,doublingHours:24,phageHalfLife:100,phageLoss:'1 + silt',phageDispersal:0.25}
   },`
     import { ecology } from './js/geology.js';
     import { MIN_COPY_SECONDS } from './js/cell.js';
@@ -567,6 +567,12 @@ test('climate, life and viral encounters use one patched set of inputs', t => {
     assert.equal(MIN_COPY_SECONDS,60);
     assert.equal(ecology.secondsPerTick * MIN_COPY_SECONDS,24*3600);
     assert.equal(ecology.ticksPerYear,365.25*60);
+    assert.equal(p.turnover,1e6 * ecology.ticksPerYear);
+    assert.ok(Math.abs(p.biologyMultiplier - 0.2) < 1e-14);
+    const { globalMol } = await import('./js/processes.js');
+    const { geology } = await import('./js/geology.js');
+    const density = p.stock * globalMol / (geology.ocean.mixedMetres * geology.ocean.area);
+    assert.ok(Math.abs(density - 0.2 * ecology.bodyUnitMol / ecology.squareM3) < 1e-18);
     assert.equal(PATCHY,0.25);
     assert.equal(decay({T:20,Tw:1,pH:7,pHw:1},20,7,1,1),2*Math.LN2/100);
   `);

@@ -163,7 +163,13 @@ methane warming while keeping methane chemistry.
   `acidityShift` gives the pH change as a function of `ratio`, the local
   dissolved inorganic carbon relative to its reference level. The global
   fallback uses the square root of relative CO₂ pressure.
-* **Ecology** defines the patch census through `squareM3` and `bodyUnitMol`.
+* **Ecology** sets the swimming-to-planet conversion. `squareM3` gives
+  the local sample volume per square and `bodyUnitMol` gives the amount of
+  substance per unit in a cell. `biologyMultiplier` scales how many such
+  patches a habitat represents. For example, at 0.1 the same local census
+  represents a tenth as many cells globally as at 1. Body inventories
+  and total metabolism change together. Local encounter rates, the amount
+  of water and both clocks are independent of this setting.
   A full-speed copy takes `copySeconds` of cell time and `doublingHours` of
   biological time. Turnover, plankton collisions and phage transport use
   that conversion. The list `plankton` selects suspended populations.

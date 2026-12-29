@@ -47,7 +47,7 @@ export function compileClimate(c, habitatsById = BIOME) {
 }
 
 export function compileEcology(e, habitatsById = BIOME) {
-  settings(e,'ecology',['squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
+  settings(e,'ecology',['biologyMultiplier','squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
     ['sticking','reserveFraction','phageDispersal','phageMutation'],
     ['plankton','maintenance','maintenancePerMass','photoATPPerPair','phageLoss']);
   check(e.reserveFraction < 1,'ecology.reserveFraction');

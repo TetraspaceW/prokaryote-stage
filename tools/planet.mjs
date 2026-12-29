@@ -31,7 +31,7 @@ IRON.start = +opt('iron', IRON.start); IRON.volc = +opt('volc', IRON.volc); AIR_
 const ringAt = gen => (gen > 0 ? 1 + Math.floor(gen * 0.6) : 0); // as game.js
 const r3 = v => +v.toPrecision(3);
 
-let start;
+let start, biologyMultiplier, turnover;
 // Record the actual deep ocean at the later starts and the sulfate
 // checkpoint. The regular 30 Myr snapshots can miss these ages.
 // globalMol converts one unit in one mixed layer to moles. Dividing by
@@ -54,6 +54,7 @@ const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
   const w = new World(seed, HOME), P = w.planet;
+  ({ biologyMultiplier, turnover } = P);
   P.bulk.ptc = ptc;
   P.begin(ERA);
   if (args.includes('--iron')) for (const k of LAYERS) P.water[k].c[IX.fe2] = IRON.start;
@@ -99,4 +100,4 @@ for (const seed of SEEDS) {
   const skipped = P.bulk.skipped || 0;
   runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, checkpoints, skipped });
 }
-if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start, runs }));
+if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, biologyMultiplier, turnover, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start, runs }));

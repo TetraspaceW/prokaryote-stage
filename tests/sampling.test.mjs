@@ -262,15 +262,16 @@ test('an older vent save converts only the releases added after its initial stoc
   const g = new Game({ seed: 'stock', start: 'acetogen', name: 'test', webSeed, bare: true }), w = g.world;
   // Keep the original stock intact before any withdrawals to fund the founders.
   w.populate(0, undefined, true);
-  w.planet.lifeScale = 17;
   w.planet.t = 45;
   w.recycle(45);
   const saved = g.save(), local = w.remains.alkaline, stock = saved.remains.alkaline;
+  saved.planet.lifeScale = 17; // throughput used by this old debris format
+  saved.planet.turnover = saved.planet.lifeScale / saved.planet.stock;
   delete saved.localReleases;
   for (const kind of ['well', 'flake']) {
     for (let j = 0; j < stock[kind].length; j++) {
       // In this format an alkaline vent held half the current starting stock.
-      stock[kind][j] = local[kind][j] / 2 + w.planet.lifeScale * (j + 3);
+      stock[kind][j] = local[kind][j] / 2 + saved.planet.lifeScale * (j + 3);
     }
   }
   const result = Game.load(saved).world.remains.alkaline;

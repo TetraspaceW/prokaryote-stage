@@ -81,7 +81,7 @@ test('both vent types share a single plume entrainment budget', () => {
   close(flux, 100 * VENT_FLOW / 1000);
 });
 
-test('iron changes only its starting concentration, and scale leaves pool sizes intact', () => {
+test('scale changes how many cells a patch represents without resizing the ocean or changing time', () => {
   const p = planet(), start = IRON.start, scale = LIFE.scale;
   try {
     IRON.start /= 2;
@@ -90,8 +90,11 @@ test('iron changes only its starting concentration, and scale leaves pool sizes 
     close(q.sea.depth, p.sea.depth);
     close(q.air.depth, p.air.depth);
     close(q.red, p.red / 2);
-    close(q.squaresPerPopulation, p.squaresPerPopulation);
-    close(q.turnover, 3 * p.turnover);
+    close(q.squaresPerPopulation, p.squaresPerPopulation / 3);
+    close(q.squaresPerFlux, p.squaresPerFlux / 3);
+    close(q.lives.open.oneCell, p.lives.open.oneCell / 3);
+    close(q.biologyMultiplier, 3 * p.biologyMultiplier);
+    close(q.turnover, p.turnover);
   } finally { IRON.start = start; LIFE.scale = scale; }
 });
 
@@ -171,7 +174,7 @@ test('one 0.5 Myr step respects both limits of fast iron oxidation', () => {
   }
 });
 
-test('activity scales living fluxes while extinction returns the same stock', () => {
+test('metabolism and the stock returned on extinction use the same multiplier', () => {
   const p = planet(), life = p.lives.open, c = life.pool.c;
   const mass = new Float64Array(c.length), sum = new ReactionSum();
   mass[IX.glc] = 2;
@@ -194,8 +197,8 @@ test('activity scales living fluxes while extinction returns the same stock', ()
   };
   const a = measure(1), b = measure(10);
   assert.ok(a.f[IX.o2] > 0 && a.f[IX.co2] < 0 && a.f[IX.glc] > 0 && a.glc > 0);
-  for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], a.f[i]);
-  close(b.glc, a.glc);
+  for (const i of [IX.o2, IX.co2, IX.glc]) close(b.f[i], 10 * a.f[i]);
+  close(b.glc, 10 * a.glc);
 });
 
 test('the default clock allows two full-speed copies per day at the physical body quota', () => {
@@ -207,8 +210,10 @@ test('the default clock allows two full-speed copies per day at the physical bod
 
 test('loading a slow-clock save restores physical time without paying for the same cells twice', () => {
   const a = planet(), b = planet();
-  a.lifeScale = 178;
   const save = a.save();
+  // Old builds changed the clock with --scale, leaving the inventory fixed.
+  save.lifeScale = 178;
+  save.turnover = save.lifeScale / save.stock;
   delete save.stock;
   b.load(save);
   const mass = new Float64Array(b.water.open.c.length);
@@ -222,12 +227,24 @@ test('loading a slow-clock save restores physical time without paying for the sa
   assert.deepEqual(b.water.open.c, before);
 });
 
+test('old explicit stock wins over an obsolete clock override', () => {
+  const a = planet(), b = planet(), save = a.save();
+  save.lifeScale /= 100;
+  save.turnover /= 100;
+  b.load(save);
+  close(b.stock, a.stock);
+  close(b.turnover, a.turnover);
+  close(b.lifeScale, a.lifeScale);
+});
+
 test('save and restore the population multiplier, including old saves', () => {
   const a = planet(), b = planet();
   a.lifeScale = 10;
   const save = a.save();
   b.load(save);
   assert.equal(b.lifeScale, 10);
+  close(b.turnover, a.turnover);
+  close(b.stock, a.stock);
   delete save.lifeScale;
   b.load(save);
   assert.equal(b.lifeScale, LIFE.scale);
@@ -466,6 +483,7 @@ test('a reload uses the saved local carbon, atmosphere and ice for pH and weathe
 test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', () => {
   const p = planet(), pool = p.water.open, i = IX.nuc;
   const body = new Float64Array(pool.c.length);
+  p.lifeScale /= p.biologyMultiplier; // full coverage at the reference quota
   body[i] = 3.48;
   pool.c[i] = 0.001; // Enough nucleotide P to fund all test cells.
   const before = pool.c[i], n = p.world.F[0].length;
@@ -474,7 +492,7 @@ test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', (
   assert.equal(s.pop, n);
   const mol = (before - pool.c[i]) * pool.holds(i) * HOLDS[i] * NA * MIX(IX.o2) / (AIR * HOLDS[IX.o2]);
   close(mol * 1e6 / (OCEAN.area * OCEAN.mixedMetres), 34.8, 1e-8);
-  p.lifeScale *= 2;
+  assert.throws(() => { p.lifeScale *= 2; }, /before funding/);
   p.lose(s);
   close(pool.c[i], before);
 });
