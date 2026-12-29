@@ -52,6 +52,12 @@ during the event itself [remains uncertain](https://doi.org/10.1038/s43247-026-0
 The inclusive range is a modelling choice. Earlier runs reported below
 used the previous upper limit of 10% PAL unless otherwise stated.
 
+The Paleoproterozoic start at 2.20 Ga uses **10% PAL** as its initial
+atmospheric inventory. The exposed ocean equilibrates with this air.
+Deep water starts anoxic and iron-rich. Oxygen can rise or fall immediately.
+The two older starts still begin with no atmospheric oxygen, and saved games
+keep their own inventories.
+
 For each world, measure the median O₂ from the end of its selected rise
 through 1.7 Gya, including both endpoints. The ensemble passes the
 abundance check if the median of these values and the median at 1.7 Gya

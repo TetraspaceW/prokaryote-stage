@@ -565,6 +565,17 @@ test('save and restore inventories independently, with era defaults for older sa
   }
 });
 
+test('the opening oxygen inventory sets exposed marine gases without oxygenating the deep ocean', () => {
+  const o = planet('oxic');
+  const initial = geology.reservoirs.air.oxic.o2;
+  assert.ok(initial > 0);
+  for (const k of ['open', 'ice', 'shallows', 'mat']) {
+    const [, gas] = o.trades.find(([id]) => id === k);
+    close(o.water[k].c[IX.o2], gas.eq(IX.o2, initial));
+  }
+  assert.equal(o.sea.c[IX.o2], 0);
+});
+
 test('era starts use one volcanic history and newly buried material changes the inherited stocks', () => {
   const h = planet(), a = planet('archean'), o = planet('oxic');
   assert.equal(a.climate.ago(0), GEO.archean);

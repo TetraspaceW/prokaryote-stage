@@ -202,8 +202,8 @@
       }
     },
     "air": {
-      "$comment": "Air o2 counts the oxygen in O₂ and O₃ together, in O₂ equivalents. 1.6% PAL is a Proterozoic scenario [@Liu2021]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
-      "type": "pool", "depth": "airDepth", "oxic": {"o2": 0.0024}
+      "$comment": "Air o2 counts O₂ and O₃ in O₂ equivalents. Start at 10% of modern (0.1 × 0.15), near the low end of [@Holland2006]. Absolute O₂ at 2.2 Ga is uncertain [@Crockford2026].",
+      "type": "pool", "depth": "airDepth", "oxic": {"o2": 0.015}
     },
     "water": {"type": "inventory", "stocks": {
       "h2o": {"molecule": "h2o", "initialMol": "waterMoles"}
