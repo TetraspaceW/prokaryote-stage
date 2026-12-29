@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CellBudget, ReactionSum, exchange, exchangePhenotype, express, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
+import { CellBudget, ReactionSum, exchange, exchangePhenotype, express, newCell, live, payment, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
 import { System } from '../js/bulk.js';
-import { CHEM, IX, NF, RX, HOLDS } from '../js/chem.js';
+import { CHEM, IX, NF, RX, HOLDS, QUANTUM, REACTIONS, energyAt, ownEnergyAt } from '../js/chem.js';
+import { BIOME } from '../js/biomes.js';
+import { STARTS, facts } from '../js/parts.js';
+import { equation, processes, reading, samePayments } from '../js/metabolism.js';
 import { AIR, WATER_MOLES } from '../js/planet.js';
 import { NA, MIX } from '../js/climate.js';
 import { World } from '../js/world.js';
@@ -12,6 +15,108 @@ import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 function close(a, b, tol = 1e-11) {
   assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), a + ' vs ' + b);
 }
+
+const start = STARTS.find(s => s.id === 'acetogen');
+
+// Reproduce the starter's stores at the vent, optionally with an enzyme that consumes acetate.
+function atVent(part, T, { fullATP = false, useAcetate = false, fullAcetate = false } = {}) {
+  const g = { items: start.put.map(([, s]) => ({ p: part, s })), wall: start.wall, extra: 0 };
+  if (useAcetate) g.items.push({ p: { ...part, rx: 'ace>glc', source: 'atp' }, s: 0.37 });
+  const ph = express(g), c = newCell({ g, ph }, 0, 0);
+  const env = { ...BIOME.alkaline, T, pH: 8.8, conc: i => BIOME.alkaline.c[i], avail: () => Infinity, give() {} };
+  c.st[IX.co2] = 14;
+  c.st[IX.h2] = 11;
+  if (fullAcetate) c.st[IX.ace] = ph.caps[IX.ace];
+  c.atp = fullATP ? ph.atpCap : 12;
+  live(c, env, 1 / 40, { trace: true });
+  const [row] = processes(ph, T);
+  assert.ok(samePayments(processes(ph, part.T), ph, T));
+  assert.ok(Object.fromEntries(facts(part, false, T)).Releases);
+  const [inputs] = equation(row.rx, row.source).split('→');
+  assert.doesNotMatch(inputs, /ATP/);
+  return reading(c, row, env).made;
+}
+
+test('vent heat slows the starting Wood–Ljungdahl complexes without charging ATP', () => {
+  const part = start.parts[0];
+  const ideal = atVent(part, part.T), warm = atVent(part, 66);
+  assert.ok(ideal > warm && warm > 0);
+  // A variant adapted to the hotter water used to show "+ ATP" and idle indefinitely.
+  const hot = { ...part, T: 66 };
+  assert.ok(atVent(hot, 66) > 0);
+});
+
+test('a full ATP store slows acetate production only when no other enzyme needs it', () => {
+  const part = start.parts[0];
+  assert.ok(atVent(part, 66, { fullATP: true }) < atVent(part, 66));
+  const supplied = atVent(part, 66, { useAcetate: true });
+  assert.ok(supplied > 0);
+  close(atVent(part, 66, { useAcetate: true, fullATP: true }), supplied);
+  assert.ok(atVent(part, 66, { useAcetate: true, fullAcetate: true }) < supplied);
+});
+
+// Read the first enzyme before its consumers have had a turn to draw down their stores.
+function production(rx, consumers, full = [], atp = 1) {
+  const g = enzymeGenome(rx);
+  for (const key of consumers) g.items.push(...enzymeGenome(key).items);
+  const ph = express(g), c = newCell({ g, ph }, 0, 0);
+  const env = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} };
+  c.atp = atp * ph.atpCap;
+  for (const [i] of RX[rx].reL) c.st[i] = ph.cap / 2;
+  for (const i of full) c.st[i] = ph.caps[i];
+  live(c, env, 1 / 40, { trace: true });
+  return reading(c, processes(ph, env.T).find(row => row.enz.includes(0)), env);
+}
+
+test('nitrite supply follows downstream use and remaining storage room', () => {
+  const rx = 'nh3+o2>h2o+no2', consumers = ['no2+o2>no3'];
+  const needed = production(rx, consumers), unused = production(rx, []);
+  assert.ok(needed.made > unused.made && unused.made > 0);
+  assert.equal(unused.text, 'Enough ATP for now');
+  close(needed.made, production(rx, consumers, [], 0.5).made);
+  const full = production(rx, consumers, [IX.no2]);
+  assert.equal(full.made, 0);
+  assert.match(full.text, /Enough HNO₂/);
+});
+
+test('a full product store leaves a reaction running for its other useful product', () => {
+  const rx = 'fe2+h2o+no3>fe3+no2', consumers = ['no2+o2>no3', 'fe3+h2>fe2+h2o'];
+  const empty = production(rx, consumers);
+  assert.ok(empty.made > 0);
+  for (const i of [IX.fe3, IX.no2]) close(production(rx, consumers, [i]).made, empty.made);
+  const full = production(rx, consumers, [IX.fe3, IX.no2]);
+  assert.equal(full.made, 0);
+  assert.equal(full.text, 'Enough products for now');
+  assert.equal(production(rx, consumers.slice(0, 1), [IX.no2]).made, 0);
+});
+
+test('temperature cannot reverse the ATP balance of a reaction', () => {
+  for (const r of REACTIONS) {
+    const step = QUANTUM * r.norm;
+    const banks = r.E + r.toll <= -step;
+    for (let T = 4; T <= 112; T++) {
+      const energy = energyAt(r, T);
+      assert.ok(banks ? energy <= -step : energy >= step, r.key + ' at ' + T + ' °C');
+    }
+  }
+});
+
+test('the minimum applies equally to making and breaking down acetate', () => {
+  const forward = RX['co2+h2>ace+h2o'], reverse = RX['ace+h2o>co2+h2'];
+  assert.equal(energyAt(forward, 60), ownEnergyAt(forward, 60));
+  assert.equal(energyAt(forward, 66), -QUANTUM * forward.norm);
+  assert.equal(energyAt(reverse, 66), -energyAt(forward, 66));
+  assert.equal(payment({ type: 'enzyme', rx: reverse.key, source: 'light', T: 66 }), 'light');
+});
+
+test('near-neutral reactions still require ATP and uphill reactions still pay for shielding', () => {
+  const r = RX['co2+h2>glc+h2o'];
+  assert.equal(energyAt(r, 66), QUANTUM * r.norm);
+  assert.equal(payment({ type: 'enzyme', rx: r.key, source: 'light', T: 66 }), 'ATP');
+  const photo = RX['co2+h2o>glc+o2'];
+  assert.ok(photo.toll > 0);
+  assert.equal(energyAt(photo, 25), photo.E + photo.toll);
+});
 
 test('a reaction exchange preserves all elements including water and new biomass', () => {
   const body = Float64Array.from({ length: NF }, (_, i) => (i + 1) / 100);

@@ -3,8 +3,8 @@
 // through the eye's colour matching functions. Pigments mix subtractively, so a cell with two of them goes darker and duller, as a
 // purple bacterium full of carotenoids goes brown.
 import { rgbToHex } from './colour.js';
-import { RX, CHEM, neutralAt, movesElectrons } from './chem.js';
-import { rxOf, energyOf } from './parts.js';
+import { RX, CHEM, movesElectrons } from './chem.js';
+import { rxOf, energyOf, payment } from './parts.js';
 import { CORE, photonCost } from './biomes.js';
 
 // Absorbance bands in a living cell, where proteins shift them: [peak nm, width nm (sigma), height]. Only 380 to 720 nm is seen, so the
@@ -38,7 +38,7 @@ export const PIGMENTS = {
 const has = (l, id) => l.some(([i]) => CHEM[i].id === id);
 export const splitsWater = r => has(r.re, 'h2o') && has(r.pr, 'o2'); // re and pr count water; reL and prL leave it out
 export const pigmentOf = p => {
-  if (p.type !== 'enzyme' || p.source !== 'light' || neutralAt(rxOf(p), p.T) || energyOf(p) <= 0) return null; // paid with light, as byLight in cell.js
+  if (payment(p) !== 'light') return null;
   const r = rxOf(p);
   return splitsWater(r) ? 'oxygenic' : has(r.reL, 'h2s') ? 'purple' : has(r.reL, 'h2') ? 'green' : 'brown';
 };

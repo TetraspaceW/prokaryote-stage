@@ -1,6 +1,6 @@
 // Macromolecular complexes, and the organisms a lineage can start from.
 import { Rng, clamp } from './util.js';
-import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, ownEnergyAt, neutralAt } from './chem.js';
+import { CHEM, IX, RESOURCES, REACTIONS, RX, formula, symbol, BOUGHT, ATP_PER_MJ, energyAt, referenceEnergy, isNeutral } from './chem.js';
 import { BIOMES, lit, CORE, caught, SUN, photonCost, photoATP } from './biomes.js';
 import { START_TEXT } from './copy.js';
 import { pigmentOf, PIGMENTS } from './pigment.js';
@@ -139,13 +139,11 @@ export const rxOf = p => RX[p.rx];
 export function energyOf(p, T = p.T, nominal = energyAt(rxOf(p), p.T)) {
   return T === p.T ? nominal : Math.max(nominal, energyAt(rxOf(p), T));
 }
-// The same enzyme can switch to ATP in water where the reaction
-// is too close to neutral to use light.
-export const byLight = (p, T = p.T) => p.source === 'light' && !neutralAt(rxOf(p), p.T) &&
-  (T === p.T || !neutralAt(rxOf(p), T));
+// Near-neutral reactions use ATP at every temperature. Other light-driven enzymes keep their source.
+export const byLight = p => p.source === 'light' && !isNeutral(rxOf(p));
 export function payment(p, T = p.T, E) {
   if (p.type !== 'enzyme' || (E ?? energyOf(p, T)) <= 0) return '';
-  return byLight(p, T) ? 'light' : 'ATP';
+  return byLight(p) ? 'light' : 'ATP';
 }
 export const coreShare = (r, light, E) => clamp(caught(light, CORE) * r.norm / photonCost(r, E));
 function namingOf(p) {
@@ -174,10 +172,10 @@ export function facts(p, html = false, T = p.T) {
   if (p.type === 'attachment') f.push(['Reach', p.reach.toFixed(1) + ' µm'], ['Grip', p.grip.toFixed(2)]);
   if (p.type === 'enzyme') {
     const r = rxOf(p);
-    const E = energyOf(p, T), at = ' at ' + (+T.toFixed(1)) + ' °C', own = ownEnergyAt(r, T);
+    const E = energyOf(p, T), at = ' at ' + (+T.toFixed(1)) + ' °C', own = referenceEnergy(r);
     const source = payment(p, T, E);
     f.push(['Rate', p.rate.toFixed(2) + ' /s']);
-    if (neutralAt(r, T) && E === energyAt(r, T)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate: by itself it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol' + at + ', too little to bank or to go']);
+    if (isNeutral(r)) f.push(['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP, a quarter for each unit of rate. At 25 °C it ' + (own < 0 ? 'releases ' : 'needs ') + Math.abs(own).toFixed(2) + ' MJ/mol, too little to bank or to go']);
     else f.push(E <= 0 ? ['Releases', (-E).toFixed(2) + ' MJ/mol' + at + ' (' + (-E * ATP_PER_MJ).toFixed(1) + ' ATP)'] : source === 'light' ? ['Needs', photonCost(r, E).toFixed(2) + ' MJ/mol' + at + ' from light'] : ['Costs', (E * ATP_PER_MJ).toFixed(1) + ' ATP (' + E.toFixed(2) + ' MJ/mol' + at + ')']);
     const rad = r.re.concat(r.pr).filter(([i]) => CHEM[i].rad).map(([i]) => symbol(i, html)).join(', ');
     const pg = pigmentOf(p);

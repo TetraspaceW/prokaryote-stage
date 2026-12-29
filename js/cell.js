@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS } from './chem.js';
+import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE, photoATP, photonCost } from './biomes.js';
 import { ecology } from './geology.js';
@@ -30,20 +30,18 @@ export const fit = (p, T, pH) => { const a = (T - p.T) / p.Tw, b = (pH - p.pH) /
 // How much of a complex keeps its shape in some water. Heat past what it likes unfolds it, as acid and alkali do either way, but cold
 // only slows it (fit), as a fridge keeps bacteria alive: proteins unfold in the cold only well below freezing, colder than any water here.
 export const intact = (p, T, pH) => fit(p, Math.max(T,p.T), pH);
-// Uphill reactions are paid for with light or with ATP. Light is a budget (lit, in biomes.js); ATP is spent as they run, in live(),
-// so water never holds those back. Near-neutral complexes (neutralAt) pay with ATP whatever they were grown to be paid with, as light
-// cannot pay a complex less than it needs to bank.
+// Near-neutral reactions always use ATP. Other uphill reactions can use light or ATP.
 export { byLight, payment } from './parts.js';
 
 // Keep the genome's nominal yield for the catalogue. The pond assay,
 // swimming cell and selection forecast use the same price in this water.
 export function enzymeAt(e, T = e.p.T) {
-  const { p, rx, rate, i, wanted } = e;
+  const { p, rx, rate, i, storage, wanted } = e;
   const E = energyOf(p, T, e.E);
-  const light = E > 0 && byLight(p, T);
+  const light = E > 0 && byLight(p);
   if (e.E === E && e.light === light) return e;
   const cyclic = light && photoATP(rx) > 0;
-  return { p, rx, i, rate, wanted, E, light, cyclic,
+  return { p, rx, i, rate, storage, wanted, E, light, cyclic,
     atp: light ? photoATP(rx) : Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
 }
 // Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
@@ -70,7 +68,7 @@ export const share = (ph, light, at, extra, priced) => {
     if (e.light) add(e.p, e.rate, photonCost(e.rx, e.E), e.rx.norm);
   if (extra && centre(extra) && !ph.enz.some(e => e.p === extra)) {
     const rx = rxOf(extra), T = at?.T ?? extra.T, E = energyOf(extra, T);
-    if (E > 0 && byLight(extra, T)) add(extra, extra.rate * ph.boost, photonCost(rx, E), rx.norm);
+    if (E > 0 && byLight(extra)) add(extra, extra.rate * ph.boost, photonCost(rx, E), rx.norm);
   }
   for (const a of ph.ants) ant += a.ant * whole(a.p);
   return need > 0 ? clamp(caught(light, ant) / need) : 1;
@@ -79,7 +77,7 @@ export const share = (ph, light, at, extra, priced) => {
 // ph: the cell, whose pigment a reaction centre shares, in water at as for share; without it, a reaction centre has only its own core.
 export const drive = (p, light, ph, at) => {
   const T = at?.T ?? p.T;
-  if (!byLight(p, T)) return 1;
+  if (!byLight(p)) return 1;
   return ph ? share(ph, light, at, p) : coreShare(rxOf(p), light, energyOf(p, T));
 };
 export const driven = (p, T = p.T) => p.type === 'enzyme' && energyOf(p, T) > 0;
@@ -88,10 +86,12 @@ export const works = (p, at, ph) => fit(p, at.T, at.pH) * (driven(p, at.T) ? dri
 // How well a reaction centre would do with pigment enough to run it flat out in full sun, of the same make as itself: then only the
 // dark, and the water, hold it back. A cell may have more pigment than that, and do better in dim light.
 export const pigmented = (p, at) => Math.min(fit(p, at.T, at.pH), sunlit(at.light) * intact(p, at.T, at.pH));
-// The same, as webs judge it while they grow, by each reaction's energy at 25 °C
+// Keep the web's original light test so loading a seed still gives the same tiles. Only web generation
+// judges light by the raw energy at the complex's preferred temperature.
 export const grown = (p, at) => {
   const r = rxOf(p), d = p.type === 'enzyme' && r.E > 0;
-  return fit(p, at.T, at.pH) * (!d ? 1 : byLight(p) ? lit(r, at.light) : 1);
+  const light = d && p.source === 'light' && !neutralAt(r, p.T);
+  return fit(p, at.T, at.pH) * (light ? lit(r, at.light) : 1);
 };
 export const widthOf = p => (p.type === 'enzyme' ? 0.17 + 0.085 * p.size : p.type === 'movement' ? 0.2 + 0.03 * p.size : 0.18 + 0.05 * p.size);
 export const radiusOf = p => (p.type === 'plasmid' ? 0.07 + 0.025 * p.size : 0.1 + 0.055 * p.size); // internal bodies, um
@@ -240,10 +240,13 @@ export function express(g) {
   });
   ph.mpBonus = Math.round(ph.mpBonus);
 
+  // Keep building blocks, inputs to other enzymes and compounds with dedicated storage.
   ph.keep = RESOURCES.map((_, i) => use.has(i) || ph.M[i] > 0);
   ph.take = Float64Array.from({ length: NF }, (_, i) => (CHEM[i].solid && !ph.enz.some(e => e.rx.reL.some(x => x[0] === i)) ? SOLID : 1)); // how readily it takes each in
-  // What an enzyme makes is wanted if the cell builds from it, stores it or works on it with another enzyme: only then is it worth paying ATP for
-  for (const e of ph.enz) e.wanted = e.rx.prL.some(([i]) => BLOCKS.has(i) || ph.M[i] > 0 || ph.enz.some(f => f !== e && f.rx.reL.some(x => x[0] === i)));
+  for (const e of ph.enz) {
+    e.storage = e.rx.prL.map(([i]) => i).filter(i => ph.keep[i]);
+    e.wanted = e.storage.length > 0;
+  }
   ph.use = [...use]; ph.makes = [...makes];
   // A solute can affect the assay without being food or an enzyme input.
   const sensesOxygen = ph.enz.some(e => e.rx.oxygenCost || e.rx.oxygenSensitive);
@@ -340,7 +343,14 @@ export function newCell(sp, x, y, rng = Math.random) {
 }
 
 const fed = (v, cap) => v / (v + ecology.substrateHalf * cap);
-const roomFor = (v, cap) => clamp((1 - v / cap) / (1 - ecology.reserveFraction));
+// Supply any useful product that still has room. Excess co-products return to the water.
+// With no useful product, run for energy alone and never spend ATP on the reaction.
+function outputDemand(e, st, caps, buy, throttle) {
+  if (!e.wanted) return buy ? 0 : throttle;
+  let room = 0;
+  for (const i of e.storage) room = Math.max(room, 1 - st[i] / caps[i]);
+  return clamp(room / (1 - ecology.reserveFraction));
+}
 // The share of the ATP store a cell needs before it grows
 const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
@@ -357,13 +367,14 @@ const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
 // want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
-function watch(c, e, j, q, short, thrift, ext, cycle, price, a, dt) {
+function watch(c, e, j, q, demand, short, thrift, ext, cycle, price, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
   if (thrift < 1) q['-' + GLC] *= thrift;
-  for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) q['+' + i] = roomFor(st[i], ph.caps[i]);
+  if (e.wanted) q[e.storage.length === 1 ? '+' + e.storage[0] : '+products'] = demand;
+  else q[buys(e) ? 'want' : 'atp'] = demand;
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle - ext * price) / dt }, r = run.enz[j];
   if (!r || ('want' in r) !== ('want' in q)) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
 }
@@ -433,23 +444,9 @@ export function live(c, env, dt, o = {}) {
       sat = Math.min(sat, fed(v, ph.cap));
       lim = Math.min(lim, v / pair[1]);
     }
-    let block = 1, builds = false;
-    if (cached) {
-      builds = cached.storage.length > 0;
-      for (let r = 0; r < cached.storage.length; r++) {
-        const i = cached.storage[r];
-        block = Math.min(block, roomFor(st[i], ph.caps[i]));
-      }
-    } else {
-      for (const [i] of rx.prL) if (ph.keep[i] && (BLOCKS.has(i) || ph.M[i])) {
-        builds = true;
-        block = Math.min(block, roomFor(st[i], ph.caps[i]));
-      }
-    }
-    let idle = builds ? 1 : throttle;
-    if (buy) idle = e.wanted ? 1 : 0; // what ATP pays for runs whenever there is ATP to spare, if anything uses it
-    const thrift = builds && (cached ? cached.glucose : rx.reL.some(x => x[0] === GLC)) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
-    const want = k * sat * (block * idle * thrift) / rx.norm * dt;
+    const demand = outputDemand(e, st, ph.caps, buy, throttle);
+    const thrift = e.wanted && (cached ? cached.glucose : rx.reL.some(x => x[0] === GLC)) && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
+    const want = k * sat * (demand * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
     const price = (buy ? e.price : -e.atp) + shield;
     if (price > 0) ext = Math.min(ext, Math.max(0, c.atp - RESERVE * ph.atpCap) / price);
@@ -459,10 +456,10 @@ export function live(c, env, dt, o = {}) {
       o.reactions?.cycle(e, k * dt / rx.norm, ext);
     }
     if (o.trace) {
-      const limits = buy ? { like, push, want: idle } : { like, push, atp: idle };
+      const limits = { like, push };
       if (rx.oxygenSensitive) limits.oxygen = 1 - risk;
       if (rx.oxygenCost) limits.protection = price > 0 && want > 0 ? Math.min(1, ext / want) : 1;
-      watch(c, e, j, limits, want > 0 ? ext / want : 1, thrift, ext, cycle, price, ease, dt);
+      watch(c, e, j, limits, demand, want > 0 ? ext / want : 1, thrift, ext, cycle, price, ease, dt);
     }
     if (ext <= 0) continue;
     o.reactions?.run(rx, ext, buy ? -e.price : e.atp, j, shield, idleYield(e));
@@ -521,7 +518,6 @@ export function pond(ph, at, v, dt, assay = false) {
   const habitat = adaptation(ph, at);
   const enzymes = habitat.enzymes.map(e => ({
     buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
-    storage: e.rx.prL.map(([i]) => i).filter(i => ph.keep[i] && (BLOCKS.has(i) || ph.M[i])),
   }));
   const Q = [], back = [], squares = feedingSquares(ph);
   for (let i = 0; i < NF; i++) {
@@ -1083,15 +1079,14 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
   const enzymes = env.habitat.enzymes.map((e, j) => {
     const cached = env.enzymes[j], buy = cached.buy;
     return {
-      e, rx: e.rx, norm: e.rx.norm, rate: e.rate, like: cached.like, E: e.E, buy, wanted: e.wanted,
+      e, rx: e.rx, norm: e.rx.norm, rate: e.rate, like: cached.like, E: e.E, buy,
       idle: idleYield(e), gain: buy ? -e.price : e.atp,
-      re: e.rx.reL.flat(), pr: e.rx.prL.flat(), storage: cached.storage,
-      builds: cached.storage.length > 0, glucose: cached.glucose,
+      re: e.rx.reL.flat(), pr: e.rx.prL.flat(), glucose: cached.glucose,
     };
   });
   const growth = dt / MIN_COPY_SECONDS * 1, upkeep = (keepUp + (work || 0)) * dt;
-  // Only enzymes that neither build nor buy rest when the store is full.
-  const throttles = enzymes.some(z => !z.builds && !z.buy);
+  // Only enzymes running for energy alone slow down as ATP fills.
+  const throttles = enzymes.some(z => !z.e.wanted && !z.buy);
   let t0 = 0, end = 120, whole = false, reactions;
   const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {
@@ -1127,15 +1122,9 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
         sat = Math.min(sat, v / (v + 0.07 * cap));
         lim = Math.min(lim, v / re[r + 1]);
       }
-      let block = 1;
-      for (let r = 0; r < z.storage.length; r++) {
-        const i = z.storage[r];
-        block = Math.min(block, clamp((1 - st[i] / caps[i]) * 4));
-      }
-      let idle = z.builds ? 1 : throttle;
-      if (buy) idle = z.wanted ? 1 : 0;
-      const thrift = z.builds && z.glucose && st[GLC] < 0.12 * cap ? 0.4 : 1;
-      const want = k * sat * (block * idle * thrift) / norm * dt;
+      const demand = outputDemand(z.e, st, caps, buy, throttle);
+      const thrift = z.e.wanted && z.glucose && st[GLC] < 0.12 * cap ? 0.4 : 1;
+      const want = k * sat * (demand * thrift) / norm * dt;
       let ext = Math.min(want, lim * 0.9);
       const price = shield - z.gain;
       if (price > 0) ext = Math.min(ext, Math.max(0, atp - RESERVE * atpCap) / price);

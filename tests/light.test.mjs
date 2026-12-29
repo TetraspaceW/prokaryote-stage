@@ -94,17 +94,18 @@ test('forecast and pond assay charge the same light budget at the water temperat
   assert.ok(Math.abs(appraise(g, at).atp + ph.keepUp - power) < 1e-10);
 });
 
-test('the HUD merges light and ATP rows when a reaction becomes near-neutral in hot water', () => {
+test('the HUD and editor keep light and ATP separate when hot water reduces the energy below the minimum', () => {
   const rx = 'aa+h2o>co2+h2+nh3', g = genome(rx), p = g.items[0].p;
   g.items.push(...enzymeGenome(rx, { source: 'atp' }).items);
   const ph = express(g), cold = processes(ph, 25), hot = processes(ph, 65);
   assert.deepEqual(cold.map(g => g.source), ['light', 'ATP']);
   assert.ok(samePayments(cold, ph, 25));
-  assert.ok(!samePayments(cold, ph, 65));
-  assert.deepEqual(hot.map(g => g.source), ['ATP']);
-  assert.ok(!samePayments(hot, ph, 25));
+  assert.ok(samePayments(cold, ph, 65));
+  assert.deepEqual(hot.map(g => g.source), ['light', 'ATP']);
+  assert.ok(samePayments(hot, ph, 25));
   const card = Object.fromEntries(facts(p, false, 65));
-  assert.ok(card.Costs && !card.Pigment);
+  assert.ok(card.Needs && card.Pigment && !card.Costs);
+  assert.ok(Object.fromEntries(facts(g.items[1].p, false, 65)).Costs);
 });
 
 test('the editor shows how much of each reaction its bare core can power in full sun', () => {

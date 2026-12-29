@@ -20,17 +20,25 @@ const GAS = 8.314462618e-6; // R, in MJ/(mol K)
 export const ROOM = 298.15; // 25 °C, where bond energies are measured, and so where E holds
 const wander = (M, T) => 1.5 * Math.log(M) - Math.log(PER_M3 * (PLANCK / Math.sqrt(2 * Math.PI * UNIT * BOLTZMANN * T)) ** 3) + 2.5;
 export const ENTROPY = CHEM.map(c => (c.unlimited ? 0 : GAS * wander(Object.keys(c.a).reduce((m, e) => m + MASS[e] * c.a[e], 0), ROOM))); // MJ/(mol K)
+
+// The energy at 25 °C, including shielding, determines how the reaction is powered for every complex.
+export const referenceEnergy = r => r.E + r.toll;
+export const isNeutral = r => Math.abs(referenceEnergy(r)) < QUANTUM * r.norm;
+
 // The energy a reaction itself needs at a temperature in °C. E holds at 25 °C, and away from it the entropy moves it, since dG/dT = -S.
 // Each molecule's entropy itself grows as (3/2) R ln T, which the last term follows.
-export const ownEnergyAt = (r, T) => { const K = T + 273.15; return r.E + r.toll - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
-// What a complex is paid to run a reaction, or banks from it, at a temperature. A complex banks or is paid no less than the quantum for each
-// unit of rate, so a reaction that moves less than that either way, near-neutral, can neither bank anything nor go by itself: the cell
-// drives it with a quantum of ATP for each unit, as real cells spend ATP building what is nearly free to make.
+export const ownEnergyAt = (r, T) => { const K = T + 273.15; return referenceEnergy(r) - r.dS * (K - ROOM) - 1.5 * GAS * r.dn * (K * Math.log(K / ROOM) - K + ROOM); };
+// Only the seeded web's light test uses the raw threshold at the preferred temperature.
 export const neutralAt = (r, T) => Math.abs(ownEnergyAt(r, T)) < QUANTUM * r.norm;
-export const energyAt = (r, T) => {
-  const energy = ownEnergyAt(r, T), minimum = QUANTUM * r.norm;
-  return Math.abs(energy) < minimum ? minimum : energy;
-};
+
+// Near-neutral reactions cost one quantum of ATP per unit of rate. For the others, adaptation can
+// reduce the yield or cost to that minimum while keeping the sign of the reference energy.
+export function energyAt(r, T) {
+  const step = QUANTUM * r.norm;
+  if (isNeutral(r)) return step;
+  const E = ownEnergyAt(r, T);
+  return referenceEnergy(r) < 0 ? Math.min(E, -step) : Math.max(E, step);
+}
 
 // Only individually attributed reactions get curated names and the discovery bonus.
 // Community balances and other unsupported reactions use the ordinary generator.
@@ -612,7 +620,7 @@ function equation(rx, chem) {
 //   2. Nothing else is free: hydrogen counts like any other compound.
 //   3. One wire, in makeReaction.
 //   4. Radicals, in makeReaction.
-//   And one that releases or needs less than the biological energy quantum for each unit of rate is near-neutral, and is paid a
+//   And one that releases or needs less than the biological energy quantum per unit at 25 °C is near-neutral, and is paid a
 //   quantum of ATP for each unit instead (energyAt).
 export const REACTIONS = (() => {
   const out = [], order = [...RESOURCES.keys()], n = order.length; // this order decides which web a seed grows
