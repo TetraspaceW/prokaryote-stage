@@ -394,8 +394,16 @@ reaction or transfer. Ozone has no separate save slot.
 * $K=$ `ozoneHalfPAL` is 0.02. This simple column model gives about 102 DU
   at 1% PAL. [Ji et al. (2023)](https://doi.org/10.1098/rsos.230056)
   compare model estimates of 66 to 124 DU at that oxygen level.
-* NH₃ and N₂O photolysis use $U$. Iron photooxidation also scales with
+* NH₃, N₂O and H₂S photolysis use $U$. Iron photooxidation also scales with
   local light. Direct methane photolysis high in the atmosphere uses $I$.
+* Without oxygen, UV can still break down H₂S. The net reaction
+  $8\,\mathrm{H_2S}\rightarrow 8\,\mathrm{H_2}+\mathrm{S_8}$ represents
+  [photolysis, hydrogen abstraction and sulfur polymerization](https://doi.org/10.1088/0004-637X/769/1/6).
+  The gas stays in the atmosphere. The particles settle into `crust.sulfur`
+  in mol S atoms. There is no return from this stock in the default model.
+  At unit UV the assumed e-folding time is three days, borrowing the
+  atmospheric lifetime of H₂S. This timescale is a proxy for the combined
+  process. Sulfate formation competes for the same gas and requires O₂.
 * For CH₄, H₂ and H₂S, the oxidation flux in mol/yr is
   $F_i=(N_i/t_i)(U/U_0) f/(1-a)$. Here $N_i$ is the atmospheric amount of
   gas $i$ in moles, $t_i$ its modern lifetime in years, $U_0$ is `modernUV`
@@ -470,8 +478,8 @@ At unchanged baseline inventories the methane O₂ sink in `c1c5cca` was
 leaves more methane for photolysis. Each CH₄ then yields four H₂, which
 together can consume the same two O₂ as direct methane oxidation. In the
 coarse case the CH₄ sink falls from 0.194 to 0.052 Tmol O₂/yr while
-the H₂ sink rises from 1.209 to 1.351. For H₂S the only atmospheric loss
-is oxidation. At fixed supply its lifetime changes the steady inventory
+the H₂ sink rises from 1.209 to 1.351. In this earlier calculation H₂S was lost only
+by oxidation. At fixed supply its lifetime changes the steady inventory
 but cancels from the O₂ budget.
 
 The H₂ rate changes are sensitivity tests, not physical estimates.
@@ -480,7 +488,7 @@ fixed and only examine the low-O₂ branch. They cannot predict a new GOE
 date. A more physical comparison would use joint H₂ and O₂ photochemical
 loss tables as in [Laakso (2015), §6.3.7](https://nrs.harvard.edu/urn-3:HUL.InstRepos:17467352)
 and check the coupled gas budget against [Wogan et al. (2022)](https://doi.org/10.1073/pnas.2205618119).
-Anoxic sulfur chemistry also allows elemental sulfur deposition
+The default model now includes the competing route to elemental sulfur
 ([Catling and Zahnle, 2020](https://doi.org/10.1126/sciadv.aax1420)).
 
 #### Where the atmospheric inputs come from
@@ -586,6 +594,7 @@ preserves its mineral stocks and ignores its separate reducing capacity.
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
 | `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation and subduction |
+| `sulfur` | 0 mol S | Atmospheric elemental sulfur fallout | None |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation from sulfide and ferrous iron or rust | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
 | `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Serpentinization, terrestrial oxidation and river export |

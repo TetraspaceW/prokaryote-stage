@@ -402,6 +402,10 @@
       "name": "Calcite",
       "formula": "CaCO3"
     },
+    "sulfur": {
+      "name": "Elemental sulfur",
+      "formula": "S8"
+    },
     "silica": {
       "name": "Silica",
       "formula": "SiO2"

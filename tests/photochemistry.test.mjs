@@ -58,6 +58,7 @@ test('one trial sky supplies lower air and surface water while methane photolysi
     for (const incident of [1, 0.5, 0]) {
       p.k.incidentUV = incident;
       const sky = p.sky();
+      close(gas('h2s>h2+sulfur',IX.h2s) * 3 / 365.25, sky.uv);
       close(gas('nh3>h2+n2',IX.nh3) * 10, sky.uv);
       close(gas('n2o>n2+o2',IX.n2o) * 0.12, sky.uv);
       close(rust.pace(IX.fe3) / unshielded, sky.uv);

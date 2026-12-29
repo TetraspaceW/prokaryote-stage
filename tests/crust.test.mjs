@@ -455,10 +455,29 @@ test('full planet step conserves iron across crust, water and subducted pyrite e
   close(total() - before, input);
 });
 
-test('sulfur balances across all waters, atmosphere, gypsum and both pyrite stocks', () => {
+test('sulfide photolysis in anoxic air returns the hydrogen and deposits each sulfur atom once', () => {
+  const p = planet(), c = p.air.c, h = 3 / (365.25 * GEO.myr * 1e6);
+  const oxidation = p.burns.find(r => r.pool === p.air && r.key === 'h2s+o2>so4');
+  const system = new System([], [p.air], [mineral(p, 'elemental sulfur fallout'), oxidation]);
+  c.fill(0);
+  c[IX.h2s] = 1e-6;
+  const start = mol(IX.h2s, p.air.amount(IX.h2s));
+  p.updateSources(h);
+  system.step(h);
+  assert.ok(!system.skipped);
+  p.inventory.settle(p.waterChange());
+  const lost = start - mol(IX.h2s, p.air.amount(IX.h2s));
+  assert.ok(lost > 0 && lost < start);
+  close(mol(IX.h2, p.air.amount(IX.h2)), lost);
+  close(p.crustMol.sulfur, lost);
+  assert.equal(c[IX.so4], 0);
+  assert.equal(c[IX.o2], 0);
+});
+
+test('sulfur balances across water, air, fallout, gypsum and both pyrite stocks', () => {
   for (const era of ['hadean','archean','oxic']) {
     const p = planet(era);
-    const total = () => p.crustMol.gypsum + 2 * (p.crustMol.pyrite + p.inventory.mol.mantle.pyrite) +
+    const total = () => p.crustMol.gypsum + p.crustMol.sulfur + 2 * (p.crustMol.pyrite + p.inventory.mol.mantle.pyrite) +
       p.bulk.order.reduce((v, w) => v + (p.cover[w.id] ?? 1) *
         (mol(IX.h2s, w.c[IX.h2s] * w.holds(IX.h2s)) + mol(IX.so4, w.c[IX.so4] * w.holds(IX.so4))), 0);
     const before = total();

@@ -247,6 +247,10 @@
           "modernMol": 7.099650819231802e+21,
           "earlyMol": 7.099650819231802e+21
         },
+        "sulfur": {
+          "$comment": "Elemental sulfur fallout in mol S atoms. The deposited molecule is S₈.",
+          "element": "S", "molecule": "sulfur", "initialMol": 0
+        },
         "ammonium": {
           "$comment": "Cumulative nitrogen buried in mud since the start, in the same NH₃ equivalents as the water.",
           "molecule": "nh3", "initialMol": 0
@@ -483,6 +487,11 @@
       "$comment": "Escaping H₂ carries reducing power out of the atmosphere [@Catling2001, @Zahnle2013]. The model uses a fixed lifetime.",
       "from": "air", "to": "space", "compound": "h2", "name": "hydrogen escaping",
       "rate": {"type": "firstOrder", "lifetimeYears": 27000}
+    },
+    "sulfidePhotolysis": {
+      "$comment": "Net UV conversion of H₂S to H₂ and elemental sulfur [@HuSeager2013, reactions C1–C2 and subsequent polymerization, @Catling2020]. At unshielded UV reuse the three-day atmospheric lifetime [@ATSDR2016] as a proxy. The two loss channels compete for the same H₂S.",
+      "sites": ["air"], "name": "elemental sulfur fallout", "reaction": "h2s>h2+sulfur", "basis": "h2s", "massAction": true, "route": {"sulfur": "crust.sulfur"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "3 / 365.25", "factor": "uv"}
     },
     "sulfideOxidation": {
       "$comment": "Modern atmospheric lifetime proxy [@ATSDR2016]. Shared UV and oxygen limitation for H₂S is a model assumption.",
