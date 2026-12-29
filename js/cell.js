@@ -418,15 +418,31 @@ function adaptation(ph, env) {
   return { enzymes, comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env, null, enzymes) };
 }
 
-// Swimming and the accelerated pond assay pay the same bill. If the
-// store limits copying, spend its exact contents. Converting back from
-// body units can overdraw the last lipid or nucleotide.
+// Stock required to finish one component without spending the reserve.
+// Swimming, its HUD and the fast pond assay use the same units.
+export const copyBill = (b, cap, left) => cap * b.keep + left / b.per;
+
+// Keep a funded copy funded. Its stock is the remaining bill plus any
+// surplus. Subtracting thousands of rounded instalments independently
+// from stock and bill can strand a complete set of ingredients.
 function copyBlock(st, b, cap, target, done, rate, trace) {
-  const available = Math.max(0, st[b.i] - cap * b.keep), limit = available * b.per;
-  const k = Math.max(0, Math.min(target * rate, target - done, limit));
-  const spent = k === limit ? available : k / b.per;
-  st[b.i] -= spent;
-  if (trace) WENT[b.i] += spent;
+  const before = st[b.i], reserve = cap * b.keep, need = target - done;
+  if (before <= reserve || need <= 0 || rate <= 0) return 0;
+  const surplus = before - copyBill(b, cap, need);
+  let k = Math.min(target * rate, need);
+  if (surplus >= 0) {
+    const bill = copyBill(b, cap, target - (done + k));
+    // The full bill was funded. If only the reserve remains in the
+    // store's units, this payment has bought the last block.
+    if (bill === reserve) k = need;
+    st[b.i] = surplus + bill;
+  } else {
+    // When stock runs out, spend it exactly, without converting twice.
+    const available = (before - reserve) * b.per;
+    k = Math.min(k, available);
+    st[b.i] = k === available ? reserve : before - k / b.per;
+  }
+  if (trace) WENT[b.i] += before - st[b.i];
   return k;
 }
 

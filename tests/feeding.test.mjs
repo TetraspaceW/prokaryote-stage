@@ -59,6 +59,15 @@ test('a bare membrane needs no glucose, but a glucose-fed enzyme still does', ()
   assert.ok(foodSignal(cell(), IX.h2, 0, 1) > 0);
 });
 
+test('even a trace shortage stays visible until copying can finish', () => {
+  const c = cell();
+  for (const b of BUILD) c[b.g] = c.sp.ph.cost[b.k];
+  c.gFa -= 1e-10;
+  assert.equal(c.canDivide, false);
+  assert.equal(copyStatus(c).i, IX.fa);
+  assert.match(copyStatus(c).text, /<0\.01/);
+});
+
 test('the readout distinguishes a stalled copy from a shortage of food', () => {
   const c = cell();
   c.atp = 0;

@@ -149,6 +149,26 @@ test('copying from a trace store spends its last unit exactly', () => {
   }
 });
 
+test('one complete supply buys one daughter at every timestep, and a shortfall still blocks it', () => {
+  const g = { items: [], wall, extra: 0 }, ph = express(g);
+  const empty = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} };
+  for (const dt of [0.25, 0.2, 1 / 40, 1 / 60]) for (const fraction of [1, 0.9996]) {
+    const c = newCell({ g, ph }, 0, 0);
+    for (const b of BUILD) c.st[b.i] = ph.cap * b.keep + ph.cost[b.k] / b.per * fraction;
+    const before = contents(c);
+    for (let j = 0; j < Math.ceil(MIN_COPY_SECONDS / dt) + 2; j++) {
+      c.atp = ph.atpCap; // supply energy alone
+      live(c, empty, dt);
+    }
+    assert.equal(c.canDivide, fraction === 1);
+    const after = contents(c);
+    for (const b of BUILD) {
+      assert.equal(c.st[b.i], ph.cap * b.keep);
+      assert.ok(Math.abs(after[b.i] - before[b.i]) < 1e-11);
+    }
+  }
+});
+
 test('an explicit zero growth multiplier pauses copying', () => {
   const g = acetogen(), at = anaerobicWater();
   const cell = newCell({ g, ph: express(g) }, 0, 0, () => 0.5);

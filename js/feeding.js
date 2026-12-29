@@ -1,6 +1,6 @@
 // What the swimming cell still has to find. Stores count units of food,
 // while the copy bar counts the body each molecule can build.
-import { BUILD, COPY_INTACT, drawRate, GROWS, MIN_COPY_SECONDS } from './cell.js';
+import { BUILD, COPY_INTACT, copyBill, drawRate, GROWS, MIN_COPY_SECONDS } from './cell.js';
 import { CHEM } from './chem.js';
 import { AGENTS } from './parts.js';
 import { clamp } from './util.js';
@@ -10,8 +10,8 @@ const copyRate = (ph, b) => ph.cost[b.k] / (b.per * MIN_COPY_SECONDS);
 
 export function missing(c, b) {
   const ph = c.sp.ph;
-  const left = (ph.cost[b.k] - c[b.g]) / b.per;
-  return left > 0 ? Math.max(0, left + ph.cap * b.keep - c.st[b.i]) : 0;
+  const left = ph.cost[b.k] - c[b.g];
+  return left > 0 ? Math.max(0, copyBill(b, ph.cap, left) - c.st[b.i]) : 0;
 }
 
 // A gradient matters if swimming up it would supply an appreciable part of
@@ -59,7 +59,7 @@ export function copyStatus(c) {
   const needs = [];
   for (const b of BUILD) {
     const n = missing(c, b);
-    if (n > 1e-9) needs.push({ i: b.i, label: amount(b, n) });
+    if (n > 0) needs.push({ i: b.i, label: amount(b, n) });
   }
   if (!needs.length) return { text: 'All materials collected' };
   if (needs.length > 1) return { text: 'Need ' + needs.map(q => q.label).join(', ') };
