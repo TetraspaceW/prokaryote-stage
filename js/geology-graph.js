@@ -74,7 +74,7 @@ export function analyse(data = model) {
   // Standalone SVG readers can render CSS lab() fills and stops as black.
   // Give every map format the same portable sRGB palette.
   const molecules = Object.fromEntries(chem.map(c => [c.id,{
-    name:c.name, formula:c.short, atoms:c.a, colour:c.lab ? rgbToHex(labToRGB(c.lab)) : '#a39077',
+    name:c.name, as:c.as, formula:c.short, atoms:c.a, colour:c.lab ? rgbToHex(labToRGB(c.lab)) : '#a39077',
   }]));
   const operations = [];
   for (const { items } of plan) for (const {d,site,empty} of items) {

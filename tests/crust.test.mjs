@@ -189,7 +189,7 @@ test('subduction transfers sedimentary carbon once without consuming atmospheric
   p.crustMol.organic = MODERN_CRUST.organic / 2;
   const initial = p.crustMol.organic;
   p.updateSources(0.5);
-  close(t.maximum(), 0.5e12 * 1e6);
+  close(t.maximum(), 0.25e12 * 1e6); // mol glycolaldehyde per Myr at half the reference stock
   t.record(null, 0.25, false);
   t.record(null, 0.25, true);
   p.inventory.settle();

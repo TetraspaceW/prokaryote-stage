@@ -143,13 +143,16 @@ function viewer({graph,modName}) {
   const reference = Object.fromEntries(Object.keys(molecules).map(k =>
     [k, Math.max(0,...sites.map(id=>nodes[id].water[k] ?? 0))]));
   const colour = k => molecules[k].colour;
-  const formula = k => molecules[k].formula;
+  const symbol = k => molecules[k].as ? molecules[k].name : molecules[k].formula;
   const byName = (obj,fn) => Object.keys(obj).sort((a,b) => fn(a).localeCompare(fn(b)));
   function options(id,all,list,name) {
     $(id).add(new Option(all,''));
     for (const key of list) $(id).add(new Option(name(key),key));
   }
-  options('compound','All compounds',byName(molecules,k => molecules[k].name),k => molecules[k].name+' · '+formula(k));
+  options('compound','All compounds',byName(molecules,k => molecules[k].name),k => {
+    const { name, as, formula } = molecules[k];
+    return as ? name : name+' · '+formula;
+  });
   options('place','All reservoirs',places,label);
   options('process','All processes',byName(processes,processName),processName);
   const source = modName || 'Default planet';
@@ -220,7 +223,7 @@ function viewer({graph,modName}) {
           selected?5.5:Math.min(r,step*.46),compound && !selected?'#dfebed':colour(k));
         card += `<g><title>${esc(name)}</title>${dot}</g>`;
       }
-      scene += group('node',id,n+' · '+info+' · '+dots.map(formula).join(', '),card,focus(states.length,place===id));
+      scene += group('node',id,n+' · '+info+' · '+dots.map(symbol).join(', '),card,focus(states.length,place===id));
     }
 
     // Spatial docking points refer to layers, never individual process IDs.
@@ -257,8 +260,8 @@ function viewer({graph,modName}) {
       const shown = hits.length ? hits : legs;
       const ids = unique(shown.map(l=>l.op.process)), chemicals = unique(shown.map(l=>l.compound));
       const heading = ids.length === 1 ? processName(ids[0]) : name;
-      let sub = chemicals.length <= 3 && chemicals.map(formula).join(' ').length < 18 ?
-        chemicals.map(formula).join(' · ') : count(chemicals.length,'compound');
+      let sub = chemicals.length <= 3 && chemicals.map(symbol).join(' ').length < 18 ?
+        chemicals.map(symbol).join(' · ') : count(chemicals.length,'compound');
       if (ids.length===1 && chemicals.length===1 && shown[0].op.molYear !== undefined) {
         const annual = Number((shown[0].op.molYear/1e12).toPrecision(3));
         sub += ' · '+annual+' Tmol/yr ref.';
@@ -267,7 +270,7 @@ function viewer({graph,modName}) {
         const short = heading.length>22 ? heading.slice(0,21)+'…':heading;
         body += `<g opacity="${hits.length?1:.27}">${text(tx,ty,short,'name '+style,anchor)}${text(tx,ty+20,sub,'small '+style,anchor)}</g>`;
       }
-      if (body) scene += group('route',keys,heading+' · '+chemicals.map(formula).join(', '),body,selected?'selected':'');
+      if (body) scene += group('route',keys,heading+' · '+chemicals.map(symbol).join(', '),body,selected?'selected':'');
     }
 
     dock(['air'],['mantle'],104,148,220,98,112,'Volcanism');
@@ -345,7 +348,11 @@ function viewer({graph,modName}) {
     return drawn;
   }
 
-  const term = (k,n=1) => `<span class="term" title="${esc(molecules[k].name)}"><i class="dot" style="background:${colour(k)}"></i>${n===1?'':n+' '}${esc(formula(k))}</span>`;
+  const term = (k,n=1) => {
+    const { name, as } = molecules[k];
+    const tooltip = as ? name+' (as '+as+')' : name;
+    return `<span class="term" title="${esc(tooltip)}"><i class="dot" style="background:${colour(k)}"></i>${n===1?'':n+' '}${esc(symbol(k))}</span>`;
+  };
   function equation(op) {
     if (op.terms) {
       const side = sign => op.terms.filter(t => sign*t.n>0).map(t=>term(t.compound,Math.abs(t.n))).join(' + ');
@@ -391,7 +398,7 @@ function viewer({graph,modName}) {
     for (const key of unique(reads)) if (Object.hasOwn(constants,key)) extras[key]=constants[key];
     if (reads.includes('ventFlow')) extras.ventFlow=graph.ocean.ventKgYear;
     if (variants.length===1 && op.molYear !== undefined && op.molYear !== rate.molYear) extras['Reference mol/yr']=op.molYear;
-    const locations = list.map(o=>`<div class="row"><b>${esc(label(o.site))}${o.basis?'<small>basis · '+esc(formula(o.basis))+'</small>':''}</b><div>${describe(o)}</div></div>`);
+    const locations = list.map(o=>`<div class="row"><b>${esc(label(o.site))}${o.basis?'<small>basis · '+esc(symbol(o.basis))+'</small>':''}</b><div>${describe(o)}</div></div>`);
     return `<details ${process===id?'open':''}>
       <summary><b>${esc(processName(id))}<small>${esc(summary)}</small></b>
       <span class="equation">${preview}</span><span class="law">${esc(title(rate.type))}</span></summary>

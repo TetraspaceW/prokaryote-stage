@@ -58,14 +58,17 @@ test('cell and geological chemistry share one formula catalogue with stable cell
   assert.deepEqual(chem.find(c => c.id === 'vivianite').a,{Fe:3,P:2,O:16,H:16});
   assert.equal(CHEM[IX.aa].name,'Amino acids');
   assert.equal(CHEM[IX.aa].as,'alanine');
+  assert.deepEqual(chem.find(c => c.id === 'organic').a,{C:2,H:4,O:2});
   const oxidation = reactions[geology.processes.carbonWeathering.reaction];
-  assert.match(formula(oxidation,true), /title="Kerogen">CH₂O/);
+  assert.equal(formula(oxidation),'2 O₂ + Kerogen → 2 CO₂ + 2 H₂O');
+  assert.ok(formula(oxidation,true).includes('title="Kerogen (as glycolaldehyde)">Kerogen</abbr>'));
 });
 
 test('invalid molecule definitions fail before reactions run', () => {
   for (const molecules of [
     {co2:{slot:1}}, {h2o:null}, {co2:{sol:[-1,2]}}, {n2:{col:'red'}}, {n2:{col:[50,0]}}, {n2:{col:[101,0,0]}},
     {ace:{E:0}}, {aa:{formula:'CaO'}}, {nuc:{a:{C:99}}}, {organic:{name:'<b>bad</b>'}},
+    {organic:{as:'<b>bad</b>'}}, {organic:{as:''}}, {organic:{root:'rock'}},
   ]) assert.throws(() => compile(patch(geology,{molecules})),/Invalid geology: molecule/);
 });
 
@@ -86,7 +89,7 @@ test('geological equations conserve each element and keep rocks out of the cell 
     else assert.equal(RX[rx.key],rx);
   }
   const equation = id => formula(reactions[geology.processes[id].reaction]);
-  assert.equal(equation('pyriteWeathering'),'14 H₂O + 15 O₂ + 4 FeS₂ → 4 Fe(OH)₃ + 8 H₂SO₄');
+  assert.equal(equation('pyriteWeathering'),'14 H₂O + 15 O₂ + 4 FeS₂ → 4 Rust + 8 H₂SO₄');
   assert.equal(equation('vivianite'),'3 Fe(OH)₂ + 2 H₂O + 2 H₃PO₄ → Fe₃(PO₄)₂·8H₂O');
   assert.equal(equation('gypsum'),'Ca(OH)₂ + H₂SO₄ → CaSO₄·2H₂O');
   assert.equal(equation('sulfate'),'CaSO₄·2H₂O → Ca(OH)₂ + H₂SO₄');

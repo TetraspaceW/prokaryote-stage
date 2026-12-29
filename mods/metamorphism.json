@@ -7,7 +7,7 @@
       "route": {"organic": "crust.organic", "ch4": "air", "co2": "air"},
       "basis": "organic",
       "rate": {
-        "type": "flux", "molYear": 1e12,
+        "type": "flux", "molYear": 5e11,
         "inputs": {"kerogen": "crust.organic"},
         "factor": "sea * kerogen / 1.25e21"
       }

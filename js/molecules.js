@@ -48,10 +48,14 @@ function molecule(id, spec) {
   const path = 'molecules.' + id;
   check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id) && record(spec), path);
   const cell = 'slot' in spec;
-  const required = ['name','formula'];
-  if (cell) required.push('slot','E','w','rank','look','col');
-  fields(spec,path,required,cell ? ['as','root','unlimited','gas','sol','pKa','solid','rad','quick','rich'] : []);
+  const required = ['name','formula'], optional = ['as'];
+  if (cell) {
+    required.push('slot','E','w','rank','look','col');
+    optional.push('root','unlimited','gas','sol','pKa','solid','rad','quick','rich');
+  }
+  fields(spec,path,required,optional);
   check(label(spec.name),path+'.name');
+  if ('as' in spec) check(label(spec.as),path+'.as');
   const parsed = parseFormula(id,spec.formula);
   if (!cell) return { id, ...spec, ...parsed, abiotic:true };
 
@@ -65,7 +69,7 @@ function molecule(id, spec) {
   check(colour(spec.look) && (hex || (Array.isArray(spec.col) && spec.col.length === 3 &&
     spec.col.every(Number.isFinite) && spec.col[0] >= 0 && spec.col[0] <= 100)),path+'.colour');
   const lab = hex ? rgbToLab(linearRGB(spec.col)) : spec.col;
-  for (const k of ['root','as']) if (k in spec) check(label(spec[k]),path+'.'+k);
+  if ('root' in spec) check(label(spec.root),path+'.root');
   for (const k of ['gas','solid','rad']) if (k in spec) check([0,1].includes(spec[k]),path+'.'+k);
   for (const k of ['rich','quick']) if (k in spec) check(positive(spec[k]),path+'.'+k);
   if (spec.gas || 'sol' in spec) check(spec.gas && pair(spec.sol) && spec.sol.every(positive),path+'.sol');

@@ -654,12 +654,14 @@ export function abioticReaction(key, chem) {
   return rx && equation(rx, chem);
 }
 
-// A compound's formula. As HTML it says which chemical it is when you point at it.
+// Use the class name when a single molecule represents the whole group.
 export function symbol(i, html = false, chem = CHEM) {
   const c = chem[i];
-  if (!html) return c.short;
+  const label = c.as ? c.name : c.short;
+  if (!html) return label;
+  const title = c.as ? `${c.name} (as ${c.as})` : c.name;
   const colour = c.col ? ` style="--c:${c.col}"` : '';
-  return `<abbr title="${c.name}"${colour}>${c.short}</abbr>`;
+  return `<abbr title="${title}"${colour}>${label}</abbr>`;
 }
 export function formula(r, html = false) {
   const side = l => l.map(([i, n]) => (n > 1 ? n + ' ' : '') + symbol(i, html, r.chem)).join(' + ');

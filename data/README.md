@@ -181,8 +181,12 @@ formula and element counts from the same `formula` string.
 
 * `name` is the label players see. A label may describe a group. For
   example, **Amino acids** uses alanine for the formula and energy. The
-  optional `as` field identifies the representative in the Guide.
-  The model represents **Kerogen** with the simplified formula CH₂O.
+  optional `as` field names the representative in the Guide and tooltips.
+  When set, equations in the game and geology map show the class name
+  in place of the representative's formula.
+  This applies to both cell and geological compounds. The model uses
+  iron(III) hydroxide (Fe(OH)₃) for **Rust** and glycolaldehyde (C₂H₄O₂)
+  for **Kerogen**.
 * Entries with a `slot` participate in cell chemistry. Slot numbers preserve
   the ordering of saved cell stores and seeded reaction webs. Water occupies
   the last slot and has `"unlimited": true` because cells draw it from the solvent. Keep slot numbers fixed.
@@ -394,19 +398,21 @@ Each mixed layer stores its own carbon. Save files keep the underlying
 concentrations at full precision.
 
 This patch adds a water pool and redirects organic subduction to a finite slab.
+The slab counts moles of carbon. Each mole of glycolaldehyde transferred
+adds two moles of carbon to the slab.
 
 ```json
 {
   "reservoirs": {
     "basin": {"type": "pool", "depth": 4, "pH": 8, "initial": {"h2": 0.3}},
     "slab": {"type": "inventory", "stocks": {
-      "kerogen": {"molecule": "organic", "initialMol": 0, "capacityMol": 1e20}
+      "kerogen": {"molecule": "organic", "element": "C", "initialMol": 0, "capacityMol": 1e20}
     }}
   },
   "processes": {
     "organicSubduction": {
       "from": "crust.organic", "to": "slab.kerogen", "compound": "organic",
-      "rate": {"type": "flux", "molYear": 1e12}
+      "rate": {"type": "flux", "molYear": 5e11}
     }
   }
 }
@@ -516,9 +522,9 @@ The same coefficients determine the changes in each pool, the solvent budget
 and the amount credited to or withdrawn from rock.
 
 For example, `pyriteWeathering` runs in air with
-`"reaction": "h2o+o2+pyrite>fe3+so4"`. The game balances it as
+`"reaction": "h2o+o2+pyrite>fe3+so4"`. The Guide shows the balanced reaction as
 
-**14 H₂O + 15 O₂ + 4 FeS₂ → 4 Fe(OH)₃ + 8 H₂SO₄**
+**14 H₂O + 15 O₂ + 4 FeS₂ → 4 Rust + 8 H₂SO₄**
 
 The routes send both products to `sea`, take pyrite from `crust.pyrite`
 and draw solvent from `water.h2o`. An omitted solute route uses the reaction
@@ -528,10 +534,11 @@ local water in a biome and from the buffered atmosphere in the deep sea.
 A local reaction routed to a global pool contributes its area-weighted flux.
 
 Try [metamorphic degassing](../mods/metamorphism.json) with
-`?geology=metamorphism`. The example balances `organic>ch4+co2` as
-**2 CH₂O → CH₄ + CO₂**. Each two moles of kerogen consumed add one mole
-of each gas to the atmosphere. The illustrative rate follows the existing
-submarine activity factor and remaining kerogen. It is disabled by default.
+`?geology=metamorphism`. The Guide shows `organic>ch4+co2` as
+**Kerogen → CH₄ + CO₂**. Each mole of glycolaldehyde releases one mole
+of each gas into the atmosphere. The mod scales its reference rate of
+5 × 10¹¹ mol/yr with submarine activity and the remaining kerogen.
+It is disabled by default.
 
 This example mod adds a new mineral and a reaction that turns two units
 of rust into one hematite and three waters. It credits two Fe to the

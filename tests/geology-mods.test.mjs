@@ -220,10 +220,11 @@ test('the vivianite solver hint follows the selected sites and rate law', t => {
 test('metamorphic degassing uses finite kerogen and credits both atmospheric gases', () => {
   runMod(new URL('../',import.meta.url), 'metamorphism', `
     import { System } from './js/bulk.js';
-    import { HOLDS } from './js/chem.js';
+    import { HOLDS, formula } from './js/chem.js';
     import { globalMol } from './js/processes.js';
     p.begin('hadean');
     const r = p.burns.find(r => r.key === 'organic>ch4+co2');
+    assert.equal(formula(r.rx),'Kerogen → CH₄ + CO₂');
     assert.equal(r.rate(p.air.c),0);
     p.crustMol.organic = 1.25e21;
     p.updateSources(0.5);
@@ -307,7 +308,7 @@ test('custom pools, external sources, subduction and stock balances survive save
     live.step(0.5);
     assert.ok(!live.bulk.skipped);
     assert.ok(live.inventory.mol.slab.fuel < 10);
-    assert.ok(live.crustMol.organic >= 1e15 - 10);
+    assert.ok(live.crustMol.organic >= 2e15 - 20); // two mol C per mol of slab fuel
     assert.ok(live.reservoirs.basin.c[IX.h2] > 0.3);
     const saved = live.save();
     const another = new World('hadean-01','shallows').planet;
@@ -378,12 +379,12 @@ test('kinetic stock limits use only accepted substeps and release no unearned pr
     assert.equal(bed.rock,1e16);
     p.inventory.settle();
     assert.ok(bed.rock < 20);
-    assert.ok(Math.abs(bed.gas - 5e15) < 20);
+    assert.ok(Math.abs(bed.gas - 1e16) < 20);
     assert.equal(bed.gas,bed.carbon);
     p.updateSources(0.5);
     system.step(0.5);
     p.inventory.settle();
-    assert.ok(Math.abs(bed.gas - 5e15) < 20);
+    assert.ok(Math.abs(bed.gas - 1e16) < 20);
   `);
 });
 

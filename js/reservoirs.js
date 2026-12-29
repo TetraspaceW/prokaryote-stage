@@ -48,8 +48,8 @@ export function validateReservoirs(table, chem, habitatsById = BIOME) {
         check(molecule || s.element,path+'.composition');
         if ('components' in s) {
           // A component and its aliases must carry exactly the same
-          // atoms per stock unit. For example glucose and acetate are
-          // multiples of CH₂O, whereas palmitate is not.
+          // atoms per stock unit. Glucose, acetate and glycolaldehyde
+          // all have two H and one O per C.
           const parts = s.components, element = s.element, known = new Set();
           check(element && molecule && !('capacityMol' in s) &&
             record(parts) && Object.hasOwn(parts,s.molecule),path+'.components');

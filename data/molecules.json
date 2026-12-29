@@ -294,6 +294,7 @@
     "fe3": {
       "name": "Rust",
       "formula": "Fe(OH)3",
+      "as": "iron(III) hydroxide",
       "slot": 16,
       "rank": 2.2,
       "E": 2.589,
@@ -358,7 +359,8 @@
     },
     "organic": {
       "name": "Kerogen",
-      "formula": "CH2O"
+      "formula": "C2H4O2",
+      "as": "glycolaldehyde"
     },
     "pyrite": {
       "name": "Pyrite",

@@ -435,9 +435,9 @@
       }
     },
     "organicSubduction": {
-      "$comment": "Modern sediment subduction ~60 Mt C/yr, ~20% organic [@Clift2017]. Scale with the weatherable organic inventory.",
+      "$comment": "Modern sediment subduction ~60 Mt C/yr, ~20% organic [@Clift2017]. The reference 1 Tmol C/yr is 0.5 Tmol glycolaldehyde/yr. Scale with the weatherable organic inventory.",
       "from": "crust.organic", "to": "mantle.organic", "name": "organic carbon subduction", "compound": "organic",
-      "rate": {"type": "flux", "molYear": 1e12}
+      "rate": {"type": "flux", "molYear": 5e11}
     },
     "organicBurial": {
       "$comment": "Effective lifetime from 660 Pg dissolved C [@Hansell2021] divided by 0.16 Pg C/yr total burial [@Hedges1995].",

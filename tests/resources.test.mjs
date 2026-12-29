@@ -1,9 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHEM, RESOURCES, IX, HOLDS, REACTIONS, RX } from '../js/chem.js';
+import { CHEM, RESOURCES, IX, HOLDS, REACTIONS, RX, formula, symbol } from '../js/chem.js';
+import { equation } from '../js/metabolism.js';
 import { express, newCell } from '../js/cell.js';
 import { World } from '../js/world.js';
 import { enzymeGenome } from './fixtures/cells.mjs';
+
+test('reaction labels use class names for representative molecules and formulas for individual compounds', () => {
+  for (const id of ['aa', 'fa', 'nuc', 'fe3']) {
+    const i = IX[id], c = CHEM[i];
+    assert.equal(symbol(i), c.name);
+    assert.ok(symbol(i, true).includes('>' + c.name + '</abbr>'));
+    assert.ok(symbol(i, true).includes(c.as));
+    assert.ok(!symbol(i, true).includes(c.short));
+  }
+  const rx = RX['glc+nh3>aa+h2o'];
+  assert.equal(formula(rx), 'C₆H₁₂O₆ + 2 NH₃ → 2 Amino acids + 2 H₂O');
+  for (const brief of [false, true]) {
+    const html = equation(rx, 'ATP', brief);
+    assert.match(html, />Amino acids<\/abbr>/);
+    assert.match(html, />C₆H₁₂O₆<\/abbr>/);
+  }
+});
 
 test('stored compounds use the same indices in chemistry, cells and water fields', () => {
   assert.deepEqual(RESOURCES, CHEM.filter(c => !c.unlimited));

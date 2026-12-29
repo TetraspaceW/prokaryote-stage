@@ -548,7 +548,7 @@ and rust. FeO stands for the ferrous component of minerals.
 
 | Rock oxidation | Modern reference | Tmol O₂/yr | Oxygen dependence |
 |---|---|---:|---|
-| CH₂O + O₂ → CO₂ + H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Half-saturation at 0.334 PAL |
+| C₂H₄O₂ + 2 O₂ → 2 CO₂ + 2 H₂O | [Zondervan2023](https://doi.org/10.1038/s41586-023-06581-9) estimates 68 Mt C/yr | 5.67 | Half-saturation at 0.334 PAL |
 | FeS₂ + 3.75 O₂ + 3.5 H₂O → 2 H₂SO₄ + Fe(OH)₃ | [Burke2018](https://doi.org/10.1016/j.epsl.2018.05.022) gives 1.3 Tmol S/yr, or 0.65 Tmol pyrite/yr | 2.44 | Half-saturation at 0.017 PAL |
 | FeO + 0.25 O₂ + 1.5 H₂O → Fe(OH)₃ | [Ozaki et al.](https://doi.org/10.1111/gbi.12317) use 5 Tmol Fe/yr | 1.25 | Oxidation competes with export |
 
@@ -626,10 +626,11 @@ Subduction transfers organic carbon from `crust.organic` into
 `mantle.organic` without consuming O₂. [Clift2017](https://doi.org/10.1002/2016RG000531)
 estimates a modern sedimentary carbon flux of about 60 Mt C/yr, roughly
 20% organic. Dividing 12 Mt C/yr by 12 g/mol gives the reference
-1 Tmol C/yr. Scaling this flux by the crustal organic inventory gives a
-1.25 Gyr residence time against subduction alone. Weathering and subduction
-draw from the same finite stock. Saves track the cumulative transfer,
-starting at zero in new games and in saves that predate this process.
+1 Tmol C/yr, equivalent to 0.5 Tmol glycolaldehyde/yr. Scaling this flux
+by the crustal organic inventory gives a 1.25 Gyr residence time against
+subduction alone. Weathering and subduction draw from the same finite
+stock. Saves track the cumulative transfer, starting at zero in new
+games and in saves that predate this process.
 
 The modern flux is a proxy. The timing of early subduction, the survival
 of sedimentary carbon at depth and its eventual return are uncertain.
@@ -638,11 +639,12 @@ The model omits arc recycling of that stock, metamorphism and exhumation
 delays. It omits the carbonate and phosphate bound in ferrous minerals.
 
 Both organic inventories count mol C. Inherited kerogen and saves without
-composition use CH₂O as the reference material. Deposits retain each
-substrate's formula. Glucose and acetate share the CH₂O fraction because
-they have the same atoms per carbon. Alanine, palmitate and AMP occupy
-separate fractions. Each has the same subduction and weathering rates
-per carbon, an assumption that omits chemical changes during maturation.
+composition use glycolaldehyde (C₂H₄O₂) as the reference material. Deposits
+retain each substrate's formula. Glucose and acetate share the kerogen
+fraction because they have the same atoms per carbon. Alanine, palmitate
+and AMP occupy separate fractions. All fractions have the same subduction
+and weathering rates per carbon. This assumption omits chemical changes
+during maturation.
 Balanced oxidation of one palmitate molecule uses 23 O₂ for its 16 C.
 Alanine and AMP return nitrogen to the deep ocean as ammonia, and AMP
 also returns phosphate. The solver charges the net water in each reaction.

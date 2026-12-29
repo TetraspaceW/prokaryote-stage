@@ -19,6 +19,7 @@
       "type":"object","required":["name","formula"],"unevaluatedProperties":false,
       "properties":{
         "name":{"$ref":"#/$defs/label"},
+        "as":{"$ref":"#/$defs/label"},
         "formula":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Z][A-Za-z0-9()·]*$"}
       },
       "if":{"required":["slot"]},
@@ -29,7 +30,6 @@
           "unlimited":{"type":"boolean"},
           "rank":{"type":"number"},
           "root":{"$ref":"#/$defs/label"},
-          "as":{"$ref":"#/$defs/label"},
           "look":{"$ref":"#/$defs/colour"},
           "col":{"oneOf":[
             {"$ref":"#/$defs/colour"},

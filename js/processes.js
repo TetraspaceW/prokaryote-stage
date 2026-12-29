@@ -46,10 +46,10 @@ const settlingTime = YEARS(days(ocean.mixedMetres / constants.settlingMetresDay)
 // iron in the Ronov & Yaroshevsky column [@Lecuyer1999, table 3].
 export const MODERN_CRUST = Object.freeze(mapValues(geology.reservoirs.crust?.stocks ?? {}, s => s.modernMol));
 export const globalMol = MOLES_PER_UNIT / AIR;
-// Annual mol of CH2O, FeS2 or FeO equivalent at modern O2. Products use the
+// Annual mol of C, FeS2 or FeO equivalent at modern O2. Products use the
 // game's H2SO4 and Fe(OH)3 conventions. See tools/physical-rates.md.
 // Component rates share a single modern carbon flux. The reference
-// inventory consists entirely of the parent material (CH₂O for kerogen).
+// inventory consists entirely of the parent material (glycolaldehyde for kerogen).
 const weathering = definitions.filter(d => d.stockDriven && !d.component);
 const referenceDemand = weathering.reduce((sum,d) => sum + (d.rate.driver === 'o2' ? d.rate.molYear * d.cost : 0), 0);
 const weatheringLifetime = referenceDemand ? TODAY / perSecond(O2, referenceDemand) : 1;
