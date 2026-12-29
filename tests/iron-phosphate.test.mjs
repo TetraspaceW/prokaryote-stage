@@ -4,7 +4,7 @@ import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { IX, HOLDS } from '../js/chem.js';
 import { MIX, P0 } from '../js/climate.js';
-import { land } from '../js/geology.js';
+import { geology, land } from '../js/geology.js';
 import { globalMol, MODERN_CRUST, OCEAN, YEARS } from '../js/processes.js';
 
 const mol = i => globalMol * HOLDS[i];
@@ -18,7 +18,7 @@ test('one rock budget pays for terrestrial oxidation and unoxidised river export
   const rivers = ['mud', 'mat'].map(k => flow(p, k + "'s rock"));
   p.crustMol.ferrous = MODERN_CRUST.ferrous;
   p.crustMol.ferric = 0;
-  const annualFe = 5e12 * (6.1 / 19); // 5 Tmol/yr at modern erosion
+  const annualFe = 5e12 * geology.constants.erosionPgYear / geology.constants.modernErosionPgYear;
   const h = YEARS(1e5);
   p.updateSources(h);
   // Vary trial O₂ without refreshing the frozen geological sources.

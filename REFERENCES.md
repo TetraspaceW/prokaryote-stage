@@ -7,6 +7,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 ## Timing and abundance in [the GOE calibration](tools/goe.md)
 
 - Onset, rapid transition and permanent oxygenation — [Gumsley2017](https://doi.org/10.1073/pnas.1608824114), [Luo2016](https://doi.org/10.1126/sciadv.1600134), [Poulton2021](https://doi.org/10.1038/s41586-021-03393-7)
+- Modern ocean nitrate comparison — [Garcia2024](https://doi.org/10.25923/39qw-7j08), volume 4, figure 3.6
 - Modern biomass comparison — [BarOn2018](https://doi.org/10.1073/pnas.1711842115)
 - Surface cell counts and picocyanobacterial phosphorus quotas — [Orcutt2011](https://doi.org/10.1128/MMBR.00039-10), [Bertilsson2003](https://doi.org/10.4319/lo.2003.48.5.1721)
 - Plankton encounters by diffusion and swimming — [Slomka2023](https://doi.org/10.1098/rsfs.2022.0059)

@@ -12,10 +12,12 @@ the planet. Only `doublingHours` sets the physical duration of a copy.
 The geological clock, 90-second generation and local cell metabolism
 are unchanged. Organic burial occurs through deep-sea sedimentation.
 
-These are fixed physical reference conditions. Modern budgets, laboratory
-measurements and early-Earth estimates have different domains. Where the
-model lacks a reservoir or reaction intermediate, the approximation is
-described below. No rate was fitted to an oxygenation date.
+Modern budgets, laboratory measurements and early-Earth estimates
+constrain different parts of the model. The [calibration](goe.md)
+varies three shared settings across the three starts. They control how
+many cells a patch represents, how much rock weathers and how much
+volcanic sulfide reaches water. The reservoir volumes, clocks and
+chemical stoichiometry stay fixed.
 
 ## Climate and environmental feedbacks
 
@@ -577,16 +579,30 @@ This test shows how unsustainable activity can be counted. It does
 not quantify the effect on oxygenation because water splitting also
 produces one O₂ per two H₂.
 
+## Volcanic sulfide entering water
+
+`processes.sulfide.rate.molYear` supplies 10 Gmol H₂S/yr (0.34 Tg/yr)
+at unit volcanic activity, shared between the sulfur mat, seep and
+black smokers. This fitted input represents the sulfide delivered to
+these waters. For scale, [Aiuppa and Moussallam (2025)](https://doi.org/10.5802/crgeos.235)
+estimate 1.4 Tg/yr from modern subaerial volcanism. That atmospheric
+flux leaves the delivery to ancient waters uncertain. Dissolved iron,
+oxidation and the activity of the simulated cells determine how much
+of the input reaches sulfate.
+
 ## Oxidative weathering
 
 We use the [erosion scaling in Ozaki et al., supplement p. 18](https://reinhard.gatech.edu/uploads/5/4/1/0/54106417/ozaki_geobiology_2018_si.pdf#page=18).
-All three weathering budgets scale by 6.1 Pg/yr divided by 19 Pg/yr,
-the Phanerozoic mean relative to the midpoint of the modern 18–20 Pg/yr
-range. This is a proxy for terrestrial rock exposure throughout the
-simulation. Its extrapolation to the Archean and Hadean is uncertain.
-The paper explores a range of erosion histories for the mid-Proterozoic.
-The reference rates in the table below are modern. At modern ferrous stock
-the proxy gives 1.61 Tmol Fe/yr before partition between land and water.
+The exposure factor for kerogen, pyrite and ferrous minerals is
+`erosionPgYear / modernErosionPgYear`. The calibrated scenario uses
+12/19 (about 0.63). This falls within the paper's broad 0–1 exploration
+and exceeds the 0.5 upper bound they used for their low- and high-oxygen
+mid-Proterozoic scenarios. The 19 Pg/yr reference is the midpoint of
+the modern 18–20 Pg/yr estimate.
+The earlier 6.1 Pg/yr proxy was a Phanerozoic mean. Precambrian rock
+exposure is uncertain, especially in the Hadean. At modern ferrous stock
+the new scenario exposes 3.16 Tmol Fe/yr before partition between land
+and water. The rates in the table below are modern references.
 
 Each rock oxidation entry in [geology.json](../data/geology.json) runs a balanced
 reaction. Oxidation removes atmospheric O₂, sends CO₂ to the buffered atmosphere and sends

@@ -28,6 +28,10 @@ with an external mantle H₂ supply. The submarine factor still applies.
 Use one mod for all three starting eras. The following settings in
 [geology.json](geology.json) represent different uncertainties. Their
 effects can interact as species evolve and reservoirs fill or empty.
+The [calibration runs](../tools/goe.md) use the same three choices at
+all starts. A local census represents 0.1 times the reference global
+density, erosion exposes 12 Pg of rock per year at reference stock and
+volcanism supplies a reference 10 Gmol of H₂S per year to water.
 
 | Setting | Meaning | What to compare across matched seeds |
 |---|---|---|
@@ -43,7 +47,7 @@ For example, this `mods/exposure.json` experiment changes two settings.
 
 ```json
 {
-  "constants": {"erosionPgYear": 9},
+  "constants": {"erosionPgYear": 6.1},
   "processes": {"hydrogen": {"rate": {"molYear": 4.5e12}}}
 }
 ```
