@@ -595,12 +595,13 @@ preserves its mineral stocks and ignores its separate reducing capacity.
 
 | Field | Modern reference | Added by | Removed by |
 |---|---:|---|---|
-| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation and subduction |
+| `organic` | 1.25 × 10²¹ mol C | Deep organic sedimentation | Kerogen oxidation, maturation of nucleotides and subduction |
 | `sulfur` | 0 mol S | Atmospheric elemental sulfur fallout | None |
 | `pyrite` | 1.00 × 10²⁰ mol FeS₂ | Water-column precipitation from sulfide and ferrous iron or rust | Oxidation and subduction |
 | `gypsum` | 2.00 × 10²⁰ mol CaSO₄·2H₂O | Gypsum precipitation in the deep ocean | Dissolution into the shallows |
-| `ferrous` | 1.83 × 10²² mol Fe | Siderite and vivianite burial | Serpentinization, basalt oxidation, terrestrial oxidation and river export |
-| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, basalt oxidation, terrestrial oxidation and rust settling from waters | No return route in the default model |
+| `ferrous` | 1.83 × 10²² mol Fe | Siderite, vivianite and reduction of ferric iron by ammonium | Serpentinization, basalt oxidation, terrestrial oxidation and river export |
+| `ferric` | 7.10 × 10²¹ mol Fe | Serpentinization, basalt oxidation, terrestrial oxidation and rust settling from waters | Metamorphic oxidation of ammonium |
+| `ammonium` | 0 mol N initially | Clay burial and breakdown of sedimentary organics | Metamorphic oxidation |
 
 [Ozaki2022, section 2.5](https://doi.org/10.5194/gmd-15-7593-2022)
 provides the sedimentary carbon and sulfur references. Divide pyrite sulfur
@@ -656,11 +657,43 @@ composition use glycolaldehyde (C₂H₄O₂) as the reference material. Deposit
 retain each substrate's formula. Glucose and acetate share the kerogen
 fraction because they have the same atoms per carbon. Alanine, palmitate
 and AMP occupy separate fractions. All fractions have the same subduction
-and weathering rates per carbon. This assumption omits chemical changes
-during maturation.
+and weathering rates per carbon. Two processes also alter the composition
+of buried material before weathering or subduction, described below.
 Balanced oxidation of one palmitate molecule uses 23 O₂ for its 16 C.
 Alanine and AMP return nitrogen to the deep ocean as ammonia, and AMP
 also returns phosphate. The solver charges the net water in each reaction.
+
+**Sedimentary nutrient return.** Burial removes only the compounds that
+reach the bottom water. Organic P and N can subsequently leave those
+compounds without oxidising all of the carbon. The following reactions
+use the same stoichiometric compiler and finite stocks as weathering.
+
+- For each buried alanine, add one water and partition the products into
+  three kerogen carbon equivalents (CH₂O) and one sedimentary NH₃.
+- For each buried AMP, 7.5 carbon atoms remain in kerogen and 2.5 return
+  as dissolved CO₂. Its five nitrogen atoms enter sedimentary ammonium.
+  The one phosphorus atom either enters apatite or returns as dissolved
+  phosphate. The two balanced reactions divide **one** turnover rate.
+  The fraction retained is `(1 + r × oxygenAccess) / (1 + r)`, where
+  `r = anoxicPReleaseRatio`. At zero O₂, r = 3 sends three phosphates back
+  for every one retained. The same factor scales direct apatite formation.
+- Heated ammonium can reduce ferric iron, returning nitrogen to the sea
+  through 2 NH₃ + 3 Fe₂O₃ → N₂ + 6 FeO + 3 H₂O. When either stock runs
+  out, this source of N₂ stops. The balances use oxide components and
+  NH₃ equivalents throughout.
+
+[Klein et al. (2019)](https://doi.org/10.1016/j.jcis.2019.03.086) show
+abiotic phosphate release from nucleotides on minerals.
+[Ingall and Jahnke (1994)](https://doi.org/10.1016/0016-7037(94)90033-7)
+motivate the direction of the oxygen feedback.
+[Pitcairn et al. (2005)](https://doi.org/10.1016/j.epsl.2005.01.029)
+document changes in nitrogen content during metamorphism.
+[Jacquemet and Prinzhofer (2024)](https://doi.org/10.1016/j.ijhydene.2023.07.265)
+model N₂ production through ammonium oxidation by ferric iron.
+Treat the lumped products, the retention ratio, the 1 Myr organic
+phosphorus time and the 50 Myr rock heating time as scenario choices.
+These processes draw on sedimentary stocks. Living organisms in the
+simulation still have to perform water-column respiration.
 
 Pyrite follows the same stock accounting. The modern estimate of
 [0.17 ± 0.07 Tmol S/yr in subducted sediments](https://doi.org/10.2475/10.2021.01)
@@ -767,7 +800,7 @@ That preserves the implied global flux at uniform concentration.
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Every layer uses the same kinetics. |
 | Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year whole-ocean reference lifetime for uneaten organics. Burial draws on the bottom layer alone. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
 | Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The whole-ocean reference rate is $(0.25+0.75a)/40000$ per year. The oxygen response $a$ uses [8 µM](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14) as a proxy for half-saturation. It changes retention without consuming O₂. The reference lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
-| Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. No desorption or later return is assumed. |
+| Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. The model omits direct desorption. Heating can return the nitrogen as N₂ while consuming ferric iron. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
 ### Aerobic recycling of marine food

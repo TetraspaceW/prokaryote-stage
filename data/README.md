@@ -23,6 +23,44 @@ For an example that changes the source reservoir too, see
 [constant-mantle](../mods/constant-mantle.json). It replaces serpentinization
 with an external mantle H₂ supply. The submarine factor still applies.
 
+## Calibration controls
+
+Use one mod for all three starting eras. The following settings in
+[geology.json](geology.json) represent different uncertainties. Their
+effects can interact as species evolve and reservoirs fill or empty.
+
+| Setting | Meaning | What to compare across matched seeds |
+|---|---|---|
+| `ecology.biologyMultiplier` | Number of planetary cells represented by a swimming cell at fixed water volume | Standing biomass and uptake per year. The biological clock stays fixed. |
+| `processes.riverPhosphate.rate.molYear` | Phosphorus delivery at full ice-free land exposure | Nutrient supply, new production and O₂ |
+| `processes.hydrogen.rate.molYear` | Reference H₂ output from serpentinization | Reducing power, iron depletion and timing of oxygenation |
+| `processes.sulfide.rate.molYear` | Reference H₂S supply to water | Archean sulfate, pyrite and elemental sulfur |
+| `constants.erosionPgYear` | Exposure of weatherable rock in Pg/yr | River iron, O₂ consumed on land and late O₂ |
+| `constants.anoxicPReleaseRatio` | Phosphates released per phosphate retained from buried nucleotides in anoxic water | Contrast in P recycling between anoxic and oxic water |
+| `constants.organicBurialYears` | Whole-ocean inventory divided by burial flux, in years | Food available to deep cells before burial and oxygen variability |
+
+For example, this `mods/exposure.json` experiment changes two settings.
+
+```json
+{
+  "constants": {"erosionPgYear": 9},
+  "processes": {"hydrogen": {"rate": {"molYear": 4.5e12}}}
+}
+```
+
+For sensitivity tests change one setting at a time first. Use a new
+output directory per setting and era. From the repository root run
+
+```sh
+GEOLOGY_MOD=exposure node tools/ensemble.mjs --out /tmp/exposure-neo --era archean --count 3 --jobs 3
+```
+
+Compare the same seeds against the unmodified model. Score the three
+starts separately, including failed or missing histories. A setting
+that improves one seed can shift another era in the opposite direction.
+See the [physical assumptions](../tools/physical-rates.md) and
+[ensemble criteria](../tools/goe.md).
+
 ## Inspect a model without running a planet
 
 Visit [geology.html](../geology.html) on the same server as the game.

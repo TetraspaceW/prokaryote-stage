@@ -252,7 +252,7 @@
           "element": "S", "molecule": "sulfur", "initialMol": 0
         },
         "ammonium": {
-          "$comment": "Cumulative nitrogen buried in mud since the start, in the same NH₃ equivalents as the water.",
+          "$comment": "Nitrogen in mineral and clay-bound ammonium, in the same NH₃ equivalents as the water.",
           "molecule": "nh3", "initialMol": 0
         }
       }
@@ -280,6 +280,9 @@
     "smokerCarbonMolKg": 0.01,
     "ventPhosphateMolKg": 5e-7,
     "organicBurialYears": 4125,
+    "rockHeatingYears": 50e6,
+    "organicPYears": 1e6,
+    "anoxicPReleaseRatio": 3,
     "floorFraction": 0.25,
     "settlingMetresDay": 5,
     "sideritePK": 10.24,
@@ -297,6 +300,7 @@
     "gasOxidation": "oxidationScale * uv / modernUV * oxygenAvailability",
     "ventHydrogen": "min(1, h2 / hydrogenThreshold)",
     "oxygenAccess": "o2 / (o2 + 0.008 / molPerM3)",
+    "phosphateRetention": "(1 + anoxicPReleaseRatio * oxygenAccess) / (1 + anoxicPReleaseRatio)",
     "rustBinding": "fe3 / (pho + 1 / (rustPartitionPerUM * molPerM3 * 1000))",
     "aqueousSulfide": "h2s / sulfideIons",
     "ironSaturation": "FeS * 10^(7.5 - pH) / max(1e-300, h2s * (1 - 1 / sulfideIons))",
@@ -462,7 +466,7 @@
     "apatite": {
       "$comment": "20 kyr marine P turnover [@Zhao2024], about half via apatite [@Zhao2020]. Reduced retention in anoxic water [@Ingall1994, @VanCappellen1996]. The 8 µM oxygen scale is a proxy [@VandeVelde2021, table 3].",
       "sites": ["sea"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true, "route": {"calcium": "crust", "apatite": "crust", "h2o": "water.h2o"},
-      "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * oceanVolume / bottomVolume * (0.25 + 0.75 * oxygenAccess)"}
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * oceanVolume / bottomVolume * phosphateRetention"}
     },
     "clay": {
       "$comment": "NH₄⁺ exchange on new marine mud [@Stueken2016, pp. 732–733]. Convert total ammonia to mol/L and partition at the deep pH. Scale mud delivery with ice-free land and assume all adsorbed N is retained.",
@@ -472,6 +476,30 @@
         "lifetimeYears": "bottomVolume / (mudKgYear * ammoniumExchangeMolKg * ammoniumActivity * ammoniumAdsorptionLMol / 1000)",
         "factor": "exposedLand / (1 + 10^(pH - 9.25) + ammoniumAdsorptionLMol * ammoniumActivity * nh3 * molPerM3 / 1000)"
       }
+    },
+    "kerogenMaturation": {
+      "$comment": "Organic nitrogen can enter clay minerals during burial [@Pitcairn2005]. Approximate the carbon residue as CH₂O equivalents. The rock heating time is a scenario.",
+      "sites": ["sea"], "name": "kerogen maturation", "reaction": "aa+h2o>nh3+organic", "basis": "aa",
+      "route": {"h2o": "water.h2o", "aa": "crust.organic", "organic": "crust.organic", "nh3": "crust.ammonium"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "rockHeatingYears"}
+    },
+    "organicPRetention": {
+      "$comment": "Minerals can free nucleotide phosphate [@Klein2019P]. Split a single sedimentary turnover between apatite and return to the water [@Ingall1994, @VanCappellen1996]. Organic P lifetime, product partition and the low-O₂ ratio are model assumptions.",
+      "sites": ["sea"], "name": "buried nucleotides to apatite", "reaction": "calcium+h2o+nuc>apatite+co2+nh3+organic", "basis": "nuc",
+      "route": {"h2o": "water.h2o", "nuc": "crust.organic", "organic": "crust.organic", "nh3": "crust.ammonium", "apatite": "crust", "calcium": "crust"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "organicPYears", "factor": "phosphateRetention"}
+    },
+    "organicPRelease": {
+      "$comment": "The complementary fraction of the same nucleotide stock releases dissolved phosphate. Carbon and nitrogen follow the same routes in both branches.",
+      "sites": ["sea"], "name": "buried nucleotides to phosphate", "reaction": "h2o+nuc>co2+nh3+organic+pho", "basis": "nuc",
+      "route": {"h2o": "water.h2o", "nuc": "crust.organic", "organic": "crust.organic", "nh3": "crust.ammonium"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "organicPYears", "factor": "1 - phosphateRetention"}
+    },
+    "ammoniumOxidation": {
+      "$comment": "Heating can yield N₂ through reduction of ferric iron [@Jacquemet2024]. Each N requires three Fe(III). The stock represents rock exposed over a geological heating time.",
+      "sites": ["sea"], "name": "metamorphic nitrogen release", "reaction": "fe2o3+nh3>feo+h2o+n2", "basis": "nh3",
+      "route": {"nh3": "crust.ammonium", "fe2o3": "crust.ferric", "feo": "crust.ferrous", "h2o": "water.h2o"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "rockHeatingYears"}
     },
     "organicSubduction": {
       "$comment": "Modern sediment subduction ~60 Mt C/yr, ~20% organic [@Clift2017]. The reference 1 Tmol C/yr is 0.5 Tmol glycolaldehyde/yr. Scale with the weatherable organic inventory.",

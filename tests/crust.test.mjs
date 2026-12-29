@@ -321,10 +321,10 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
     for (const { stock, reaction } of p.weathering) {
       const exported = stock === 'ferrous' ? rivers.reduce((n,t) => n + mol(IX.fe2, t.moved[IX.fe2] * p.cover[t.a.id]),0) : 0;
       close(1e15 - p.crustMol[stock], mol(IX.o2, reaction.ran * reaction.units / HOLDS[IX.o2]) + exported);
-      // The isolated solve excludes the deep reaction. Its independently
-      // reserved share must remain available after even extreme erosion.
-      const basalt = mineral(p, 'basalt oxidation');
-      const held = stock === 'ferrous' ? mol(IX.o2, basalt.limit * basalt.depth * 0.5 / HOLDS[IX.o2]) : 0;
+      // The isolated solve excludes seafloor and sediment reactions.
+      // Their independent reservations must survive extreme erosion.
+      const held = p.inventory.accounts['crust.' + stock].inputs.reduce((sum, claim) =>
+        claim.process === reaction ? sum : sum + 0.5 * claim.process.limit * claim.scale, 0);
       assert.ok(p.crustMol[stock] >= 0 && Math.abs(p.crustMol[stock] - held) < 1e7,
         stock + ' remaining ' + p.crustMol[stock] + ', reserved ' + held);
     }
@@ -608,4 +608,59 @@ test('loading an oxygen-depleted save does not restore the opening oxygen stock'
   restored.begin('hadean');
   assert.equal(restored.oxicStart, false);
   assert.deepEqual(restored.sea.c, planet().sea.c);
+});
+
+test('sediments release or retain each nucleotide phosphate once and store its nitrogen', () => {
+  for (const oxygen of [0, TODAY]) {
+    const p = planet(), rock = p.crustMol, sea = p.sea, floor = flow(p, 'the sea floor');
+    const unit = 1e18;
+    for (const i of [IX.nuc, IX.aa]) floor.moved[i] = -unit / mol(i, 1);
+    p.inventory.settle();
+    floor.moved.fill(0);
+    const reactions = ['kerogen maturation', 'buried nucleotides to apatite', 'buried nucleotides to phosphate']
+      .map(name => mineral(p, name));
+    sea.c[IX.o2] = oxygen;
+    const dt = 0.5;
+    const system = new System([], [sea], reactions);
+    p.updateSources(dt);
+    system.step(dt);
+    assert.ok(!system.skipped);
+    p.inventory.settle();
+    const change = i => mol(i, (sea.c[i] - sea.c0[i]) * sea.holds(i));
+    const { organicPYears, rockHeatingYears, anoxicPReleaseRatio } = geology.constants;
+    const nuc = unit * dt * 1e6 / organicPYears, aa = unit * dt * 1e6 / rockHeatingYears;
+    close(rock['organic.nuc'], 10 * (unit - nuc));
+    close(rock['organic.aa'], 3 * (unit - aa));
+    close(rock.ammonium, 5 * nuc + aa);
+    close(rock['organic.organic'], 7.5 * nuc + 3 * aa);
+    close(change(IX.co2), 2.5 * nuc);
+    close(rock.organic + change(IX.co2), 13 * unit);
+    const release = anoxicPReleaseRatio / (1 + anoxicPReleaseRatio);
+    if (!oxygen) close(change(IX.pho), nuc * release);
+    else assert.ok(change(IX.pho) > 0 && change(IX.pho) < nuc * release);
+    close(change(IX.o2), 0);
+    close(change(IX.nh3), 0);
+  }
+});
+
+test('metamorphic nitrogen return spends an existing ammonium stock and three ferric irons per N', () => {
+  for (const ferric of [0, 1e19]) {
+    const p = planet(), rock = p.crustMol, sea = p.sea, water = p.waterMol;
+    rock.ammonium = 1e19;
+    rock.ferric = ferric;
+    const ferrous = rock.ferrous;
+    const system = new System([], [sea], [mineral(p, 'metamorphic nitrogen release')]);
+    p.updateSources(0.5);
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    p.inventory.settle();
+    p.accountWater();
+    const n = 1e19 - rock.ammonium;
+    if (ferric) assert.ok(n > 0);
+    else assert.equal(n, 0);
+    close(ferric - rock.ferric, 3 * n);
+    close(rock.ferrous - ferrous, 3 * n);
+    close(mol(IX.n2, (sea.c[IX.n2] - sea.c0[IX.n2]) * sea.holds(IX.n2)), n / 2);
+    close(p.waterMol - water, 1.5 * n);
+  }
 });
