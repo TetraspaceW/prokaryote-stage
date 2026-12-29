@@ -90,8 +90,9 @@ test('the 2.5 Ga sulfate limit uses the strict ensemble median independently of 
   for (const value of [-1, NaN, Infinity]) assert.throws(() => report([value]), /Invalid Archean sulfate/);
   const dip = report([0], true);
   assert.equal(dip.archeanSulfate.medianBelowLimit, true);
-  assert.equal(dip.abundance.oxygenTargetsMet, false);
-  assert.equal(dip.abundance.medianTargetsMet, false);
+  assert.equal(dip.abundance.medianAlwaysInBand, false);
+  assert.equal(dip.abundance.medianFractionInBand, 519.5 / 520);
+  assert.equal(dip.abundance.medianTargetsMet, true);
 });
 
 test('evaluate the post-GOE and final oxygen band without filtering or redating rises', () => {
@@ -355,6 +356,49 @@ test('a Neoarchean start must predict low sulfate 300 Myr after initialization',
   assert.equal(report().abundance.medianTargetsMet, false);
 });
 
+test('oxygen persistence tolerates 10% out of band but still requires an in-band endpoint', () => {
+  const data = later('oxic', 500, 'open'), run = data.runs[0];
+  const score = () => assess([measure(data, run.seed, data)], [run.oxygen]).abundance;
+  run.oxygen.fill(0.05 * TODAY);
+  run.oxygen.fill(0, 1, 61); // 30 Myr below, 20 Myr above
+  run.oxygen.fill(0.21 * TODAY, 200, 240);
+  const edge = score();
+  assert.equal(edge.longestMedianDipMyr, 30);
+  assert.equal(edge.longestMedianOvershootMyr, 20);
+  assert.equal(edge.medianFractionInBand, 0.9);
+  assert.equal(edge.worldsPersistentAtEnd, 1);
+  assert.equal(edge.medianTargetsMet, true);
+  run.oxygen[300] = 0;
+  assert.equal(score().medianTargetsMet, false);
+  assert.equal(score().worldsPersistentAtEnd, 0);
+  run.oxygen.fill(0.05 * TODAY);
+  for (const end of [0, 0.21]) {
+    run.oxygen[1000] = end * TODAY;
+    const fail = score();
+    assert.equal(fail.medianFractionInBand, 499.75 / 500);
+    assert.equal(fail.worldsPersistentAtEnd, 0);
+    assert.equal(fail.medianTargetsMet, false);
+  }
+});
+
+test('persistence scores the median at each time, even when different worlds dip', () => {
+  const late = [], rows = [1, 2, 3].map(i => {
+    const data = later('oxic', 500, 'open'), run = data.runs[0];
+    run.seed = 's' + i;
+    run.oxygen.fill(0.05 * TODAY);
+    run.oxygen.fill(0, 200 * i, 200 * i + 150);
+    late.push(run.oxygen);
+    return measure(data, run.seed, data);
+  });
+  const { abundance } = assess(rows, late);
+  assert.equal(abundance.worldsPersistentAtEnd, 0);
+  assert.equal(abundance.medianFractionInBand, 1);
+  assert.equal(abundance.medianTargetsMet, true);
+  assert.throws(() => assess(rows, late.slice(1)), /Missing oxygen/);
+  late[0].pop();
+  assert.throws(() => assess(rows, late), /Invalid oxygen/);
+});
+
 test('a Paleoproterozoic rebound is never counted as the GOE', () => {
   const data = later('oxic', 500, 'open'), run = data.runs[0];
   delete run.checkpoints;
@@ -370,15 +414,15 @@ test('a Paleoproterozoic rebound is never counted as the GOE', () => {
   assert.equal(summary.abundance.worldsAlwaysInBand, 1);
   run.oxygen[1] = 0;
   const dip = measure(data, run.seed, data);
-  assert.equal(dip.fractionInBand2200to1700, 1000 / 1001);
+  assert.equal(dip.fractionInBand2200to1700, 499.5 / 500);
   assert.equal(summarise([dip]).abundance.worldsAlwaysInBand, 0);
-  assert.equal(assess([dip], [run.oxygen]).abundance.medianTargetsMet, false);
+  assert.equal(assess([dip], [run.oxygen]).abundance.medianTargetsMet, true);
   run.oxygen[1] = 0.02 * TODAY;
   assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, true);
   run.oxygen[1] = 0.20 * TODAY;
   assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, true);
   run.oxygen[1] = 0.201 * TODAY;
-  assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, false);
+  assert.equal(assess([measure(data, run.seed, data)], [run.oxygen]).abundance.medianTargetsMet, true);
   assert.throws(() => summarise([row, { ...row, seed: 'other', era: 'archean' }]), /Mixed/);
   run.oxygen.pop();
   assert.throws(() => measure(data, run.seed, data), /Incomplete/);

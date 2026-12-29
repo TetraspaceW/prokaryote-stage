@@ -58,9 +58,22 @@ abundance check if the median of these values and the median at 1.7 Gya
 are both in the band. A world without a qualifying event has no post-event
 median. Its final O₂ still counts. The report also lists the actual worlds
 at the middle date ranks and counts how many individual histories meet the
-timing and both O₂ abundance criteria. The full persistence check also requires every sampled
-cross-world median to remain in the band from 2.22 to 1.7 Gya, or from
-the start for a younger world. The world at the median can change.
+timing and both O₂ abundance criteria.
+
+For persistence, take the median across worlds at each 0.5 Myr sample
+from 2.22 to 1.7 Gya (2.20 to 1.7 Gya for the Paleoproterozoic start).
+It must spend **at least 90% of that interval** in the band. This permits
+up to 52 Myr outside it, or 50 Myr for the younger start. The median at
+**1.7 Gya must still be in the band**. Neither allowance affects GOE
+dating. The 90% tolerance is a modelling choice.
+
+Each sample represents half a Myr, except for the first and last, which
+represent a quarter Myr each. The ensemble report gives the fraction
+in range, the longest dip below 1% PAL and the longest overshoot above
+20% PAL. The former strict check remains as `abundance.medianAlwaysInBand`.
+Since the world at the median can change, `abundance.worldsPersistentAtEnd`
+also counts histories that individually meet both persistence and final
+oxygen criteria. The CSV gives each world's fraction and longest excursions.
 
 ### Archean sulfate
 

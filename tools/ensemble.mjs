@@ -22,7 +22,7 @@ const target = 2330, tolerance = 100; // Ma before present, so larger means earl
 // Scenario range in fractions of today's O₂, independent of event selection.
 // Span the low estimate of [@Liu2021] and the higher reconstruction of
 // [@Holland2006]. Concentrations during the event remain uncertain [@Crockford2026].
-const minPAL = 0.01, maxPAL = 0.20;
+const minPAL = 0.01, maxPAL = 0.20, requiredFraction = 0.90;
 const inBand = x => x >= minPAL && x <= maxPAL;
 // Allow ten times the Archean seawater upper bound inferred by [@Crowe2014].
 const sulfateLimitUM = 25;
@@ -74,14 +74,15 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
   const result = analyse(run, era), startMa = GEO[era];
   const peak = Math.max(...run.oxygen);
   const latePAL = run.oxygen.slice(lateStart(era)).map(x => x / TODAY);
+  const { fractionInBand, ...excursions } = persistence(latePAL);
   const common = {
-    ...result, era, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
+    ...result, ...excursions, era, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
     peakMa: startMa - run.oxygen.indexOf(peak) / 2,
     pal2200: run.oxygen[2 * (startMa - 2200)] / TODAY,
   };
   if (era === 'oxic') return {
     ...common, minPAL2200to1700: Math.min(...latePAL),
-    fractionInBand2200to1700: latePAL.filter(inBand).length / latePAL.length,
+    fractionInBand2200to1700: fractionInBand,
   };
   // Diagnostic only. A tiny qualifying rise can coexist with a much
   // larger pulse that failed the second window.
@@ -93,7 +94,7 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
     archeanSulfateUM: startMa > sulfateAgeMa ? run.checkpoints?.[sulfateAgeMa]?.deepSulfateUM ?? null : null,
     pal2330: run.oxygen[2 * (startMa - target)] / TODAY,
     medianPAL2220to1700: distribution(latePAL).median,
-    fractionInBand2220to1700: latePAL.filter(inBand).length / latePAL.length,
+    fractionInBand2220to1700: fractionInBand,
     minPAL2220to1700: Math.min(...latePAL),
     fractionAbove1e_6PAL2220to1700: latePAL.filter(x => x > 1e-6).length / latePAL.length,
     largestRisePAL: largest / TODAY,
@@ -188,11 +189,28 @@ function oxygenSummary(rows, era) {
   };
 }
 
+// Count time on the 0.5 Myr grid. The two boundary samples represent
+// a quarter Myr each, so the weights span exactly the observed interval.
+function persistence(pal) {
+  let inside = 0, low = 0, high = 0, longestBelowBandMyr = 0, longestAboveBandMyr = 0;
+  for (let i = 0; i < pal.length; i++) {
+    const dt = i === 0 || i === pal.length - 1 ? 0.25 : 0.5;
+    if (inBand(pal[i])) inside += dt;
+    low = pal[i] < minPAL ? low + dt : 0;
+    high = pal[i] > maxPAL ? high + dt : 0;
+    longestBelowBandMyr = Math.max(longestBelowBandMyr, low);
+    longestAboveBandMyr = Math.max(longestAboveBandMyr, high);
+  }
+  return { fractionInBand: inside / ((pal.length - 1) / 2), longestBelowBandMyr, longestAboveBandMyr };
+}
+
 // The world at the median can change from one sample to the next.
 // This answers a different question from the median of individual minima.
 export function medianRange(traces) {
+  if (!traces[0] || traces[0].length < 2 || traces.some(t =>
+    t.length !== traces[0].length || !t.every(x => Number.isFinite(x) && x >= 0))) throw Error('Invalid oxygen traces');
   const medians = traces[0].map((_, i) => distribution(traces.map(t => t[i])).median);
-  return { min: Math.min(...medians), max: Math.max(...medians) };
+  return { min: Math.min(...medians), max: Math.max(...medians), ...persistence(medians.map(x => x / TODAY)) };
 }
 
 export const minimumOfMedians = traces => medianRange(traces).min;
@@ -232,12 +250,18 @@ export function summarise(rows, range) {
   const era = rows[0].era ?? 'hadean'; // original Hadean archives predate the era field
   if (rows.some(r => (r.era ?? 'hadean') !== era)) throw Error('Mixed eras');
   const stats = oxygenSummary(rows, era), { abundance } = stats;
+  const span = era === 'oxic' ? '2200to1700' : '2220to1700';
+  abundance.requiredFractionInBand = requiredFraction;
+  abundance.worldsPersistentAtEnd = rows.filter(r =>
+    r['fractionInBand' + span] >= requiredFraction && inBand(r.finalPAL)).length;
   if (range) {
-    const span = era === 'oxic' ? '2200to1700' : '2220to1700';
     stats['minMedianPAL' + span] = range.min / TODAY;
     stats['maxMedianPAL' + span] = range.max / TODAY;
     abundance.medianAlwaysInBand = inBand(range.min / TODAY) && inBand(range.max / TODAY);
-    abundance.oxygenTargetsMet &&= abundance.medianAlwaysInBand;
+    abundance.medianFractionInBand = range.fractionInBand;
+    abundance.longestMedianDipMyr = range.longestBelowBandMyr;
+    abundance.longestMedianOvershootMyr = range.longestAboveBandMyr;
+    abundance.oxygenTargetsMet &&= range.fractionInBand >= requiredFraction;
   }
   const sulfate = stats.archeanSulfate = sulfateSummary(rows, era);
   abundance.medianTargetsMet = abundance.oxygenTargetsMet && (!sulfate.applicable || sulfate.medianBelowLimit === true);
@@ -245,6 +269,9 @@ export function summarise(rows, range) {
 }
 
 export function assess(rows, late) {
+  if (!rows.length || late.length !== rows.length) throw Error('Missing oxygen traces');
+  const era = rows[0].era ?? 'hadean';
+  if (late.some(t => t.length !== 2 * duration(era) + 1 - lateStart(era))) throw Error('Invalid oxygen traces');
   return summarise(rows, medianRange(late));
 }
 
