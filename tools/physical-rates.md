@@ -157,7 +157,9 @@ respiration continues after the producer disappears.
 Each habitat interacts with its own water and the shared reservoirs.
 The solver stores just those derivatives for each habitat, plus the full
 rows for shared reservoirs. During backtracking, an error in one pool can
-rule out a trial. Only a full balance can accept one.
+rule out a trial. Only a full balance can accept one. If the next interval
+has the same length, the solver uses the sum of the accepted transfers as
+its first guess. It recomputes the balance from the new starting water.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
@@ -195,6 +197,10 @@ so a run of short steps neither hastens nor slows a takeover. Growth rates
 are re-evaluated at every step, so changing food supplies can still
 reverse a competitive advantage from one step to the next.
 
+During the first interval, a planet with at least 10⁻⁶ of today's
+oxygen starts with updates of at most 125,000 years. This resolves
+the consumption of inherited oxygen as deep water mixes.
+
 If a trial longer than 125,000 years changes atmospheric oxygen by
 more than 25% of the larger endpoint, the planet retries at 125,000
 years. For an ordinary 0.5 Myr interval this gives four updates of the
@@ -217,6 +223,12 @@ dissolved units of compound `i` in every biome. The same conversion
 applies to uptake, spills, and the water sampled in growth and evolution
 calculations. Starting concentrations still vary by habitat. Chemistry,
 circulation, uptake and recycling change them as the world evolves.
+
+A [swimmer](../js/world.js) senses concentrations along its body. Each
+covered square receives a share of the cell's releases proportional to
+the length of the body over it. At maximum uptake the most covered
+square empties. A square with half as much coverage gives up half of
+its own dissolved stock.
 
 The dissolved concentration describes what remains after uptake. Cells
 in the live window can also intercept fresh debris. Each accepted
@@ -340,6 +352,7 @@ body paid for by its donor.
 Before drawing a new patch, project the funded founders through one
 population interval in the starting water. Let strains seek uncovered
 hosts in that projection, then project again with those strains present.
+Both projections use the same cell budgets because no food has moved.
 Return excess bodies and pay for any increase in the standing population.
 Only the actual assembly and disassembly exchanges affect the water.
 Neither projection advances planetary time or runs geological reactions.

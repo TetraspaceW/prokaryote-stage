@@ -7,6 +7,20 @@ import { globalMol } from '../js/processes.js';
 import { RX, IX, HOLDS, NF } from '../js/chem.js';
 import { headlessPlanet } from './fixtures/planet.mjs';
 
+test('the inherited oxygen pulse gets short updates only during the first interval', () => {
+  const p = headlessPlanet('oxic');
+  const oxygen = p.air.c[IX.o2];
+  assert.ok(oxygen > 0);
+  assert.equal(p.adaptiveStep(0.5), 0.125);
+  p.t = 0.25;
+  assert.equal(p.adaptiveStep(0.25), 0.125);
+  p.air.c[IX.o2] = 0;
+  assert.equal(p.adaptiveStep(0.25), 0.25);
+  p.air.c[IX.o2] = oxygen;
+  p.t = 0.5;
+  assert.equal(p.adaptiveStep(0.5), 0.5);
+});
+
 test('a requested split rolls back all pools and records only accepted time', () => {
   const a = new Pool('source'), b = new Pool('destination');
   a.c.fill(1);

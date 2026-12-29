@@ -646,7 +646,10 @@ export class Planet {
   // Shorten the *whole* update after a genome change. Subdividing only
   // the chemistry would keep using inherited machinery until births().
   adaptiveStep(remaining) {
-    return Math.min(remaining, this.stepLimit ?? STEP);
+    // Inherited oxygen can turn over during the opening pulse. Start
+    // on the rapid clock instead of discarding a long first trial.
+    const initial = this.firstInterval && this.air.c[O2] >= TRACE_OXYGEN;
+    return Math.min(remaining, this.stepLimit ?? (initial ? RAPID_STEP : STEP));
   }
   // Run on the worker's disposable copy of a new world. Only the stiff
   // first solve is speculative. The live game commits its fluxes, climate
