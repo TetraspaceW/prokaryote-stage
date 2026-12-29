@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Rng } from '../js/util.js';
 import { IX, NF } from '../js/chem.js';
 import { BUILD, exchange } from '../js/cell.js';
-import { appraise, newSpecies, mutate, branch, ventPower } from '../js/species.js';
+import { appraise, founderScore, newSpecies, mutate, branch, ventPower } from '../js/species.js';
 import { World, biota } from '../js/world.js';
 import { fermenter, proposeEnzyme, richWater } from './fixtures/cells.mjs';
 
@@ -150,5 +150,30 @@ test('established communities can start with water-splitting founders and fund t
       p.freshen(s);
       assert.ok(s.mass.some(x => x > 0) && s.pop > 0);
     }
+  }
+});
+
+test('transport bounds preserve the founder, including ties, and the subsequent seed stream', () => {
+  for (const diet of ['starved', 'trace', 'rich', 'producer']) {
+    const at = richWater();
+    at.light = 0;
+    if (diet === 'starved') at.c.fill(0);
+    if (diet === 'trace') at.c[IX.fa] = 1e-16;
+    const producer = diet === 'producer';
+    if (producer) for (const { i } of BUILD) at.c[i] = 0;
+    const sample = score => {
+      const rng = Rng('founder-' + diet);
+      const s = newSpecies(rng, at, 0, {}, score, producer, false, producer ? ventPower(at, []) : []);
+      return { g: s.g, name: s.name, hue: s.hue, next: rng() };
+    };
+    const full = sample(g => exchange(g, at).rate);
+    const bounded = sample((g, best) => {
+      const score = founderScore(g, at, best), actual = exchange(g, at).rate;
+      // It may return a losing score only if the same candidate loses.
+      assert.equal(score > best, actual > best);
+      if (actual > best) assert.equal(score, actual);
+      return score;
+    });
+    assert.deepEqual(bounded, full);
   }
 });

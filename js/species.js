@@ -4,7 +4,7 @@ import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, isNeutral }
 import { catchRate } from './digestion.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
+import { express, exchangePhenotype, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -179,7 +179,25 @@ export function dress(sp, rng) {
   return sp;
 }
 
-// worth(g): how well a genome should do, as learned from the pool
+// The incumbent is scored in complete copies per second. For a building
+// block untouched by the candidate's enzymes, each copy must import its
+// entire cost. Even at maximum uptake this may rule out a win. Assay
+// near ties in full, since the allocation can round either way.
+export function founderScore(g, at, incumbent) {
+  const ph = express(g);
+  if (incumbent >= 0) {
+    const v = cruise(ph, at);
+    for (const { i, k, per } of BUILD) {
+      if (!ph.cost[k] || ph.makes.includes(i) || ph.enz.some(e => e.rx.reL.some(([j]) => j === i))) continue;
+      const ceiling = at.c[i] * drawRate(ph, i, v) / (ph.cost[k] / per);
+      if (ceiling === 0 || ceiling < incumbent * (1 - 1e-12)) return 0;
+    }
+  }
+  return exchangePhenotype(ph, at).rate;
+}
+
+// worth(g, incumbent) may skip an assay only if the candidate cannot win.
+// Still generate every candidate, preserving the seed and first-wins ties.
 export function newSpecies(rng, at, ring, home, worth, producer = false, established = false, respiration = []) {
   let best = null, bs = -Infinity;
   // All candidate cells are sampled in the same water.
@@ -194,7 +212,7 @@ export function newSpecies(rng, at, ring, home, worth, producer = false, establi
   for (let i = 0; i < 26; i++) {
     // Give even trace acceptors a trial. Growth in this water decides which wins.
     const route = respiration.length ? respiration[i % respiration.length] : null;
-    const g = producer ? producerGenome(rng, at, ring, established, route) : simpleGenome(rng, at, ring, power), s = worth(g);
+    const g = producer ? producerGenome(rng, at, ring, established, route) : simpleGenome(rng, at, ring, power), s = worth(g, bs);
     if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);

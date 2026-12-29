@@ -3,7 +3,7 @@
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
 import { exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
-import { newSpecies, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
+import { newSpecies, founderScore, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { FLAKE, flakeEnzyme, appetite, flakeFood, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
@@ -580,7 +580,7 @@ export class World {
     const fed = !at.light && BUILD.every(b => at.c[b.i] > 0);
     const producer = routes.length > 0 || (at.light ? l.list.length < producerSlots : !l.list.length && !fed);
     if (producer) producerWater(at);
-    const worth = producer || !at.light ? g => exchange(g, at).rate : this.worth(l, at, null);
+    const worth = producer || !at.light ? (g, best) => founderScore(g, at, best) : this.worth(l, at, null);
     const s = newSpecies(r, at, l.ring, { k, x, y }, worth, producer, established, routes);
     s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
