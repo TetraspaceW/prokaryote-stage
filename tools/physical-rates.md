@@ -290,14 +290,23 @@ clock lysis and eventual particle decay return a single booked body.
 provide evidence for nutrient-dependent infection. The protein allocation,
 burst sizes and dispersed fraction are game assumptions.
 
+A local founder first takes available body materials from its water.
+If any are missing, it can assemble them using its measured metabolism,
+including the costs in ATP, substrates and water. This lets a producer
+establish in the lower sunlit ocean before any food has reached it.
+Assembly time is bounded by one population interval at the opening and
+by the time since the last opportunity for later local founders. A
+colony carried by a current already has a body paid for by its donor.
+
 Before drawing a new patch, project the funded founders through one
-ordinary population interval in the starting water. Let strains seek the
-uncovered hosts in that projection, then project again from the founders
-with those strains present. Only the resulting standing bodies draw
-material from the water. The forecast advances neither planetary time
-nor the geological reactions. The initial balance can change as nutrients
-mix or migrants arrive. Ensemble runs initialise each habitat this way
-at time zero, keeping migration on its ordinary schedule.
+population interval in the starting water. Let strains seek uncovered
+hosts in that projection, then project again with those strains present.
+Return excess bodies and pay for any increase in the standing population.
+Only the actual assembly and disassembly exchanges affect the water.
+Neither projection advances planetary time or runs geological reactions.
+Nutrient mixing and immigration can change this initial balance. Ensemble
+runs initialise each habitat this way at time zero, keeping migration on
+its ordinary schedule.
 
 After each completed 0.5 Myr interval, every biome samples one uncovered
 wild host by abundance, if any exist. A strain on a related receptor can
@@ -354,14 +363,14 @@ biome can receive an immigrant. If there is no viable donor, a new
 founder draws its body materials from the biome. A snapshot taken just
 after settlement may count a lineage that dies in the next chemistry step.
 
-At the same settlement checks, an occupied marine biome outside the
-swimming window can receive immigrants while residents survive. Both
-habitats must exchange water with the ocean. When the unused fraction
+At the same checks, an occupied marine biome can receive immigrants
+while residents survive, including within the swimming window. Both
+habitats must exchange water with the ocean. Plankton drift even in
+dense populations. For attached cells, when the unused fraction
 of the habitat budget is at least that of a founding community
 (128 out of 10,752 squares), the probability of an attempt equals
-that unused fraction. We sample by
-total abundance among viable donors whose species name is absent at
-the destination. Transfer conserves area-weighted cell counts, biomass
+that unused fraction. We sample by total abundance among viable donors whose species name is absent at
+the destination. Transfer conserves volume-weighted cell counts, biomass
 and associated phages. These are game approximations to dispersal.
 The checks use no oxygen or age criterion.
 

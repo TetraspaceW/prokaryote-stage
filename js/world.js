@@ -585,10 +585,8 @@ export class World {
     let s = this.colonise(k, site, l.list.length ? l.list : null);
     if (!s && l.list.length) return null;
     if (!s) s = this.newKind(this.rng, k, l, site);
-    const requested = !s.mass && BIOME[k].vent ? s.pop : 0;
     l.list.push(s);
-    this.planet.freshen(s);
-    if (requested) this.planet.establish(s, requested);
+    this.planet.fundFounder(s);
     // Settlement can happen just after the regional phage draw. A new
     // colony with no accompanying strain meets the local phage pool
     // before its first half-million years of growth, as founders do.

@@ -394,6 +394,14 @@ export class Planet {
     s.pop = 0;
     this.recruit(s, requested);
   }
+  // Pay for a new colony before testing it against competitors and
+  // phages. A producer can assemble the missing material even when no
+  // intact food is present. A colony carried by a current is paid for.
+  fundFounder(s, elapsed) {
+    const requested = s.mass ? 0 : s.pop;
+    this.freshen(s);
+    if (s.pop < requested) this.establish(s, requested, elapsed);
+  }
   recruit(s, requested) {
     const p = this.water[s.home.k], n = this.squaresPerPopulation, b = s.ex.q.body;
     let count = requested;
@@ -498,7 +506,7 @@ export class Planet {
   foundCommunity(k, l) {
     this.world.life.set(k, l);
     if (this.world.preview) return;
-    for (const s of l.list) this.freshen(s);
+    for (const s of l.list) this.fundFounder(s, STEP);
     const life = this.lives[k], local = [[k, l]];
     const forecast = () => {
       const hosts = [];
