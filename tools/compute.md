@@ -12,6 +12,12 @@ Here `--seconds` measures game time. Each second represents one million
 years. This opening covers the early fall in oxygen. A full history is
 needed to measure recovery or score the late atmosphere.
 
+On a four-CPU Linux host with Node 24.22.3 and other simulations paused,
+the integration checks took 1.15 seconds and this opening took 3.42 seconds
+of wall time. Both are medians of three fresh processes including startup.
+The opening includes the expensive initial oxygen pulse. The cost of later
+steps depends on which populations survive and how fast the chemistry changes.
+
 Each planet runs in a separate Node process. Different seeds and starting
 eras can run concurrently. Within one history, each chemistry
 step needs the previous state. More cores help with a sweep. A single slow
@@ -108,7 +114,13 @@ change the worlds per era, and `--home`, `--scale` and `--chemistry-step`
 as for a single ensemble. On failure, completed histories remain on disk.
 Only interpret summaries from a successful run.
 
-## Cost estimate
+## Historical cost estimate
+
+Time a local pilot before budgeting a large run. The figures below use
+an earlier version of the model. On the simplified branch, seed 01 used
+371, 91 and 48 CPU seconds in planetary steps alone for the Hadean,
+Neoarchean and oxic starts respectively. These exclude startup, founding
+and evolution between steps. Other seeds can take substantially longer.
 
 The [178× calibration](goe.md) logged 1,488.1 seconds across 21 Hadean
 histories, 590.4 across 21 Archean histories and 349.1 across 21 oxic
