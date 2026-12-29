@@ -30,6 +30,50 @@ function freezeDraft(g) {
   return Object.freeze(g);
 }
 
+// The surrounding swimmers are a fresh sample on resume. The player's cell,
+// including any infection in progress, continues from the checkpoint.
+const motion = ['dir', 'want', 'vx', 'vy', 'bx', 'by', 'br', 'phase', 'cd', 'shield', 'slow', 'flash'];
+function saveCell(w, c) {
+  if (!c) return null;
+  const strain = s => ({ k: s.k, index: w.life.get(s.k)?.strains.indexOf(s), p: s.p, pop: 0 });
+  const data = { x: c.x, y: c.y, hp: c.hp, atp: c.atp, st: Array.from(c.st), why: c.why };
+  for (const k of motion) data[k] = c[k];
+  for (const b of BUILD) data[b.g] = c[b.g];
+  // live() rounds a nearly finished copy up. Keep that decision only
+  // if the paid fraction is still the same after loading the genome.
+  if (c.grow === 1) data.finishedAt = laid(c) / c.sp.ph.cost.all;
+  if (c.load) data.load = { ...c.load, s: strain(c.load.s) };
+  data.docking = w.virions.filter(v => v.c === c).map(({ c, s, repelled, ...v }) => ({ ...v, s: strain(s) }));
+  return data;
+}
+
+function restoreCell(w, sp, data) {
+  const { x, y, hp, atp, st } = data, ph = sp.ph;
+  if (![x, y, hp, atp].every(Number.isFinite)) throw new Error('Invalid player cell in save');
+  const c = newCell(sp, x, y);
+  c.dir = c.want = 0;
+  for (const k of motion) if (Number.isFinite(data[k])) c[k] = data[k];
+  c.hp = Math.min(hp, ph.hpMax); c.why = data.why;
+  const stock = (amount = 0, cap) => {
+    if (!Number.isFinite(amount)) throw new Error('Invalid player inventory in save');
+    return Math.max(0, Math.min(amount, cap));
+  };
+  c.atp = stock(atp, ph.atpCap);
+  for (let i = 0; i < NF; i++) c.st[i] = stock(st[i], ph.caps[i]);
+  for (const b of BUILD) c[b.g] = stock(data[b.g], ph.cost[b.k]);
+  const progress = laid(c) / ph.cost.all;
+  c.grow = progress === data.finishedAt ? 1 : Math.min(1, progress);
+  // The regional census keys strains by identity. If the strain has died out
+  // in the region, the player can still be carrying its last local infection.
+  const strain = s => w.life.get(s.k)?.strains[s.index] ?? s;
+  if (data.load) {
+    const { s, n, nuc, t } = data.load;
+    c.load = { s: strain(s), n: stock(n, Infinity), nuc: stock(nuc, ph.cost.nuc), t: stock(t, Infinity) };
+  }
+  for (const v of data.docking ?? []) w.virions.push({ ...v, s: strain(v.s), c });
+  return c;
+}
+
 export class Game {
   #draft = null;
   #earned;
@@ -111,6 +155,8 @@ export class Game {
   // before the player has a chance to act. Leave those sisters in the water.
   successor() {
     const w = this.world, p = w.player;
+    // A death screen can be saved. Keep the same choice across a resampling.
+    if (p.heir !== undefined) return p.heir;
     const docking = new Set();
     for (const v of w.virions) if (v.c?.sp === this.sp && infects(v.s.p, this.sp.g)) docking.add(v.c);
     const distance = c => Math.hypot(c.x - p.x, c.y - p.y);
@@ -265,7 +311,8 @@ export class Game {
       parts: Array.from(ids, id => this.web.tile(id).part),
       seed: this.seed, webSeed: this.web.seed, start: this.start.id, startTiles: this.startTiles, name: this.name, gen: this.gen, mp: this.mp, un: Object.keys(this.web.unlocked), g: G(this.g), base: G(this.sp.g), phase: this.phase, won: this.won,
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
-      p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
+      p: saveCell(this.world, p), heir: p?.dead ? saveCell(this.world, this.successor()) : undefined,
+      lastBirth: this.lastBirth, donors: Object.keys(this.world.conj), sensed: this.sensed,
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
       remains: this.world.remains, localReleases: true,
       // Column habitats already have a single full-precision entry in planet.
@@ -284,6 +331,7 @@ export class Game {
       return { wall: g.w, extra: g.e, items: g.i };
     };
     const at = d.p ? [d.p.x, d.p.y] : null;
+    if (at && !at.every(Number.isFinite)) throw new Error('Invalid player position in save');
     const startTiles = d.startTiles ?? (d.start === 'phototroph' ? 4 : undefined);
     const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, era: d.planet.climate.era, at }), w = m.world;
     w.planet.load(d.planet);
@@ -318,17 +366,25 @@ export class Game {
     };
     m.sp.g = own(G(d.base)); m.sp.ph = express(m.sp.g); Object.assign(m.sp, d.kin, inventory(d.kin));
     for (const l of d.life) w.life.set(l.k, biota({ ring: l.ring, sel: l.sel, strains: l.strains, list: l.list.map(s => dress({ ...s, ...inventory(s), g: G(s.g), born: 0, deaths: 0, kills: 0 }, w.rng)) }));
-    setNextId(1 + Math.max(0, ...d.life.flatMap(l => l.list.map(s => s.id))));
+    if (d.lastBirth && !(d.lastBirth.length === 2 && d.lastBirth.every(Number.isFinite)))
+      throw new Error('Invalid birth position in save');
+    m.lastBirth = d.lastBirth;
+    m.sensed = d.sensed;
+    const donors = (d.donors ?? []).map(Number);
+    if (!donors.every(id => Number.isSafeInteger(id) && id > 0)) throw new Error('Invalid plasmid donor in save');
+    w.conj = Object.fromEntries(donors.map(id => [id, 1]));
+    setNextId(1 + Math.max(0, ...donors, ...d.life.flatMap(l => l.list.map(s => s.id))));
     w.restore(d.chem, d.planet.turnover ?? 1, Object.values(d.remains ?? {})[0]?.flake.length === 2);
     w.populate(ringAt(m.gen - 1), w.restoreDebris(d.remains, d.localReleases)); w.eaten = d.eaten;
-    const c = m.spawn(at || m.startSpot(), true);
     if (d.p) {
-      [c.x, c.y] = at; d.p.st.forEach((v, i) => { c.st[i] = Math.min(v, c.sp.ph.caps[i]); }); c.atp = d.p.atp; c.hp = Math.max(d.p.hp, 5); c.load = d.p.load;
-      // Keep the new cell's zero progress for any block the save didn't track.
-      for (const b of BUILD) if (d.p[b.g] != null) c[b.g] = Math.min(d.p[b.g], c.sp.ph.cost[b.k]);
-      c.grow = laid(c) / c.sp.ph.cost.all;
-    }
+      const c = w.player = restoreCell(w, m.sp, d.p);
+      if (d.phase === 'dead' || c.hp <= 0) {
+        c.dead = true;
+        if (d.heir !== undefined) c.heir = d.heir && restoreCell(w, m.sp, d.heir);
+      }
+    } else m.spawn(m.startSpot(), true);
     if (d.phase === 'editor') {
+      if (w.player.dead) throw new Error('Invalid editor phase in save');
       const entry = ({ g, un, spent = 0, won }) => {
         const unlocked = Object.freeze(Object.fromEntries(un.map(k => [k, 1])));
         const genome = own(G(g));

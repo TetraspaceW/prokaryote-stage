@@ -384,7 +384,12 @@ function begin(m) {
   m.world.planet.solver = backgroundSolver();
   useGame(m); $('title').hidden = true; app.star = null;
   const p = m.world.player; Object.assign(app.view, { x: p.x, y: p.y, ppu: 9 * app.dpr, res: 0 });
-  if (m.phase === 'editor') enterEditor(); else { $('hud').hidden = false; buildHud(); }
+  if (m.phase === 'editor') enterEditor();
+  else {
+    $('hud').hidden = false;
+    buildHud();
+    if (m.phase === 'dead') events();
+  }
 }
 $('bStart').onclick = async () => {
   const button = $('bStart');
