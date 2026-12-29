@@ -1,6 +1,6 @@
 // A genome is what the player edits; a phenotype is everything physical derived from it.
 import { clamp, TAU } from './util.js';
-import { CHEM, IX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
+import { MOBILITY, IX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA, NUC_UNITS, neutralAt } from './chem.js';
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE, photoATP, photonCost } from './biomes.js';
 import { ecology } from './geology.js';
@@ -314,7 +314,8 @@ export const LAG = 0.15;
 // How fast the water around a cell refills with compound i, units/s for each unit of concentration it is short. Measured
 // on the world's grid, with the world's own spreading: drifting for a minute, a cell draws as if from a patch that grows
 // with its length; swimming at v um/s, it also meets fresh water across a strip about 5 um wide.
-export const waterRate = (ph, i, v = 0) => { const c = CHEM[i]; return HOLDS[i] * ((c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1) * (0.55 + 0.048 * ph.L) + 0.8 * v); };
+export const waterRate = (ph, i, v = 0) =>
+  HOLDS[i] * (MOBILITY[i] * (0.55 + 0.048 * ph.L) + 0.8 * v);
 // How fast a cell can draw compound i from water at concentration 1, units/s: its transporters in series with the water
 // around them, which it runs down. Small cells are held back by their transporters, big ones by the water.
 export function drawRate(ph, i, v = 0) {

@@ -1,7 +1,7 @@
 // The live water: a window on an endless map, sliding along with whoever is being watched. Everything inside it is
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
-import { CHEM, IX, NF, RESOURCES, HOLDS } from './chem.js';
+import { MOBILITY, IX, NF, RESOURCES, HOLDS } from './chem.js';
 import { contents, exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, founderScore, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
 import { FLAKE, flakeEnzyme, appetite, flakeFood, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
@@ -12,7 +12,6 @@ import { Land, CHUNK, BIOME } from './biomes.js';
 import { ecology } from './geology.js';
 import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
 import { WATERS } from './hydrology.js';
-import { Transfer, Grid } from './bulk.js';
 import { bodyColor } from './pigment.js';
 
 function producerWater(at, needsLipids = false) {
@@ -38,7 +37,7 @@ function finish(iterator) {
   return part.value;
 }
 // Patch-forming structural nutrients mix slowly with the background water.
-const mixing = i => (CLUMPED.includes(i) ? 0.004 : CHEM[i].gas ? 0.035 : 0.02);
+const mixing = RESOURCES.map((c, i) => CLUMPED.includes(i) ? 0.004 : c.gas ? 0.035 : 0.02);
 // The renderer limits the tint. A deposit can only increase the stock,
 // even in concentrated water. Check the actual precision of the grid.
 function deposit(field, k, amount) {
@@ -47,52 +46,6 @@ function deposit(field, k, amount) {
   field[k] = next;
 }
 
-// Beside what cells take up and give off, the window's water changes by three transfers (bulk.js), square by square:
-// Each square evens out with the four beside it, gases faster.
-class Spread extends Transfer {
-  constructor(w) { super('diffusion', w.field, w.field, i => 0.16 * (CHEM[i].gas ? 2.4 : 1) * (CHEM[i].quick ? 1.25 : 1)); this.w = w; }
-  run(h) { for (let i = 0; i < NF; i++) this.one(i, h); }
-  one(i, h) {
-    const w = this.w, F = w.F[i], G = w.tmp, D = this.k(i) * h, keep = 1 - 4 * D, X = GX - 1;
-    for (let j = 0; j < GY; j++) {
-      const r = j * GX, up = j ? -GX : 0, dn = j < GY - 1 ? GX : 0;
-      G[r] = keep * F[r] + D * (F[r + up] + F[r + dn] + F[r] + F[r + 1]);
-      for (let k = r + 1, e = r + X; k < e; k++) G[k] = keep * F[k] + D * (F[k + up] + F[k + dn] + F[k - 1] + F[k + 1]);
-      const q = r + X; G[q] = keep * F[q] + D * (F[q + up] + F[q + dn] + F[q - 1] + F[q]);
-    }
-    w.F[i] = G; w.tmp = F;
-  }
-}
-// Each square evens out with the water behind it (B), which is its biomes' water as life has left it, with its ripples and the plumes
-// of chimneys (Land.water). The window is a sample of its biomes, far too little of them to change them: what it gains or loses, the
-// rest of the biome around it makes up.
-class Drift extends Transfer {
-  constructor(w) { super('the window and its biomes', w.field, { id: 'the biomes behind it' }, mixing); this.w = w; }
-  run(h) { for (let i = 0; i < NF; i++) this.one(i, h); }
-  one(i, h) {
-    const w = this.w, F = w.F[i], B = w.B[i], f = 1 - Math.exp(-this.k(i) * h); let s = 0;
-    for (let q = 0; q < F.length; q++) { const d = (B[q] - F[q]) * f; F[q] += d; s += d; }
-    this.moved[i] = s / F.length;
-  }
-}
-// Whatever something in the window holds, spilt into the squares around it: patches of food welling up, flakes of debris, bursting
-// and half-eaten cells, crumbling virions. A source: it moves all it is given, wherever it goes.
-class Spill extends Transfer {
-  constructor(w) { super('spills', { id: 'what the window holds' }, w.field, null); this.w = w; }
-  // s: { i, x, y, r }, spread over a patch r wide
-  pour(s, amt) {
-    if (amt === 0) return;
-    const w = this.w, n = Math.ceil(s.r / GS * 1.6); let sum = 0; const ks = [];
-    const ci = Math.floor((s.x - w.ox) / GS), cj = Math.floor((s.y - w.oy) / GS);
-    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
-      const gi = ci + i, gj = cj + j; if (gi < 0 || gj < 0 || gi >= GX || gj >= GY) continue;
-      const g = Math.exp(-((i * i + j * j) * GS * GS) / (s.r * s.r)); sum += g; ks.push([gj * GX + gi, g]);
-    }
-    if (sum) for (const [k, g] of ks) deposit(w.F[s.i], k, amt * g / sum / HOLDS[s.i]);
-  }
-  // into the one square at x, y
-  add(i, x, y, amt) { deposit(this.w.F[i], this.w.cellIx(x, y), amt / HOLDS[i]); }
-}
 // CLUMPS is total / dissolved. Split the particulate share between
 // patches and flakes as for a local death (lyse). Ages are residence
 // times in seconds of swimming for water outside the live window.
@@ -165,7 +118,6 @@ export class World {
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
     this.F = RESOURCES.map(grid); this.B = RESOURCES.map(grid); this.tmp = grid();
-    this.field = new Grid('the window', this.F); this.spread = new Spread(this); this.drift = new Drift(this); this.spill = new Spill(this);
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid();
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
@@ -214,15 +166,18 @@ export class World {
     }
   }
   opens(c) { return this.land.regionAt(c.x, c.y).b.id === c.sp.home.k && !this.solidsNear(c.x, c.y).some(s => Math.hypot(s.x - c.x, s.y - c.y) < s.r + 1.5); }
-  // Move every grid by whole squares and work out the squares that were not there before
+  // Shift the overlapping rectangle in one move per grid. Any values
+  // wrapped across row boundaries are in the strips we refill below.
   slide(di, dj) {
-    const move = A => { const G = this.tmp; for (let j = Math.max(0, -dj); j < Math.min(GY, GY - dj); j++) { const a = Math.max(0, di), n = GX - Math.abs(di); if (n > 0) G.set(A.subarray((j + dj) * GX + a, (j + dj) * GX + a + n), j * GX + Math.max(0, -di)); } this.tmp = A; return G; };
-    for (const l of [this.F, this.B]) for (let i = 0; i < NF; i++) l[i] = move(l[i]);
-    for (const k of ['Tg', 'Pg', 'Lg', 'Sg']) this[k] = move(this[k]);
-    for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-      if (i + di >= 0 && i + di < GX && j + dj >= 0 && j + dj < GY) { i = Math.min(GX, GX - di) - 1; continue; } // this whole run came along
-      const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
-      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt; for (let q = 0; q < NF; q++) this.F[q][k] = this.B[q][k] = o.c[q];
+    const offset = dj * GX + di, overlap = Math.abs(di) < GX && Math.abs(dj) < GY;
+    if (overlap && offset) {
+      for (const field of [...this.F, ...this.B, this.Tg, this.Pg, this.Lg, this.Sg])
+        field.copyWithin(Math.max(0, -offset), Math.max(0, offset));
+    }
+    for (let j = 0; j < GY; j++) {
+      if (!overlap || j + dj < 0 || j + dj >= GY) this.rest(j, 'new');
+      else if (di > 0) this.rest(j, 'new', GX - di, GX);
+      else if (di < 0) this.rest(j, 'new', 0, -di);
     }
   }
   layRocks() {
@@ -278,7 +233,7 @@ export class World {
     const f = this.felt(near); for (const i of CLUMPED) at.c[i] = f.c[i];
     return at;
   }
-  add(i, x, y, amt) { this.spill.add(i, x, y, amt); }
+  add(i, x, y, amt) { deposit(this.F[i], this.cellIx(x, y), amt / HOLDS[i]); }
   // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
   // square it lies across, each by how much of the body is there and how rich the water is.
   envAt(x, y, c) {
@@ -365,7 +320,21 @@ export class World {
     this.wells.push(w);
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }
-  pour(w, amt) { this.spill.pour(w, amt); }
+  // Distribute an entire spill across the visible part of its patch.
+  pour({ i, x, y, r }, amt) {
+    if (amt === 0) return;
+    const n = Math.ceil(r / GS * 1.6), weights = [];
+    const cx = Math.floor((x - this.ox) / GS), cy = Math.floor((y - this.oy) / GS);
+    let sum = 0;
+    for (let dy = -n; dy <= n; dy++) for (let dx = -n; dx <= n; dx++) {
+      const a = cx + dx, b = cy + dy;
+      if (a < 0 || b < 0 || a >= GX || b >= GY) continue;
+      const weight = Math.exp(-((dx * dx + dy * dy) * GS * GS) / (r * r));
+      sum += weight;
+      weights.push([b * GX + a, weight]);
+    }
+    for (const [k, weight] of weights) deposit(this.F[i], k, amt * weight / sum / HOLDS[i]);
+  }
   spawnFlake(x, y, k, m, fresh = false) {
     if (!(m > 0)) return;
     // Reserve space for local deaths. At capacity, keep excess material particulate.
@@ -394,8 +363,21 @@ export class World {
 
   // The resting water in sight, two rows at a time, as its biomes' water changes
   restRows() { for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY); }
-  rest(j) { // the water's resting state, and its warmth, pH and light, which the climate changes
-    for (let i = 0; i < GX; i++) { const k = j * GX + i, o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents); for (let q = 0; q < NF; q++) this.B[q][k] = o.c[q]; this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; }
+  // Normally only the background changes. Newly visible squares start
+  // at that background. Reloading keeps local depletion or enrichment.
+  rest(j, mode, left = 0, right = GX) {
+    const fresh = mode === 'new', restore = mode === 'restore';
+    for (let i = left; i < right; i++) {
+      const k = j * GX + i;
+      const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
+      this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt;
+      for (let q = 0; q < NF; q++) {
+        const background = Math.fround(o.c[q]);
+        if (fresh) this.F[q][k] = background;
+        else if (restore) this.F[q][k] = Math.max(0, this.F[q][k] + background - this.B[q][k]);
+        this.B[q][k] = background;
+      }
+    }
   }
   // Water of these make-ups, as saved
   restore(chem, savedTurnover, oldDebris = false) {
@@ -410,13 +392,36 @@ export class World {
     this.rewater();
   }
   // The water in sight follows its biomes' water, as it now is
-  rewater() {
-    const was = this.B.map(b => b.slice()); for (let j = 0; j < GY; j++) this.rest(j);
-    for (let q = 0; q < NF; q++) for (let k = 0; k < GX * GY; k++) this.F[q][k] = Math.max(0, this.F[q][k] + this.B[q][k] - was[q][k]);
+  rewater() { for (let j = 0; j < GY; j++) this.rest(j, 'restore'); }
+
+  // In one pass, diffuse into four neighbours then mix towards the
+  // background. At an edge the missing neighbour is the square itself,
+  // so diffusion alone neither adds nor removes material.
+  mix(i, h) {
+    const src = this.F[i], bg = this.B[i], dst = this.tmp;
+    const d = 0.16 * MOBILITY[i] * h, keep = 1 - 4 * d, f = -Math.expm1(-mixing[i] * h);
+    for (let j = 0; j < GY; j++) {
+      const first = j * GX, last = first + GX - 1;
+      const up = j ? -GX : 0, down = j < GY - 1 ? GX : 0;
+      for (let k = first; k <= last; k++) {
+        const near = src[k + up] + src[k + down] + src[k === first ? k : k - 1] + src[k === last ? k : k + 1];
+        const spread = keep * src[k] + d * near;
+        dst[k] = spread + f * (bg[k] - spread);
+      }
+    }
+    this.F[i] = dst;
+    this.tmp = src;
   }
   stepFields(dt) {
     for (let i = 0; i < NF; i++) this.due[i] += dt;
-    for (let n = Math.ceil(NF * dt / 0.22); n > 0; n--) { const i = this.turn = (this.turn + 1) % NF; if (this.due[i] > 0) { const h = Math.min(this.due[i], 0.5); this.spread.one(i, h); this.drift.one(i, h); this.due[i] = 0; } }
+    // Rotate through all solutes over about 0.22 s. At most half
+    // a second per update keeps the fastest diffusion weight below 1/4.
+    const count = Math.min(NF, Math.ceil(NF * dt / 0.22));
+    for (let n = 0; n < count; n++) {
+      const i = this.turn = (this.turn + 1) % NF;
+      this.mix(i, Math.min(this.due[i], 0.5));
+      this.due[i] = 0;
+    }
   }
   upwell(dt) {
     for (const w of this.wells) { const p = Math.min(w.left, 22 * dt); this.pour(w, p); w.left -= p; w.x += w.dx * dt; w.y += w.dy * dt; }

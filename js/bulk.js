@@ -1,15 +1,10 @@
-// The bulk: everything that changes compounds outside a cell, in the window's water, each biome's water, the sea at large and the
-// air. Pools hold compounds, and two kinds of thing change them, each one class with many instances:
-//   A transfer moves compounds between two pools. Mostly it evens them out: each compound flows from the side with more of it, as
-//   the two sides' equilibrium has it, to the side with less, at a rate; a source moves them one way only, at a rate of its own.
-//   Diffusion through the window and its drift towards the water behind it, what makes a biome's water new, gases between water and
-//   air, the air's loss to rock and space, volcanoes, burial, sediment settling out, and food welling up or spilling from
-//   flakes and dead cells are all transfers (world.js, planet.js).
-//   A reaction is one of chemistry's reactions (chem.js) running in a pool with no cell to drive it, as fast as its rate law says:
-//   weathering, precipitation, rusting iron and burning methane. The reaction says what goes in and what
-//   comes out, so the rate law is all an instance has of its own.
-// The third kind of change, reactions that cells' complexes run, is cell.js's, and out of sight it reaches a biome's water through
-// its species' exchange (planet.js).
+// The bulk chemistry of habitats, ocean and atmosphere. Each pool
+// represents a whole reservoir. The local swimming grid is in world.js.
+// Transfers move compounds between pools by mixing, gas exchange,
+// outgassing, burial and other sources and sinks.
+// Chemical reactions run at their local rates, with stoichiometry
+// supplied by chem.js. Populations contribute the exchange of their
+// cells through biology.js.
 // The planet's pools change by every transfer and reaction at once, in one implicit step (System), so that what is far faster than
 // the step, as water mixing and gases crossing into the air are on the planet's clock, settles at its balance within it, and what is
 // slower goes at its own pace. Transfers and reactions say how fast they move each compound as the pools stand (flow) for that.
@@ -944,10 +939,4 @@ function luSolve(A, piv, n, B, m) {
     }
     for (let q = 0; q < m; q++) B[k * m + q] = d ? B[k * m + q] / d : 0;
   }
-}
-
-// A pool of many patches side by side, each with its own concentrations, as the window's water is, square by square (world.js):
-// F holds each compound's concentration in every square. Transfers to and from it run square by square.
-export class Grid {
-  constructor(id, F, o = {}) { this.id = id; this.F = F; this.depth = o.depth ?? 1; }
 }
