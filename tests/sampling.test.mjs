@@ -197,11 +197,17 @@ test('new water remembers recent debris even when the dissolved pool is empty', 
   assert.equal(w.wells.length + w.flakes.length, 0);
   // An accepted release, with all its dissolved material already scavenged.
   p.dead.open[i] = 1200 / (p.squaresPerFlux * HOLDS[i]);
+  // The biome blend can give this window less than a full patch.
+  // Fresh debris uses that window's sample. Re-entry uses a full patch.
+  const particulate = 1200 * (1 - 1 / CLUMPS);
+  const aminoAcids = debris => debris.flake[0] + debris.well[CLUMPED.indexOf(i)];
   const fresh = w.clumps(0, 0);
-  const protein = fresh.flake[0];
-  assert.ok(Math.abs(2 * protein - 1200 * (1 - 1 / CLUMPS) * w.sampleFraction('open')) < 1e-10);
+  assert.ok(Math.abs(aminoAcids(fresh) - particulate * w.sampleFraction()) < 1e-10);
+  assert.equal(aminoAcids(w.clumps(0, 0, true)), 0);
   w.recycle(0.5);
-  assert.deepEqual(w.clumps(0, 0, true), fresh);
+  const stored = w.clumps(0, 0, true);
+  assert.ok(Math.abs(aminoAcids(stored) - particulate * w.sampleFraction('open')) < 1e-10);
+  const protein = stored.flake[0];
   p.dead.open.fill(0);
   w.wells.length = w.flakes.length = 0;
   w.recycle(0.5);
