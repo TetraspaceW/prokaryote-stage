@@ -180,9 +180,13 @@ export class CellBudget {
       }
     }
     this.m = bounds.length;
-    // Match observed efflux as closely as the budgets allow. Among
-    // equally good matches pay upkeep first, then maximise births.
-    this.initial = bounds.concat(release, maintain, grow);
+    // Measured efflux bounds each outlet. A cell in poorer water
+    // can spend scarce inputs on survival and copies before matching
+    // the waste stream observed in the assay.
+    // A prescribed ledger has no observed efflux. Reproduce its given
+    // reaction extents first, including any ATP they cost.
+    const objectives = q.release ? [maintain, grow, release] : [release, maintain, grow];
+    this.initial = bounds.concat(objectives);
     this.rows = this.initial.map(row);
     this.ids = new Int32Array(n + this.m);
     this.values = new Float64Array(n + this.m);
@@ -214,12 +218,12 @@ export class CellBudget {
     const { n, m, rows, ids, values } = this;
     for (let i = 0; i < rows.length; i++) rows[i].set(this.initial[i]);
     for (let i = 0; i < ids.length; i++) ids[i] = i;
-    const efflux = rows[m], maintenance = rows[m + 1], growth = rows[m + 2];
+    const first = rows[m], second = rows[m + 1], third = rows[m + 2];
     for (let pivots = 0; ; pivots++) {
       if (pivots > 128) throw Error('Cell allocation failed to converge');
       let j = -1;
       for (let k = 0; k < n; k++) {
-        const cost = efflux[k] || maintenance[k] || growth[k] || this.#tieCost(k);
+        const cost = first[k] || second[k] || third[k] || this.#tieCost(k);
         if (cost < 0 && (j < 0 || ids[k] < ids[j])) j = k;
       }
       if (j < 0) break;

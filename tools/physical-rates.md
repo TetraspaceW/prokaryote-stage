@@ -91,10 +91,12 @@ it gives the cell time to spend the reserve and samples again.
 The [cell budget](../js/flux.js) adds up how far each reaction ran
 and applies its chemical equation once. It records what actually left
 the cell separately. A store that filled up, or passed to a daughter,
-cannot feed a neighbour. The budget seeks the measured releases within
-the available food and energy, then favours maintenance and finally
-copies. Each reaction can slow independently. Its inputs, outputs,
-water and energy change together.
+cannot feed a neighbour. Each measured release sets an upper limit.
+The cell pays for maintenance first, then makes as many complete copies
+as its food and energy allow. Among equally productive choices it seeks
+the measured releases. This lets a cell in poorer water keep some of
+its fuel for growth. Each reaction can slow independently. Its inputs,
+outputs, water and energy change together.
 
 ## How a habitat shares food
 

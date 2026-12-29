@@ -51,6 +51,53 @@ test('reuptake limits the whole reaction, including coproducts, ATP and solvent'
   }
 });
 
+test('a larger waste stream cannot win at the expense of maintenance', () => {
+  const r = new ReactionSum();
+  r.run(RX['glc>ch4+co2'], 1, 1);
+  r.run(RX['glc>ace'], 1, 2);
+  for (const i of [IX.ch4, IX.co2, IX.ace]) r.transfer(i, 3);
+  const c = water();
+  c[IX.glc] = 2;
+  const q = r.exchange(1, 0, new Float64Array(NF), 2, 0, 1, { c, draw: water() });
+  const b = new CellBudget(q);
+  // One glucose can pay upkeep via three acetates. Maximising the
+  // number of molecules exported favours six gas molecules instead.
+  b.evaluate(c, water());
+  close(b.atp, 2);
+  close(b.starve, 0);
+  close(b.net[IX.ace], 3);
+  close(b.net[IX.ch4], 0);
+  close(b.net[IX.co2], 0);
+});
+
+test('a respiratory cell can keep some of its fuel to build a daughter', () => {
+  const r = new ReactionSum(), body = new Float64Array(NF);
+  r.run(RX['aa+o2>co2+h2o+nh3'], 1, 4);
+  r.transfer(IX.co2, 3);
+  r.transfer(IX.nh3, 1);
+  body[IX.aa] = 1;
+  const c = water(), draw = water();
+  c[IX.aa] = 2;
+  draw[IX.o2] = 3;
+  const q = r.exchange(1, 1, body, 1, 0, 2, { c, draw });
+  const b = new CellBudget(q), here = c.slice();
+  // Respiring x amino acids pays for upkeep and y copies if 4x ≥ 1 + 2y.
+  // At half supply, x + y ≤ 1. Matching the rich pond's waste would
+  // spend the whole amino acid on respiration and leave none for growth.
+  for (const [supply, x, y] of [[2, 1, 1], [1, 0.5, 0.5], [0.25, 0.25, 0], [0.125, 0.125, 0], [1, 0.5, 0.5]]) {
+    here[IX.aa] = supply;
+    b.evaluate(c, here);
+    close(b.rate, y);
+    close(b.net[IX.aa], -x - y);
+    close(b.net[IX.o2], -3 * x);
+    close(b.net[IX.co2], 3 * x);
+    close(b.net[IX.nh3], x);
+    close(b.water, 2 * x);
+    close(b.atp, 4 * x);
+    close(b.starve, Math.max(0, 1 - 4 * x) / 2);
+  }
+});
+
 test('ATP from filling a retained store cannot continue when copying stalls', () => {
   const r = new ReactionSum(), body = new Float64Array(NF);
   r.run(RX['glc+nh3>aa+h2o'], 1, 4);

@@ -517,7 +517,13 @@ test('a light-powered water splitter survives measurement but starves in bulk', 
   const q = exchange(g, { c, T: 25, pH: 8, light: 1 });
   assert.equal(q.died, 0);
   assert.equal(q.rate, 0);
-  assert.ok(q[IX.h2] > 0 && q.upkeep > 0);
+  // The short assay can afford to split water from its starting ATP.
+  // Even diverting all those photons to cyclic flow cannot cover upkeep.
+  assert.ok(q.release[IX.h2] > 0 && q.upkeep > 0);
+  assert.equal(q[IX.h2], 0);
+  assert.equal(q[IX.o2], 0);
+  assert.equal(q.water, 0);
+  assert.ok(q.starve > 0);
   const { p, life, s } = population(q, c);
   // Repeated population steps must not restore the assay's initial reserve.
   const steps = 2; // extinction within the first step, no activity in the next
