@@ -21,11 +21,10 @@ export function compileHabitats({ habitats, habitatDefaults:defaults }) {
   for (const [id,h] of Object.entries(habitats)) {
     const path = 'habitats.'+id;
     check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id) && id !== 'carbon',path);
-    fields(h,path,['name','T','pH','light','like','water','rocks'],['early','earlyScale','nitriteFraction','silt','vent']);
+    fields(h,path,['name','T','pH','light','water','rocks'],['early','earlyScale','nitriteFraction','silt','vent']);
     check(typeof h.name === 'string' && h.name.trim() && !/[<>&"]/.test(h.name),path+'.name');
     check(Number.isFinite(h.T) && h.T > -273.15 && Number.isFinite(h.pH) &&
       fraction(h.light) && fraction(h.silt ?? 0),path);
-    check(Array.isArray(h.like) && h.like.length === 3 && h.like.every(fraction),path+'.like');
     const rock = h.rocks;
     check(Array.isArray(rock) && rock.length === 4 && rock.slice(0,3).every(amount) && rock[2] >= rock[1]
       && Array.isArray(rock[3]) && rock[3].length && rock[3].every(k => typeof k === 'string' && /^[a-z]+$/.test(k)),path+'.rocks');
@@ -50,6 +49,17 @@ export function compileHabitats({ habitats, habitatDefaults:defaults }) {
     check(c.every(amount) && start.every(amount),path+'.water');
     sites[id] = { id, silt:0, ...place, c, start };
   }
+  // Land.suits compares heat, sunlight and acidity on a 0–1 scale. Use
+  // reference conditions so the map stays put as the planet changes.
+  const biomes = Object.values(sites);
+  function relative(key) {
+    const values = biomes.map(b => b[key]);
+    const lo = Math.min(...values), hi = Math.max(...values);
+    return b => hi === lo ? 0.5 : (b[key] - lo) / (hi - lo);
+  }
+  const heat = relative('T'), pH = relative('pH');
+  // Light is already a fraction. Spread out dim habitats near darkness.
+  for (const b of biomes) b.like = [heat(b), Math.sqrt(b.light), 1 - pH(b)];
   return sites;
 }
 

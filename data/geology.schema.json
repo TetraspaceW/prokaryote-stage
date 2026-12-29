@@ -16,11 +16,10 @@
     "habitats": {
       "type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
       "additionalProperties":{
-        "type":"object","additionalProperties":false,"required":["name","T","pH","light","like","water","rocks"],
+        "type":"object","additionalProperties":false,"required":["name","T","pH","light","water","rocks"],
         "properties":{
           "name":{"$ref":"#/$defs/text"},"T":{"type":"number","exclusiveMinimum":-273.15},"pH":{"type":"number"},
           "light":{"$ref":"#/$defs/fraction"},"silt":{"$ref":"#/$defs/fraction"},
-          "like":{"type":"array","minItems":3,"maxItems":3,"items":{"$ref":"#/$defs/fraction"}},
           "water":{"$ref":"#/$defs/composition"},"early":{"$ref":"#/$defs/composition"},
           "earlyScale":{"$ref":"#/$defs/composition"},"nitriteFraction":{"$ref":"#/$defs/fraction"},
           "rocks":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[

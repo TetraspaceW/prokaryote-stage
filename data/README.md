@@ -313,13 +313,22 @@ vent habitat drops from 720 to 360 pool volumes per year.
 
 The ordered `habitats` table in [geology.json](geology.json) defines each
 biome once. It supplies the name, reference temperature `T` in °C, pH,
-light, silt, local water and scenery. `like` gives its preferred heat,
-sun and acidity on the map. `rocks` gives the count per square, the
+light, silt, local water and scenery. `rocks` gives the count per square, the
 minimum and maximum sizes, and the list of rock types to sample. A
 `vent` entry specifies chimney type, probability and local shifts in
 temperature and pH. Its optional `enrichment` gives the local plume
 increments by compound. It only affects the swimming sample. Global
-sources still need a process with a material route. Keep the order for reproducible seeded maps.
+sources still need a process with a material route.
+
+The swimming map derives each biome’s preferences from its reference
+conditions after applying mods. Heat runs from 0 at the lowest `T` to 1
+at the highest. Acidity runs from 0 at the highest `pH` to 1 at the lowest.
+If all habitats share a temperature or pH, that axis is 0.5 for every
+habitat. The map uses `sqrt(light)` to distinguish dim waters.
+
+Remove the old `like` field from mods. Changing the reference conditions
+or habitat order can change the map for a given seed. Climate changes
+during play leave the map in place.
 
 Missing water concentrations fall back to `habitatDefaults.water` and
 then zero. Explicit zero overrides a default. Early water uses `early`

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compile, definitions, geology, land, luminosity, patch } from '../js/geology.js';
+import { compileHabitats } from '../js/habitats.js';
 import { expression } from '../js/expression.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, CHEM, RX, NF, formula } from '../js/chem.js';
@@ -18,6 +19,29 @@ test('geological history evaluates the configured curves at absolute ages', () =
     assert.ok(luminosity(t) > 0);
   }
   assert.ok(luminosity(4200) < luminosity(1700));
+});
+
+test('swimming preferences follow the reference temperature, light and pH after mods', () => {
+  const habitat = (T,light,pH) => ({ ...geology.habitats.open, T, light, pH });
+  const data = { habitatDefaults:geology.habitatDefaults, habitats:{
+    cold:habitat(-1,0,10), mild:habitat(9,0.04,7), hot:habitat(39,1,6),
+  }};
+  const { cold, mild, hot } = compileHabitats(data);
+  assert.deepEqual(cold.like,[0,0,0]);
+  assert.deepEqual(mild.like,[0.25,0.2,0.75]);
+  assert.deepEqual(hot.like,[1,1,1]);
+
+  const edited = compileHabitats(patch(data,{habitats:{hot:{T:19,pH:4},mild:{light:0.25}}}));
+  assert.deepEqual(edited.mild.like,[0.5,0.5,0.5]);
+  assert.throws(() => compileHabitats(patch(data,{habitats:{mild:{like:[0,0,0]}}})),/habitats.mild.like/);
+});
+
+test('uniform temperature and pH leave only light to distinguish swimming habitats', () => {
+  const dark = { ...geology.habitats.open, light:0 };
+  const { a, b } = compileHabitats({ habitatDefaults:geology.habitatDefaults,
+    habitats:{a:dark, b:{...dark, light:0.25}} });
+  assert.deepEqual(a.like,[0.5,0,0.5]);
+  assert.deepEqual(b.like,[0.5,0.5,0.5]);
 });
 
 test('rock inputs respond to their own source factors and respect site boundaries', () => {
