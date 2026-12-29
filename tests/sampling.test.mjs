@@ -14,6 +14,19 @@ import { enzymeGenome, fermenter, webSeed } from './fixtures/cells.mjs';
 
 const dissolved = (w, i) => w.F[i].reduce((n, v) => n + v * HOLDS[i], 0);
 
+test('the short survey selects the nearest site of each kind, including ties', () => {
+  const { land, planet } = new World('hadean-01', 'shallows');
+  assert.ok(land.sites.size < 33 * 33);
+  const closest = {};
+  for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
+    const site = land.site(i, j), k = site.b.id, other = closest[k];
+    if (!other || i * i + j * j < other.i ** 2 + other.j ** 2) closest[k] = site;
+    if (i > -16) assert.notEqual(site.b, land.site(i - 1, j).b);
+    if (j > -16) assert.notEqual(site.b, land.site(i, j - 1).b);
+  }
+  assert.deepEqual(planet.near, closest);
+});
+
 test('a spill in a corner diffuses across two edges and loses only the background mixing share', () => {
   const w = new World('diffusion', 'open');
   const close = (x, y) => assert.ok(Math.abs(x - y) < 1e-7, x + ' vs ' + y);

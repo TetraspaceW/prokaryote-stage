@@ -114,14 +114,21 @@ export const CLUMPS = reservoirs.site.capacity, CLUMPED = reservoirs.site.clumps
 // The player's lineage can recruit up to one representative per window
 // while visible, provided its home water can supply the missing biomass.
 export const KIN_FEW = 1;
-// The map locates representative habitat for the ecology. Hydrology sets planetary areas.
+// Search the same 33 × 33 region in order of distance. Stable sorting
+// keeps the original i, j tie break. Hydrology sets planetary areas.
+const SURVEY = [];
+for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) SURVEY.push({ i, j, d: i * i + j * j });
+SURVEY.sort((a, b) => a.d - b.d);
 function survey(land) {
   const near = {};
-  for (let i = -16; i <= 16; i++) for (let j = -16; j <= 16; j++) {
-    const s = land.site(i, j), b = s.b.id, d = i * i + j * j;
-    if (!near[b] || d < near[b].d) near[b] = { s, d };
+  let missing = BIOMES.length;
+  for (const { i, j } of SURVEY) {
+    const s = land.site(i, j);
+    if (near[s.b.id]) continue;
+    near[s.b.id] = s;
+    if (--missing === 0) break;
   }
-  return Object.fromEntries(Object.entries(near).map(([k, v]) => [k, v.s]));
+  return near;
 }
 
 // Outside the implicit solve, only founding and disbanding a cohort

@@ -72,9 +72,9 @@ export class Land {
   settleOn(home) {
     let best = null, bd = 1e9;
     for (let R = 0; R < 40 && !best; R++) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
-      const d = i * i + j * j; if (Math.max(Math.abs(i), Math.abs(j)) === R && d < bd && this.site(i, j).b.id === home) { best = [i, j]; bd = d; }
+      const d = i * i + j * j; if (Math.max(Math.abs(i), Math.abs(j)) === R && d < bd && this.kind(i, j).id === home) { best = [i, j]; bd = d; }
     }
-    this.sites.clear(); this.spots.clear(); if (best) [this.di, this.dj] = best; else this.forced = home;
+    if (best) [this.di, this.dj] = best; else this.forced = home;
   }
   roll(kind, i, j) { return Rng(hashStr(this.seed + '/' + kind + '/' + i + ',' + j)); }
   // Smooth random maps, much wider than a region, so neighbours tend to resemble each other
@@ -83,14 +83,22 @@ export class Land {
     const i = Math.floor(u), j = Math.floor(v), a = ease(u - i), b = ease(v - j);
     return clamp((lerp(lerp(at(i, j), at(i + 1, j), a), lerp(at(i, j + 1), at(i + 1, j + 1), a), b) - 0.5) * 1.7 + 0.5);
   }
-  // Biomes by how well they suit a region's climate, best first
-  suits(I, J) {
-    const key = 's' + I + ',' + J; let l = this.marks.get(key); if (l) return l;
-    const r = this.roll('kind', I, J), w = ['heat', 'sun', 'acid'].map(k => clamp(this.clime(k, I / CLIMES, J / CLIMES) + r.range(-0.13, 0.13))), off = b => b.like.reduce((t, x, k) => t + (x - w[k]) ** 2, 0);
-    this.marks.set(key, l = BIOMES.slice().sort((a, b) => off(a) - off(b))); return l;
+  // Even squares take their closest climate match. Odd squares exclude
+  // their four even neighbours. Only the winning biome needs caching.
+  kind(i, j) {
+    const key = 's' + i + ',' + j, known = this.marks.get(key);
+    if (known) return known;
+    const taken = (i + j) & 1 ? [this.kind(i - 1, j), this.kind(i + 1, j), this.kind(i, j - 1), this.kind(i, j + 1)] : [];
+    const r = this.roll('kind', i, j);
+    const w = ['heat', 'sun', 'acid'].map(k => clamp(this.clime(k, i / CLIMES, j / CLIMES) + r.range(-0.13, 0.13)));
+    let best, distance = Infinity;
+    for (const b of BIOMES) if (!taken.includes(b)) {
+      const d = b.like.reduce((t, x, k) => t + (x - w[k]) ** 2, 0);
+      if (d < distance) { best = b; distance = d; }
+    }
+    this.marks.set(key, best);
+    return best;
   }
-  // Every other region, as on a chessboard, takes its best that none of the four beside it has, so no biome runs on into the next
-  kind(I, J) { const l = this.suits(I, J); if (!(I + J & 1)) return l[0]; const by = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => this.suits(I + a, J + b)[0]); return l.find(b => !by.includes(b)); }
   site(i, j) {
     const key = i + ',' + j; let s = this.sites.get(key); if (s) return s;
     const I = i + this.di, J = j + this.dj, r = this.roll('site', I, J), u = i + 0.5 + r.range(-JITTER, JITTER), v = j + 0.5 + r.range(-JITTER, JITTER);
