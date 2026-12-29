@@ -2071,7 +2071,7 @@ The coefficient uses a 25 °C reference, approximating mol/kg by mol/L. Local pH
 
 The ordinary reaction machinery supplies stoichiometry and implicit integration. A mass-action law vanishes when either dissolved reactant runs out, so it bypasses the generic trace concentration taper. Biological oxidation, photochemistry and the other gameplay oxygen sinks retain their own kinetics.
 
-If subdividing a step eight times still fails, the solver uses continuation. It increases the coefficient of the rate term from a tiny value to the requested timestep while keeping the original inventory fixed. Only the final solution advances time. If continuation fails, shorter substeps are allowed, with at most 512 rejected trials, a limit of 16,384 accepted substeps per original step and a depth limit of 40. After 128 rejected trials, the solver reuses a successful step size, periodically allowing a larger step. A failed branch stops further identical retries. The command-line simulator stops on skipped chemistry.
+If subdividing a step eight times still fails, the solver uses continuation. It increases the coefficient of the rate term from a tiny value to the requested timestep while keeping the original inventory fixed. Only the final solution advances time. If continuation fails, shorter substeps are allowed, with at most 512 rejected trials, a limit of 16,384 accepted substeps per original step and a depth limit of 40. After each failure the solver halves the largest substep it will try and doubles it again after eight substeps settle, and the next whole step starts from twice the substep the last one ended on. A failed branch stops further identical retries. The command-line simulator stops on skipped chemistry.
 
 ## Historical 10× and 65,000× commands
 

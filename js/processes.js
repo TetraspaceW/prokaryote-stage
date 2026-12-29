@@ -150,7 +150,9 @@ const fixed = mapValues({
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
   renewal: RENEWAL, gasVelocity: KX, settlingTime, rainArea: RAIN_AREA,
 }, value => Object.assign(() => value, { constant: value }));
-const concentrations = mapValues(IX, i => q => q[i]);
+// The expression compiler reads a marked concentration directly.
+const concentration = i => Object.assign(q => q[i], { index: i });
+const concentrations = mapValues(IX, concentration);
 
 // The physical-rate diagnostic evaluates the same expression as the solver.
 export function oxygenLoss(fe2, pH) {
@@ -184,7 +186,7 @@ function readers(p, pool) {
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     incidentUV: () => p.k.incidentUV, uv: q => sky(q).uv, oxygenAvailability: q => sky(q).oxygenAvailability,
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
-    dic: pool === p.sea ? () => p.carbonate(p.air.c[CO2]) : q => q[CO2],
+    dic: pool === p.sea ? () => p.carbonate(p.air.c[CO2]) : concentration(CO2),
     sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
     phosphateFraction: atPH(pH, x => phosphate(x,gamma)),
   };
@@ -351,12 +353,18 @@ function exchange(p,d,b,name) {
       v => ratios[i] * p.sky(v).o2 : v => ratios[i] * v;
   }
   const eq = eqs.length ? (i,v) => eqs[i] ? eqs[i](v) : v : null;
+  // The same laws as a table for the solver's inner loop (Transfer.flowInto):
+  // 1 solubility (ratios[i] v), 2 carbonate (p.carbonate), 3 any other law
+  // of eqs (the air's oxygen, through the sky), else v itself.
+  const kinds = new Int8Array(NF);
+  for (const { i,law } of d.channels) kinds[i] = law === 'carbonate' ? 2 :
+    law !== 'solubility' ? 0 : i === O2 && d.from === 'air' ? 3 : 1;
   // Bulk evaluation refreshes the whole table once for all compounds.
   // Direct rate queries still see the latest temperature, pH and ice.
   const t = new Transfer(name,pool,p.reservoirs[d.from],i => { refresh(); return coefficients[i] ?? 0; },
     { independent:true, of:d.of, share:p.cover[k] || 0,
       eq: eq && ((i,v) => { refresh(); return eq(i,v); }),
-      batch: { refresh, coefficients, eq } });
+      batch: { refresh, coefficients, eq, eqs, kinds, ratios, carbonate: v => p.carbonate(v) } });
   if (d.from === 'air') {
     p.trades.push([k,t]);
     if (d.channels.some(c => c.law === 'carbonate')) p.carbonTrades.push(t);

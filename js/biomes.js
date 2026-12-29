@@ -58,6 +58,7 @@ export class Land {
     this.from = Object.fromEntries(BIOMES.map(b => [b.id, b.start])); // and as it was when the game began: the Archean's, or today's for a lineage from after the planet changed
     this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF) };
     this.clim = null; // habitat warmth, pH and light relative to the common reference climate
+    this.spots = new Map(); // waterAt: what stays the same about the spots asked after
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     if (home) this.settleOn(home);
   }
@@ -66,7 +67,7 @@ export class Land {
     for (let R = 0; R < 40 && !best; R++) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
       const d = i * i + j * j; if (Math.max(Math.abs(i), Math.abs(j)) === R && d < bd && this.site(i, j).b.id === home) { best = [i, j]; bd = d; }
     }
-    this.sites.clear(); if (best) [this.di, this.dj] = best; else this.forced = home;
+    this.sites.clear(); this.spots.clear(); if (best) [this.di, this.dj] = best; else this.forced = home;
   }
   roll(kind, i, j) { return Rng(hashStr(this.seed + '/' + kind + '/' + i + ',' + j)); }
   // Smooth random maps, much wider than a region, so neighbours tend to resemble each other
@@ -130,6 +131,48 @@ export class Land {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
       o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
       for (const [i,amount] of v.enrichment) c[i] += amount * far;
+    }
+    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
+    return o;
+  }
+  // water() for the same few spots asked after again and again: species'
+  // homes and biome sites. Their regions' weights, patches, ripples and
+  // nearby vents stay the same, so keep those and redo only the sums over
+  // the biomes' current water, exactly as water() orders them. Unlike
+  // water(), this leaves hood and W as they were.
+  waterAt(x, y, vents) {
+    let row = this.spots.get(x);
+    if (!row) {
+      if (this.spots.size >= 4096) this.spots.clear();
+      this.spots.set(x, row = new Map());
+    }
+    let s = row.get(y);
+    if (!s) {
+      this.blend(x, y);
+      const w = [], b = [];
+      for (let k = 0; k < 9; k++) if (this.W[k]) { w.push(this.W[k]); b.push(this.hood[k].b); }
+      const m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
+      s = { w, b, T: 2 * m, pH: 0.12 * Math.sin(x / 95 - y / 120), light: 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4),
+        ripple: Float64Array.from({ length: NF }, (_, i) => 0.72 + 0.56 * ripple(i, x, y)), vents: null, count: 0, near: [] };
+      row.set(y, s);
+    }
+    if (vents && (s.vents !== vents || s.count !== vents.length)) {
+      s.vents = vents; s.count = vents.length; s.near = [];
+      for (const v of vents) {
+        const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue;
+        s.near.push({ v, near: Math.exp(-q / 17), far: Math.exp(-q / 30) - 0.025 });
+      }
+    }
+    const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
+    for (let k = 0; k < s.w.length; k++) {
+      const w = s.w[k], b = s.b[k], q = this.clim && this.clim[b.id], chem = this.chem[b.id];
+      o.T += w * (q ? Math.max(-1.8, b.T + q.dT) : b.T); o.pH += w * (q ? b.pH + q.dpH : b.pH); o.light += w * b.light * (q ? q.light : 1); o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * chem[i];
+    }
+    o.T += s.T; o.pH += s.pH; o.light *= s.light;
+    for (let i = 0; i < NF; i++) c[i] *= s.ripple[i];
+    if (vents) for (const { v, near, far } of s.near) {
+      o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
+      if (v.k === 'alk') { c[IX.h2] += 0.5 * far; c[IX.ch4] += 0.18 * far; c[IX.nh3] += 0.08 * far; } else { c[IX.h2s] += 0.3 * far; c[IX.co2] += 0.12 * far; c[IX.h2] += 0.08 * far; c[IX.fe2] += 0.25 * far; }
     }
     o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
     return o;

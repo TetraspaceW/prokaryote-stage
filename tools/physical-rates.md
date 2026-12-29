@@ -105,7 +105,12 @@ starvation and alter later evolution.
 
 After subdivision starts, the first Newton prediction can show that
 the interval is still too long to resolve the change in activity. The
-solver can then halve it immediately. Later in the transient it can
+solver can then halve it immediately. It makes this check at every
+substep, because halving tries each longer interval before the shorter
+ones it accepts. The check evaluates the cells at the start of the
+substep in budgets of their own. The fluxes that the next Jacobian
+starts from are left as they were, so continuing needs no second
+residual. Later in the transient it can
 also split a stalled site before trying more expensive methods. It
 retains the full fallback for a coupled failure, deep recursion or
 repeated stalls. After a rejection, ordinary Newton iterations need
@@ -113,12 +118,24 @@ convergence or a residual consistent with floating-point precision.
 This prevents a small concentration error from hiding alternation
 between survival and starvation.
 
+Successive whole steps often repeat the same change, so when the step
+length repeats Newton's method starts from the change the last step made.
+This moves only the first trial point, never the equations or the
+acceptance tests. An iteration that twice fails to halve an error beyond
+the fallback limit, including one alternating between two values, hands
+over to the rescues and splits after six iterations. The largest substep
+carries over from one whole step to the next. It halves after every
+failure and doubles after eight substeps settle.
+
 For the `play8` cyanobacterium this cut the first step from 419 to 247
 matrix factorizations with the same 63 accepted substeps. In a captured
 interval ending at 1,149 Myr in `hadean-20` it cut the count from 969 to
 188. The two calculations differed in atmospheric oxygen by about
 3 × 10⁻⁹ relative. Starting all habitats simultaneously in the ensemble
 can still require over a thousand factorizations in the first step.
+Checking at every substep cut the first 0.6 Myr of the oxic
+`hadean-05` opening from 2,097 residuals and 804 factorizations to
+1,526 and 607, with 230 accepted substeps instead of 228.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
@@ -149,15 +166,12 @@ the [planet](../js/planet.js) advances population, chemistry and climate
 together. A change of genome starts with a short step so that cells can
 replace their inherited machinery before the next assay.
 
-After the opening interval, the solver checks what share of the competing resource
-residents would lose to competitors at current growth rates, weighted
-by habitat cover. At or above 10⁻⁶ of modern oxygen, displacement of
-more than 0.025% of the total area limits steps to about 977 years.
-The solver keeps checking for a rebound at this sensitivity for 0.5 Myr
-after oxygen falls below that threshold. At sustained trace oxygen the
-corresponding thresholds are 1% and 7,812.5 years. A reduced step limit
-lasts through the rest of the interval. This gives changing food supplies
-a chance to reverse a competitive advantage.
+Competition sets no step length of its own. Surface lineages share
+attachment space by claims that grow at the same pace however an interval
+is divided (see [competition and infection](#competition-and-infection)),
+so a run of short steps neither hastens nor slows a takeover. Growth rates
+are re-evaluated at every step, so changing food supplies can still
+reverse a competitive advantage from one step to the next.
 
 If a trial longer than 3,906.25 years changes atmospheric oxygen by
 more than 25% of the larger endpoint, the solver retries with a quarter
@@ -204,9 +218,16 @@ retain the local estimate. Actual positions are sampled on entry.
 ### Competition and infection
 
 The solver estimates the number of competitors in a step as the residents
-plus the net offspring they could supply at their starting rates. For each
-lineage the additional claim is `population × max(0, births − starvation) ×
-duration`, with rates per cell per active second.
+plus the net offspring they could supply at their starting rates. Over a
+whole 0.5 Myr interval each lineage's additional claim is `population × g`,
+with `g = max(0, births − starvation) × duration` and rates per cell per
+active second. A shorter step of `h` claims `population × ((1 + g)^(h /
+0.5 Myr) − 1)`: the same share of the whole-interval growth, compounded.
+Dividing an interval into N steps then claims exactly what one step does,
+so competition proceeds at the same pace however finely it is resolved.
+Even the shortest step spans many generations, so without this the claim
+would reallocate the whole habitat once per step whatever its length, and
+short steps would speed takeovers up in proportion.
 
 In open water, the ice biome and the shallows, cells draw from the same
 water. The coupled chemistry solve pays for every copy and slows growth

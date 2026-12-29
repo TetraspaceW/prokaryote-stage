@@ -229,7 +229,8 @@ export class World {
   silt(x, y) { return this.sample(this.Sg, x, y); }
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
-  climate(x, y, vents = this.vents) { const o = this.land.water(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  // waterAt caches what stays the same about each spot (biomes.js).
+  climate(x, y, vents = this.vents) { const o = this.land.waterAt(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   // A planetary assay sees the habitat's bulk vent supply. Individual plumes
   // are local features, loaded and unloaded as the camera moves.
   expect(x, y) { const at = this.climate(x, y, null); for (const i of CLUMPED) at.c[i] *= CLUMPS; return at; }

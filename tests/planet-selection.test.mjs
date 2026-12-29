@@ -131,36 +131,6 @@ for (const [cause, h, interrupt] of [
   assert.deepEqual(state(live), state(reference));
 });
 
-test('an oxygen minimum at an interval boundary keeps the rebound resolved across a save', () => {
-  const p = new World('minimum', 'open').planet;
-  p.stepLeft = 0.5 / 512;
-  p.t = 90 - p.stepLeft;
-  p.air.c[IX.o2] = 0.001;
-  const solve = p.bulk.step.bind(p.bulk);
-  // Force an atmospheric minimum while accounting for the oxygen.
-  const absorb = new Transfer('absorption', p.sea, p.air, null,
-    { of: [IX.o2], flux: () => p.air.amount(IX.o2) });
-  p.bulk.step = (...args) => {
-    solve(...args);
-    absorb.run(1);
-  };
-  p.step(p.stepLeft);
-  assert.equal(p.t, 90);
-  assert.equal(p.stepLeft, 0);
-  const saved = p.save();
-  // The same small competitive shift warrants a fine solve immediately
-  // after a collapse. A persistently anoxic world uses the ordinary step.
-  for (const [elapsed, fine] of [[0, true], [0.5, false]]) {
-    const q = new World('loaded', 'open').planet;
-    q.load(saved);
-    q.t += elapsed;
-    q.deaths = () => 0.001;
-    q.solver = { solve() { return new Promise(() => {}); } };
-    q.step(0.5);
-    assert.equal(q.pendingStep.h < 0.5, fine);
-  }
-});
-
 test('worker and synchronous transitions commit identical budgets and preserve unfinished time', async () => {
   const a = changingPopulation().p, b = changingPopulation().p;
   const worker = new World('worker', 'open').planet;
@@ -503,15 +473,33 @@ test('on a full surface successful reproduction can displace a stagnant resident
   assert.ok(Math.abs(s.capacity + other.capacity - squares) < 1e-9);
 });
 
-test('competition trials lengthen after a quiet interval and shorten again before renewed displacement', async t => {
+test('competition proceeds at the same pace however finely a step is divided', () => {
+  // Two growing lineages in a full patch, each filling its capacity after
+  // every step. The faster grower must gain the same ground over one
+  // planetary interval whether it is taken whole or in many short steps.
+  const share = steps => {
+    const { w, p, l, s } = setup('mat'), other = l.list[1];
+    l.strains = [];
+    s.pop = other.pop = w.F[0].length / 2;
+    other.ex.q = new ReactionSum().exchange(1, 0.05, other.ex.q.body, 0);
+    for (let n = 0; n < steps; n++) {
+      p.deaths(0.5 / steps);
+      for (const x of l.list) x.pop = x.capacity;
+    }
+    return s.pop / (s.pop + other.pop);
+  };
+  const whole = share(1);
+  assert.ok(whole > 0.5 && whole < 1);
+  for (const steps of [8, 512]) assert.ok(Math.abs(share(steps) - whole) < 1e-9, `${steps} steps`);
+});
+
+test('a subdivided interval reassesses pathways once it ends, while substrate limits stay live', async t => {
   const { w, p, l, s } = setup('mat'), other = l.list[1];
   l.strains = [];
   s.pop = other.pop = w.F[0].length / 2;
   other.ex.q = new ReactionSum().exchange(1, 0, other.ex.q.body, 0);
   p.t = 90;
   p.air.c[IX.o2] = 0.001;
-  // Use a real capacity calculation, then let the competing population
-  // settle. The next worker request must keep the same time resolution.
   const worker = new World('worker', 'open').planet;
   p.solver = { async solve(input) { return structuredClone(worker.solveStep(structuredClone(input))); } };
   for (const resident of l.list) {
@@ -519,35 +507,16 @@ test('competition trials lengthen after a quiet interval and shorten again befor
     resident.ex.ph = resident.ph;
   }
   const checks = t.mock.method(p, 'freshen');
+  // A rejected trial or a change of genome can subdivide an interval into
+  // many short solves. Refitting the pathways on each of them would let
+  // changing uptake flip the winner from one subdivision to the next.
+  p.stepLimit = 0.5 / 64;
   p.step(0.5);
-  const h = p.pendingStep.h;
-  assert.ok(h > 0 && h <= 0.001);
-  assert.equal(p.t, 90);
-  assert.equal(p.due, 0.5);
-  await Promise.resolve();
-  p.deaths = () => 0;
-  p.step(0);
-  assert.equal(p.t, 90 + h);
-  assert.equal(p.pendingStep.h, h);
-  const restored = new World('loaded', 'open').planet;
-  restored.load(p.save());
-  assert.equal(restored.adaptiveStep(restored.stepLeft), h);
-  // A full quiet short step earns a larger trial on both solver paths.
-  await Promise.resolve();
-  p.step(0);
-  assert.equal(p.pendingStep.h, 2 * h);
-  p.deaths = () => 1;
-  await Promise.resolve();
-  p.step(0);
-  assert.equal(p.pendingStep.h, h);
-  assert.equal(p.t, 90 + 4 * h);
-  // Competition can require hundreds of short solves. Reassess the
-  // pathways once the interval ends, while substrate limits stay live.
-  assert.equal(checks.mock.callCount(), 0);
-  p.deaths = () => 0;
-  for (let i = 0; p.pendingStep && i < 32; i++) {
+  assert.equal(p.pendingStep.h, 0.5 / 64);
+  for (let i = 0; p.pendingStep && i < 64; i++) {
     await Promise.resolve();
     p.step(0);
+    if (p.t < 90.5) assert.equal(checks.mock.callCount(), 0);
   }
   assert.equal(p.t, 90.5);
   assert.equal(checks.mock.callCount(), p.everyone().length);
@@ -697,3 +666,4 @@ test('plume exchange washes out free viruses on the water renewal timescale', ()
   p.deaths(h);
   assert.ok(Math.abs(v.pop / start - Math.exp(-1 - decayRate * h * p.turnover)) < 1e-12);
 });
+

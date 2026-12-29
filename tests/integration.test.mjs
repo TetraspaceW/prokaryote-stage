@@ -142,6 +142,36 @@ test('a change in allocation at stable ATP supply does not cause repeated time s
   assert.ok(ex.rate > 0);
 });
 
+test('an accuracy check leaves the fluxes that Jacobian trials start from', () => {
+  const p = headlessPlanet(), life = p.lives.open;
+  const pool = life.pool, sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.ace] = 1000; body[IX.fe2] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  const c = new Float64Array(NF).fill(1);
+  const draw = c.slice();
+  draw[IX.fe2] = 0.00075; // iron limits the birth rate
+  const q = sum.exchange(1, 0.02, body, 1, 0, 10, { draw, c });
+  const s = { pop: 1, capacity: 1, mass: body, dying: 0, ex: { q, c } };
+  p.living = () => [s];
+  // The substep started with more acetate than its endpoint has.
+  pool.c0 = c.slice();
+  pool.c0[IX.ace] = 2;
+  pool.c.set(c);
+  const fluxes = (trial, compound) => {
+    const out = new Float64Array(NF);
+    life.flow((_, i, v) => { out[i] += v; }, trial, compound, 0.5);
+    return out;
+  };
+  fluxes(false);
+  assert.ok(s.ex.scratch.limited & (1 << IX.fe2));
+  const expected = fluxes(true, IX.fe2);
+  fluxes(false);
+  // Activity changes little enough for the solver to continue with this
+  // residual: the trial must not see the start of the substep.
+  assert.equal(life.refine(0.5, 0.1), false);
+  assert.deepEqual(fluxes(true, IX.fe2), expected);
+});
+
 test('a release into a depleted pool can cross a sharp substrate response', () => {
   const pool = new Pool('spring');
   const release = {

@@ -495,7 +495,7 @@ export function live(c, env, dt, o = {}) {
 
 // The water right around one cell, which it runs down as it feeds and which refills from the water beyond.
 export const feedingSquares = ph => ph ? Math.max(1, ph.L / 2.5) : 1;
-function pond(ph, at, v, dt, assay = false) {
+export function pond(ph, at, v, dt, assay = false) {
   const habitat = adaptation(ph, at);
   const enzymes = habitat.enzymes.map(e => ({
     buy: buys(e), like: fit(e.p, at.T, at.pH), glucose: e.rx.reL.some(x => x[0] === GLC),
@@ -913,27 +913,127 @@ export function exchange(g, at, recipe) {
 }
 
 export function exchangePhenotype(ph, at, recipe) {
-  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt, true), c = newCell({ g: ph.g, ph }, 0, 0, () => 0.5);
-  // The newborn's gifts of glucose and amino acids are useful locally,
-  // but consuming them during an assay can hide a net fixation pathway.
-  // Measure only what enters from water or is synthesised here.
-  c.st.fill(0);
+  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at), env = pond(ph, at, v, dt, true);
   const { body, copyATP } = recipe || biomass(ph);
   const draw = new Float64Array(NF);
   for (let i = 0; i < NF; i++) draw[i] = drawRate(ph, i, v);
+  return assay(ph, env, dt, work, body, copyATP, draw, at.c);
+}
+
+// The planet and wild evolution run this assay thousands of times per
+// generation. It is live() for a cell in a pond (pond(..., true)) with
+// fixed temperature, pH, light and work, and no virus or trace. Keep the
+// cell in local variables, but perform the same arithmetic in the same
+// order, so results match live() exactly (tests/assay.test.mjs).
+function assay(ph, env, dt, work, body, copyATP, draw, c) {
+  // The newborn's gifts of glucose and amino acids are useful locally,
+  // but consuming them during an assay can hide a net fixation pathway.
+  // Measure only what enters from water or is synthesised here.
+  const st = new Float64Array(NF);
+  let atp = ph.atpCap * 0.7, hp = ph.hpMax, grow = 0;
+  const laidDown = new Float64Array(BUILD.length);
+  const { cap, caps, M, atpCap, hpMax, keepUp, cost } = ph;
+  const { intact, pool } = env.habitat;
+  const uptake = 1 - 0.5 ** (dt * 40);
+  const channels = env.pond, nw = channels.length;
+  const ci = new Int32Array(nw), loose = new Uint8Array(nw), ck = new Float64Array(nw), cq = new Float64Array(nw);
+  const back = new Float64Array(nw), rest = new Float64Array(nw), conc = new Float64Array(nw);
+  channels.forEach((ch, j) => {
+    ci[j] = ch.i; loose[j] = ch.loose ? 1 : 0; ck[j] = ch.k; cq[j] = ch.q;
+    back[j] = ch.back; rest[j] = ch.concentration; conc[j] = ch.c;
+  });
+  // live() prices each complex at the pond's temperature (enzymeAt).
+  const enzymes = env.habitat.enzymes.map((e, j) => {
+    const cached = env.enzymes[j], buy = cached.buy;
+    return {
+      e, rx: e.rx, norm: e.rx.norm, rate: e.rate, like: cached.like, E: e.E, buy, wanted: e.wanted,
+      cyclic: e.cyclic, price: e.price, gain: buy ? -e.price : e.atp,
+      re: e.rx.reL.flat(), pr: e.rx.prL.flat(), storage: cached.storage,
+      builds: cached.storage.length > 0, glucose: cached.glucose,
+    };
+  });
+  const growth = dt / MIN_COPY_SECONDS * 1, upkeep = (keepUp + (work || 0)) * dt;
+  // Only enzymes that neither build nor buy rest when the store is full.
+  const throttles = enzymes.some(z => !z.builds && !z.buy);
   let t0 = 0, end = 120, whole = false, reactions;
   const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {
-    if (c.grow >= 1) {
-      for (let i = 0; i < NF; i++) c.st[i] *= 0.5;
-      c.atp *= 0.5; unlaid(c);
+    if (grow >= 1) {
+      for (let i = 0; i < NF; i++) st[i] *= 0.5;
+      atp *= 0.5; laidDown.fill(0); grow = 0;
       if (whole) { end = t; break; }
       if (!reactions && t >= 5) { count(t); whole = true; }
     }
     if (!reactions && t >= 30) { count(t); end = t + 40; }
-    live(c, env, dt, { work, reactions });
-    if (c.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
+    // Uptake, refilling the pond as it is drawn down.
+    for (let j = 0; j < nw; j++) {
+      const i = ci[j], ce = conc[j];
+      let d;
+      if (loose[j]) d = ck[j] * (ce - Math.max(0, st[i] - M[i]) / cap) * dt;
+      else d = ck[j] * ce * Math.max(0, 1 - st[i] / caps[i]) * dt;
+      if (d > 0) d = Math.min(d, ce * cq[j] * uptake);
+      else d = Math.max(d, -st[i]);
+      st[i] += d;
+      const left = d > 0 ? Math.max(0, ce - d / cq[j]) : ce;
+      conc[j] = rest[j] + (left - rest[j]) * back[j];
+    }
+    const atpFull = clamp(atp / atpCap), spare = clamp((atpFull - RESERVE) / (EASY - RESERVE));
+    const throttle = throttles ? 1 - Math.pow(atpFull, 5) * 0.96 : 1;
+    for (let j = 0; j < enzymes.length; j++) {
+      const z = enzymes[j], { re, pr, buy, norm } = z;
+      const k = z.rate * z.like * (z.E <= 0 ? 1 : buy ? spare : pool);
+      let sat = 1, lim = Infinity;
+      for (let r = 0; r < re.length; r += 2) {
+        const v = st[re[r]];
+        sat = Math.min(sat, v / (v + 0.07 * cap));
+        lim = Math.min(lim, v / re[r + 1]);
+      }
+      let block = 1;
+      for (let r = 0; r < z.storage.length; r++) {
+        const i = z.storage[r];
+        block = Math.min(block, clamp((1 - st[i] / caps[i]) * 4));
+      }
+      let idle = z.builds ? 1 : throttle;
+      if (buy) idle = z.wanted ? 1 : 0;
+      const thrift = z.builds && z.glucose && st[GLC] < 0.12 * cap ? 0.4 : 1;
+      const want = k * sat * (block * idle * thrift) / norm * dt;
+      let ext = Math.min(want, lim * 0.9);
+      if (buy) ext = Math.min(ext, Math.max(0, atp - RESERVE * atpCap) / z.price);
+      const cycle = z.cyclic ? Math.max(0, k * dt / norm - ext) * z.price : 0;
+      if (cycle) {
+        atp += cycle;
+        reactions?.cycle(z.e, k * dt / norm, ext);
+      }
+      if (ext <= 0) continue;
+      reactions?.run(z.rx, ext, z.gain, j);
+      for (let r = 0; r < re.length; r += 2) st[re[r]] -= ext * re[r + 1];
+      for (let r = 0; r < pr.length; r += 2) st[pr[r]] += ext * pr[r + 1];
+      atp += ext * z.gain;
+    }
+    // What does not fit leaves again.
+    for (let j = 0; j < nw; j++) { const i = ci[j]; if (st[i] > caps[i]) st[i] = caps[i]; }
+    atp -= upkeep;
+    atp = Math.min(atp, atpCap);
+    if (grow < 1 && atp > atpCap * GROWS && intact > COPY_INTACT) {
+      let n = 0;
+      for (let b = 0; b < BUILD.length; b++) {
+        const { i, k: part, per, keep } = BUILD[b];
+        const k = Math.max(0, Math.min(cost[part] * growth, cost[part] - laidDown[b], (st[i] - cap * keep) * per));
+        st[i] -= k / per;
+        laidDown[b] += k;
+        n += k;
+      }
+      atp -= COPY_ATP * n;
+      grow = (laidDown[0] + laidDown[1] + laidDown[2] + laidDown[3]) / cost.all;
+      if (grow > 0.9995) grow = 1;
+    }
+    let hurt = 0;
+    if (atp <= 0) { atp = 0; hurt += 2; }
+    if (intact < 0.16) hurt += (0.16 - intact) * 55;
+    if (hurt) hp -= hurt * dt;
+    else if (hp < hpMax && atpFull > 0.25) { hp = Math.min(hpMax, hp + 1.6 * dt); atp -= 0.25 * dt; }
+    if (hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
   }
-  const limit = c.intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
-  return reactions.exchange(end - t0, limit, body, ph.keepUp + work, 0, copyATP, { draw, c: at.c });
+  const limit = intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
+  return reactions.exchange(end - t0, limit, body, keepUp + work, 0, copyATP, { draw, c });
 }
