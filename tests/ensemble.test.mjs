@@ -95,7 +95,7 @@ test('the 2.5 Ga sulfate limit uses the strict ensemble median independently of 
 });
 
 test('evaluate the post-GOE and final oxygen band without filtering or redating rises', () => {
-  const rows = [1e-10, 0.01, 0.03, 0.10, 0.20].map((level, i) => {
+  const rows = [1e-10, 0.01, 0.03, 0.20, 0.201].map((level, i) => {
     const data = fixture(), run = data.runs[0];
     run.seed = 'band-' + i;
     run.oxygen.fill(level * TODAY, (4200 - 2285) * 2);
@@ -375,7 +375,9 @@ test('a Paleoproterozoic rebound is never counted as the GOE', () => {
   assert.equal(assess([dip], [run.oxygen]).abundance.medianTargetsMet, false);
   run.oxygen[1] = 0.02 * TODAY;
   assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, true);
-  run.oxygen[1] = 0.11 * TODAY;
+  run.oxygen[1] = 0.20 * TODAY;
+  assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, true);
+  run.oxygen[1] = 0.201 * TODAY;
   assert.equal(assess([row], [run.oxygen]).abundance.medianTargetsMet, false);
   assert.throws(() => summarise([row, { ...row, seed: 'other', era: 'archean' }]), /Mixed/);
   run.oxygen.pop();

@@ -13,7 +13,7 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 - Cyclic photophosphorylation in anoxygenic phototrophs — [Klamt2008](https://doi.org/10.1038/msb4100191)
 - Evolution of photosynthetic reaction centres — [Cardona2019](https://doi.org/10.1098/rsob.180246)
 - Host nutrients and cyanophage infection — [Wilson1996](https://doi.org/10.1111/j.0022-3646.1996.00506.x)
-- Atmospheric oxygen constraints — [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Liu2021](https://doi.org/10.1038/s41467-020-20484-7), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
+- Atmospheric oxygen constraints — [Holland2006](https://doi.org/10.1098/rstb.2006.1838), [Catling2020](https://doi.org/10.1126/sciadv.aax1420), [Liu2021](https://doi.org/10.1038/s41467-020-20484-7), [Crockford2026](https://doi.org/10.1038/s43247-026-03518-8)
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)
 

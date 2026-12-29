@@ -20,9 +20,9 @@ import { analyse, duration, eras, sulfateAgeMa } from './goe.mjs';
 // are distinct observations. Use the latter for the separate late-time check.
 const target = 2330, tolerance = 100; // Ma before present, so larger means earlier
 // Scenario range in fractions of today's O₂, independent of event selection.
-// A low Proterozoic estimate [@Liu2021] motivates the lower end. Absolute
-// concentrations during the event remain uncertain [@Crockford2026].
-const minPAL = 0.01, maxPAL = 0.10;
+// Span the low estimate of [@Liu2021] and the higher reconstruction of
+// [@Holland2006]. Concentrations during the event remain uncertain [@Crockford2026].
+const minPAL = 0.01, maxPAL = 0.20;
 const inBand = x => x >= minPAL && x <= maxPAL;
 // Allow ten times the Archean seawater upper bound inferred by [@Crowe2014].
 const sulfateLimitUM = 25;

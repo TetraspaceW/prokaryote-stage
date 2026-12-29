@@ -43,11 +43,14 @@ apply the same first-rise rule to the coarse record and to gains held
 through the end of the run, respectively.
 
 One present atmospheric level (PAL) is today's atmospheric oxygen.
-The scenario target of **1–10% PAL** corresponds to about 0.21–2.1%
+The scenario target of **1–20% PAL** corresponds to about 0.21–4.2%
 of a one-bar atmosphere. [Liu et al. (2021)](https://doi.org/10.1038/s41467-020-20484-7)
-estimated about 1.6% PAL for much of the Proterozoic. The abundance
+estimated about 1.6% PAL for much of the Proterozoic.
+[Holland (2006)](https://doi.org/10.1098/rstb.2006.1838) estimated a rise
+to 0.02–0.04 atm (roughly 10–19% PAL) during 2.45–1.85 Ga. The abundance
 during the event itself [remains uncertain](https://doi.org/10.1038/s43247-026-03518-8).
-The range is a modelling choice.
+The inclusive range is a modelling choice. Earlier runs reported below
+used the previous upper limit of 10% PAL unless otherwise stated.
 
 For each world, measure the median O₂ from the end of its selected rise
 through 1.7 Gya, including both endpoints. The ensemble passes the
