@@ -415,6 +415,23 @@ test('cold basalt circulation oxidizes four rock irons for each bottom-water Oâ‚
   }
 });
 
+test('a subatomic global iron balance is retained until more iron arrives', () => {
+  const p = planet('oxic'), basalt = mineral(p, 'basalt oxidation');
+  p.bulk = new PlanetSystem(p, [basalt]);
+  const dust = 2.9864435792103004e-300; // Local basalt extent rounds up at this balance.
+  p.crustMol.ferrous = dust;
+  p.sea.c[IX.o2] = 0.1;
+  p.step(0.5);
+  assert.equal(basalt.ran, 0);
+  assert.equal(p.crustMol.ferrous, dust);
+  assert.equal(p.sea.c[IX.o2], 0.1);
+  p.crustMol.ferrous += 1e19;
+  p.step(0.5);
+  assert.ok(basalt.ran > 0);
+  assert.ok(p.crustMol.ferrous < 1e19);
+  assert.ok(p.sea.c[IX.o2] < 0.1);
+});
+
 test('vent hydrogen transfers two irons from ferrous to ferric and consumes one water per Hâ‚‚', () => {
   for (const limited of ['none','iron','water','scarce water']) {
     const p = planet();

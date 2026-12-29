@@ -6,6 +6,7 @@ import { MIX, GEO, NA, perSecond, deep, climateReference } from './climate.js';
 import { System, Transfer, Reaction, tolerance } from './bulk.js';
 import { clamp } from './util.js';
 import { HYDROLOGY, INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hydrology.js';
+import { AVOGADRO } from './molecules.js';
 import { solvent } from './reservoirs.js';
 import { destination } from './geology-model.js';
 import { geology, skyLaws, definitions, plan, chem } from './geology.js';
@@ -62,7 +63,7 @@ export const scaleWeathering = (v, driver) => driver === 'o2' ? v * erosion * we
 // 300 Dobson units today, 2.69e20 molecules/m² per DU [@NASADobson].
 // Spread the column over the whole planet, including land.
 const MODERN_DU = geology.photochemistry.modernDU;
-const molPerDU = 2.69e20 * 5.1e14 / 6.02214076e23;
+const molPerDU = 2.69e20 * 5.1e14 / AVOGADRO;
 const ozoneCost = 1.5 * MODERN_DU * molPerDU / (TODAY * NA * MIX(O2));
 const freeToday = 1 - ozoneCost;
 if (!(freeToday > 0)) throw Error('Invalid geology: modernDU exceeds the oxygen inventory');

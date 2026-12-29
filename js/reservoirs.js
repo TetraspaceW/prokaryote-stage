@@ -3,7 +3,7 @@
 // A bare boundary is external, even when it also has named finite stocks.
 import { check, fields, record } from './data.js';
 import { BIOME } from './habitats.js';
-import { IX, NF } from './molecules.js';
+import { AVOGADRO, IX, NF } from './molecules.js';
 
 const amount = x => Number.isFinite(x) && x >= 0;
 const positive = x => amount(x) && x > 0;
@@ -185,8 +185,8 @@ export class Inventories {
     }
     if (!h) return;
     for (const a of this.stocks) {
-      if (a.inputs.length) reserve(a.inputs,a.mol / h);
-      if (a.outputs.length) reserve(a.outputs,(a.s.capacityMol - a.mol) / h);
+      if (a.inputs.length) reserve(a.inputs,a.mol,h);
+      if (a.outputs.length) reserve(a.outputs,a.s.capacityMol - a.mol,h);
     }
     for (const { process } of this.claims) if (!process.maximum) {
       process.budget = process.limit * h;
@@ -223,7 +223,16 @@ export class Inventories {
 // Known maximum rates share a shortage proportionally. Laws depending
 // on trial concentrations share the remaining budget. A process must
 // respect every one of its limits, including room at the destination.
-function reserve(claims, available) {
+function reserve(claims, mol, h) {
+  // An entire global stock (or remaining capacity) below one atom or
+  // molecule cannot fund a reaction. Leave it on the books. Otherwise
+  // converting a vanishing balance to local rates can underflow and
+  // round a reservation up beyond the stock it is meant to protect.
+  if (mol < 1 / AVOGADRO) {
+    for (const { process } of claims) process.limit = 0;
+    return;
+  }
+  const available = mol / h;
   let demand = 0, unknown = 0;
   for (const c of claims) {
     if (c.process.maximum) demand += (c.request = c.process.maximum() * c.scale);

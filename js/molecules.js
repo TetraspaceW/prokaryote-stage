@@ -1,6 +1,8 @@
 import { labString, linearRGB, rgbToLab } from './colour.js';
 import { model, check, fields, record } from './data.js';
 
+export const AVOGADRO = 6.02214076e23; // entities per mol
+
 // The element set used by cellular chemistry. Geology can use additional
 // elements, such as calcium and silicon, in its own balanced reactions.
 export const EL = ['C', 'H', 'N', 'O', 'S', 'P', 'Fe'];
