@@ -869,9 +869,19 @@ $$
 [Stolper et al. (2021), p. 1396](https://doi.org/10.2475/10.2021.01)
 estimate that a flow of $3.7\times10^{15}$ kg/yr carrying 180 µmol O₂/kg
 supplies about 0.67 Tmol O₂/yr. Their iron oxidation estimate is
-0.45 Tmol O₂/yr. We use the ratio as a constant extraction fraction
-of the O₂ in the circulating water. This extrapolation omits changes
-in reactive surface area and does not add the paper’s sulfide demand.
+0.45 Tmol O₂/yr. For water flow $Q$ in kg/yr, dissolved concentration
+$c$ in mol O₂/m³ and ferrous inventory $F$ in mol Fe, the oxygen loss is
+
+$$
+J_{\mathrm{O_2}} = \frac{Q}{1000}\,c\,
+\frac{0.45}{0.67}\,\frac{F}{F_{\mathrm{modern}}}.
+$$
+
+The final ratio approximates how the surface of accessible reduced
+rock changes with its inventory. It is a model assumption. Halving
+either the stock or the oxygen halves the rate. The equation in the
+data file uses FeO as its basis, so its flux is four times this loss.
+The paper's separate sulfide demand is omitted.
 The reaction debits bottom water and competes with serpentinization
 and weathering for the same finite ferrous inventory.
 

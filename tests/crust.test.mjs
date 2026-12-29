@@ -324,7 +324,7 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
       // The isolated solve excludes the deep reaction. Its independently
       // reserved share must remain available after even extreme erosion.
       const basalt = mineral(p, 'basalt oxidation');
-      const held = stock === 'ferrous' ? 4 * mol(IX.o2, basalt.limit * basalt.depth * 0.5 / HOLDS[IX.o2]) : 0;
+      const held = stock === 'ferrous' ? mol(IX.o2, basalt.limit * basalt.depth * 0.5 / HOLDS[IX.o2]) : 0;
       assert.ok(p.crustMol[stock] >= 0 && Math.abs(p.crustMol[stock] - held) < 1e7,
         stock + ' remaining ' + p.crustMol[stock] + ', reserved ' + held);
     }
@@ -399,7 +399,7 @@ test('cold basalt circulation oxidizes four rock irons for each bottom-water Oâ‚
     p.bulk = new PlanetSystem(p, [basalt]);
     const kg = p.volume('sea') * geology.ocean.area * geology.ocean.mixedMetres * 1000;
     w.c[i] = limited === 'oxygen' ? 0 : 180e-6 * kg / mol(i, w.holds(i));
-    if (limited === 'iron') p.crustMol.ferrous = 0;
+    p.crustMol.ferrous = limited === 'iron' ? 0 : MODERN_CRUST.ferrous;
     const { ferrous, ferric } = p.crustMol;
     const before = mol(i, w.amount(i)), air = p.oxygen();
     if (limited === 'neither')
@@ -413,6 +413,22 @@ test('cold basalt circulation oxidizes four rock irons for each bottom-water Oâ‚
     close(p.crustMol.ferric - ferric, 4 * used);
     assert.equal(p.oxygen(), air);
   }
+});
+
+test('the unconstrained basalt flux falls with both remaining rock and dissolved oxygen', () => {
+  const p = planet('oxic'), basalt = mineral(p, 'basalt oxidation');
+  const rate = (rock, oxygen) => {
+    p.crustMol.ferrous = MODERN_CRUST.ferrous * rock;
+    p.sea.c[IX.o2] = oxygen;
+    return -basalt.pace(IX.o2);
+  };
+  const full = rate(1, 0.1);
+  assert.ok(full > 0);
+  close(rate(0.5, 0.1) / full, 0.5);
+  close(rate(1, 0.05) / full, 0.5);
+  close(rate(0.5, 0.05) / full, 0.25);
+  close(rate(1e-12, 0.1) / (full * 1e-12), 1);
+  assert.ok(rate(0, 0.1) === 0 && rate(1, 0) === 0);
 });
 
 test('a subatomic global iron balance is retained until more iron arrives', () => {

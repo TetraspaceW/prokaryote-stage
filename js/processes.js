@@ -222,7 +222,8 @@ function kinetic(d, env, area) {
     const value = f();
     return () => value;
   }
-  const years = d.lifetime.bind(fixed)();
+  const reference = d.basisTerm?.reference;
+  const years = d.lifetime.bind(reference ? { ...fixed, modernMol: () => reference } : fixed)();
   if (!(years > 0)) throw Error('Invalid lifetime: ' + d.id);
   const duration = YEARS(years);
   return d.rate.override ? q => f(q) / AIR_BUF[d.rate.override] : q => f(q) / duration;

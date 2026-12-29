@@ -357,7 +357,7 @@
     "sulfate": {
       "$comment": "Gypsum weathering proportional to the available stock [@Ozaki2022, eq. 99] at 1.5 Tmol S/yr for the modern inventory [@Burke2018].",
       "sites": ["shallows"], "name": "gypsum weathering", "reaction": "gypsum>calcium+so4", "basis": "gypsum", "route": {"gypsum": "crust.gypsum", "calcium": "crust"},
-      "rate": {"type": "firstOrder", "lifetimeYears": "2e20 / 1.5e12"}
+      "rate": {"type": "firstOrder", "lifetimeYears": "modernMol / 1.5e12"}
     },
     "methane": {
       "$comment": "Geological methane estimate [@Thompson2022].",
@@ -534,10 +534,10 @@
       "rate": {"type": "firstOrder", "perStep": "nitrogenRate(6.7e7 / 2) * (co2 * co2Mix / 0.1) / max(n2, 1e-9)"}
     },
     "basaltOxidation": {
-      "$comment": "Cold ridge-flank circulation [@Stolper2021, p. 1396]. At 180 µmol O2/kg, 3.7e15 kg/yr supplies 0.67 Tmol O2/yr. Apply only the iron share (0.45 out of 0.67) to free oxygen in bottom water. The ferrous stock represents the accessible rock.",
+      "$comment": "Cold ridge-flank circulation [@Stolper2021, p. 1396]. At 180 µmol O2/kg, 3.7e15 kg/yr supplies 0.67 Tmol O2/yr. Scale the reference iron share (0.45 out of 0.67) by the remaining Fe(II) stock relative to modern as a proxy for exposed reduced rock. Four FeO per O₂. Water density 1000 kg/m³.",
       "sites": ["sea"], "name": "basalt oxidation", "reaction": "feo+o2>fe2o3",
-      "basis": "o2", "massAction": true, "route": {"feo": "crust.ferrous", "fe2o3": "crust.ferric"},
-      "rate": {"type": "firstOrder", "lifetimeYears": "bottomVolume * 1000 / (3.7e15 * 0.45 / 0.67)"}
+      "basis": "feo", "massAction": true, "route": {"feo": "crust.ferrous", "fe2o3": "crust.ferric"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "modernMol / (4 * 3.7e15 * 0.45 / 0.67 * 180e-6)", "factor": "max(0, o2) * molPerM3 / 0.18"}
     },
     "aqueousIron": {
       "$comment": "25 °C Fe(II) oxidation law [@Francois1986, eqs. 4–5]. Cap the quadratic hydroxide dependence at pH 8 [@Millero1987]. Four Fe(II) per O₂.",

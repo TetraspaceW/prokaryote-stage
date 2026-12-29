@@ -679,7 +679,12 @@ and climate rates.
   by the process at the local layer depth.
   `bottomVolume` gives the volume of the final layer and `oceanVolume`
   gives the whole ocean. Lifetime expressions can also use `deepVolume`
-  for the entire column below the mixed layer.
+  for the entire column below the mixed layer. A first-order reaction
+  based on a finite stock with a modern reference can use `modernMol`
+  in its lifetime. This reads the reference in the stock's own units.
+  The engine multiplies the resulting rate coefficient by the current
+  amount of the reactant. See `basaltOxidation` for an oxygen-dependent
+  example and `sulfate` for weathering at a constant fractional rate.
 * Exchange reads the site's deep-water exchange rate `mixing` per simulation
   second and its sky visibility `sky` (0 or 1). Other inputs are the open
   ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`

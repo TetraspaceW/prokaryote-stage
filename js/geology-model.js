@@ -174,7 +174,9 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
         rate(['lifetimeYears'],['factor','override']);
         if (typeof r.lifetimeYears === 'number') check(positive(r.lifetimeYears),id);
         if ('override' in r) check(r.override === 'ch4' && positive(r.lifetimeYears),id);
-        result.lifetime = formula(r.lifetimeYears,[...constants,'oceanVolume','deepVolume','bottomVolume','ventFlow'],id);
+        const names = [...constants,'oceanVolume','deepVolume','bottomVolume','ventFlow'];
+        if (result.basisTerm?.reference) names.push('modernMol');
+        result.lifetime = formula(r.lifetimeYears,names,id);
         result.k = kineticRate(r.factor ?? '1');
       } else {
         rate(['perStep']);
