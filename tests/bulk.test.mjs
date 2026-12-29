@@ -40,6 +40,21 @@ test('continuation finds one implicit step without advancing the initial invento
   assert.ok(x > 0 && Math.abs(x - 1 + 5e7 * x * x) < 1e-8);
 });
 
+test('the next prediction uses only accepted transfers, even below the precision of the pool', () => {
+  const water = new Pool('water'), supply = new Pool('inflow', undefined, { endless: true });
+  water.c[IX.o2] = 1;
+  const rain = new Transfer('rain', water, supply, 0, { of: [IX.o2], flux: () => 1e-20 });
+  const system = new System([], [water], [rain]);
+  system.refine = h => h > 0.25;
+  for (const h of [1, 1, 0.5]) {
+    system.step(h);
+    assert.equal(system.substeps, h / 0.25);
+    assert.equal(water.c[IX.o2], 1);
+    assert.equal(rain.moved[IX.o2], 1e-20 * h);
+    assert.equal(system.increment[IX.o2], rain.moved[IX.o2]);
+  }
+});
+
 test('a local stall after the first subdivision resolves with shorter conservative steps', () => {
   const pool = new Pool('lake'), steps = [];
   pool.c[0] = 1;
@@ -209,7 +224,9 @@ test('leaf elimination follows exchanges that stop and restart across factorizat
       const expected = F.map((_, i) => (i + 1) * scale);
       F.fill(0);
       for (let r = 0; r < N; r++) for (let i = 0; i < N; i++) F[r] -= J[r * N + i] * expected[i];
+      const residual = F.slice();
       const dx = system.solve();
+      assert.deepEqual(F, residual);
       for (let i = 0; i < N; i++) assert.ok(Math.abs(dx[i] - expected[i]) < 1e-12);
     }
   }

@@ -333,7 +333,7 @@ export class System {
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
     this.carry = Infinity; // the substep limit at the end of the last whole step (step)
-    this.start = new Float64Array(N); this.increment = new Float64Array(N); this.drift = new Float64Array(N); this.lastH = undefined; this.predicted = null; // step's first trial point
+    this.increment = new Float64Array(N);
     this.calm = 0; // substeps settled since the last failure
   }
   // Offset of a derivative in the packed Jacobian.
@@ -481,40 +481,29 @@ export class System {
   }
   step(h, more = false, depth = 0) {
     if (depth) return this.solveStep(h, more, depth);
-    // Successive whole steps often repeat the same change: the biomes draw
-    // the air's CO2 down through fast exchange and the carbon cycle refills
-    // it between steps. Start Newton's method from the last step's change
-    // (same length only). This moves only the first trial point, never the
-    // equations, the tolerance or the acceptance tests. Keep the change in
-    // Newton's own unknowns (level): a conserving step stays conserving.
-    const { order } = this, start = this.start;
-    for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) start[k * NF + i] = p.level(i); }
-    this.predicted = this.lastH === h ? this.increment : null;
-    const drift = this.drift.fill(0);
+    this.rejects = this.substeps = this.calm = 0;
+    // A transient often lasts several whole steps. Try doubling the
+    // last good size before spending time on larger steps again.
+    this.known = this.carry;
+    this.maxStep = 2 * this.carry;
+    this.trend = null;
+    this.continuing = false;
     const out = this.solveStep(h, more, depth);
     this.carry = this.maxStep < h ? this.maxStep : Infinity;
-    // Predict what the accepted fluxes moved (h R / holds), leaving out
-    // the residual each substep was accepted with. A start accepted as it
-    // stands would otherwise carry that error into the next prediction,
-    // and a closed balance would drift a little further every step.
-    const inc = this.increment;
-    for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) { const r = k * NF + i; inc[r] = p.level(i) - start[r] - drift[r]; } }
-    this.lastH = h; this.predicted = null;
+    this.lastH = this.skipped ? undefined : h;
     return out;
+  }
+  #restore() {
+    for (const p of this.order) p.c.set(p.c0);
+  }
+  #shorten(h) {
+    this.rejects++;
+    this.maxStep = Math.min(this.maxStep, h / 2);
+    this.known = Math.min(this.known, h / 2);
+    this.calm = 0;
   }
   solveStep(h, more, depth) {
     const { order, c0, H, F } = this;
-    if (depth === 0) {
-      this.rejects = 0; this.substeps = 0; this.calm = 0;
-      // A transient usually lasts several whole steps. Start from twice the
-      // substep the last one ended on, rather than rediscovering the limit
-      // by failing at every larger size first, and rescue a failed solve
-      // only at sizes that settled then: above them, split straight away.
-      this.known = this.carry;
-      this.maxStep = this.carry < Infinity ? 2 * this.carry : Infinity;
-      this.trend = null;
-      this.continuing = false;
-    }
     // In a stiff transient, use the last successful step size and test a
     // larger one periodically instead of rediscovering the limit each time.
     if (h > this.maxStep) return this.split(h, more, depth);
@@ -531,9 +520,13 @@ export class System {
       }
     }
     for (const life of this.populations) life.forecast(h);
-    if (depth === 0 && this.predicted) {
-      const inc = this.predicted; this.predicted = null;
-      for (let k = 0; k < order.length; k++) { const p = order[k]; for (let i = 0; i < NF; i++) { const r = k * NF + i; writeLevel(p, i, Math.max(c0[r] + inc[r], 1e-3 * c0[r])); } }
+    // Successive whole steps often repeat the same change. Predict
+    // the first trial only, leaving the equations and limits alone.
+    if (depth === 0 && h === this.lastH) {
+      for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) {
+        const r = k * NF + i;
+        writeLevel(order[k], i, Math.max(c0[r] + this.increment[r], 1e-3 * c0[r]));
+      }
     }
     // A slowly moving balance can be very steep. When subdivisions
     // keep stalling, extrapolate from the last accepted substep for
@@ -566,7 +559,7 @@ export class System {
         }
         this.rejects++;
         if (this.continuing) this.maxStep = h / 2;
-        for (const p of order) p.c.set(p.c0);
+        this.#restore();
         return this.split(h, more, depth);
       }
       // Newton's method that has twice running failed to halve an error
@@ -612,20 +605,12 @@ export class System {
         // range and require the full residual tolerance on this last try.
         if (!settled) settled = this.retry(h, ABS_TOL) && this.residual(h) <= 1;
       }
-      if (!settled) {
-        // Halve the substep limit after every failure, and grow it again
-        // only after a run of successes (calm), rather than after a fixed
-        // number of failures and substeps.
-        this.rejects++;
-        this.maxStep = Math.min(this.maxStep, h / 2);
-        this.known = Math.min(this.known, h / 2);
-        this.calm = 0;
-      }
+      if (!settled) this.#shorten(h);
     }
     // Check the accuracy of the proposed activity at the solved
     // endpoint. An accuracy split leaves the next step limit alone.
     if (!settled || this.refine?.(h)) {
-      for (const p of order) p.c.set(p.c0);
+      this.#restore();
       return this.split(h, more, depth);
     }
     // A fast transient can have enormous trial rates while its implicit
@@ -637,16 +622,13 @@ export class System {
       retry = true;
     }
     if (retry) {
-      for (const p of order) p.c.set(p.c0);
+      this.#restore();
       this.h = undefined;
       return this.step(h, more, depth);
     }
     if (!this.conserve(h)) {
-      this.rejects++;
-      this.maxStep = Math.min(this.maxStep, h / 2);
-      this.known = Math.min(this.known, h / 2);
-      this.calm = 0;
-      for (const p of order) p.c.set(p.c0);
+      this.#shorten(h);
+      this.#restore();
       return this.split(h, more, depth);
     }
     if (this.continuing && h) {
@@ -654,8 +636,12 @@ export class System {
       for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++)
         this.trend[k * NF + i] = (order[k].level(i) - c0[k * NF + i]) / h;
     }
+    // Accumulate the accepted changes in inventory units. Subtracting
+    // two rounded endpoints would include the solver error in the next
+    // prediction and can erase small transfers into a large reservoir.
+    if (!this.substeps) this.increment.fill(0);
+    for (let r = 0; r < this.N; r++) this.increment[r] += h * this.R[r] / H[r];
     this.substeps++;
-    for (let r = 0; r < this.N; r++) this.drift[r] += F[r];
     // A pending sibling can be smaller than the raised limit. Keep the
     // increase until the recursion reaches a larger interval or it fails.
     // Raise it after every 8 substeps that settled since the last failure,
@@ -705,8 +691,7 @@ export class System {
   // amount(c) - amount(c0) = t R(c) from very small t to h. Keep c0 fixed:
   // these are initial guesses, only the final solution advances time.
   continueStep(h) {
-    const { order } = this;
-    for (const p of order) p.c.set(p.c0);
+    this.#restore();
     for (let power = 40; power >= 0; power--) {
       const t = h / 2 ** power;
       for (let n = 0; ; n++) {
@@ -736,7 +721,7 @@ export class System {
         // the opening pools before a rate expression sees an invalid trial.
         if (!validTrial(v)) {
           this.h = undefined;
-          for (const p of this.order) p.c.set(p.c0);
+          this.#restore();
           return false;
         }
         writeLevel(p, i, Math.max(v, 1e-3 * q));
@@ -749,7 +734,7 @@ export class System {
   // residual decreases. Only split the time step if this also fails.
   retry(h, probe, extend = false) {
     const { order, N } = this, base = new Float64Array(N);
-    for (const p of order) p.c.set(p.c0);
+    this.#restore();
     let e = this.residual(h);
     for (let n = 0; n < 48 && e > 1; n++) {
       this.jacobian(h, FINE, probe); this.factor(); this.h = h;
@@ -793,7 +778,7 @@ export class System {
   stabilize(h) {
     // Bound the extra work when many subdivisions fail in the same step.
     if (this.rejects > 16 && this.rejects % PROBE_INTERVAL !== 0) return false;
-    for (const p of this.order) p.c.set(p.c0);
+    this.#restore();
     let was = Infinity, stalls = 0;
     for (let n = 0; n < 72; n++) {
       const e = this.residual(h);
