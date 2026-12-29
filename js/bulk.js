@@ -319,15 +319,16 @@ export class System {
     this.J = new Float64Array(L * (NF + nc) + nc * N);
     // Reuse the factor blocks and right-hand sides. Each leaf only
     // allocates space for the core columns it has needed so far.
-    this.leaf = leaves.map(() => ({
+    // Each factor works directly on its part of the correction.
+    this.dx = new Float64Array(N);
+    this.leaf = leaves.map((_, k) => ({
       A: new Float64Array(NF * NF), Y: new Float64Array(0),
-      piv: new Int32Array(NF), y: new Float64Array(NF),
+      piv: new Int32Array(NF), y: this.dx.subarray(k * NF, (k + 1) * NF),
       // Active columns of B and individual entries of C, in matrix order.
       m: 0, cols: new Int32Array(nc), cn: 0, ca: [], cr: [], C: [],
     }));
     this.S = new Float64Array(nc * nc); this.Sp = new Int32Array(nc);
-    this.coreRhs = new Float64Array(nc);
-    this.dx = new Float64Array(N);
+    this.coreRhs = this.dx.subarray(L);
     this.refine = null; // optional accuracy check after convergence, before committing any flow; it must not change any process
     this.ptc = false; // optional fallback for stiff planetary histories
     this.misses = 0; // steps that ended before Newton's method had settled
@@ -870,11 +871,9 @@ export class System {
   }
   // Solve J dx = -F with them: each leaf on its own, then the core with what the leaves leave it, then the leaves again
   solve() {
-    const { F, nl, nc, leaf: leaves } = this, L = nl * NF, g = this.coreRhs, dx = this.dx;
-    for (let a = 0; a < nc; a++) g[a] = F[L + a];
-    for (let l = 0; l < nl; l++) {
-      const { A, piv, C, ca, cr, cn, y } = leaves[l];
-      for (let i = 0; i < NF; i++) y[i] = F[l * NF + i];
+    const { leaf: leaves, nc, dx, coreRhs: g } = this;
+    dx.set(this.F);
+    for (const { A, piv, C, ca, cr, cn, y } of leaves) {
       luSolve(A, piv, NF, y, 1);
       for (let t = 0; t < cn;) {
         const a = ca[t];
@@ -885,51 +884,50 @@ export class System {
     }
     for (let a = 0; a < nc; a++) g[a] = -g[a];
     luSolve(this.S, this.Sp, nc, g, 1);
-    dx.set(g, L);
-    for (let l = 0; l < nl; l++) {
-      const { Y, y, cols, m } = leaves[l];
+    for (const { Y, y, cols, m } of leaves) {
       for (let r = 0; r < NF; r++) {
         let s = y[r];
         for (let j = 0; j < m; j++) s += Y[r * m + j] * g[cols[j]];
-        dx[l * NF + r] = -s;
+        y[r] = -s;
       }
     }
     return dx;
   }
 }
-// LU factors of the n by n matrix A, in place, with partial pivoting; and solving with them for the m columns of B, in place
+// Row-major LU factorisation with partial pivoting. Apply the same
+// row exchanges to each right-hand side before substitution.
+function swapRows(a, width, i, j) {
+  if (i === j) return;
+  for (let k = 0; k < width; k++) {
+    const t = a[i * width + k];
+    a[i * width + k] = a[j * width + k];
+    a[j * width + k] = t;
+  }
+}
 function lu(A, n, piv) {
   for (let k = 0; k < n; k++) {
-    let p = k, m = Math.abs(A[k * n + k]); for (let r = k + 1; r < n; r++) { const v = Math.abs(A[r * n + k]); if (v > m) { m = v; p = r; } }
-    piv[k] = p; if (p !== k) for (let q = 0; q < n; q++) { const t = A[k * n + q]; A[k * n + q] = A[p * n + q]; A[p * n + q] = t; }
-    const d = A[k * n + k]; if (!d) continue;
-    for (let r = k + 1; r < n; r++) { const f = (A[r * n + k] /= d); if (f) for (let q = k + 1; q < n; q++) A[r * n + q] -= f * A[k * n + q]; }
+    let p = k, largest = Math.abs(A[k * n + k]);
+    for (let r = k + 1; r < n; r++) {
+      const v = Math.abs(A[r * n + k]);
+      if (v > largest) { p = r; largest = v; }
+    }
+    piv[k] = p;
+    swapRows(A, n, k, p);
+    const d = A[k * n + k];
+    if (!d) continue;
+    for (let r = k + 1; r < n; r++) {
+      const f = A[r * n + k] / d;
+      A[r * n + k] = f;
+      if (f) for (let q = k + 1; q < n; q++) A[r * n + q] -= f * A[k * n + q];
+    }
   }
 }
 function luSolve(A, piv, n, B, m) {
-  if (m === 1) {
-    // The right-hand side of a Newton correction is a single vector.
-    for (let k = 0; k < n; k++) {
-      const p = piv[k];
-      if (p !== k) { const t = B[k]; B[k] = B[p]; B[p] = t; }
-    }
-    for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) {
-      const f = A[r * n + k];
-      if (f) B[r] -= f * B[k];
-    }
-    for (let k = n - 1; k >= 0; k--) {
-      const d = A[k * n + k];
-      let v = B[k];
-      for (let r = k + 1; r < n; r++) {
-        const f = A[k * n + r];
-        if (f) v -= f * B[r];
-      }
-      B[k] = d ? v / d : 0;
-    }
-    return;
+  for (let k = 0; k < n; k++) swapRows(B, m, k, piv[k]);
+  for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) {
+    const f = A[r * n + k];
+    if (f) for (let q = 0; q < m; q++) B[r * m + q] -= f * B[k * m + q];
   }
-  for (let k = 0; k < n; k++) { const p = piv[k]; if (p !== k) for (let q = 0; q < m; q++) { const t = B[k * m + q]; B[k * m + q] = B[p * m + q]; B[p * m + q] = t; } }
-  for (let k = 0; k < n; k++) for (let r = k + 1; r < n; r++) { const f = A[r * n + k]; if (f) for (let q = 0; q < m; q++) B[r * m + q] -= f * B[k * m + q]; }
   // Traverse right-hand sides together, skipping zero coefficients.
   for (let k = n - 1; k >= 0; k--) {
     const d = A[k * n + k];
