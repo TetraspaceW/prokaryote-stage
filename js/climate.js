@@ -76,20 +76,10 @@ export const NA = model.airMol; const SEA = model.carbonateMol;
 // What share of the air one unit of a compound's concentration is, the same for every compound by the molecule (HOLDS): today's
 // oxygen, 0.15 of concentration, is 21% of the air.
 export const MIX = i => HOLDS[i] * 0.21 / 0.15 / 4;
-// Carbon inventory is NA p + SEA √(p/P0). Express it in air concentration
-// units. The tangent is useful for Newton steps and instantaneous rates only.
-// Rationalise both the difference and the inverse to keep small changes.
+// Equilibrium dissolved carbon, expressed in air concentration units.
+// Each actual water inventory responds to finite exchange with its neighbours.
 const B = SEA / NA / Math.sqrt(P0 * MIX(IX.co2));
-const dissolved = c => B * Math.sqrt(c);
-export const carbonate = Object.freeze({
-  dissolved,
-  amount: c => c + dissolved(c),
-  concentration: q => q ? (2 * q / (Math.sqrt(B * B + 4 * q) + B)) ** 2 : 0,
-  change: (c, start) => c === start ? 0 : (c - start) * (1 + B / (Math.sqrt(c) + Math.sqrt(start))),
-  // At exactly zero use a finite first search direction.
-  slope: c => 1 + B / (2 * Math.sqrt(c || 1e-7 / MIX(IX.co2))),
-});
-export const buffered = p => carbonate.slope(p / MIX(IX.co2));
+export const dissolvedCarbon = c => B * Math.sqrt(Math.max(0,c));
 // Mol a year of compound i, as concentration of the air per second of play
 export const perSecond = (i, mol) => mol * GEO.myr * 1e6 / (NA * MIX(i));
 // Era methane background before biological activity [@Kasting2005].

@@ -144,7 +144,8 @@ const helpers = {
   ironRate: n => perSecond(FE2, n), nitrogenRate: n => perSecond(IX.n2, n),
 };
 const fixed = mapValues({
-  ...constants, ...climateReference, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed, openOxygen: ocean.referenceOxygen,
+  ...constants, ...climateReference, ventFlow:VENT_FLOW, deepVolume:ocean.m3 - mixed,
+  bottomVolume:WATERS.sea.volumeM3, openOxygen:ocean.referenceOxygen,
   pyriteK: constants.pyriteConstant * (molPerM3 / 1000) * MINUTES * 60,
   hydrogenThreshold: constants.hydrogenMolM3 / (molPerM3 * HOLDS[IX.h2] / UNIT),
   minutes: MINUTES, molPerM3, airDepth: AIR, oceanVolume: ocean.m3, co2Mix: MIX(CO2),
@@ -186,7 +187,7 @@ function readers(p, pool) {
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     incidentUV: () => p.k.incidentUV, uv: q => sky(q).uv, oxygenAvailability: q => sky(q).oxygenAvailability,
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
-    dic: pool === p.sea ? () => p.carbonate(p.air.c[CO2]) : concentration(CO2),
+    dic: concentration(CO2),
     sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
     phosphateFraction: atPH(pH, x => phosphate(x,gamma)),
   };
@@ -199,7 +200,7 @@ function dependencies(p, pool, k) {
   for (const key of k.used) {
     if (Object.hasOwn(IX,key)) modifiers.push(IX[key]);
     const atmosphere = key === 'airOxygen' || key === 'uv' || key === 'oxygenAvailability';
-    if (atmosphere || key === 'dic' && pool === p.sea) {
+    if (atmosphere) {
       if (pool !== p.air && !reads.includes(p.air)) reads.push(p.air);
     }
     if (atmosphere && !modifiers.includes(O2)) modifiers.push(O2);
@@ -532,7 +533,7 @@ export function install(p,biology) {
     const { d,pool,name,area:total } = items[0], env = readers(p,pool);
     if (d.type === 'climateFlux') carbonProcess(p,d,name);
     else if (d.rx) {
-      if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total,b && d.rx.abiotic ? b.id + "'s " + name : name);
+      if (d.type !== 'yield' || p.cover[b.id]) reaction(p,d,pool,env,total,b && pool !== p.sea && d.rx.abiotic ? b.id + "'s " + name : name);
     } else if (d.type === 'flux' && !d.sink.bulk) p.flows.push(new StockTransfer(p,d,name));
     else if (d.type === 'biology') {
       const life = biology[d.rate.call](p,b.id);
@@ -555,7 +556,9 @@ export function install(p,biology) {
 // convert per-patch rates back to the same total on both sides.
 export class PlanetSystem extends System {
   constructor(p, operations) {
-    const sites = BIOMES.map(b => p.water[b.id]);
+    // A column layer is both a habitat and a hub for neighbouring
+    // waters. Its concentration rows occur exactly once, in the core.
+    const sites = BIOMES.map(b => p.water[b.id]).filter(pool => !p.core.includes(pool));
     const pools = new Set([...sites, ...p.core]);
     const requirePool = pool => {
       if (!pools.has(pool)) throw TypeError('Unbound reservoir ' + pool?.id);

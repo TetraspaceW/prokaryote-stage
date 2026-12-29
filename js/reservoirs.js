@@ -10,20 +10,21 @@ const positive = x => amount(x) && x > 0;
 const validId = k => /^[a-zA-Z][\w-]*$/.test(k) && !Object.hasOwn(Object.prototype,k);
 export const solvent = 'water.h2o';
 
-export function validateReservoirs(table, chem, habitatsById = BIOME) {
+export function validateReservoirs(table, chem, habitatsById = BIOME, layers = []) {
   const solute = k => Object.hasOwn(IX,k) && IX[k] < NF;
   check(table.site?.type === 'biomes' && table.air?.type === 'pool' && table.sea?.type === 'pool','climate reservoirs');
+  for (const id of layers) check(table[id]?.type === 'pool' && table[id].depth === 'column',id+'.depth');
   for (const [id,r] of Object.entries(table)) {
-    check(record(r) && id !== 'carbon' && !Object.hasOwn(habitatsById,id),id);
+    check(record(r) && id !== 'carbon' && (!Object.hasOwn(habitatsById,id) || layers.includes(id)),id);
     if (id === 'site') {
       fields(r,id,['type','depth','clumps','capacity']);
-      check(positive(r.depth) && positive(r.capacity) && r.capacity >= 1 && Array.isArray(r.clumps) &&
+      check(r.depth === 1 && positive(r.capacity) && r.capacity >= 1 && Array.isArray(r.clumps) &&
         r.clumps.length && r.clumps.every(solute) && new Set(r.clumps).size === r.clumps.length,id);
     } else if (r.type === 'pool') {
       fields(r,id,['type','depth'],['pH','initialFrom','initial','archean','oxic','capacity']);
       if ('initialFrom' in r) check(id !== 'air' && typeof r.initialFrom === 'string' &&
         Object.hasOwn(habitatsById,r.initialFrom),id+'.initialFrom');
-      check(positive(r.depth) || ['deepDepth','airDepth'].includes(r.depth),id+'.depth');
+      check(positive(r.depth) || r.depth === 'airDepth' || r.depth === 'column' && layers.includes(id),id+'.depth');
       if ('pH' in r) check(amount(r.pH) || r.pH === 'deepPH',id+'.pH');
       for (const key of ['initial','archean','oxic','capacity']) if (key in r)
         check(record(r[key]) && Object.entries(r[key]).every(([k,v]) =>

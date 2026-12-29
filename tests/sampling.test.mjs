@@ -418,11 +418,16 @@ test('biological acetate exports make patch material only after commit, even wit
 test('old saves divide nucleotide patches and retain the total fatty acid inventory', () => {
   const saved = new Game({ seed: 'earlier', start: 'fermenter', name: 'test', webSeed }).save();
   delete saved.localReleases;
-  for (const k of Object.keys(saved.remains)) {
+  // These saves predate the water column and its separate debris ledgers.
+  delete saved.planet.column;
+  delete saved.planet.pools;
+  saved.remains = {};
+  for (const k of Object.keys(saved.chem)) {
     saved.remains[k] = { well: [1, 2, 6], flake: [3, 4] };
     saved.chem[k][IX.fa] = 0.01;
   }
   const w = Game.load(saved).world, stock = w.remains.mud;
+  for (const k of Object.keys(w.planet.water)) assert.ok(w.remains[k]);
   assert.deepEqual(stock.flake.slice(0, 2), [3, 4]);
   assert.equal(stock.well[2], 3);
   assert.equal(stock.flake[3], 3);

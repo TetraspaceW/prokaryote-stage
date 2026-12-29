@@ -3,8 +3,8 @@ import test from 'node:test';
 import { Pool, Reaction, System, Transfer } from '../js/bulk.js';
 import { CellBudget, ReactionSum } from '../js/cell.js';
 import { HOLDS, IX, NF, RX } from '../js/chem.js';
-import { MIX, NA, P0 } from '../js/climate.js';
-import { definitions, geology } from '../js/geology.js';
+import { MIX, NA } from '../js/climate.js';
+import { definitions } from '../js/geology.js';
 import { globalMol, PlanetSystem } from '../js/processes.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 
@@ -13,10 +13,7 @@ test('a fixed CO₂ transfer is reversible regardless of substeps or starting pr
   for (const era of ['hadean', 'archean', 'oxic']) {
     const { air } = planet(era), initial = air.c[i];
     // Derive moles independently of the solver's storage implementation.
-    const carbon = () => {
-      const p = air.c[i] * MIX(i);
-      return NA * p + geology.climate.carbonateMol * Math.sqrt(p / P0);
-    };
+    const carbon = () => NA * air.c[i] * MIX(i);
     const start = carbon();
     for (const parts of [0, 1, 100]) {
       air.c[i] = initial;

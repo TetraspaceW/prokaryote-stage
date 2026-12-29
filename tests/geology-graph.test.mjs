@@ -52,7 +52,7 @@ test('static and runtime plans agree on every material port, signed coefficient 
       for (const {path} of op.terms) assert.ok(graph.nodes[path.split('.')[0]],path);
     }
   }
-  assert.equal(binding('siderite','sea').terms.find(t=>t.compound==='co2').path,'air');
+  assert.equal(binding('siderite','sea').terms.find(t=>t.compound==='co2').path,'sea');
   assert.equal(binding('siderite','open').terms.find(t=>t.compound==='co2').path,'open');
   assert.equal(binding('organicBurial','sea').channels.find(c=>c.compound==='glc').to,'crust.organic.organic');
   assert.equal(binding('organicSubduction.aa','crust').from,'crust.organic.aa');
@@ -61,13 +61,22 @@ test('static and runtime plans agree on every material port, signed coefficient 
   assert.ok(binding('methaneOxidation','air').kinetics.includes('gasOxidation'));
 });
 
-test('zero gas channels follow the expression, including indirect carbonate exchange', () => {
-  const openGases = g => binding('gasExchange','smoker',g).channels.filter(c=>!c.zero).map(c=>c.compound);
-  assert.deepEqual(openGases(graph),['co2']);
+test('the graph connects vents to bottom water, with only exposed waters exchanging gases directly', () => {
+  for (const [from,to,id] of [['lower','open','upwelling'],['twilight','lower','twilightMixing'],['sea','twilight','deepMixing']]) {
+    assert.equal(binding(id,to).from,from);
+    assert.equal(binding('population',from).call,'population');
+    assert.equal(binding('gasExchange',from),undefined);
+    assert.ok(graph.nodes[from].bottomMetres > graph.nodes[from].topMetres);
+  }
+  assert.equal(graph.nodes.sea.archean.fe2,model.reservoirs.sea.archean.fe2);
+  const gases = (id,g) => binding(id,'smoker',g).channels.filter(c=>!c.zero).map(c=>c.compound);
+  assert.ok(!binding('gasExchange','smoker',graph));
+  assert.equal(binding('bottomMixing','smoker',graph).from,'sea');
+  assert.ok(gases('bottomMixing',graph).includes('co2'));
   const mod = analyse(patch(model,{hydrology:{habitats:{smoker:{exchangesPerYear:0}}}}));
-  assert.deepEqual(openGases(mod),[]);
-  const active = analyse(patch(model,{processes:{gasExchange:{rate:{perStep:'gasVelocity / dissolved'}}}}));
-  assert.ok(openGases(active).includes('h2'));
+  assert.deepEqual(gases('bottomMixing',mod),[]);
+  const active = analyse(patch(model,{hydrology:{habitats:{smoker:{sky:true}}}}));
+  assert.ok(gases('gasExchange',active).includes('h2'));
 });
 
 test('edits to water, catchments, atmospheric feedback and source paths survive expansion', () => {

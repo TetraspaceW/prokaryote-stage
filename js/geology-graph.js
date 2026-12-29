@@ -67,7 +67,7 @@ export function analyse(data = model) {
   const nodes = {};
   for (const [id,r] of Object.entries(data.reservoirs)) if (r.type !== 'biomes') nodes[id] = r;
   for (const [id,b] of Object.entries(habitats)) {
-    nodes[id] = { type:'habitat', name:b.name, T:b.T, pH:b.pH, light:b.light,
+    nodes[id] = { ...nodes[id], type:'habitat', name:b.name, T:b.T, pH:b.pH, light:b.light,
       water:composition(b.c), early:composition(b.start), vent:b.vent,
       climate:data.climate.habitats[id], ...hydrology.waters[id] };
   }

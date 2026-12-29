@@ -84,9 +84,9 @@ export class Life {
     }
   }
   // Density in one patch for a single cell anywhere in this habitat.
-  // Use the whole physical mixed layer, including patches outside the map.
+  // Use the whole physical volume, including patches outside the map.
   get oneCell() {
-    return this.P.world.F[0].length * M3_PER_SQUARE / (this.P.cover[this.k] * ocean.area * ocean.mixedMetres);
+    return this.P.world.F[0].length * M3_PER_SQUARE / (this.P.volume(this.k) * ocean.area * ocean.mixedMetres);
   }
   // Integrate constant per-cell rates over the biological time represented
   // by this chemistry substep. At capacity, further births displace cells.
@@ -409,7 +409,7 @@ export class Life {
       for (let i = 0; i < NF; i++) if (amount[i]) add(this.pool, i, amount[i] / h);
       return;
     }
-    const w = this.pool, scale = h * this.P.squaresPerPopulation, per = this.#per;
+    const w = this.pool, scale = h * this.P.squaresPerPopulation / w.depth, per = this.#per;
     for (let i = 0; i < NF; i++) per[i] = scale * HOLDS[i];
     const available = trial ? this.#available : this.#concentrations();
     const original = trial ? available[compound] : 0;
@@ -526,7 +526,7 @@ export class Life {
       // Count direct mortality here. At commit, separate surplus deaths
       // at a phage equilibrium from resource or space displacement.
       a.intrinsic = (a.intrinsic || 0) + step.intrinsic;
-      this.water += step.seconds * water / this.P.squaresPerPopulation;
+      this.water += step.seconds * water * this.pool.depth / this.P.squaresPerPopulation;
     }
   }
   // Use the same surviving and newly built bodies for the inventory
@@ -536,7 +536,7 @@ export class Life {
     return survivor + Math.max(0, pop - left) * s.ex.q.body[i];
   }
   balance(b) {
-    const area = this.P.cover[this.k] || 0, scale = area / this.P.squaresPerPopulation;
+    const scale = this.P.volume(this.k) / this.P.squaresPerPopulation;
     for (const [s, { born, dead, pop, left }] of this.#accepted) {
       if (!born && !dead) continue;
       for (let i = 0; i < NF; i++) b.add(i, (this.#mass(s,pop,left,i) - s.mass[i]) * scale);

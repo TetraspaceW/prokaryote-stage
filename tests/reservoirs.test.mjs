@@ -4,7 +4,8 @@ import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { AIR, OCEAN, IRON, LIFE, KX, RENEWAL, oxygenLoss, solubility, ions } from '../js/planet.js';
-import { INLAND_M3, VENT_FLOW, WATERS } from '../js/hydrology.js';
+import { INLAND_M3, LAYERS, VENT_FLOW, WATERS } from '../js/hydrology.js';
+import { PlanetSystem } from '../js/processes.js';
 import { BIOMES } from '../js/biomes.js';
 import { MIN_COPY_SECONDS, ReactionSum } from '../js/cell.js';
 import { fermenter, proposeEnzyme, richWater, webSeed } from './fixtures/cells.mjs';
@@ -20,14 +21,15 @@ function close(actual, expected, tolerance = 1e-10) {
 test('the marine surface and deep sea hold one ocean, with inland water counted separately', () => {
   const p = planet();
   const surface = Object.entries(p.cover).reduce((a, [k, area]) =>
-    a + (WATERS[k].exchangesPerYear ? area * p.water[k].depth : 0), 0);
+    a + (WATERS[k].marine && !LAYERS.includes(k) ? area * p.water[k].depth : 0), 0);
+  const deep = LAYERS.reduce((sum,k) => sum + p.volume(k), 0);
   const volume = OCEAN.area * OCEAN.mixedMetres;
   close(surface, 1);
   close(INLAND_M3, (3600 + 50 + 50) * 1e6 * OCEAN.mixedMetres);
   close(p.waterMol * 0.01801528 / 1000, OCEAN.m3 + INLAND_M3);
-  close((surface + p.sea.depth) * volume, 1.335e18);
+  close((surface + deep) * volume, 1.335e18);
   close(MIX(IX.o2) * 0.15 * NA, 3.717e19);
-  const oceanO2 = solubility(IX.o2, 25) * 0.15 * (surface + p.sea.depth) / AIR * MIX(IX.o2) * NA;
+  const oceanO2 = solubility(IX.o2, 25) * 0.15 * (surface + deep) / AIR * MIX(IX.o2) * NA;
   close(oceanO2, 0.21 * 1e5 / (8.314462618 * 298.15) * 0.0318 * OCEAN.m3);
   close(IRON.volc * 4 * MIX(IX.fe2) * NA / (GEO.myr * 1e6), 3e13 * 0.080);
 });
@@ -48,9 +50,10 @@ test('map seeds and home regions determine where to swim, independently of plane
 
 test('inland waters exchange gases with air without importing dissolved ocean iron', () => {
   const p = planet(), i = IX.fe2;
-  const transport = p.flows.filter(t => t.b === p.sea || t.b === p.air && t.eq);
-  const system = new System(Object.values(p.water), [p.sea, p.air], transport);
+  const transport = p.flows.filter(t => t.batch);
+  const system = new PlanetSystem(p, transport);
   for (const w of Object.values(p.water)) w.c[i] = 0;
+  p.sea.c[i] = 1;
   p.air.c[IX.o2] = 0.15;
   system.step(0.5);
   assert.ok(!system.skipped && p.water.open.c[i] > 0);
@@ -62,7 +65,7 @@ test('inland waters exchange gases with air without importing dissolved ocean ir
   for (const k of ['alkaline', 'smoker', 'seep']) {
     assert.ok(p.water[k].c[i] > 0);
     const air = transport.find(t => t.a === p.water[k] && t.b === p.air);
-    assert.equal(air.moved[IX.o2], 0);
+    assert.equal(air, undefined);
   }
 });
 
@@ -92,15 +95,15 @@ test('iron changes only its starting concentration, and scale leaves pool sizes 
   } finally { IRON.start = start; LIFE.scale = scale; }
 });
 
-test('fast transport conserves oxygen across all three reservoirs', () => {
+test('fast transport conserves oxygen across the atmosphere and all ocean layers', () => {
   const p = planet(), i = IX.o2;
   close(RENEWAL * GEO.myr * 1e6, 12.5);
   close(GEO.myr * 1e6 * 365.25 / KX, 50 / 4.2);
-  const inventory = () => p.air.depth * p.air.c[i] + p.sea.depth * p.sea.c[i] +
+  const inventory = () => p.air.depth * p.air.c[i] +
     Object.entries(p.cover).reduce((a, [k, area]) => a + area * p.water[k].depth * p.water[k].c[i], 0);
-  const transports = p.flows.filter(t => t.b === p.sea || t.b === p.air && t.eq);
+  const transports = p.flows.filter(t => t.batch);
   assert.ok(transports.every(t => t.a !== p.sea));
-  const system = new System(Object.values(p.water), [p.sea, p.air], transports);
+  const system = new PlanetSystem(p, transports);
   p.air.c[i] = 0.01;
   const before = inventory();
   system.step(0.5);
@@ -476,31 +479,35 @@ test('one cell per nL at the reference nucleotide quota sequesters 34.8 nM P', (
   close(pool.c[i], before);
 });
 
-test('exposed waters equilibrate with air and covered vents share the deep carbon buffer', () => {
+test('only exposed waters trade gases with air and every layer starts with its own dissolved carbon', () => {
   for (const era of ['hadean', 'archean', 'oxic']) {
     const p = planet(era);
-    const i = IX.co2, deep = p.air.amount(i) - p.air.scale(i) * p.air.c[i];
+    const i = IX.co2, deep = p.carbonate(p.air.c[i]);
     for (const b of BIOMES) {
       const k = b.id, { marine, sky } = WATERS[k], at = p.climate.at[k];
       const T = Math.max(-1.8, b.T + at.dT);
       for (const i of [IX.o2, IX.h2, IX.h2s, IX.ch4, IX.n2, IX.n2o]) {
         const gas = i === IX.o2 ? p.sky().o2 : p.air.c[i];
         const equilibrium = solubility(i, T) * ions(i, b.pH + at.dpH) * gas;
-        close(p.water[k].c[i], marine && sky ? equilibrium : p.land.from[k][i]);
+        close(p.water[k].c[i], marine && sky ? equilibrium : LAYERS.includes(k) ? p.sea.c[i] : p.land.from[k][i]);
       }
-      close(p.water[k].c[i], deep / p.sea.depth);
+      close(p.water[k].c[i], deep);
       close(at.dpH, p.climate.dpH * geology.climate.habitats[k].pH);
     }
     assert.equal(p.sea.c[IX.o2], 0);
   }
 });
 
-test('both marine layers inherit the phosphate scenario without loading the deep sea with surface food', () => {
+test('all marine layers inherit the phosphate scenario without loading deep water with surface food', () => {
   for (const era of ['hadean', 'archean', 'oxic']) {
     const p = planet(era), sea = p.sea.c;
     for (const i of [IX.glc, IX.aa, IX.nuc, IX.ace, IX.fa, IX.no2, IX.no3]) assert.equal(sea[i], 0);
     for (const [k, pool] of Object.entries(p.water)) if (WATERS[k].marine) {
       assert.equal(pool.c[IX.pho], sea[IX.pho]);
+      if (LAYERS.includes(k)) {
+        assert.deepEqual(pool.c, sea);
+        continue;
+      }
       const n = pool.c[IX.nh3] + pool.c[IX.no2] + pool.c[IX.no3];
       close(n, p.air.c[IX.nh3] * p.even(IX.nh3));
       if (era !== 'oxic') assert.equal(pool.c[IX.no2] + pool.c[IX.no3], 0);

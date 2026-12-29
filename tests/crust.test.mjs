@@ -4,7 +4,7 @@ import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
-import { GEO, MIX, NA, P0, buffered, climateReference } from '../js/climate.js';
+import { GEO, MIX, NA, P0, climateReference } from '../js/climate.js';
 import { geology } from '../js/geology.js';
 import { PlanetSystem, TODAY } from '../js/processes.js';
 import { AIR, AIR_BUF, MODERN_CRUST } from '../js/planet.js';
@@ -83,13 +83,14 @@ test('land weathering follows exposed rock while seafloor weathering continues u
 test('volcanic carbon can reach vents in the same step and is counted once', () => {
   const h = 0.5, i = IX.co2, p = planet('oxic'), vent = p.water.alkaline;
   const source = carbonFlows(p).find(t => t.annual() > 0);
-  const transport = p.trades.find(([id]) => id === vent.id)[1];
-  p.air.c[i] = vent.c[i] = 0;
-  const system = new System([vent], [p.air], [source, transport]);
+  const transport = p.flows.filter(t => t.batch && t.compounds.includes(i));
+  for (const w of p.bulk.order) w.c[i] = 0;
+  const system = new PlanetSystem(p, [source, ...transport]);
   system.step(h);
   assert.ok(!system.skipped && vent.c[i] > 0);
   const after = p.air.c[i];
-  close(mol(i, p.air.amount(i) + vent.amount(i) * transport.share), source.annual() * h * 1e6);
+  const total = system.order.reduce((n,w) => n + w.amount(i) * (p.cover[w.id] ?? 1), 0);
+  close(mol(i, total), source.annual() * h * 1e6);
   p.carbon(h);
   assert.equal(p.air.c[i], after);
 });
@@ -129,7 +130,7 @@ test('nearly balanced carbon flows keep late-Earth climate finite', () => {
   cycle(p, 0.5);
   assert.ok(p.climate.T.every(Number.isFinite));
   assert.ok(p.climate.p > 0);
-  close(p.air.holds(IX.co2), AIR * buffered(p.climate.p));
+  close(p.air.holds(IX.co2), AIR);
 });
 
 test('weathering requires buried substrate and scales with its inventory', () => {
@@ -375,10 +376,11 @@ test('mortality and extinction return whole bodies to the biome before seafloor 
 
   const carbon = w => 3 * mol(IX.aa, inventory(w, IX.aa)) + 2 * mol(IX.ace, inventory(w, IX.ace));
   const initial = p.cover.open * carbon(pool);
-  flow(p, 'open and the sea').run(0.01);
+  for (const name of ['open and the lower sunlit ocean', 'thermocline mixing', 'deep mixing'])
+    flow(p, name).run(0.01);
   const deep = carbon(p.sea);
   assert.ok(deep > 0);
-  close(p.cover.open * carbon(pool) + deep, initial);
+  close(p.cover.open * carbon(pool) + carbon(p.water.lower) + carbon(p.water.twilight) + deep, initial);
   flow(p, 'the sea floor').run(0.01);
   p.inventory.settle();
   assert.ok(p.crustMol.organic > 0);
@@ -446,7 +448,7 @@ function integratedInput(p, read) {
 test('full planet step conserves iron across crust, water and subducted pyrite except for vent input', () => {
   const p = planet('oxic');
   const water = w => [IX.fe2, IX.fe3].reduce((v, i) => v + mol(i, w.c[i] * w.holds(i)), 0);
-  const total = () => p.inventory.mol.mantle.pyrite + p.crustMol.pyrite + p.crustMol.ferrous + p.crustMol.ferric + water(p.sea) +
+  const total = () => p.inventory.mol.mantle.pyrite + p.crustMol.pyrite + p.crustMol.ferrous + p.crustMol.ferric +
     Object.entries(p.cover).reduce((v, [k, area]) => v + area * water(p.water[k]), 0);
   const before = total();
   const input = integratedInput(p, () => mol(IX.fe2, flow(p, 'hydrothermal iron').moved[IX.fe2]));

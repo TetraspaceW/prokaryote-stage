@@ -118,14 +118,17 @@ export class Land {
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water, as life has left it. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
-    this.blend(x, y); const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
+    const at = this.blend(x, y), o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
     for (let k = 0; k < 9; k++) {
       const w = this.W[k], b = this.hood[k].b, q = this.clim && this.clim[b.id]; if (!w) continue;
       o.T += w * (q ? Math.max(-1.8, b.T + q.dT) : b.T); o.pH += w * (q ? b.pH + q.dpH : b.pH); o.light += w * b.light * (q ? q.light : 1); o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i];
     }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
-    o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120); o.light *= 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4);
+    o.T += 2 * m; o.pH += 0.12 * Math.sin(x / 95 - y / 120);
+    // Adjacent regions in the swimming map can be kilometres apart in
+    // depth. A dark region cannot borrow sunlight across that border.
+    o.light *= this.hood[at].b.light ? 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4) : 0;
     for (let i = 0; i < NF; i++) c[i] *= 0.72 + 0.56 * ripple(i, x, y);
     if (vents) for (const v of vents) {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
@@ -148,11 +151,11 @@ export class Land {
     }
     let s = row.get(y);
     if (!s) {
-      this.blend(x, y);
+      const at = this.blend(x, y);
       const w = [], b = [];
       for (let k = 0; k < 9; k++) if (this.W[k]) { w.push(this.W[k]); b.push(this.hood[k].b); }
       const m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
-      s = { w, b, T: 2 * m, pH: 0.12 * Math.sin(x / 95 - y / 120), light: 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4),
+      s = { w, b, T: 2 * m, pH: 0.12 * Math.sin(x / 95 - y / 120), light: this.hood[at].b.light ? 1 + 0.12 * Math.sin(x / 88 + y / 210 + 4) : 0,
         ripple: Float64Array.from({ length: NF }, (_, i) => 0.72 + 0.56 * ripple(i, x, y)), vents: null, count: 0, near: [] };
       row.set(y, s);
     }

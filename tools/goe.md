@@ -198,9 +198,10 @@ hydrogen production [oxidizes ferrous minerals](physical-rates.md#hydrogen-from-
 Older runs used a separate reducing capacity of 38% or 20% at the two
 later starts. The current model ignores that scalar in old saves.
 
-Surface habitats retain their local food and mineral patches. The deep
-sea starts without preloaded labile food or fixed nitrogen, a lower-bound
-assumption. One simulation concentration unit for these inorganic solutes
+Surface habitats retain their local food and mineral patches. For the
+two later starts the deep layers start without preloaded labile food or
+fixed nitrogen, a lower-bound assumption. Hadean deep ammonia starts in
+equilibrium with the opening air. One concentration unit for these inorganic solutes
 is about 2.245 mmol/L at the default geometry. The model retains its
 existing era-specific climate initialization. The 2.8 and 2.2 Ga
 communities can include oxygenic producers immediately. In the original
@@ -236,8 +237,11 @@ The default home is `shallows` for paired comparisons. Use `--home mud`,
 `--home open` or `--home mat` to vary it. These are offscreen planetary
 histories. Player actions and local swimming are outside this assay.
 The `checkpoints` in each history and summary use exact ages, including
-2.8, 2.5, 2.2 and 1.7 Ga where covered. They report the deep pool itself in
-µM alongside atmospheric PAL and crustal stocks in moles.
+2.8, 2.5, 2.2 and 1.7 Ga where covered. Deep concentrations in µM are
+volume-weighted means across all layers below 50 m. The ordinary rows
+also report each layer separately in game units. Cell counts are
+densities per window, including fractions below one. The historical
+results below used earlier models with a single deep reservoir.
 
 #### Historical validation before sedimentary sulfate reduction
 

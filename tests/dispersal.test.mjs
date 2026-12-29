@@ -20,16 +20,17 @@ function setup(source = 'open', target = 'shallows') {
   return { w, p, a, habitat, resident, source, target };
 }
 
-test('a surviving resident can share vacant patches with a migrant paid for by its source', () => {
-  const { w, p, a, habitat, resident, source, target } = setup();
+for (const [from, to] of [['open','shallows'], ['open','sea'], ['sea','twilight']])
+test('dispersal from ' + from + ' to ' + to + ' preserves cells and biomass across volumes', () => {
+  const { w, p, a, habitat, resident, source, target } = setup(from, to);
   const n = a.pop, before = a.mass.slice();
   const b = w.disperse(target, habitat, w.F[0].length - 1);
   assert.ok(b && b.ex && b.pop > 0);
   assert.deepEqual(habitat.list, [resident, b]);
   assert.equal(resident.pop, 1);
-  assert.ok(Math.abs((n - a.pop) * p.cover[source] - b.pop * p.cover[target]) < 1e-10);
+  assert.ok(Math.abs((n - a.pop) * p.volume(source) - b.pop * p.volume(target)) < 1e-10);
   for (const [i, amount] of before.entries())
-    assert.ok(Math.abs((amount - a.mass[i]) * p.cover[source] - b.mass[i] * p.cover[target]) < 1e-10);
+    assert.ok(Math.abs((amount - a.mass[i]) * p.volume(source) - b.mass[i] * p.volume(target)) < 1e-10);
   assert.ok(!w.disperse(target, habitat, w.F[0].length - 1));
   assert.equal(habitat.list.length, 2);
 });

@@ -438,6 +438,8 @@ export class World {
         }
       }
     }
+    for (const [k,c] of Object.entries(this.land.chem))
+      remains[k] ??= initialDebris(c,this.planet.squaresPerPopulation);
     return remains;
   }
   // The dissolved fraction is already in F. Start unseen water with
@@ -528,9 +530,12 @@ export class World {
     // community those opportunities. Later immigrants use the usual pool.
     const established = openingEra === 'archean' || openingEra === 'oxic';
     const routes = BIOME[k].vent ? ventPower(at, l.list) : [];
-    const producer = routes.length > 0 || !l.list.length || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
+    // In the dark, imported organics can support a consumer before any
+    // producer has established locally. Test it in the actual water.
+    const fed = !at.light && BUILD.every(b => at.c[b.i] > 0);
+    const producer = routes.length > 0 || (!l.list.length && !fed) || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
     if (producer) producerWater(at);
-    const worth = routes.length ? g => exchange(g, at).rate : this.worth(l, at, null);
+    const worth = routes.length || !at.light ? g => exchange(g, at).rate : this.worth(l, at, null);
     const s = newSpecies(r, at, l.ring, { k, x, y }, worth, producer, established, routes);
     s.pop = r.int(11, MAX_FOUNDERS); return s;
   }
@@ -543,21 +548,21 @@ export class World {
   }
   // Dispersal into empty patches. Sample established populations by
   // total abundance, screening for growth in the destination water.
-  // Populations and biomass are densities, so transfer by area.
+  // Populations and biomass are densities, so transfer by volume.
   colonise(k, site, residents) {
-    const p = this.planet, area = p.cover[k];
-    if (!area) return null;
+    const p = this.planet, volume = p.volume(k);
+    if (!volume) return null;
     const { x, y } = site, at = this.expect(x, y);
     const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
-      s.ex?.active && !s.replacing && p.cover[s.home.k] &&
+      s.ex?.active && !s.replacing && p.volume(s.home.k) &&
       (!residents || (WATERS[s.home.k].exchangesPerYear && !residents.some(r => r.name === s.name))) &&
       // Steady-state appraisal can predict growth for an immigrant that
       // dies from the heat before copying. Check survival before moving it.
       (BIOME[k].vent ? exchange(s.ex.active, at).rate > 0 : Number.isFinite(appraise(s.ex.active, at).t)));
     if (!sources.length) return null;
-    const a = this.rng.weighted(sources, s => s.pop * p.cover[s.home.k]);
+    const a = this.rng.weighted(sources, s => s.pop * p.volume(s.home.k));
     const b = colony(a, { k, x, y }, at, this.rng);
-    const ratio = p.cover[a.home.k] / area;
+    const ratio = p.volume(a.home.k) / volume;
     const f = Math.min(0.5, this.rng.int(11, MAX_FOUNDERS) / (a.pop * ratio));
     p.movePopulation(a, b, f);
     // Cells disperse with their associated phages. Carry the same
@@ -572,7 +577,7 @@ export class World {
   }
   immigrate(k, l, visible) {
     const site = visible ? this.sites[k] : this.planet.near[k];
-    // Only an empty habitat can fall back to a new founding producer.
+    // Only an empty habitat can fall back to a new local founder.
     let s = this.colonise(k, site, l.list.length ? l.list : null);
     if (!s && l.list.length) return null;
     if (!s) s = this.newKind(this.rng, k, l, site);
@@ -706,7 +711,12 @@ export class World {
     countViruses(this);
     for (const k in this.share) {
       const l = this.life.get(k); l.ring = ring; this.learn(l);
-      const gone = l.list.filter(s => s.pop < 1 && !n[s.id]); l.list = l.list.filter(s => !gone.includes(s)); for (const s of gone) this.planet.lose(s); first.push(...gone.map(s => item(s, 'went extinct')));
+      // An empty window is common when a whole water mass hosts a sparse lineage.
+      const one = this.planet.lives[k].oneCell;
+      const gone = l.list.filter(s => s.pop < one && !n[s.id]);
+      l.list = l.list.filter(s => !gone.includes(s));
+      for (const s of gone) this.planet.lose(s);
+      first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = this.mutate(s, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
       if (!l.list.length) { const s = this.immigrate(k, l, true); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }

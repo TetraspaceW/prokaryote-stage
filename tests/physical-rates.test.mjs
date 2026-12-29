@@ -149,7 +149,7 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     for (const [name, mol] of Object.entries(ROCK_MOL_YR)) {
       const i = IX[name];
       // Mantle carbon and crustal inputs can arrive in separate batches.
-      const direct = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a
+      const direct = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a && !p.core.includes(t.a)
         ? sum + p.cover[t.a.id] * t.pace(i) : sum, 0);
       if (name === 'h2') {
         assert.equal(direct, 0);
@@ -215,7 +215,7 @@ test('sulfide oxidation and particle removal resolve the correct physical depths
 });
 
 test('sterile marine water cannot respire dissolved food using oxygen or sulfate', () => {
-  const p = planet(), sites = Object.values(p.water), pools = [p.sea, ...sites];
+  const p = planet(), pools = Object.values(p.water);
   const food = geology.processes.organicBurial.compounds.map(k => IX[k]);
   // Close the waters to transport and burial. Keep water chemistry and
   // all population callbacks, with no residents or vent hydrogen supply.
@@ -226,7 +226,7 @@ test('sterile marine water cannot respire dissolved food using oxygen or sulfate
     for (const i of food) pool.c[i] = 1e-4;
   }
   const reactions = p.burns.filter(r => pools.includes(r.pool));
-  const system = new System(sites, [p.air, p.sea], [...reactions, ...Object.values(p.lives)]);
+  const system = new System(pools.filter(w => !p.core.includes(w)), p.core, [...reactions, ...Object.values(p.lives)]);
   const h = 1000 / years;
   p.updateSources(h);
   system.step(h);
@@ -243,7 +243,9 @@ test('sterile marine water cannot respire dissolved food using oxygen or sulfate
 test('sea-floor removal and mineral precipitation use independent physical rates', () => {
   const p = planet(), c = p.sea.c, floor = flow(p, 'the sea floor');
   c.fill(0.1);
-  const lifetime = (i, proc = floor) => -years * c[i] / proc.pace(i);
+  // A seafloor sink acts on the bottom layer. Compare the implied
+  // whole-ocean lifetime at a uniform reference concentration.
+  const lifetime = (i, proc = floor) => -years * c[i] / proc.pace(i) * OCEAN.m3 / WATERS.sea.volumeM3;
   close(lifetime(IX.glc), 4125);
   close(lifetime(IX.so4, mineral(p,'gypsum precipitation')), 24.92e6);
   // Fresh mud supply controls ammonium burial. Changing it leaves the
@@ -261,6 +263,7 @@ test('sea-floor removal and mineral precipitation use independent physical rates
   const dt = 365.25 * 86400;
   const h2s = c[IX.h2s] * molPerM3 / 1000 / ions(IX.h2s, p.acidity());
   close(-mineral(p, 'pyrite from rust').pace(IX.fe3) / c[IX.fe3] / years / dt, 1.03e-4 * h2s);
+  c[IX.co2] = p.carbonate(p.air.c[IX.co2]); // supersaturate siderite at this pH
   c[IX.fe2] = 10;
   for (const [key, i, time] of [['siderite', IX.fe2, 2], ['vivianite', IX.pho, 10 / 365.25]]) {
     const t = mineral(p, key), a = t.pace(i);

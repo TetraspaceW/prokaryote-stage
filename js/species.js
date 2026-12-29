@@ -168,7 +168,7 @@ export function newSpecies(rng, at, ring, home, worth, producer = false, establi
     const E = energyAt(r, at.T);
     if (!(E < 0)) continue;
     const u = usable(r, at.c, 1);
-    if (u > 0.05) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
+    if (u > 0) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
   }
   for (let i = 0; i < 26; i++) {
     // Give even trace acceptors a trial. Growth in this water decides which wins.

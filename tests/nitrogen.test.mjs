@@ -12,7 +12,7 @@ test('new mud binds only the ammonium it can carry and keeps the accepted nitrog
   const p = planet(), w = p.sea, i = IX.nh3;
   const mud = p.flows.find(f => f.a === w && f.b.endless && f.of.includes(i));
   const mol = w.holds(i) * HOLDS[i] * globalMol;
-  const litres = (OCEAN.m3 - OCEAN.area * OCEAN.mixedMetres) * 1000;
+  const litres = w.depth * OCEAN.area * OCEAN.mixedMetres * 1000;
   const h = YEARS(1e6);
   p.updateSources(h);
   for (const exposure of [0, 0.25, 1]) {

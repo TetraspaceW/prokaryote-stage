@@ -145,7 +145,7 @@ test('removing or replacing processes changes the solver, including buffered car
     extraMineral:{route:{hematite:'crust.ferric'},sites:['mud'],reaction:'fe3>h2o+hematite',basis:'hematite',
       rate:{type:'extent',perStep:'fe3 * 0.001'}},
   }},`
-    assert.equal(p.flows.some(t => /and the sea|rain|^pyrite$/.test(t.id)),false);
+    assert.equal(p.flows.some(t => /and the lower sunlit ocean|rain|^pyrite$/.test(t.id)),false);
     assert.equal(p.burns.some(r => r.key === "fe2+h2s>h2+h2o+pyrite"),false);
     const stocks = p.weathering.map(t => t.stock);
     assert.ok(!stocks.includes('organic') && stocks.includes('pyrite') && stocks.includes('ferrous'));
@@ -490,13 +490,13 @@ test('habitat connections, gas exchange, rain and inland water follow a single J
     close(INLAND_M3,100e6 * OCEAN.mixedMetres);
     assert.equal(p.waterMol,OCEAN_MOLES + INLAND_M3 * 1000 / 0.01801528);
     p.water.soda.c[IX.fe2] = 0;
-    p.sea.c[IX.fe2] = 1;
-    close(flow('soda and the sea').pace(IX.fe2) * YEARS(1),12);
+    p.water.lower.c[IX.fe2] = 1;
+    close(flow('soda and the lower sunlit ocean').pace(IX.fe2) * YEARS(1),12);
     assert.equal(flow("open's rain"),undefined);
     assert.ok(flow("alkaline's rain"));
     p.water.alkaline.c[IX.o2] = p.water.open.c[IX.o2] = 1;
     p.air.c[IX.o2] = 0;
-    assert.equal(flow('open and the air').pace(IX.o2),0);
+    assert.equal(flow('open and the air'),undefined);
     close(-flow('alkaline and the air').pace(IX.o2),0.5 * KX * p.climate.at.alkaline.air);
     const rain = p.flows.filter(t => t.id?.endsWith("'s rain"));
     close(rain.reduce((sum,t) => sum+t.share,0),RAIN_AREA);

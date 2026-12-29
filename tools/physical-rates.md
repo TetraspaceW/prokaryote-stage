@@ -50,17 +50,17 @@ ice-free land area. This uses the same land emergence proxy as river
 phosphate. Basalt gets the remaining quarter, multiplied by $f$ at deep
 temperature. It can still consume CO₂ under a frozen surface.
 
-Atmospheric pressure sets the amount of dissolved inorganic carbon in
-the deep ocean, $C_d = C_0\sqrt{p/p_0}$, where $C_0$ is 3.2 × 10¹⁸ mol.
-The [buffered inventory](../data/README.md#reservoirs) already counts
-this carbon. Dividing by deep volume gives the concentration that mineral
-reactions see and that connected waters approach by exchange. The model
+Atmospheric pressure sets the equilibrium target for exposed waters.
+Divide $C_0\sqrt{p/p_0}$ by the volume below the mixed layer, where
+$C_0$ is 3.2 × 10¹⁸ mol. Each [water reservoir](../data/README.md#reservoirs)
+holds its own carbon. Cells and minerals draw on the local inventory.
+Air holds only the gas. The model
 uses one inorganic carbon pool for bicarbonate, carbonate and dissolved
 CO₂, including for cellular uptake. This omits differences in cells'
 ability to use bicarbonate. Local sampling and uptake still limit access.
 Inland waters use the same equilibrium by default.
 
-At fixed alkalinity the model lowers deep pH by half a unit for each
+At equilibrium the model lowers deep pH by half a unit for each
 tenfold pressure increase relative to $p_0$. Each habitat responds to its
 actual dissolved concentration relative to the reference concentration.
 A tenfold decrease raises its pH by one unit times its local sensitivity.
@@ -683,11 +683,13 @@ That reaction has been removed. No sediment community is assumed.
 
 The [hydrology table](../data/geology.json) sets planetary areas and
 connections. The swimming map still determines which habitats are nearby.
-Each planetary pool represents 50 m of water over its assigned footprint,
-including the water around seafloor habitats. The fixed modern analogues
-are a modelling choice. Actual Hadean habitat areas remain uncertain.
+Surface and seafloor patches together account for 50 m of water over the
+ocean's area. Representing vent and seep water by allocating a small part
+of this volume to seafloor patches is a geometric approximation. Inland
+waters are additional. The fixed modern analogues are a modelling choice.
+Actual Hadean habitat areas remain uncertain.
 
-| Habitat | Area and assumptions | Exchange with deep ocean |
+| Habitat | Area and assumptions | Water exchange |
 |---|---|---|
 | Shallows, mud and microbial mats | Split the 8.91% shelf share from [Harris et al. (2014), Table 6](https://doi.org/10.1016/j.margeo.2014.01.011) equally. | 4 m/yr |
 | Polar waters | Assign the fraction of a sphere poleward of 70° in both hemispheres, about 6.03%. This latitude represents the cold biome. Actual ice cover varies with climate. | 4 m/yr |
@@ -697,26 +699,48 @@ are a modelling choice. Actual Hadean habitat areas remain uncertain.
 | Soda lakes | Use one Lake Van as a scenario, rounding 3,570 km² from [Litt et al. (2009)](https://doi.org/10.1016/j.quascirev.2009.03.002) to 3,600 km². [Reimer et al. (2009)](https://doi.org/10.1007/s10498-008-9049-9) describe the closed basin. | None |
 | Hot springs and acid pools | Assume 50 km² each. These are illustrative areas with no global estimate in the model. | None |
 
-Ordinary marine exchange uses [François and Gérard (1986)](https://doi.org/10.1029/pa001i004p00355),
-giving one renewal per 12.5 years. [German and Seyfried (2014)](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
+The remaining 98.65% of the ocean is divided into three habitats.
+Depth boundaries follow [modern light zones](https://oceanexplorer.noaa.gov/ocean-fact/light-distributed/)
+in a column of mean ocean depth. The model treats twilight as too dim
+for photosynthesis. The reference light fractions and temperatures
+are scenario assumptions for the early Earth.
+
+| Habitat | Depth (m) | Volume (m³) | Reference light | Reference temperature |
+|---|---:|---:|---:|---:|
+| Lower sunlit ocean | 50–200 | 5.40 × 10¹⁶ | 2.5% | 15 °C |
+| Twilight zone | 200–1,000 | 2.88 × 10¹⁷ | 0 | 7 °C |
+| Midnight zone | 1,000–3,708 | 9.75 × 10¹⁷ | 0 | 2 °C |
+
+The 4 m/yr exchange proxy from [François and Gérard (1986)](https://doi.org/10.1029/pa001i004p00355)
+renews 50 m in 12.5 years. We use this same volume throughput between
+neighbouring layers. This simplification omits separate deep currents.
+Surface waters exchange with the lower sunlit layer, vents and seeps
+with the midnight zone. [German and Seyfried (2014)](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
 describe entrainment of 100–1,000 volumes of seawater per volume of vent
 fluid near a plume source. Using the low end for both vent types gives
 100 × 1.8 × 10¹³ kg/yr ÷ 1,000 kg/m³ = 1.8 × 10¹² m³/yr across 2.5 km³
 of habitat. This recirculates existing seawater. The [geological iron
 input](#geological-inputs-and-vents) enters the deep ocean once.
 
-Marine areas sum to one ocean. Inland pools add 185 km³ and retain
+Marine volumes sum to one ocean. Inland pools add 185 km³ and retain
 their own dissolved minerals. They exchange gases with air and receive
 rain. Groundwater supply, runoff and drainage between basins are omitted.
 Vents and seeps exchange gases through the deep sea and receive no rain.
-CO₂ remains part of the shared air–ocean carbon buffer. Rainfall fluxes
-are normalised over exposed area to preserve the atmospheric lifetime.
+Rainfall fluxes are normalised over exposed area to preserve the
+atmospheric lifetime.
 
-The same physical areas weight solute transfers, deposits, biological
-inventories and dispersal. Loading an older save keeps concentrations,
-population densities and any saved solvent total. The new areas apply
-from that point, so a reconstructed global inventory can differ from
-one calculated with the old map weights.
+The model weights biological inventories and migration by volume.
+One cell per swimming window represents many more cells in the midnight
+zone than in a spring. A lineage can survive at densities below one cell
+per window, until fewer than one cell remains in its whole habitat.
+Older saves distribute the old deep solutes uniformly over the column.
+Where a compound now has both dissolved and clumped forms, the two
+fractions together hold the original amount.
+
+Seafloor gypsum, apatite and organic burial draw only from the bottom
+layer. A whole-ocean lifetime $\tau$ translates to a local lifetime
+$\tau V_{\rm bottom}/V_{\rm ocean}$ at the sediment interface.
+That preserves the implied global flux at uniform concentration.
 
 ## Water, particles and sediments
 
@@ -724,12 +748,12 @@ one calculated with the old map weights.
 |---|---|
 | Dissolved H₂S | [26-hour half-life](https://publications.gc.ca/collections/collection_2026/mpo-dfo/fs70-5/Fs70-5-2025-016-eng.pdf#page=9) at the reference open-water oxygen concentration. The rate is proportional to both reactants. Sulfur oxidation intermediates are combined into sulfate. |
 | Dissolved CH₄ and H₂ | Assume negligible direct cold-water oxidation by molecular oxygen without catalysts. [Methane](https://www.nature.com/articles/s42004-022-00803-3) and [hydrogen](https://www.skb.se/publikation/977598/TR-05-09.pdf#page=67) have kinetic barriers. Microbial pathways and atmospheric oxidation still operate. |
-| Ferric particles | Use [5 m/day](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2020.00568/full) as a representative aggregate speed. Divide each layer depth by that speed. Both layers retain the model's direct export to crust. Settling carries [adsorbed phosphate](#iron-and-phosphate-burial). |
+| Ferric particles | Use [5 m/day](https://www.frontiersin.org/journals/marine-science/articles/10.3389/fmars.2020.00568/full) as a representative aggregate speed. Divide each layer depth by that speed. Particles settle directly to the crust from each layer. Settling carries [adsorbed phosphate](#iron-and-phosphate-burial). |
 | Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
 | Water-column pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. For Fe²⁺ we use [mackinawite dissolution at 23 °C](https://doi.org/10.1016/j.gca.2006.02.029), log K = 3.5 for FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S. For marine habitats and the deep ocean, use the [seawater Fe²⁺ activity coefficient of 0.23](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14). Assume unit activity coefficients for inland Fe²⁺ and molecular H₂S. We omit aqueous FeS complexes and changes in salinity over time. |
-| Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Both layers use the same kinetics. |
-| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year effective removal time for unconsumed organics in the deep pool. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
-| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The rate is $(0.25+0.75a)/40000$ per year. The oxygen response $a$ uses [8 µM](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14) as a proxy for half-saturation. It changes retention without consuming O₂. The lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
+| Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Every layer uses the same kinetics. |
+| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year whole-ocean reference lifetime for uneaten organics. Burial draws on the bottom layer alone. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
+| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The whole-ocean reference rate is $(0.25+0.75a)/40000$ per year. The oxygen response $a$ uses [8 µM](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14) as a proxy for half-saturation. It changes retention without consuming O₂. The reference lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
 | Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. No desorption or later return is assumed. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
@@ -737,10 +761,15 @@ one calculated with the old map weights.
 
 Only simulated populations with suitable enzymes respire dissolved food.
 The same population calculation accounts for growth, maintenance and
-deaths. Marine habitats exchange uneaten material with the deep sea,
-where it can return to habitats or be buried intact. The deep reservoir
-has no resident cells. Weathering of previously buried material draws
-from the crust separately.
+deaths. Cells in any layer can consume food arriving from adjacent
+water. Uneaten material can reach the bottom and be buried intact.
+Weathering of previously buried material draws from the crust separately.
+
+[Probable Archean microfossils](https://doi.org/10.1038/35015063) come
+from a subseafloor hydrothermal setting. The [Hadean LUCA estimate](https://doi.org/10.1038/s41559-024-02461-1)
+is a molecular date. Neither establishes how many cells inhabited the
+deep water column. The model allows settlement in every era and makes
+growth depend on the energy and matter available to actual cells.
 
 The former background respiration rule introduced in
 [`9379f0a`](https://github.com/TetraspaceW/prokaryote-stage/commit/9379f0aad2c00904686bd194f3e39de51290dc6a)

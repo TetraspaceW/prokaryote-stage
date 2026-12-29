@@ -41,10 +41,10 @@ export function compileHydrology({ ocean, hydrology }, habitatsById = BIOME) {
   for (const [k,v] of Object.entries(ocean))
     check(Number.isFinite(v) && (k === 'ferrousStart' || k === 'sulfateStart' ? v >= 0 : v > 0),'ocean.'+k);
   check(ocean.m3 > ocean.area * ocean.mixedMetres,'ocean depth');
-  fields(hydrology,'hydrology',['variables','renewalYears','habitats']);
-  const { variables, habitats } = hydrology;
+  fields(hydrology,'hydrology',['variables','renewalYears','habitats','column']);
+  const { variables, habitats, column } = hydrology;
   check(record(variables),'hydrology.variables');
-  fields(habitats,'hydrology.habitats',Object.keys(habitatsById));
+  check(record(habitats) && Array.isArray(column) && column.at(-1)?.id === 'sea','hydrology.column');
   const evaluate = calculator(ocean,variables);
   const renewalYears = evaluate(hydrology.renewalYears,'hydrology.renewalYears');
   check(renewalYears > 0,'hydrology.renewalYears');
@@ -62,20 +62,43 @@ export function compileHydrology({ ocean, hydrology }, habitatsById = BIOME) {
     check(area > 0,path+'.area');
     check(exchangesPerYear >= 0 && (marine || !exchangesPerYear),path+'.exchangesPerYear');
     check(exposure >= 0,path+'.exposure');
-    waters[id] = Object.freeze({ area, marine, exchangesPerYear, sky, exposure });
+    check(Object.hasOwn(habitatsById,id),path);
+    waters[id] = Object.freeze({ area, marine, exchangesPerYear, sky, exposure,
+      depth:1, volumeM3:area * ocean.area * ocean.mixedMetres });
     cover[id] = area;
     if (marine) marineArea += area;
     else inlandArea += area;
     if (sky) rainArea += area;
   }
   check(Math.abs(marineArea - 1) < 1e-12,'marine habitat areas must sum to one ocean');
+  // Each entry starts where the last ended. One unit of solver depth is
+  // the thickness of the mixed layer. The last layer owns the remainder.
+  let top = ocean.mixedMetres;
+  const layers = [];
+  for (const entry of column) {
+    fields(entry,'hydrology.column',['id','bottomMetres']);
+    const { id } = entry;
+    check(Object.hasOwn(habitatsById,id) && !Object.hasOwn(waters,id),'hydrology.column.'+id);
+    const bottom = evaluate(entry.bottomMetres,'hydrology.column.'+id);
+    check(bottom > top && Number.isFinite(bottom),'increasing column depth at '+id);
+    const thickness = bottom - top;
+    waters[id] = Object.freeze({ area:1, marine:true, sky:false, exposure:0, topMetres:top, bottomMetres:bottom,
+      depth:thickness / ocean.mixedMetres, volumeM3:thickness * ocean.area,
+      exchangesPerYear:ocean.upwellingMetresYear / thickness });
+    cover[id] = 1;
+    layers.push(id);
+    top = bottom;
+  }
+  check(Math.abs(top * ocean.area / ocean.m3 - 1) < 1e-12,'column must fill the ocean');
+  fields(waters,'hydrology waters',Object.keys(habitatsById));
   check(Number.isFinite(rainArea) && rainArea > 0,'exposed habitat area');
   const inlandM3 = inlandArea * ocean.area * ocean.mixedMetres;
   check(Number.isFinite(inlandM3),'inland water volume');
-  return Object.freeze({ waters:Object.freeze(waters), cover:Object.freeze(cover), renewalYears, rainArea, inlandM3 });
+  return Object.freeze({ waters:Object.freeze(waters), cover:Object.freeze(cover), layers:Object.freeze(layers),
+    renewalYears, rainArea, inlandM3 });
 }
 
 export const HYDROLOGY = compileHydrology(model);
-export const { waters:WATERS, cover:COVER, rainArea:RAIN_AREA, inlandM3:INLAND_M3 } = HYDROLOGY;
+export const { waters:WATERS, cover:COVER, layers:LAYERS, rainArea:RAIN_AREA, inlandM3:INLAND_M3 } = HYDROLOGY;
 export const OCEAN = Object.freeze(model.ocean);
 export const VENT_FLOW = OCEAN.ventKgYear;

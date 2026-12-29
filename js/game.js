@@ -169,7 +169,9 @@ export class Game {
       p: p && { x: p.x, y: p.y, st: Array.from(p.st), atp: p.atp, hp: p.hp, gAA: p.gAA, gGlc: p.gGlc, gFa: p.gFa, gNuc: p.gNuc, load: p.load && { ...p.load, s: { p: p.load.s.p, k: p.load.s.k, pop: 0 } } },
       planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
       remains: structuredClone(this.world.remains), localReleases: true,
-      chem: Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, Array.from(c)])),
+      // Column habitats already have a single full-precision entry in planet.
+      chem: Object.fromEntries(Object.entries(this.world.land.chem)
+        .filter(([k]) => !this.world.planet.reservoirs[k]).map(([k, c]) => [k, Array.from(c)])),
       life: [...this.world.life].map(([k, l]) => ({ k, ring: l.ring, sel: l.sel.save(), strains: l.strains.map(s => ({ p: s.p, k: s.k, pop: s.pop })), list: l.list.map(s => ({ id: s.id, name: s.name, hue: s.hue, home: s.home, nerve: s.nerve, ...inventory(s), g: G(s.g) })) })),
     };
   }

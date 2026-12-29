@@ -275,16 +275,35 @@ that compound (default one). Only the oxic reference then splits the
 rules below still apply. `ocean.referenceOxygen` fixes the unit of
 dissolved oxygen independently of edits to any habitat.
 
-Give each habitat a matching row in `climate.habitats` and
-`hydrology.habitats`. The latter controls site selection and exchange.
+Give each habitat a matching row in `climate.habitats` and exactly one
+entry in either `hydrology.habitats` or `hydrology.column`.
+The first table allocates one mixed layer's worth of marine water among
+surface and seafloor patches. Inland volumes are additional.
 
 | Field | Meaning |
 |---|---|
 | `area` | Positive fraction of the ocean surface. Marine areas must sum to one. Inland areas add to the solvent inventory. |
 | `marine` | Includes this habitat in `@marine` and in the ocean area budget. |
-| `exchangesPerYear` | Annual pool volumes exchanged with the deep sea. Inland waters use zero. The rate input `mixing` converts this to pool volumes per simulation second. |
+| `exchangesPerYear` | Annual pool volumes exchanged with the neighbouring ocean layer. Inland waters use zero. The rate input `mixing` converts this to pool volumes per simulation second. |
 | `sky` | Includes this habitat in `@exposed`. The default rain and direct gas exchange processes use exposed habitats. |
-| `exposure` | Multiplier on direct gas transfer before ice cover. A covered vent still exchanges CO₂ through mixing with the buffered ocean. |
+| `exposure` | Multiplier on direct gas transfer before ice cover. A covered vent exchanges dissolved carbon with bottom water. |
+
+`hydrology.column` lists the remaining ocean habitats by increasing
+`bottomMetres`. The first starts at `ocean.mixedMetres`. Each continues
+where its predecessor ends, and the final layer (`sea`) ends at
+`m3 / oceanArea`. A gap, overlap or volume mismatch fails validation.
+For each layer add a matching `reservoirs` pool with `"depth":"column"`.
+The same water backs its solver pool, swimming habitat and population.
+Add suspended communities to `ecology.plankton`. The map shows depth
+bounds. Changing a boundary changes the physical inventory and renewal
+time of both adjacent layers.
+
+The default transport path is exposed marine patches ↔ `lower` ↔
+`twilight` ↔ `sea` ↔ vent and seep water. Each link is an ordinary
+`exchange` process. When adding or removing a layer, edit the connections
+too. Each column site's `mixing` uses the upwelling speed divided by that
+layer's thickness. Circulation transports gases, dissolved carbon,
+nutrients and food. Only `@exposed` waters exchange gases with air.
 
 The numeric fields and `renewalYears` accept numbers or [expressions](#expressions).
 They can use any field in `ocean`, `oceanArea` (the ocean's area in m²),
@@ -306,17 +325,19 @@ kinds of reservoir.
 
 | Type | Contents and units |
 |---|---|
-| `biomes` | The `site` entry configures the living water in every biome. Its `depth` is relative to the mixed layer. `capacity` multiplies the amount held per concentration unit for the listed `clumps`. |
-| `pool` | A global pool of dissolved or atmospheric compounds in simulation concentrations. Give a positive `depth`, `deepDepth` or `airDepth`. Optional `pH` defaults to 7. A per-compound `capacity` multiplies the amount held at a given concentration. |
+| `biomes` | The `site` entry sets one mixed layer as the unit of `depth` (1). `capacity` multiplies the amount held per concentration unit for the listed `clumps`. |
+| `pool` | A pool of dissolved or atmospheric compounds. Give a positive `depth`, `column` or `airDepth`. Column depth comes from hydrology. Optional `pH` defaults to the habitat's value or 7. A per-compound `capacity` multiplies the amount held at a given concentration. |
 | `inventory` | A set of named, finite `stocks` in moles. Only named stocks can be used as endpoints. |
 | `boundary` | An external source or sink. A boundary may also have finite stocks. For example, `crust` supplies unlimited silicate, while `crust.ferrous` supplies finite iron. Set `escape` to true for a one-way loss to space. |
 
 Additional pools start empty. Set concentrations in `initial`, then override
 individual compounds with `archean` or `oxic` for a later start. In the required `air`
 and `sea` pools these fields override the existing climate and gas equilibrium
-initialization. Atmospheric CO₂ retains its carbonate buffer. Water is the
-stock `water.h2o`. Its default `initialMol` of `waterMoles` includes the
-ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
+initialization. Other column layers inherit the resulting `sea` profile
+before applying their own overrides, unless they set `initialFrom`.
+
+The stock `water.h2o` tracks water. Its default `initialMol` of
+`waterMoles` includes the ocean and inland waters. Use `oceanMoles` for the ocean alone. Saved solvent
 totals take precedence. Changing the stock does not resize the water layers.
 
 Water pools can use `initialFrom` to copy a habitat's starting composition
@@ -325,8 +346,8 @@ uses `open`. The copy is an initial condition and creates no ongoing flow.
 At a new start, deep and surface waters use the same scenario phosphate.
 Marine habitats with direct air exchange start with dissolved gases in
 equilibrium with the initial atmosphere at each site's temperature and pH.
-An active `carbonate` exchange also initializes dissolved inorganic carbon
-in covered habitats connected by mixing. Local pH follows the resulting
+Covered marine habitats start with the deep dissolved inorganic carbon
+concentration. Local pH follows the resulting
 concentration before the other gases equilibrate. Marine surface fixed N initially
 equilibrates with atmospheric ammonia.
 At an oxic start the local biome's nitrogen proportions divide this budget
@@ -385,17 +406,18 @@ A discrepancy beyond numerical tolerance rejects the step. Both the
 browser worker and synchronous simulations use this check.
 
 For audits, use `pool.amount(i)` for stored quantity per patch and
-`pool.holds(i)` for its local slope. With default air capacity, total
-buffered carbon at CO₂ pressure $p$ is
+`pool.holds(i)` for its local slope. At CO₂ pressure $p$, the atmosphere
+holds $N_A p$ moles. The equilibrium dissolved concentration used in
+gas exchange is
 
-$$C(p) = N_A p + C_{\rm ref} \sqrt{p/p_{\rm ref}}.$$
+$$c_{\rm eq}(p) = \frac{C_{\rm ref}}{V_{\rm deep}} \sqrt{p/p_{\rm ref}}.$$
 
 The parameters are `climate.airMol`, `climate.carbonateMol` and
-`climate.referenceCO2`. A finite change in storage is $C(p_1) - C(p_0)$.
-The second term is the deep ocean's share. Dividing it by deep volume gives
-the concentration used for deep `dic` and the target for `carbonate` exchange.
-Each mixed layer stores its own carbon. Save files keep the underlying
-concentrations at full precision.
+`climate.referenceCO2`. The reference volume is the whole column below
+the mixed layer. Actual dissolved carbon is the sum of the individual
+water inventories. Mixing takes time, so they can depart from equilibrium.
+Each reaction reads its local `dic`. Older saves distribute the former
+dissolved atmospheric buffer over the column once on load.
 
 This patch adds a water pool and redirects organic subduction to a finite slab.
 The slab counts moles of carbon. Each mole of glycolaldehyde transferred
@@ -479,8 +501,10 @@ of ferrous iron and adds an oxidation reaction in mud.
 
 * A `site` endpoint expands over `sites`. Use biome IDs from `habitats`,
   groups such as `@vents`, or `@biomes` for every biome. Use `@marine` for
-  habitats connected to the deep sea and `@exposed` for those open to
-  the sky. Reactions can also run in any global concentration pool.
+  all ocean habitats, `@exposed` for those open to the sky (including
+  inland water), `@surface` for exposed marine water and `@benthic` for
+  seafloor patches. `@aboveBottom` selects every habitat except the final
+  column layer. Reactions can also run in any global concentration pool.
   Each site may occur once.
 * Use `compound` for one chemical. Exchange and first-order transfers also
   accept `compounds` with a list or `all`, `gases`, `nonGases`, and an optional
@@ -509,8 +533,9 @@ molecule can draw on that fraction alone.
 In the default model, only the [population callback](#biology-callbacks)
 respires dissolved food. A sulfate reducer releases sulfide into its
 habitat, where `pyrite`, `rust`, `aqueousSulfide` and other cells can
-use it. The deep sea has no resident population. It exchanges solutes
-with habitats and buries unconsumed food. To disable that burial, use
+use it. Each deep layer can sustain a population if the cells can pay
+for maintenance and growth. Bottom water buries unconsumed food.
+To disable that burial, use
 `{"processes":{"organicBurial":null}}`.
 
 ### Adding an abiotic reaction
@@ -530,7 +555,7 @@ The routes send both products to `sea`, take pyrite from `crust.pyrite`
 and draw solvent from `water.h2o`. An omitted solute route uses the reaction
 site, and omitted water uses the shared solvent. Every abiotic-only species
 requires an explicit route. For siderite, `{"co2":"carbon"}` draws CO₂ from
-local water in a biome and from the buffered atmosphere in the deep sea.
+the local water in every biome, including the deep sea.
 A local reaction routed to a global pool contributes its area-weighted flux.
 
 Try [metamorphic degassing](../mods/metamorphism.json) with
@@ -631,13 +656,16 @@ and climate rates.
 * A `flux` can bind opening stock balances to variables in its `factor`
   with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
-  and `co2`, deep `sulfate`, submarine
+  and `co2`, volume-weighted `sulfate` below the mixed layer, submarine
   fraction relative to the Hadean start `sea`, and `ventActivity` (that ratio
   at a vent and one elsewhere).
 * Supply factors and local reaction and transfer rates can use `exposedLand`,
   the subaerial share relative to the present times the ice-free fraction.
   `receivingVolume` in a kinetic expression gives the volume in m³ covered
   by the process at the local layer depth.
+  `bottomVolume` gives the volume of the final layer and `oceanVolume`
+  gives the whole ocean. Lifetime expressions can also use `deepVolume`
+  for the entire column below the mixed layer.
 * Exchange reads the site's deep-water exchange rate `mixing` per simulation
   second and its sky visibility `sky` (0 or 1). Other inputs are the open
   ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`

@@ -18,17 +18,15 @@ async function load() {
 // reference to every individual operation for filtering and drill-down.
 function indexGraph({nodes,operations}) {
   const links = new Map();
-  function region(id,other) {
+  function region(id) {
     const n = nodes[id];
-    if (n.type !== 'habitat' || !n.marine) return id;
-    if (other === 'sea') return '@marine';
-    if (other === 'air') return n.sky ? '@surface' : '@deep';
-    return n.climate.deep ? '@deep' : '@surface';
+    if (n.type !== 'habitat' || !n.marine || n.bottomMetres != null) return id;
+    return n.sky ? '@surface' : '@deep';
   }
   function add(op,from,to,compound,both=false) {
     const a = root(from), b = root(to);
     if (a === b) return;
-    const start = region(a,b), end = region(b,a);
+    const start = region(a), end = region(b);
     const key = start + (both ? '↔' : '→') + end;
     if (!links.has(key)) links.set(key, { key, start, end, both, legs:[] });
     links.get(key).legs.push({op,compound,a,b});
@@ -130,11 +128,12 @@ function viewer({graph,modName}) {
   const links = indexGraph(graph);
   const places = Object.keys(nodes), sites = places.filter(k => nodes[k].type === 'habitat');
   const inland = sites.filter(k => !nodes[k].marine);
-  const surface = sites.filter(k => nodes[k].marine && !nodes[k].climate.deep)
+  const column = sites.filter(k => nodes[k].bottomMetres != null).sort((a,b)=>nodes[a].topMetres-nodes[b].topMetres);
+  const surface = sites.filter(k => nodes[k].marine && nodes[k].sky)
     .sort((a,b) => Number(!!nodes[a].climate.underIce) - Number(!!nodes[b].climate.underIce) || nodes[a].area - nodes[b].area);
-  const floor = sites.filter(k => nodes[k].marine && nodes[k].climate.deep);
+  const floor = sites.filter(k => nodes[k].marine && !nodes[k].sky && !column.includes(k));
   const label = id => nodes[id]?.name ?? ({air:'Atmosphere',sea:'Deep ocean',water:'Water inventory',
-    '@surface':'Surface waters','@marine':'Marine habitats','@deep':'Seafloor'})[id] ?? title(id);
+    '@surface':'Surface waters','@deep':'Seafloor'})[id] ?? title(id);
   const processName = id => {
     const name = processes[id].name;
     const text = name && !name.includes('{site}') ? name[0].toUpperCase()+name.slice(1) : title(id);
@@ -206,7 +205,8 @@ function viewer({graph,modName}) {
       const states = relevant.filter(op => subset.has(op));
       const ports = new Set((states.length ? states:relevant).flatMap(op=>chemicals(op,id)));
       const dots = Object.keys(molecules).filter(k=>ports.has(k));
-      const info = bio ? node.T+' °C   ·   pH '+node.pH :
+      const info = node.bottomMetres != null ? Math.round(node.topMetres)+'–'+Math.round(node.bottomMetres)+' m   ·   '+node.T+' °C' :
+        bio ? node.T+' °C   ·   pH '+node.pH :
         count(unique((states.length ? states:relevant).map(o => o.process)).length,'process');
       const top = y-39;
       const n = label(id);
@@ -229,7 +229,7 @@ function viewer({graph,modName}) {
     // Spatial docking points refer to layers, never individual process IDs.
     // The graph determines whether to draw anything, in which direction,
     // how many ribbons and which compounds. Undocked links stay in the index.
-    function dock(a,b,x,y1,y2,tx,ty,name,style='halo',anchor='middle',width=39) {
+    function dock(a,b,x,y1,y2,tx,ty,name,style='halo',anchor='middle',width=39,across=false) {
       const paths = [...links.values()].filter(l => a.includes(l.start) && b.includes(l.end) || a.includes(l.end) && b.includes(l.start));
       const spans = new Map();
       for (const link of paths) {
@@ -251,7 +251,8 @@ function viewer({graph,modName}) {
         const down = sign === 'down';
         const destinations = list.map(l=>l.key);
         const tooltip = list.map(routeTitle).join(' · ')+' — '+unique(legs.map(l=>processName(l.op.process))).join(', ');
-        const arrow = ribbon(cx,down?y1:y2,down?y2:y1,sign==='both',colours,width);
+        let arrow = ribbon(cx,down?y1:y2,down?y2:y1,sign==='both',colours,width);
+        if (across) arrow = `<g transform="rotate(-90 ${x} ${(y1+y2)/2})">${arrow}</g>`;
         scene += group('route',destinations.join(','),tooltip,arrow,
           focus(hits.length,destinations.some(k=>route.split(',').includes(k))));
       }
@@ -303,8 +304,8 @@ function viewer({graph,modName}) {
       scene += group('route','uv','Inspect UV-dependent processes',sky,focus(photo.some(o=>subset.has(o)),route==='uv'));
     }
     dock(['air'],['@surface'],920,233,335,920,192,'Air and seawater');
-    dock(['air'],['@deep','sea'],1364,227,336,1364,187,'Carbon exchange','halo','middle',27);
-    dock(['@marine'],['sea'],1440,358,438,1485,392,'Ocean mixing','sea','start',40);
+    dock(['air'],['@deep',...column],1364,227,336,1364,187,'Deep exchange','halo','middle',27);
+    dock(['@surface'],[column[0]],1440,358,438,1478,392,'Ocean mixing','sea','start',40);
 
     const shelf = surface.filter(k => !nodes[k].climate.underIce), ice=surface.filter(k => nodes[k].climate.underIce);
     const coast = shelf.slice(0,3), offshore = shelf.slice(3,4);
@@ -315,7 +316,15 @@ function viewer({graph,modName}) {
         plaque(k,x,407,w);
       });
     }
-    plaque('sea',1495,491,174);
+    // Lay out the column from shallow to deep. Any extra basins still
+    // appear in the expansion below, with their actual transport links.
+    const layers = column.slice(0,3);
+    layers.forEach((k,i)=>{
+      const x = tile(1122,1797,layers.length,i), gap = 675/layers.length;
+      plaque(k,x,498,182);
+      if (i) dock([layers[i-1]],[k],x-gap/2,480,516,null,null,'Mixing','sea','middle',19,true);
+      if (k === column.at(-1)) dock([k],['@deep'],x,539,552,null,null,'Bottom mixing','sea','middle',18);
+    });
     const deep = floor.slice(0,3);
     deep.forEach((k,i)=>{
       const x = tile(1251,1796,deep.length,i);
@@ -323,8 +332,8 @@ function viewer({graph,modName}) {
       plaque(k,x,593,Math.min(157,545/deep.length-8));
       scene+=`<path d="M${x} 633v${nodes[k].vent?26:59}" stroke="#d3e6ed" fill="none" stroke-width="1.6"/><circle cx="${x}" cy="${nodes[k].vent?659:692}" r="3.5" fill="#f6ffff"/>`;
     });
-    dock(['sea','@surface'],['crust'],863,491,620,863,651,'Rock and ocean','rock','middle',47);
-    dock(['sea'],['mantle'],1130,513,808,1080,708,'Mantle supply','rock','end',45);
+    dock([...column,'@surface'],['crust'],863,491,620,863,651,'Rock and ocean','rock','middle',47);
+    dock(['sea'],['mantle'],1100,513,808,1050,708,'Mantle supply','rock','end',45);
     dock(['@deep'],['crust'],1420,711,797,1362,756,'Seafloor exchange','rock','end',32);
     dock(['@deep'],['mantle'],1733,704,821,1689,746,'Deep inputs','rock','end',35);
     if (nodes.crust) plaque('crust',222,605,180);

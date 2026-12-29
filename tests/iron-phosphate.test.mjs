@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { IX, HOLDS } from '../js/chem.js';
-import { P0 } from '../js/climate.js';
+import { MIX, P0 } from '../js/climate.js';
 import { land } from '../js/geology.js';
 import { globalMol, MODERN_CRUST, OCEAN, YEARS } from '../js/processes.js';
 
@@ -91,7 +91,9 @@ test('river input and Fe-enhanced clay burial share one ice-free continental bud
 
 test('vivianite saturation and accepted burial use three Fe per two P even in phosphate excess', () => {
   const p = planet(), w = p.sea, v = p.burns.find(r => r.id === 'vivianite');
-  p.climate.p = P0; // hold speciation at the reference pH for this mineral assay
+  // Hold local DIC at its reference value for this mineral assay.
+  w.c[IX.co2] = p.carbonate(P0 / MIX(IX.co2));
+  p.climate.feel();
   p.crustMol.ferrous = 0;
   const h = YEARS(10 / 365.25);
   p.updateSources(h);

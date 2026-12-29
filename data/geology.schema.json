@@ -122,7 +122,7 @@
       }
     },
     "hydrology": {
-      "type":"object","additionalProperties":false,"required":["variables","renewalYears","habitats"],
+      "type":"object","additionalProperties":false,"required":["variables","renewalYears","habitats","column"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "variables":{
@@ -130,6 +130,10 @@
           "additionalProperties":{"$ref":"#/$defs/value"}
         },
         "renewalYears":{"$ref":"#/$defs/positiveValue"},
+        "column":{"type":"array","minItems":1,"items":{
+          "type":"object","additionalProperties":false,"required":["id","bottomMetres"],
+          "properties":{"id":{"$ref":"#/$defs/id"},"bottomMetres":{"$ref":"#/$defs/positiveValue"},"$comment":{"type":"string"}}
+        }},
         "habitats":{
           "type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
           "additionalProperties":{"$ref":"#/$defs/habitat"}
@@ -218,9 +222,9 @@
       "type":"object","required":["type"],"unevaluatedProperties":false,
       "properties":{"$comment":{"$ref":"#/$defs/text"}},
       "oneOf":[
-        {"properties":{"type":{"const":"biomes"},"depth":{"$ref":"#/$defs/positive"},"clumps":{"$ref":"#/$defs/list"},"capacity":{"type":"number","minimum":1}},"required":["depth","clumps","capacity"]},
+        {"properties":{"type":{"const":"biomes"},"depth":{"const":1},"clumps":{"$ref":"#/$defs/list"},"capacity":{"type":"number","minimum":1}},"required":["depth","clumps","capacity"]},
         {"properties":{
-          "type":{"const":"pool"},"depth":{"oneOf":[{"enum":["deepDepth","airDepth"]},{"$ref":"#/$defs/positive"}]},
+          "type":{"const":"pool"},"depth":{"oneOf":[{"enum":["column","airDepth"]},{"$ref":"#/$defs/positive"}]},
           "initialFrom":{"$ref":"#/$defs/id"},
           "pH":{"oneOf":[{"const":"deepPH"},{"$ref":"#/$defs/number"}]},
           "initial":{"$ref":"#/$defs/composition"},"archean":{"$ref":"#/$defs/composition"},"oxic":{"$ref":"#/$defs/composition"},

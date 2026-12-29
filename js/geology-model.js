@@ -17,7 +17,7 @@ const forcing = ['ventActivity','sea','exposedLand','ageMa','temperature','ice',
 const climate = ['ventFlow','temperature','temperature0','ice','exposedLand','pressure','pressure0','free0','deep','deep0'];
 const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
-  'minutes','molPerM3','airDepth','oceanVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
+  'minutes','molPerM3','airDepth','oceanVolume','bottomVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
   'exposedLand','receivingVolume'];
 const exchange = ['renewal','mixing','sky','gasVelocity','exposure','iceExposure','dissolved'];
 const unary = ['yearsRate','nitrogenRate','ironRate','clamp01','shade','oxidation'];
@@ -148,7 +148,7 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
     case 'exchange':
       def(['from','to','sites'],['compound','compounds','exclude']);
       rate(['equilibrium','perStep'],['overrides']);
-      check(finite(d.from) && d.to === 'site' && sites.every(local),id);
+      check(finite(d.from) && d.to === 'site' && sites.every(local) && !sites.includes(d.from),id);
       result.of = selectCompounds(d,id);
       const overrides = r.overrides ?? {};
       check(record(overrides) && Object.keys(overrides).every(k => result.of.includes(IX[k])),id+'.overrides');
@@ -174,7 +174,7 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
         rate(['lifetimeYears'],['factor','override']);
         if (typeof r.lifetimeYears === 'number') check(positive(r.lifetimeYears),id);
         if ('override' in r) check(r.override === 'ch4' && positive(r.lifetimeYears),id);
-        result.lifetime = formula(r.lifetimeYears,[...constants,'oceanVolume','deepVolume','ventFlow'],id);
+        result.lifetime = formula(r.lifetimeYears,[...constants,'oceanVolume','deepVolume','bottomVolume','ventFlow'],id);
         result.k = kineticRate(r.factor ?? '1');
       } else {
         rate(['perStep']);
@@ -244,7 +244,7 @@ export function compileModel(model, resolve = stoichiometry) {
     check(record(table),'table');
     for (const id of Object.keys(table)) check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id),id);
   }
-  for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(habitats,id)),k);
+  for (const [k,v] of Object.entries(groups)) check(!['biomes','marine','exposed','surface','benthic','aboveBottom'].includes(k) && Array.isArray(v) && v.every(id => Object.hasOwn(habitats,id)),k);
   check(number(constants.erosionPgYear),'erosionPgYear');
   check(positive(constants.ozoneHalfPAL),'ozoneHalfPAL');
   check(positive(constants.oxidationHalfPAL),'oxidationHalfPAL');
@@ -268,11 +268,14 @@ export function compileModel(model, resolve = stoichiometry) {
     formula(key,kineticNames,'kinetics.'+key,true,model.kinetics);
   }
   const biomes = Object.keys(habitats);
-  const { waters } = hydrology;
+  const { waters, layers } = hydrology;
   const selectors = { ...groups, biomes, marine:biomes.filter(k => waters[k].marine),
+    surface:biomes.filter(k => waters[k].marine && waters[k].sky),
+    benthic:biomes.filter(k => waters[k].marine && !waters[k].sky && !layers.includes(k)),
+    aboveBottom:biomes.filter(k => k !== layers.at(-1)),
     exposed:biomes.filter(k => waters[k].sky) };
   const chem = catalogue(molecules), reactions = Object.create(null);
-  validateReservoirs(reservoirs,chem,habitats);
+  validateReservoirs(reservoirs,chem,habitats,layers);
   // Competing substrates can share a first-order rate law. Each gets its own
   // balanced reaction, solver dependencies and claims on finite inventories.
   const definitions = Object.entries(processes).flatMap(([id,d]) => {
@@ -381,10 +384,9 @@ function expandSites(definitions, habitats) {
   return plan;
 }
 
-// Buffer deep dissolved carbon through the atmosphere. Local reactions
-// exchange carbon with their own water, like other local solutes.
+// Dissolved inorganic carbon resides in each water layer.
 export function destination(term, site) {
   if (term.id === 'site') return site;
-  if (term.id === 'carbon') return site === 'sea' ? 'air' : site;
+  if (term.id === 'carbon') return site;
   return term.stock ?? term.id;
 }
