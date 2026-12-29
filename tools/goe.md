@@ -244,10 +244,18 @@ is about 2.245 mmol/L at the default geometry. The model retains its
 existing era-specific climate initialization. The 2.8 and 2.2 Ga
 communities can include oxygenic producers immediately. In the original
 42 Hadean histories, open water typically had one water-splitting lineage
-at 2.8 Ga and two at 2.2 Ga. Use one and two producer candidates,
-respectively, in lit water. Each still competes among eligible fixation
-routes and pays for its own biomass. This ecological choice came from the
-model, so this is a partial test of the geochemistry.
+at 2.8 Ga and two at 2.2 Ga. The number of established lineages differed
+from the number of candidates it took to establish them.
+
+The two older starts offer one producer per lit habitat. At 2.2 Ga,
+offer eight producers in each sunlit plankton habitat and two in other
+lit habitats, plus six general candidates in either case.
+All compete for substrates, pay for biomass and face local viruses.
+There is no guarantee that a candidate survives or produces oxygen.
+The initial diversity is a scenario for an established biosphere.
+It contributes to oxygen persistence in the youngest start, so that
+start tests the geochemistry only in combination with the opening ecology.
+Immigration and evolution use the same rules across starts.
 
 If life is present and the atmosphere has at least a trace of oxygen
 or a plankton habitat is populated, the first biological update comes

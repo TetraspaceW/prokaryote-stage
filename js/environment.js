@@ -47,11 +47,20 @@ export function compileClimate(c, habitatsById = BIOME) {
 }
 
 export function compileEcology(e, habitatsById = BIOME) {
-  // Full geology files written before cyclic gain used equal yields.
-  e = { cyclicGain: 1, ...e };
+  // Retain the original guild sizes for complete older geology files.
+  const early = { producers: 1, plankton: 1, others: 7 };
+  const late = { producers: 2, plankton: 2, others: 6 };
+  e = { cyclicGain: 1, sunlitFounders: { hadean: early, archean: early, oxic: late }, ...e };
   settings(e,'ecology',['biologyMultiplier','squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
     ['sticking','reserveFraction','phageDispersal','phageMutation'],
-    ['plankton','maintenance','maintenancePerMass','photoATPPerPair','cyclicGain','phageLoss']);
+    ['plankton','sunlitFounders','maintenance','maintenancePerMass','photoATPPerPair','cyclicGain','phageLoss']);
+  const eraNames = ['hadean','archean','oxic'];
+  fields(e.sunlitFounders,'ecology.sunlitFounders',eraNames);
+  for (const era of eraNames) {
+    const f = e.sunlitFounders[era], path = 'ecology.sunlitFounders.' + era;
+    fields(f,path,['producers','plankton','others']);
+    for (const n of Object.values(f)) check(Number.isSafeInteger(n) && n >= 0,path);
+  }
   check(e.reserveFraction < 1,'ecology.reserveFraction');
   for (const key of ['maintenance','maintenancePerMass','photoATPPerPair','cyclicGain']) check(Number.isFinite(e[key]) && e[key] >= 0,'ecology.'+key);
   check(Array.isArray(e.plankton) && e.plankton.every(k => Object.hasOwn(habitatsById,k)) &&

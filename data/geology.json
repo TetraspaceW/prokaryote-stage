@@ -61,6 +61,12 @@
     "plankton": ["open", "ice", "shallows", "lower", "twilight", "sea"], "sticking": 0.1,
     "maintenance": 0.0145, "maintenancePerMass": 0.0033, "substrateHalf": 0.07, "reserveFraction": 0.75,
     "antennaGain": 600, "photoATPPerPair": 1, "cyclicGain": 2,
+    "sunlitFounders": {
+      "$comment": "Initial producer lineages in lit habitats. The plankton count replaces producers in free water. Others are drawn from the general pool. These are starting opportunities, subject to local food and infection.",
+      "hadean": {"producers": 1, "plankton": 1, "others": 7},
+      "archean": {"producers": 1, "plankton": 1, "others": 7},
+      "oxic": {"producers": 2, "plankton": 8, "others": 6}
+    },
     "phageDispersal": 0.1, "phageHalfLife": 200, "phageMutation": 0.04, "wallHalfNm": 32,
     "phageLoss": "1 + 6 * (1 - fit) + 24 * light + 8 * silt"
   },

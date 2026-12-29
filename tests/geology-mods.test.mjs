@@ -598,3 +598,19 @@ test('habitat reference water, plume chemistry and sky expressions reach the liv
     assert.equal(p.climate.dpH,0);
   `);
 });
+
+test('a mod can seed different plankton and attached producers without removing other candidates', t => {
+  fixture(t, { ecology: { sunlitFounders: {
+    oxic: { producers: 1, plankton: 3, others: 2 },
+    archean: { producers: 2, plankton: 1, others: 0 }
+  } } }, `
+    const w = p.world;
+    for (const [era, open, mud] of [['oxic', 5, 3], ['archean', 1, 2]]) {
+      p.begin(era);
+      w.rewater();
+      assert.equal(w.settlers('open', p.near.open).list.length, open);
+      assert.equal(w.settlers('mud', p.near.mud).list.length, mud);
+      assert.equal(p.t, 0);
+    }
+  `);
+});

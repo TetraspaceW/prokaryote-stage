@@ -87,6 +87,16 @@
       "required":["biologyMultiplier","squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","antennaGain","photoATPPerPair","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","reserveFraction","phageLoss"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
+        "sunlitFounders":{
+          "type":"object","required":["hadean","archean","oxic"],
+          "propertyNames":{"enum":["$comment","hadean","archean","oxic"]},
+          "properties":{"$comment":{"$ref":"#/$defs/text"}},
+          "additionalProperties":{
+            "type":"object","required":["producers","plankton","others"],
+            "propertyNames":{"enum":["producers","plankton","others"]},
+            "additionalProperties":{"type":"integer","minimum":0}
+          }
+        },
         "biologyMultiplier":{"$ref":"#/$defs/positive"},
         "squareM3":{"$ref":"#/$defs/positive"},
         "bodyUnitMol":{"$ref":"#/$defs/positive"},

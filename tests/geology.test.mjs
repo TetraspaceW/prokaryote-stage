@@ -278,6 +278,15 @@ test('the starting climate balances in each era and gases warm the same bands th
   }
 });
 
+test('a complete older geology file retains its original lit founders', () => {
+  const old = structuredClone(geology);
+  delete old.ecology.sunlitFounders;
+  const f = compile(old).ecology.sunlitFounders;
+  assert.deepEqual(f.hadean, { producers: 1, plankton: 1, others: 7 });
+  assert.deepEqual(f.archean, f.hadean);
+  assert.deepEqual(f.oxic, { producers: 2, plankton: 2, others: 6 });
+});
+
 test('mod expressions reject hidden cycles, ambiguous names and invalid environmental settings', () => {
   const invalid = changes => assert.throws(() => compile(patch(geology,changes)), /Invalid geology/);
   invalid({kinetics:{left:'right',right:'left'}});
@@ -287,6 +296,9 @@ test('mod expressions reject hidden cycles, ambiguous names and invalid environm
   invalid({climate:{iceWidthK:0}});
   invalid({climate:{habitats:{smoker:{latitude:30}}}});
   invalid({ecology:{plankton:['unknown']}});
+  invalid({ecology:{sunlitFounders:{archean:{others:-1}}}});
+  invalid({ecology:{sunlitFounders:{oxic:{plankton:0.5}}}});
+  invalid({ecology:{sunlitFounders:{hadean:{producers:null}}}});
   invalid({ecology:{reserveFraction:1}});
   invalid({ecology:{phageLoss:'0'}});
   invalid({processes:{ferrousWeathering:{rate:{fraction:'1'}}}});

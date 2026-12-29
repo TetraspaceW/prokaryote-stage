@@ -211,6 +211,11 @@ methane warming while keeping methane chemistry.
   A full-speed copy takes `copySeconds` of cell time and `doublingHours` of
   biological time. Turnover, plankton collisions and phage transport use
   that conversion. The list `plankton` selects suspended populations.
+  `sunlitFounders` sets the number of initial candidates in lit habitats
+  for each era. In each habitat the game tries `producers` producers
+  and `others` general candidates. For a suspended community the
+  `plankton` count replaces `producers`. Each count is a nonnegative
+  integer. Dark habitats and later arrivals use their ordinary rules.
   `maintenance` and `maintenancePerMass` set ATP costs. `substrateHalf`
   and `reserveFraction` are fractions of cell storage. `phageLoss` is a
   positive multiplier on the decay rate from `phageHalfLife` in cell seconds.

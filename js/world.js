@@ -8,6 +8,7 @@ import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
+import { ecology } from './geology.js';
 import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
 import { WATERS } from './hydrology.js';
 import { Transfer, Grid } from './bulk.js';
@@ -519,25 +520,30 @@ export class World {
   settlers(k, site) { return finish(this.founders(k, site)); }
   *founders(k, site) {
     const r = Rng(hashStr(this.seed + '/life/' + k)), l = biota();
-    for (let n = 0; n < KINDS; n++) {
-      l.list.push(this.newKind(r, k, l, site, this.planet.climate.era));
+    // Offer independently established plankton lineages in lit water.
+    // Each candidate still competes for nutrients and meets local phages.
+    const era = this.planet.climate.era;
+    const f = BIOME[k].light ? ecology.sunlitFounders[era] : null;
+    const producers = f ? (ecology.plankton.includes(k) ? f.plankton : f.producers) : 1;
+    const kinds = f ? producers + f.others : KINDS;
+    for (let n = 0; n < kinds; n++) {
+      l.list.push(this.newKind(r, k, l, site, era, producers));
       yield;
     }
     settleViruses(r, l, k);
     return l;
   }
   // Each species' home is well inside its region's pure middle
-  newKind(r, k, l, site, openingEra) {
+  newKind(r, k, l, site, openingEra, producerSlots = 1) {
     const a = r() * TAU, d = Math.sqrt(r()) * 250, x = site.x + Math.cos(a) * d, y = site.y + Math.sin(a) * d, at = this.expect(x, y);
-    // Continued Hadean histories typically have one producer in open
-    // water at 2.8 Ga and two at 2.2 Ga (tools/goe.md). Give the opening
-    // community those opportunities. Later immigrants use the usual pool.
+    // Only the initial guild changes with the start. Later arrivals
+    // use the same candidate pool in every era.
     const established = openingEra === 'archean' || openingEra === 'oxic';
     const routes = BIOME[k].vent ? ventPower(at, l.list) : [];
     // In the dark, imported organics can support a consumer before any
     // producer has established locally. Test it in the actual water.
     const fed = !at.light && BUILD.every(b => at.c[b.i] > 0);
-    const producer = routes.length > 0 || (!l.list.length && !fed) || (openingEra === 'oxic' && l.list.length === 1 && at.light > 0);
+    const producer = routes.length > 0 || (at.light ? l.list.length < producerSlots : !l.list.length && !fed);
     if (producer) producerWater(at);
     const worth = producer || !at.light ? g => exchange(g, at).rate : this.worth(l, at, null);
     const s = newSpecies(r, at, l.ring, { k, x, y }, worth, producer, established, routes);
