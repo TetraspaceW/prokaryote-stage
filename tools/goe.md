@@ -1357,60 +1357,48 @@ them again at the current conversion if it differs. This can reduce counts.
 
 ### Whole-cell biomass budget
 
-The [cell assay and planetary solver](../js/cell.js) share one
-`CellBudget`. The assay samples reaction extents. It no longer treats
-the fraction of an unfinished copy laid down in its measurement window
-as a division rate. The solver evaluates the same budget at the current
-concentrations on every chemistry trial.
+The [pond assay](../js/cell.js) measures two things independently. It
+records how far each reaction actually runs and sums signed transfers
+across the membrane, including passive diffusion and overflow. The
+positive part of the second sum is the most of that solute the population
+can export per cell-second. A growing store, an unfinished copy and the
+half of a store carried away by a sister never cross that boundary.
 
-A daughter contains the structural amino acids, glucose, membrane fatty
-acids, nucleotides and iron required by the phenotype. The model splits
-iron between Fe²⁺ and Fe³⁺ according to their relative uptake capacities
-when the recipe is set. Solutes held in the assay cell and materials
-already laid down for its next copy do not form part of this recipe.
-The bulk model does not keep a separate inventory of intracellular
-reserves. Only the surplus from reactions that still need to run
-returns to water.
+The first sample spans seconds 30–70. If the cell divides by then, start
+a new sample at division and follow it until the next division or second
+120. Sometimes storage synthesis initially fills the ATP pool and
+suppresses respiration. If the projected cell would starve yet its live
+ATP is above its starting charge and it can throttle respiration,
+repeat the sample once after two ATP stores' worth of maintenance.
+The extra warm-up is limited to 4,096 ticks to bound work in mods.
+This is a finite assay. It can miss behaviours that appear later.
 
-First match internally supplied compounds and ATP between reactions.
-A reaction portion still requiring an external ATP source cannot run.
-The available water and transport capacity constrain the remaining
-pathways. For each compound i let Rᵢ be metabolic output minus use,
-Uᵢ the maximum uptake at the current concentration, and Bᵢ the amount
-in one daughter. Split the matched pathways into those consuming
-structural imports (R, ATP) and the independent remainder (F, power).
-Only the first group shares the activity fraction x. Find a feasible
-birth rate b and upper bounds on pathway activity under the following
-constraints.
+The [allocation](../js/flux.js) uses the same four structural materials
+as the swimming cell and lysis. Let $B_i$ be the amount of glucose,
+amino acids, membrane lipids or nucleotides needed per daughter. For
+reaction extents $x_j$, stoichiometry $S_{ij}$ and birth rate $b$,
+the net exchange with water is
 
-```
-0 ≤ b ≤ 1/45
-0 ≤ x ≤ 1
-b × Bᵢ ≤ Fᵢ + x × Rᵢ + Uᵢ
-b × copyATP + upkeep ≤ power + x × ATP
-```
+$$
+J_i = \sum_j S_{ij} x_j - b B_i, \qquad
+-U_i \leq J_i \leq E_i.
+$$
 
-This lets the cell reserve an imported nutrient such as iron for
-construction even when a metabolic pathway could consume the entire
-supply. A single uptake capacity per compound is shared across all paths.
-The measured activity of each path is a ceiling. Regulation then works
-in three steps.
+$U_i$ is the shared uptake capacity at the available concentration.
+$E_i$ is the measured net efflux. Every extent is between zero and its
+assayed maximum. Both sides of a reaction, including water, move
+together. An internal product can feed another reaction or become
+biomass. If it has no destination the producing reaction slows too.
 
-1. Run each path far enough to supply daughter material missing from
-   imports. If a path makes several useful products, the largest shortfall
-   sets its required fraction. Its other products remain in balance.
-2. Spend unused light on cyclic ATP. Let a matched upstream respiration
-   reaction run on its own for upkeep or copying when synthesis stalls.
-   Charge its original substrates once and release its unused products.
-3. If more ATP is needed, use the remaining measured capacity of
-   energy-yielding pathways. Debit the final reaction extents and the
-   daughter recipe together. This keeps temporary filling of a store
-   from recurring as a permanent export over geological time.
-
-A maintenance deficit can cause starvation but cannot also fund births.
-Only accepted steps train selection. Rates are estimates of sustainable
-production under the sampled metabolism, not counts of observed
-divisions. The local playable cell still has its own explicit stores.
+Within those bounds match the observed releases, pay maintenance and
+then maximise complete copies, in that order. Unused photons can power
+cyclic ATP. Only cells with funded upkeep can copy, subject to the
+minimum division time. If building biomass itself earns ATP, a fraction
+of the population may grow while the rest starves. The ATP shortfall
+after paying for those copies determines the starvation rate.
+The planetary solver charges the reaction flux and the change in living
+stock separately. Founding uses the net exchange directly. Only accepted
+steps train selection or supply the swimming window with fresh debris.
 
 ## Historical experiments before biological population dynamics
 

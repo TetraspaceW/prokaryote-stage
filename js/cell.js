@@ -4,6 +4,7 @@ import { AtomBalance, CHEM, IX, RX, NF, RESOURCES, HOLDS, ATP_PER_MJ, GLC_PER_FA
 import { wallOf, TYPES, rxOf, energyOf, centre, byLight, coreShare } from './parts.js';
 import { sunlit, lit, caught, CORE, photoATP, photonCost } from './biomes.js';
 import { ecology } from './geology.js';
+import { FluxBudget } from './flux.js';
 import { replicate } from './virus.js';
 
 export const AA = IX.aa, GLC = IX.glc, FA = IX.fa, NUC = IX.nuc, ACE = IX.ace;
@@ -248,9 +249,10 @@ export function express(g) {
     e.wanted = e.storage.length > 0;
   }
   ph.use = [...use]; ph.makes = [...makes];
-  // A solute can affect the assay without being food or an enzyme input.
+  // External products matter too. The surrounding concentration
+  // determines how much can diffuse back out through the membrane.
   const sensesOxygen = ph.enz.some(e => e.rx.oxygenCost || e.rx.oxygenSensitive);
-  ph.assayInputs = sensesOxygen && !use.has(IX.o2) ? [...ph.use, IX.o2] : ph.use;
+  ph.assayInputs = [...new Set([...ph.use, ...ph.makes, ...(sensesOxygen ? [IX.o2] : [])])];
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   // In units of body (BUILD): the membrane is lipids and the genome nucleotides, each laying down as much body as chem.js says.
@@ -422,6 +424,7 @@ export function live(c, env, dt, o = {}) {
       const left = d > 0 ? Math.max(0, ce - d / ch.q) : ce;
       ch.c = ch.concentration + (left - ch.concentration) * ch.back;
     } else env.give(i, -d);
+    o.reactions?.transfer?.(i, -d);
     if (o.trace) { if (d > 0) CAME[i] += d; else WENT[i] -= d; }
   }
   // Temperature, pH and light are constant throughout a pond assay.
@@ -474,6 +477,7 @@ export function live(c, env, dt, o = {}) {
     if (st[i] > ph.caps[i]) {
       if (o.trace) WENT[i] += st[i] - ph.caps[i];
       if (!water) env.give(i, st[i] - ph.caps[i]);
+      o.reactions?.transfer?.(i, st[i] - ph.caps[i]);
       st[i] = ph.caps[i];
     }
   }
@@ -528,7 +532,7 @@ export function pond(ph, at, v, dt, assay = false) {
   // and building blocks, plus inhibitors, enter the result. Other solutes
   // cannot affect reactions or growth. Forecast traces still see all.
   if (assay) {
-    const active = [...new Set([...ph.assayInputs, ...ph.makes])], SA = ph.SA * ph.wf;
+    const active = ph.assayInputs, SA = ph.SA * ph.wf;
     const channels = active.map(i => {
       const loose = CHEM[i].gas || !ph.keep[i];
       return { i, loose, q: Q[i], back: back[i], concentration: at.c[i], c: at.c[i],
@@ -582,7 +586,10 @@ const MIN_NORMAL = Number.MIN_VALUE / Number.EPSILON;
 // Match retained intermediates before freely exchanged gases, then energy.
 // Otherwise, e.g. CO₂ recycling can tie two independent syntheses together.
 const handoff = [...RESOURCES.keys()].sort((a, b) => +!!CHEM[a].gas - +!!CHEM[b].gas).concat(ATP);
-function pathways(rows, upkeep) {
+function pathways(rows, upkeep, measured) {
+  // With transport data, allocate raw reactions together. Matching a
+  // downstream sink here could conceal a real release by its supplier.
+  if (measured) return Object.freeze(rows.map(v => path(v)));
   // An energy-yielding reaction can still run when a consumer of its
   // product stalls. Track its fraction in each matched row. Only use
   // reactions fed entirely from outside, so no internal intermediate
@@ -635,6 +642,14 @@ function pathways(rows, upkeep) {
 // exactly the structural material that the population gains.
 export class ReactionSum {
   #rows = new Map();
+  #boundary;
+  // Net transfer across the membrane. Only efflux, including overflow,
+  // can make a recurring release. A filled store or a sister's share
+  // never crossed the membrane.
+  transfer(i, out) {
+    if (!Number.isInteger(i) || i < 0 || i >= NF || !Number.isFinite(out)) throw RangeError('Invalid membrane transfer');
+    (this.#boundary ??= new Float64Array(NF))[i] += out;
+  }
   #light;
   // Energy from cyclic electron flow moves no atoms. Record it separately
   // so matching an ATP cost cannot force a fictitious carbon or O2 flux.
@@ -679,18 +694,20 @@ export class ReactionSum {
         body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
     const rows = [];
     for (const v of this.#ordered) if (v[EXTENT] / span >= MIN_NORMAL) rows.push(v.map(n => n / span));
-    const paths = pathways(rows, upkeep);
-    const demand = new Float64Array(NF), imports = new Float64Array(NF);
-    for (const path of paths) {
-      for (const [i, n] of path.inputs) demand[i] -= n;
-      for (const [i, n] of path.flux) imports[i] -= n;
+    const release = this.#boundary && Object.freeze(Array.from(this.#boundary, v => Math.max(0, v / span)));
+    if (release && !release.every(Number.isFinite)) throw RangeError('Non-finite membrane transfer');
+    const paths = pathways(rows, upkeep, transport);
+    let imports;
+    if (!transport) {
+      imports = Array(NF).fill(0);
+      for (const path of paths) for (const [i, n] of path.flux) imports[i] -= n;
+      for (let i = 0; i < NF; i++) imports[i] = Math.max(0, imports[i] + rate * body[i]);
+      Object.freeze(imports);
     }
-    for (let i = 0; i < NF; i++) imports[i] = Math.max(0, imports[i] + rate * body[i]);
     const q = Object.assign(Array(NF).fill(0), {
-      limit: died ? 0 : rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, paths,
-      demand: Object.freeze(Array.from(demand)),
+      release, limit: died ? 0 : rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, paths,
       draw: transport && Object.freeze(Array.from(transport.draw)),
-      imports: transport ? null : Object.freeze(Array.from(imports)),
+      imports,
     });
     // The nominal assay and every planetary trial use exactly the same
     // allocation. A supplied exchange without transport specifies its own
@@ -698,7 +715,7 @@ export class ReactionSum {
     const budget = new CellBudget(q);
     budget.evaluate(transport?.c, transport?.c);
     for (let i = 0; i < NF; i++) q[i] = budget.net[i];
-    return Object.freeze(Object.assign(q, { rate: budget.rate, water: budget.water }));
+    return Object.freeze(Object.assign(q, { rate: budget.rate, water: budget.water, starve: budget.starve }));
   }
 }
 
@@ -739,301 +756,72 @@ function checkPath(path) {
 }
 
 export class CellBudget {
-  // Keep the public assay immutable. Pack its hot coefficients once so
-  // repeated Newton trials read only dense numeric storage.
-  #body;
-  #draw;
-  #demand;
-  bodyAt(i) { return this.#body[i]; }
+  bodyAt(i) { return this.q.body[i]; }
   constructor(q) {
     this.q = q;
-    this.#body = new Float64Array(q.body);
-    this.#draw = q.draw && new Float64Array(q.draw);
-    this.#demand = q.draw && new Float64Array(q.demand);
     this.net = new Float64Array(NF);
     this.chemistry = new Float64Array(NF);
     this.rate = this.water = this.starve = this.atp = this.supplyATP = 0;
     this.supply = new Float64Array(NF);
-    this.fixed = new Float64Array(NF);
-    this.needs = [];
-    for (let i = 0; i < NF; i++) if (q.body[i]) this.needs.push(i);
-    // Pack (compound, amount) pairs in pathway order. Each path starts
-    // at the previous end, with its inputs followed by its full flux.
-    const terms = [];
-    const append = list => {
-      for (const [i, n] of list) terms.push(i, n);
-      return terms.length;
-    };
-    const packPath = p => {
+    for (const p of q.paths) {
       checkPath(p);
-      return {
-        start: terms.length, fluxStart: append(p.inputs), end: append(p.flux), demand: p.demand, water: p.water,
-        atp: p.atp, sun: p.sun || 0, extra: 0, limited: 0, baseRate: 0, activity: 0, required: 0, ceiling: 0,
-        products: p.flux.filter(([i, n]) => n > 0 && q.body[i]).map(([i]) => i),
-        spare: p.spare.map(packPath),
-        shared: p.inputs.some(([i]) => q.body[i] > 0),
-      };
-    };
-    this.paths = q.paths.map(packPath);
-    this.terms = terms;
+      for (const branch of p.spare) checkPath(branch);
+    }
+    if (q.draw) this.flux = new FluxBudget(q);
   }
 
-  #activity(path, was, available, trialBit) {
-    const terms = this.terms, draw = this.#draw, { start, fluxStart } = path;
-    // Measured transport limits all pathways sharing each input. Where
-    // an assay specifies only reference imports, scale its collection
-    // times by stoichiometry [@Kooijman2010].
-    let time = 0, limited = 0, capacity = 1;
-    for (let k = start; k < fluxStart; k += 2) {
-      const i = terms[k], n = terms[k + 1];
-      // Compare with the actual assay, even for trace substrates.
-      // A required external input cannot be supplied by an empty pool.
-      const have = available[i];
-      if (draw) {
-        // A Jacobian probe raises one concentration. Only raising the
-        // minimum can increase this path's throughput. Keep one in a tie.
-        const supplied = have <= 0 ? 0 : have * draw[i] / this.#demand[i];
-        if (supplied < capacity) {
-          limited = 1 << i;
-          capacity = supplied;
-          if (!capacity) break;
-        }
-        continue;
-      }
-      if (have <= 0) { limited |= 1 << i; time = Infinity; break; }
-      if (have >= was[i]) time -= n;
-      else {
-        limited |= 1 << i;
-        time -= n / (have / was[i]);
-      }
-    }
-    if (!trialBit) path.limited = limited;
-    return time ? path.demand / time : capacity;
-  }
-
-  // The assay measured reaction capacity while the stores were filling.
-  // A population cannot keep filling them for a million years. Retain
-  // complete pathways for daughter material not already arriving through
-  // transport. A single required coproduct is enough to run the path.
-  #allocate(rate) {
-    const { q, paths, terms, net } = this;
-    let mask = 0, base = 0, optional = 0, spare = 0;
-    for (const p of paths) {
-      // The imports, enzyme activity and possible births here already
-      // respect any competition for the same structural material.
-      // Keep ATP made with spare photons. Other paths run for their
-      // useful products, then for ATP demand left over after light.
-      // An externally driven path without uptake or retained products
-      // never fills a store. Keep its measured activity.
-      let required = !p.demand && !p.products.length ? 1 : 0, binding = 0;
-      for (const i of p.products) {
-        if (!rate || net[i] <= 0) continue;
-        const shortfall = rate * this.#body[i] - this.supply[i];
-        if (shortfall <= 0) continue;
-        const fraction = Math.min(1, shortfall / net[i]);
-        if (fraction > required) { required = fraction; binding = 1 << i; }
-      }
-      // Only a largest deficit can lower this pathway's activity
-      // when a single structural import increases.
-      mask |= binding;
-      p.required = p.activity * required;
-      // A matched upstream respiration reaction can run instead of
-      // the unused part of the synthesis. It shares the same imports.
-      let bypass = 0;
-      for (const branch of p.spare) {
-        bypass += branch.atp;
-        spare += branch.activity * branch.atp;
-      }
-      const gain = p.atp - p.sun;
-      p.ceiling = gain > bypass ? p.activity : p.required;
-      base += p.sun + p.required * gain;
-      spare -= p.required * bypass;
-      optional += (p.ceiling - p.required) * (gain - bypass);
-    }
-    // To make the remaining ATP, upstream donors can respire without
-    // surplus downstream synthesis. If the whole route yields more ATP,
-    // only the shortfall after respiration justifies this extra activity.
-    const need = q.upkeep + rate * q.copyATP, gap = need - base - spare;
-    const build = optional ? clamp(gap / optional) : 0;
-    const burn = spare ? clamp((need - base) / spare) : 1;
-    let water = 0, atp = 0;
-    net.fill(0);
-    for (const p of paths) {
-      const x = p.required + build * (p.ceiling - p.required);
-      for (let k = p.fluxStart; k < p.end; k += 2) net[terms[k]] += x * terms[k + 1];
-      atp += (1 - x) * p.sun + x * p.atp;
-      water += x * p.water;
-      for (const branch of p.spare) {
-        const y = (branch.activity - x) * burn;
-        for (let k = branch.fluxStart; k < branch.end; k += 2) net[terms[k]] += y * terms[k + 1];
-        atp += y * branch.atp;
-        water += y * branch.water;
-      }
-    }
-    // A rounding error of one ulp at maintenance should not compound
-    // into a geological extinction.
-    this.atp = Math.abs(atp - need) <= 64 * Number.EPSILON * need ? need : atp;
-    this.starve = q.copyATP ? Math.max(0, (q.upkeep - this.atp) / q.copyATP) : 0;
-    this.water = water;
-    this.supplyATP = Math.max(this.atp, this.supplyATP);
-    return mask;
-  }
   evaluate(was, available, trialBit = 0, smooth = 0) {
-    const { q, paths, terms, net } = this;
-    const draw = this.#draw, body = this.#body;
+    const { q, net } = this;
     if (q.died) { this.starve = 1 / q.died; return 0; }
+    if (this.flux) return this.flux.evaluate(this, available, smooth);
+
+    // Standalone reaction ledgers without a pond specify fixed pathways
+    // and reference imports. Scale their collection times by stoichiometry
+    // [@Kooijman2010], keeping unrelated pathways independent.
+    let mask = 0, water = 0, atp = 0;
     net.fill(0);
-    let mask = 0;
-    let water = 0, atp = 0;
-    for (const path of paths) {
-      // A Jacobian trial raises one concentration. Even for a species
-      // affected by that change, unrelated pathways retain their base rate.
-      let x = path.baseRate;
-      const { fluxStart, end } = path;
-      if (!available) x = 1;
-      else if (!trialBit || (path.limited & trialBit)) {
-        x = this.#activity(path, was, available, trialBit);
-        if (!trialBit) {
-          path.baseRate = x;
-          mask |= path.limited;
-        }
+    const activity = p => {
+      if (!available || !p.demand) return 1;
+      let time = 0;
+      for (const [i, n] of p.inputs) {
+        if (available[i] <= 0) { mask |= 1 << i; return 0; }
+        if (available[i] >= was[i]) time -= n;
+        else { mask |= 1 << i; time -= n / (available[i] / was[i]); }
       }
-      path.activity = x;
-      for (let k = fluxStart; k < end; k += 2) net[terms[k]] += x * terms[k + 1];
-      water += x * path.water;
-      atp += x * path.atp + (1 - x) * path.sun;
-      // An upstream donor can also supply ATP when a later step lacks
-      // substrate. Count only its unused capacity and reserve its imports
-      // alongside the full pathway. Do not promise its byproducts to the
-      // daughter, since she may not end up needing all this energy.
-      if (draw && available) {
-        let extra = 0;
-        for (const branch of path.spare) {
-          const y = x === 1 ? x : Math.max(x, this.#activity(branch, was, available, trialBit));
-          branch.activity = y;
-          if (x === 1) continue;
-          mask |= branch.limited;
-          extra += (y - x) * branch.atp;
-          if (branch.shared) for (let k = branch.start; k < branch.fluxStart; k += 2)
-            net[terms[k]] += (y - x) * terms[k + 1];
-        }
-        path.extra = extra;
-        atp += extra;
-      }
-    }
-    // An idle respiratory branch can cover maintenance, e.g. nitrate
-    // reduction need not stop when glucose for amino acids runs out.
-    // Book only the unused fraction. Each reaction retains its share
-    // of the transport budget in the complete measured pathway.
-    if (!draw && atp < q.upkeep && available) for (const p of paths) {
-      if (p.activity === 1) continue;
+      return p.demand / time;
+    };
+    const run = (p, x) => {
+      for (const [i, v] of p.flux) net[i] += x * v;
+      water += x * p.water;
+      atp += x * p.atp + (1 - x) * p.sun;
+    };
+    for (const p of q.paths) run(p, activity(p));
+    if (available && atp < q.upkeep) for (const p of q.paths) {
       for (const branch of p.spare) {
-        const unused = this.#activity(branch, was, available, trialBit) - p.activity;
-        mask |= branch.limited;
+        const unused = activity(branch) - activity(p);
         if (unused <= 0) continue;
-        const required = (q.upkeep - atp) / branch.atp;
-        const x = Math.min(unused, required);
-        for (let k = branch.fluxStart; k < branch.end; k += 2) net[terms[k]] += x * terms[k + 1];
-        water += x * branch.water;
-        atp = x === required ? q.upkeep : atp + x * branch.atp;
+        run(branch, Math.min(unused, (q.upkeep - atp) / branch.atp));
         if (atp >= q.upkeep) break;
       }
       if (atp >= q.upkeep) break;
     }
-    // Deduct maintenance before growth [@Pirt1965]. We convert any remaining
-    // deficit into starvation using the ATP cost of a copy. Unpaired ATP-consuming
-    // paths were excluded after matching so the initial ATP cannot be spent again.
-    // Supply determines starvation. The activity chosen below may make
-    // less ATP when the daughter competes for the same substrates.
-    this.supplyATP = this.atp = atp;
-    const surplus = atp - q.upkeep;
-    this.starve = q.copyATP ? Math.max(0, -surplus / q.copyATP) : 0;
-    let rate = q.copyATP ? Math.min(q.limit, Math.max(0, surplus / q.copyATP)) : q.limit;
-    // Allocate shared imports to chemistry and to the daughter together.
-    // Maximise birth rate r, then the activity x of paths competing
-    // for structural imports. Fixed paths contribute to supply and ATP
-    // even at x = 0. A daughter must fit every material and ATP budget.
-    // See tools/goe.md for the constraints.
-    if (rate && available) {
-      const u = this.supply;
-      let compete = false, nutrients = 0;
-      for (const i of this.needs) {
+    this.atp = this.supplyATP = atp;
+    this.starve = q.copyATP ? Math.max(0, (q.upkeep - atp) / q.copyATP) : 0;
+    let rate = q.copyATP ? Math.min(q.limit, Math.max(0, (atp - q.upkeep) / q.copyATP)) : q.limit;
+    if (available && rate) {
+      let nutrient = 0;
+      for (let i = 0; i < NF; i++) if (q.body[i]) {
         const have = available[i];
-        u[i] = draw ? have * draw[i] :
-          have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
-        if (net[i] < 0 && draw) {
-          if (u[i] < rate * body[i] - net[i]) {
-            compete = true;
-            mask |= 1 << i;
-          }
-        } else {
-          const supported = Math.max(0, (net[i] + u[i]) / body[i]);
-          // During solver continuation only, round the corner of
-          // min(rate, supported) with a quadratic tangent to both lines.
-          // Both nutrient derivatives matter inside the rounded region.
-          const delta = smooth && smooth * Math.max(supported, rate);
-          if (delta && Math.abs(supported - rate) < delta) {
-            nutrients |= 1 << i;
-            rate = Math.min(rate, supported) - (delta - Math.abs(supported - rate)) ** 2 / (4 * delta);
-          } else if (supported < rate) {
-            nutrients = draw || q.imports[i] ? 1 << i : 0;
-            rate = supported;
-          }
-        }
+        const u = this.supply[i] = have > 0 ? q.imports[i] * (have >= was[i] ? 1 : have / was[i]) : 0;
+        const supported = Math.max(0, (net[i] + u) / q.body[i]);
+        if (supported < rate) { rate = supported; nutrient = q.imports[i] ? 1 << i : 0; }
       }
-      // A tighter limit supersedes the preceding constraints on
-      // growth. The chemical input and competition flags stay intact.
-      mask |= nutrients;
-      if (compete && rate && this.needs.some(i => net[i] < 0 && u[i] < rate * body[i] - net[i])) {
-        // Only paths consuming a structural import compete. Internal
-        // matching guarantees that all paths agree on the sign of each
-        // solute, so slowing these cannot starve an independent path.
-        const fixed = this.fixed.fill(0);
-        let power = 0, solvent = 0;
-        for (const p of paths) if (!p.shared) {
-          for (let k = p.fluxStart; k < p.end; k += 2) fixed[terms[k]] += p.activity * terms[k + 1];
-          power += p.activity * p.atp + (1 - p.activity) * p.sun + p.extra;
-          solvent += p.activity * p.water;
-        }
-        // At full activity a decreasing import bound can fall below
-        // the minimum of the constant and increasing bounds. Intersect
-        // the lines directly to avoid subtracting two near-equal rates
-        // and then dividing that error by a trace consumption flux.
-        let x = 1;
-        for (const i of this.needs) {
-          const used = -net[i], b = body[i];
-          if (used <= 0 || u[i] >= used + rate * b) continue;
-          let bound = Math.max(0, (u[i] - q.limit * b) / used);
-          if (q.copyATP) bound = Math.max(bound,
-            (u[i] * q.copyATP + b * (q.upkeep - power)) / (used * q.copyATP + b * (atp - power)));
-          for (const j of this.needs) if (net[j] >= 0) {
-            mask |= 1 << j;
-            bound = Math.max(bound, (u[i] * body[j] - b * (u[j] + fixed[j])) /
-              (used * body[j] + b * (net[j] - fixed[j])));
-          }
-          x = Math.min(x, bound);
-        }
-        if (x < 1) {
-          for (let i = 0; i < NF; i++) net[i] = fixed[i] + x * (net[i] - fixed[i]);
-          water = solvent + x * (water - solvent);
-          this.atp = power + x * (atp - power);
-          for (const p of paths) if (p.shared) {
-            p.activity *= x;
-            for (const branch of p.spare) branch.activity *= x;
-          }
-          if (q.copyATP) rate = Math.min(rate, Math.max(0, (this.atp - q.upkeep) / q.copyATP));
-          for (const i of this.needs) if (net[i] >= 0) rate = Math.min(rate, (net[i] + u[i]) / body[i]);
-        }
-      }
-    }
-    if (draw && available) {
-      mask |= this.#allocate(rate);
-      water = this.water;
+      mask |= nutrient;
     }
     this.chemistry.set(net);
     this.rate = rate;
     this.water = water;
-    if (rate) for (const i of this.needs) net[i] -= rate * body[i];
+    if (rate) for (let i = 0; i < NF; i++) if (q.body[i]) net[i] -= rate * q.body[i];
     return mask;
   }
 }
@@ -1087,16 +875,21 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
   const growth = dt / MIN_COPY_SECONDS * 1, upkeep = (keepUp + (work || 0)) * dt;
   // Only enzymes running for energy alone slow down as ATP fills.
   const throttles = enzymes.some(z => !z.e.wanted && !z.buy);
-  let t0 = 0, end = 120, whole = false, reactions;
+  const limit = intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
+  const start = 30, span = 40, first = start + span;
+  let t0 = start, end = first, whole = false, reactions;
+  const finish = () => reactions.exchange(end - t0, limit, body, keepUp + work, 0, copyATP, { draw, c });
   const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {
     if (grow >= 1) {
       for (let i = 0; i < NF; i++) st[i] *= 0.5;
       atp *= 0.5; laidDown.fill(0); grow = 0;
       if (whole) { end = t; break; }
-      if (!reactions && t >= 5) { count(t); whole = true; }
+      // If the first copy finishes in the sampling window, start a
+      // complete cycle here. Halving the stores is never secretion.
+      if (t >= 5 && end === first) { count(t); end = 120; whole = true; }
     }
-    if (!reactions && t >= 30) { count(t); end = t + 40; }
+    if (!reactions && t >= t0) count(t);
     // Uptake, refilling the pond as it is drawn down.
     for (let j = 0; j < nw; j++) {
       const i = ci[j], ce = conc[j];
@@ -1106,6 +899,7 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
       if (d > 0) d = Math.min(d, ce * cq[j] * uptake);
       else d = Math.max(d, -st[i]);
       st[i] += d;
+      reactions?.transfer(i, -d);
       const left = d > 0 ? Math.max(0, ce - d / cq[j]) : ce;
       conc[j] = rest[j] + (left - rest[j]) * back[j];
     }
@@ -1140,7 +934,13 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
       atp -= ext * price;
     }
     // What does not fit leaves again.
-    for (let j = 0; j < nw; j++) { const i = ci[j]; if (st[i] > caps[i]) st[i] = caps[i]; }
+    for (let j = 0; j < nw; j++) {
+      const i = ci[j];
+      if (st[i] > caps[i]) {
+        reactions?.transfer(i, st[i] - caps[i]);
+        st[i] = caps[i];
+      }
+    }
     atp -= upkeep;
     atp = Math.min(atp, atpCap);
     if (grow < 1 && atp > atpCap * GROWS && intact > COPY_INTACT) {
@@ -1162,7 +962,18 @@ function assay(ph, env, dt, work, body, copyATP, draw, c) {
     if (hurt) hp -= hurt * dt;
     else if (hp < hpMax && atpFull > 0.25) { hp = Math.min(hpMax, hp + 1.6 * dt); atp -= 0.25 * dt; }
     if (hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
+    if (t + dt === first && end === first && throttles && upkeep > 0 && atp > atpCap * 0.7) {
+      const q = finish();
+      if (!q.starve) return q;
+      // While internal stores fill, that synthesis can keep ATP high
+      // enough to suppress respiration. If projected starvation disagrees
+      // with the live cell, let two ATP stores' worth of maintenance pass
+      // and measure its actual response once more. No ATP or food is added.
+      // Bound the work for mods with arbitrarily small maintenance.
+      t0 = end + dt * Math.min(4096, Math.ceil(2 * atpCap / upkeep));
+      end = t0 + span;
+      reactions = null;
+    }
   }
-  const limit = intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
-  return reactions.exchange(end - t0, limit, body, keepUp + work, 0, copyATP, { draw, c });
+  return finish();
 }

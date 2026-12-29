@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AtomBalance, IX, NF, RX } from '../js/chem.js';
+import { CellBudget, ReactionSum, exchange, express, newCell, live, pond, cruise, cruiseCost } from '../js/cell.js';
+import { World } from '../js/world.js';
+import { Rng } from '../js/util.js';
+import { newSpecies } from '../js/species.js';
+import { enzymeGenome } from './fixtures/cells.mjs';
+
+const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-11, a + ' vs ' + b);
+const water = () => new Float64Array(NF).fill(1);
+
+test('the cell reports signed membrane transfer, including overflow, separately from chemistry', () => {
+  const g = enzymeGenome('glc>ch4+co2'), ph = express(g);
+  const c = newCell({ g, ph }, 0, 0, () => 0.5);
+  c.st.fill(0);
+  c.st[IX.aa] = ph.caps[IX.aa] + 3;
+  c.st[IX.glc] = 1;
+  const env = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0 };
+  const crossing = new Float64Array(NF), reactions = new ReactionSum();
+  env.give = (i, amount) => { crossing[i] += amount; };
+  for (let i = 0; i < 40; i++) live(c, env, 0.025, { reactions, growth: 0 });
+  assert.ok(crossing[IX.ch4] > 0);
+  close(crossing[IX.aa], 3);
+  const q = reactions.exchange(1, 0, new Float64Array(NF), 0, 0, 0, { c: water(), draw: water() });
+  for (let i = 0; i < NF; i++) close(q.release[i], Math.max(0, crossing[i]));
+  // Inherited material can actually leave once, but cannot recur.
+  assert.equal(q[IX.aa], 0);
+  assert.ok(q[IX.ch4] > 0);
+});
+
+test('reuptake limits the whole reaction, including coproducts, ATP and solvent', () => {
+  const r = new ReactionSum();
+  r.run(RX['ace>ch4+co2'], 1, 4);
+  r.transfer(IX.ch4, 0.75);
+  r.transfer(IX.ch4, -0.5);
+  r.transfer(IX.co2, 1);
+  const q = r.exchange(1, 0, new Float64Array(NF), 2, 0, 10, { c: water(), draw: water() });
+  assert.throws(() => { q.release[IX.ch4] = 1; }, TypeError);
+  const b = new CellBudget(structuredClone(q));
+  for (const amount of [1, 0.1, 0, 1]) {
+    const c = water();
+    c[IX.ace] = amount;
+    b.evaluate(water(), c);
+    const x = Math.min(amount, 0.25);
+    close(b.net[IX.ch4], x);
+    close(b.net[IX.co2], x);
+    close(b.net[IX.ace], -x);
+    close(b.atp, 4 * x);
+    close(b.starve, (2 - b.atp) / 10);
+  }
+});
+
+test('ATP from filling a retained store cannot continue when copying stalls', () => {
+  const r = new ReactionSum(), body = new Float64Array(NF);
+  r.run(RX['glc+nh3>aa+h2o'], 1, 4);
+  r.transfer(IX.glc, -1);
+  body[IX.aa] = 2; body[IX.nuc] = 1;
+  const c = water(), draw = water();
+  draw[IX.nh3] = 2;
+  c[IX.aa] = 0;
+  const q = r.exchange(1, 1, body, 1, 0, 2, { c, draw }), b = new CellBudget(q);
+  assert.ok(q.rate > 0);
+  for (const nuc of [1, 0.6, 0, 1]) {
+    const trial = c.slice();
+    trial[IX.nuc] = nuc;
+    b.evaluate(c, trial);
+    assert.equal(b.net[IX.aa], 0);
+    assert.ok(b.rate <= nuc);
+    close(b.chemistry[IX.aa], 2 * b.rate);
+    close(b.net[IX.glc], -b.rate);
+    close(b.net[IX.nh3], -2 * b.rate);
+    close(b.water, 2 * b.rate);
+    close(b.atp, 4 * b.rate);
+    if (!nuc) { assert.equal(b.rate, 0); assert.equal(b.starve, 0.5); }
+  }
+});
+
+test('a glucose-making vent colony cannot turn its internal stores into food for other cells', () => {
+  const k = 'alkaline', w = new World('g3yfbb', k), p = w.planet;
+  p.begin('hadean');
+  const pool = p.water[k], before = pool.c.slice(), l = w.settlers(k, p.near[k]);
+  p.foundCommunity(k, l);
+  const species = l.list.filter(s => s.ph.makes.includes(IX.glc));
+  assert.ok(species.length > 0);
+  assert.ok(species.some(s => s.pop > 0 && s.ex.q.rate > 0 && s.ex.q[IX.ch4] > 0));
+  for (const i of [IX.glc, IX.aa, IX.fa]) {
+    for (const s of species) assert.ok(s.ex.q[i] <= 0);
+    assert.ok(pool.c[i] <= before[i]);
+  }
+  for (const s of l.list) {
+    const { c, q } = s.ex, b = new CellBudget(structuredClone(q));
+    for (const factor of [1, 0, 0.15, 4]) {
+      const trial = c.map((x, i) => i % 2 ? x : x * factor);
+      b.evaluate(c, trial);
+      const balance = new AtomBalance();
+      balance.clear(q.paths.reduce((n, t) => n + t.extent, 0));
+      for (let i = 0; i < NF; i++) {
+        assert.ok(b.net[i] <= (q.release?.[i] || 0) + 1e-12);
+        assert.ok(-b.net[i] <= (q.draw?.[i] || 0) * trial[i] + 1e-12);
+        close(b.net[i] + b.rate * q.body[i], b.chemistry[i]);
+        balance.add(i, b.chemistry[i]);
+      }
+      balance.add(IX.h2o, b.water);
+      balance.check('vent exchange');
+    }
+  }
+});
+
+test('an acetogen with no sustained outlet cannot finance copies from startup ATP', () => {
+  const c = new Float64Array(NF);
+  for (const name of ['co2', 'h2', 'nh3', 'pho', 'fe3', 'fa']) c[IX[name]] = 0.5;
+  const at = { c, T: 45, pH: 8.8, light: 0 };
+  const { g, ph } = newSpecies(Rng('founderh2'), at, 0, {}, candidate => exchange(candidate, at).rate, true);
+  const q = exchange(g, at);
+  assert.equal(q.rate, 0);
+  const cell = newCell({ g, ph }, 0, 0, () => 0.5);
+  cell.st.fill(0);
+  const env = pond(ph, at, cruise(ph, at), 0.25), work = cruiseCost(ph, at);
+  for (let t = 0; t < 1000 && cell.hp > 0 && cell.grow < 1; t += 0.25) {
+    live(cell, env, 0.25, { work });
+    env.settle();
+  }
+  assert.ok(cell.hp <= 0);
+});

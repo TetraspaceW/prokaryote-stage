@@ -720,7 +720,12 @@ test('consumption and growth share one transport budget, with internally made pr
   c[IX.glc] = 0;
   draw[IX.co2] = 9;
   const autotroph = sum.exchange(1, 1, body, 1, 0, 2, { c, draw });
-  close(autotroph.rate, 0.5);
+  // Fermentation returns three CO₂ per glucose. The two pathways can
+  // trade internally while sharing the nine external CO₂. At the optimum
+  // 10x = 1 + 2r, and 6(x + 2r) - 3x = 9.
+  close(autotroph.rate, 29 / 42);
+  close(autotroph[IX.co2], -9);
+  close(autotroph[IX.ch4], 3 * (1 + 2 * autotroph.rate) / 10);
   close(autotroph[IX.glc], 0);
 });
 

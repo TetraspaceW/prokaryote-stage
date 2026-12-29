@@ -17,21 +17,28 @@ function reference(ph, at, recipe) {
   const { body, copyATP } = recipe || biomass(ph);
   const draw = new Float64Array(NF);
   for (let i = 0; i < NF; i++) draw[i] = drawRate(ph, i, v);
-  let t0 = 0, end = 120, whole = false, reactions;
+  let t0 = 30, end = 70, whole = false, reactions;
+  const finish = () => reactions.exchange(end - t0, c.intact > 0.12 ? 1 / MIN_COPY_SECONDS : 0,
+    body, ph.keepUp + work, 0, copyATP, { draw, c: at.c });
   const count = t => { reactions = new ReactionSum(); t0 = t; };
   for (let t = 0; t < end; t += dt) {
     if (c.grow >= 1) {
       for (let i = 0; i < NF; i++) c.st[i] *= 0.5;
       c.atp *= 0.5; unlaid(c);
       if (whole) { end = t; break; }
-      if (!reactions && t >= 5) { count(t); whole = true; }
+      if (t >= 5 && end === 70) { count(t); end = 120; whole = true; }
     }
-    if (!reactions && t >= 30) { count(t); end = t + 40; }
+    if (!reactions && t >= t0) count(t);
     live(c, env, dt, { work, reactions });
     if (c.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
+    if (t + dt === 70 && !whole && c.atp > ph.atpCap * 0.7 && ph.keepUp + work > 0 &&
+        env.habitat.enzymes.some((e, j) => !e.wanted && !env.enzymes[j].buy) && finish().starve) {
+      t0 = 70 + dt * Math.min(4096, Math.ceil(2 * ph.atpCap / ((ph.keepUp + work) * dt)));
+      end = t0 + 40;
+      reactions = null;
+    }
   }
-  const limit = c.intact > 0.12 ? 1 / MIN_COPY_SECONDS : 0;
-  return reactions.exchange(end - t0, limit, body, ph.keepUp + work, 0, copyATP, { draw, c: at.c });
+  return finish();
 }
 
 function water(r, light) {

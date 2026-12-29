@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Rng } from '../js/util.js';
 import { IX, NF } from '../js/chem.js';
 import { BUILD, exchange } from '../js/cell.js';
-import { appraise, newSpecies, mutate, branch } from '../js/species.js';
+import { appraise, newSpecies, mutate, branch, ventPower } from '../js/species.js';
 import { World, biota } from '../js/world.js';
 import { fermenter, proposeEnzyme, richWater } from './fixtures/cells.mjs';
 
@@ -12,7 +12,8 @@ for (const [donor, T, pH, light] of [['h2', 45, 8.8, 0], ['h2s', 28, 7.6, 0.85],
     const c = new Float64Array(NF);
     for (const key of ['co2', donor, 'nh3', 'pho', 'fe3', 'fa']) c[IX[key]] = 0.5;
     const at = { c, T, pH, light };
-    const { g } = newSpecies(Rng('founder' + donor), at, 0, {}, candidate => exchange(candidate, at).rate, true);
+    const power = donor === 'h2' ? ventPower(at, []) : [];
+    const { g } = newSpecies(Rng('founder' + donor), at, 0, {}, candidate => exchange(candidate, at).rate, true, false, power);
     assert.ok(Number.isFinite(appraise(g, at).t));
     const q = exchange(g, at);
     assert.ok(q.rate > 0);

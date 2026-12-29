@@ -134,10 +134,12 @@ function moveBiomass(planet, s, squares, count = null, budget = null, seconds = 
   const delta = new Float64Array(NF);
   for (let i = 0; i < NF; i++) {
     const built = delta[i] = body ? count * body[i] : -mass[i];
-    const metabolism = budget ? seconds * budget.chemistry[i] : 0;
+    // The measured net exchange already includes daughter uptake.
+    // Keep an exact zero when all of a block was made internally.
+    const transfer = budget ? seconds * budget.net[i] : -built;
     const scale = squares * HOLDS[i] * pool.scale(i) / pool.depth;
-    const after = next[i] + (metabolism - built) / scale;
-    if (!Number.isFinite(after) || after < -1e-12 * (next[i] + Math.abs(metabolism / scale)))
+    const after = next[i] + transfer / scale;
+    if (!Number.isFinite(after) || after < -1e-12 * (next[i] + Math.abs(transfer / scale)))
       throw RangeError('Unfunded biomass in ' + k);
     next[i] = Math.max(0, after);
   }
@@ -338,7 +340,7 @@ export class Planet {
     // An assay made without a substrate cannot run that pathway when
     // the substrate returns. Even the initial phosphate concentration is
     // below the old absolute cutoff. Ignore only numerical noise and
-    // solutes that neither feed nor inhibit this cell.
+    // solutes that affect neither uptake, inhibition nor efflux.
     if (e && e.g === s.g && e.ph.assayInputs.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
