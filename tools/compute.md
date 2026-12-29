@@ -31,6 +31,26 @@ Each output contains a runnable `model/` snapshot, a `plan.json` with the
 Node version and commands, and a directory per era with the histories,
 `summary.csv` and `summary.json`.
 
+## Extend a pilot or recover an interrupted batch
+
+Pass the saved batch directory to `--reuse` and a fresh directory to
+`--out`. Preview first to see how many new simulations the plan needs.
+For the six-world pilot above, the full ensemble needs 57 new histories.
+
+```sh
+python3 tools/batch.py --era all --reuse results/compute-pilot
+python3 tools/batch.py --local --era all --reuse results/compute-pilot \
+  --out results/compute-full > results/compute-full.log 2>&1
+```
+
+The runner checks the Node version, mod selection, model files and exact
+simulation arguments. It validates completed histories with the ordinary
+scorer before submitting work. A missing file or different job arguments
+will queue that world again. A changed model or invalid history stops
+reuse. The original directory stays untouched. Each new batch records
+the reused seeds in its plan and computes fresh summaries over all
+requested worlds. Use the same host environment for reproducibility.
+
 ## Modal pilot
 
 Check the workspace's remaining credits and set a [spend limit](https://modal.com/docs/guide/budgets)

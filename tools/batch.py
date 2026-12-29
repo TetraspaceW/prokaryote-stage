@@ -40,6 +40,46 @@ def snapshot(model, mod):
         shutil.copyfile(source, model / path)
 
 
+def reusable(previous, model, node, mod, tasks, flags):
+    """Check a saved pilot against this plan before starting any workers."""
+    if not previous:
+        return {}
+    try:
+        plan = json.loads((previous / "plan.json").read_text())
+        if plan["node"] != node or plan["geology"] != mod:
+            raise SystemExit("Cannot reuse a batch with a different Node version or geology mod")
+        old = previous / "model"
+        for source in model.rglob("*"):
+            if source.is_file():
+                saved = old / source.relative_to(model)
+                if saved.read_bytes() != source.read_bytes():
+                    raise SystemExit(f"Cannot reuse a batch with different model inputs ({saved})")
+        planned = {(t["era"], t["seed"]): t["args"] for t in plan["tasks"]}
+    except (KeyError, ValueError, OSError) as error:
+        raise SystemExit(f"Cannot read previous batch {previous} ({error})") from error
+
+    # Validate just the requested, completed histories through the ordinary
+    # scorer. Keep both the old results and the upload directory untouched.
+    found = {}
+    with TemporaryDirectory() as scratch:
+        for task in tasks:
+            era, seed = key = task["era"], task["seed"]
+            path = previous / era / (seed + ".json")
+            if planned.get(key) != task["args"] or not path.is_file():
+                continue
+            target = Path(scratch, era, path.name)
+            target.parent.mkdir(exist_ok=True)
+            found[key] = path.read_bytes()
+            target.write_bytes(found[key])
+        for era in ERAS:
+            names = [seed for e, seed in found if e == era]
+            if names:
+                subprocess.run([*ENSEMBLE, "--analyse", "--era", era, "--out", Path(scratch, era),
+                                "--seeds", ",".join(names), *flags], cwd=model, check=True,
+                               stdout=subprocess.DEVNULL)
+    return found
+
+
 def simulate(job, mod, model="/model"):
     with TemporaryDirectory() as work:
         history = Path(work, "history.json")
@@ -79,6 +119,7 @@ def main():
     mode.add_argument("--local", action="store_true", help="use local CPU processes")
     mode.add_argument("--modal", action="store_true", help="upload the model and submit paid cloud work")
     parser.add_argument("--out", type=Path, help="fresh output directory (required to run)")
+    parser.add_argument("--reuse", type=Path, help="reuse matching histories from an earlier batch directory")
     parser.add_argument("--era", choices=(*ERAS, "all"), default="hadean")
     parser.add_argument("--jobs", type=int, help="maximum simultaneous worlds (default 8 local, 63 cloud)")
     for key in SETTINGS:
@@ -93,10 +134,13 @@ def main():
     node = subprocess.check_output(["node", "-p", "process.versions.node"], text=True).strip()
     eras = ERAS if args.era == "all" else (args.era,)
     flags = []
+    settings = []
     for key in SETTINGS:
         value = vars(args)[key]
         if value is not None:
             flags.extend(["--" + key, value])
+            if key not in ("count", "seeds"):
+                settings.extend(["--" + key, value])
     with TemporaryDirectory() as scratch:
         model = Path(scratch, "model")
         snapshot(model, mod)
@@ -104,10 +148,12 @@ def main():
         for era in eras:
             command = [*ENSEMBLE, "--plan", "--era", era, *flags]
             tasks.extend(json.loads(subprocess.check_output(command, cwd=model)))
-        jobs = min(len(tasks), args.jobs or (8 if args.local else 63))
+        cached = reusable(args.reuse, model, node, mod, tasks, settings)
+        todo = [t for t in tasks if (t["era"], t["seed"]) not in cached]
+        jobs = min(len(todo), args.jobs or (8 if args.local else 63))
         backend = "local" if args.local else "Modal"
         print(f"Node {node}, geology {mod or 'default'}, {', '.join(eras)}, "
-              f"{len(tasks)} worlds, up to {jobs} {backend} workers", flush=True)
+              f"{len(tasks)} worlds, {len(cached)} reused, {len(todo)} to run, up to {jobs} {backend} workers", flush=True)
         if not (args.local or args.modal):
             print("Preview only. Use --local or --modal with --out to run.")
             return
@@ -120,12 +166,18 @@ def main():
         # The saved launcher can replay these inputs after the checkout changes.
         shutil.copyfile(__file__, out / "model/tools/batch.py")
         manifest = dict(node=node, geology=mod, backend=backend, jobs=jobs, tasks=tasks)
+        if cached:
+            manifest["reused"] = [dict(era=era, seed=seed) for era, seed in cached]
         (out / "plan.json").write_text(json.dumps(manifest, indent=2) + "\n")
         started = time.monotonic()
-        results = (modal_results(tasks, mod, model, jobs, node) if args.modal else
-                   local_results(tasks, mod, model, jobs))
-        pending = {(task["era"], task["seed"]) for task in tasks}
-        for done, (era, seed, data) in enumerate(results, 1):
+        for (era, seed), data in cached.items():
+            (out / era / (seed + ".json")).write_bytes(data)
+        results = ()
+        if todo:
+            results = (modal_results(todo, mod, model, jobs, node) if args.modal else
+                       local_results(todo, mod, model, jobs))
+        pending = {(task["era"], task["seed"]) for task in todo}
+        for done, (era, seed, data) in enumerate(results, len(cached) + 1):
             pending.remove((era, seed))
             with (out / era / (seed + ".json")).open("xb") as f:
                 f.write(data)
