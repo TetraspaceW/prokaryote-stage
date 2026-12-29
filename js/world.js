@@ -24,6 +24,7 @@ const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys co
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
 const KINDS = 8, MAX_FOUNDERS = 16; // species per starting biome, and cells per starting species
+const WINDOW_SAMPLE = 320; // wild cells per full swimming window, shared by all biomes
 export const SPLIT_MIN = 0.08, SPLIT_ODDS = 0.53; // a species with 8% of the wild cells in sight may split between generations; one with 53% is sure to
 // What lives in a biome, what it has learned pays there, and what its cells have done since the last generation
 export const biota = (o = {}) => ({ ring: 0, list: [], strains: [], ...o, sel: new Selection(o.sel), did: new Map() });
@@ -468,14 +469,11 @@ export class World {
   wild() { return this.species.filter(s => !s.kin); }
   // How much of a species' biome this window is, 0 to 1
   presence(s) { return this.share[s.home.k] || 0; }
-  // Keep a full vent community of roughly 300 cells in the swimming
-  // window. In denser water sample cells, virions and debris together.
-  // These rendering and simulation budgets do not constrain founders,
-  // local births or the planetary population.
+  // Sample cells, virions and debris together in dense water. This
+  // leaves local births and the underlying planetary census alone.
   sampleFraction(k) {
     const total = this.planet.living(k).reduce((n, s) => n + s.pop, 0);
-    const budget = BIOME[k]?.vent ? 320 : 128;
-    return total > budget ? budget / total : 1;
+    return total > WINDOW_SAMPLE ? WINDOW_SAMPLE / total : 1;
   }
   localCount(s) { return s.pop * this.presence(s) * this.sampleFraction(s.home.k); }
   // The first accepted census replaces the provisional founder counts.
