@@ -95,6 +95,27 @@ test('concentrated water keeps every compound through deposits and empty transfe
   }
 });
 
+test('a diagonal rod near an edge draws from the same squares whichever end leads', () => {
+  const w = new World('diagonal', 'open'), i = IX.aa;
+  const x = w.ox + 0.67 * GS, y = w.oy + 5.32 * GS;
+  const c = { dir: 0.88, grow: 0.4, sp: { ph: { sh: { l: 9, r: 0.5 } } } };
+  const field = w.F[i], forward = w.envAt(x, y, c);
+  field.fill(0);
+  forward.give(i, 12 * HOLDS[i]);
+  const deposits = field.filter(v => v > 0), peak = Math.max(...deposits);
+  assert.ok(deposits.length >= 4);
+  assert.ok(Math.abs(dissolved(w, i) / HOLDS[i] - 12) < 1e-6);
+  const expected = deposits.reduce((sum, v) => sum + v * v / peak, 0);
+  c.dir += Math.PI;
+  const reversed = w.envAt(x, y, c);
+  assert.ok(Math.abs(forward.conc(i) - reversed.conc(i)) < 1e-12);
+  assert.ok(Math.abs(reversed.avail(i) / HOLDS[i] - expected) < 1e-6);
+  reversed.give(i, -reversed.avail(i));
+  assert.ok(field.every(v => v >= 0));
+  assert.ok(field.filter(v => v > 0).length < deposits.length);
+  assert.ok(Math.abs(dissolved(w, i) / HOLDS[i] - (12 - expected)) < 1e-6);
+});
+
 test('one withdrawal debits the whole footprint or leaves it untouched', () => {
   const w = new World('footprint', 'open'), x = w.ox + W / 2, y = w.oy + H / 2;
   // A rod straddling a square boundary, with unequal coverage.

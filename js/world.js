@@ -46,6 +46,10 @@ function deposit(field, k, amount) {
   field[k] = next;
 }
 
+function read(A, { k, nw, ne, sw, se }) {
+  return A[k] * nw + A[k + 1] * ne + A[k + GX] * sw + A[k + GX + 1] * se;
+}
+
 // CLUMPS is total / dissolved. Split the particulate share between
 // patches and flakes as for a local death (lyse). Ages are residence
 // times in seconds of swimming for water outside the live window.
@@ -201,10 +205,15 @@ export class World {
   }
 
   cellIx(x, y) { return clamp(Math.floor((y - this.oy) / GS), 0, GY - 1) * GX + clamp(Math.floor((x - this.ox) / GS), 0, GX - 1); }
-  sample(A, x, y) {
-    const u = clamp((x - this.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - this.oy) / GS - 0.5, 0, GY - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, k = j * GX + i;
-    return (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + GX] * (1 - a) + A[k + GX + 1] * a) * b;
+  // Reuse one set of bilinear weights across all fields at this point.
+  #spot(x, y) {
+    const u = clamp((x - this.ox) / GS - 0.5, 0, GX - 1.001);
+    const v = clamp((y - this.oy) / GS - 0.5, 0, GY - 1.001);
+    const a = u - (u | 0), b = v - (v | 0), k = (v | 0) * GX + (u | 0);
+    const nw = (1 - a) * (1 - b), ne = a * (1 - b), sw = (1 - a) * b, se = a * b;
+    return { k, nw, ne, sw, se };
   }
+  sample(A, x, y) { return read(A, this.#spot(x, y)); }
   T(x, y) { return this.sample(this.Tg, x, y); }
   pH(x, y) { return this.sample(this.Pg, x, y); }
   light(x, y) { return this.sample(this.Lg, x, y); }
@@ -237,40 +246,48 @@ export class World {
   // The water around a cell. Its middle sets the warmth, pH and light, but it feeds along its whole body: from every
   // square it lies across, each by how much of the body is there and how rich the water is.
   envAt(x, y, c) {
-    const w = this, h = c ? halfOf(c) + c.sp.ph.sh.r : 0, n = Math.max(1, Math.ceil(h / (GS / 4))), cs = c ? Math.cos(c.dir) : 0, sn = c ? Math.sin(c.dir) : 0;
-    const spot = (x, y) => { // one set of bilinear weights serves every field at a spot
-      const u = clamp((x - w.ox) / GS - 0.5, 0, GX - 1.001), v = clamp((y - w.oy) / GS - 0.5, 0, GY - 1.001), a = u - (u | 0), b = v - (v | 0);
-      return { q: (v | 0) * GX + (u | 0), w0: (1 - a) * (1 - b), w1: a * (1 - b), w2: (1 - a) * b, w3: a * b };
-    };
-    const at = (s, A) => A[s.q] * s.w0 + A[s.q + 1] * s.w1 + A[s.q + GX] * s.w2 + A[s.q + GX + 1] * s.w3;
-    const mid = spot(x, y), pts = [], share = new Map();
+    const h = c ? halfOf(c) + c.sp.ph.sh.r : 0, n = Math.max(1, Math.ceil(h / (GS / 4)));
+    const cs = c ? Math.cos(c.dir) : 0, sn = c ? Math.sin(c.dir) : 0;
+    const mid = this.#spot(x, y), points = [], squares = [], fields = this.F;
+    // A straight rod crosses each square once. Count consecutive samples
+    // together so one withdrawal visits a square only once.
+    let last, most = 0;
     for (let j = 0; j < n; j++) {
-      const t = n > 1 ? h * (2 * (j + 0.5) / n - 1) : 0, px = x + cs * t, py = y + sn * t, k = this.cellIx(px, py);
-      pts.push(n > 1 ? spot(px, py) : mid); share.set(k, (share.get(k) || 0) + 1 / n);
+      const t = h * (2 * (j + 0.5) / n - 1), px = x + cs * t, py = y + sn * t;
+      points.push(n > 1 ? this.#spot(px, py) : mid);
+      const k = this.cellIx(px, py);
+      if (last?.k !== k) squares.push(last = { k, count: 0 });
+      most = Math.max(most, ++last.count);
     }
-    // The square under the largest fraction of the cell is depleted first.
-    let largest = 0; for (const f of share.values()) largest = Math.max(largest, f);
+    // Releases sum to one cell's output. For uptake, only the most
+    // covered squares can give up all their stock in one pass.
+    for (const square of squares) {
+      square.share = square.count / n;
+      square.draw = square.count / most;
+    }
     const avail = i => {
       let sum = 0;
-      for (const [k, f] of share) sum += f * w.F[i][k];
-      return sum * HOLDS[i] / largest;
+      for (const { k, draw } of squares) sum += draw * fields[i][k];
+      return sum * HOLDS[i];
     };
     return {
-      T: at(mid, w.Tg), pH: at(mid, w.Pg), light: at(mid, w.Lg),
-      conc: i => { let s = 0; for (const p of pts) s += at(p, w.F[i]); return s / n; },
-      avail,
+      T: read(this.Tg, mid), pH: read(this.Pg, mid), light: read(this.Lg, mid), avail,
+      conc(i) {
+        let sum = 0;
+        for (const sample of points) sum += read(fields[i], sample);
+        return sum / n;
+      },
       give(i, amount) {
         if (amount === 0) return;
-        const field = w.F[i];
+        const field = fields[i];
         if (amount > 0) {
-          for (const [k, f] of share) deposit(field, k, amount / HOLDS[i] * f);
+          for (const { k, share } of squares) deposit(field, k, amount / HOLDS[i] * share);
           return;
         }
-        // Each square gives up a fraction of what it has. At maximum
-        // uptake the most-covered square empties and none go negative.
+        // At maximum uptake the most-covered square empties.
         const fraction = -amount / avail(i);
         if (!(fraction <= 1)) throw new RangeError('Withdrawal exceeds available swimming water stock');
-        for (const [k, f] of share) field[k] *= 1 - fraction * (f / largest);
+        for (const { k, draw } of squares) field[k] *= 1 - fraction * draw;
       },
     };
   }
