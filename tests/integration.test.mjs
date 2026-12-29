@@ -443,3 +443,52 @@ test('returning food must cover maintenance before a starving population can rec
     assert.ok(Math.abs(spent * HOLDS[IX.ace] - pool.c[IX.ch4] * HOLDS[IX.ch4]) < 1e-8);
   }
 });
+
+test('falling energy supply matters only when it threatens the planned births', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 10);
+  pool.c.fill(1);
+  const s = { pop: 1, capacity: 1, mass: body.slice(),
+    ex: { q: sum.exchange(1, 0.02, body, 1, 0, 10), c: pool.c.slice() } };
+  p.world.life.set('spring', { list: [s] });
+  life.forecast(0.5);
+  // Upkeep and maximum growth cost 1.2 ATP. Even a 75% drop
+  // leaves 2.5 available. A further drop can force starvation.
+  for (const [food, split] of [[0.25, false], [0.05, true]]) {
+    pool.c[IX.ace] = food;
+    life.flow(() => {}, false, undefined, 0.5);
+    assert.equal(life.refine(0.5, 0.1), split);
+  }
+});
+
+test('two returning substrates can restart feeding in a single coupled solve', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.run(RX['glc+o2>co2+h2o'], 1, 4);
+  const q = sum.exchange(1, 0.2, body, 2, 0, 10);
+  const both = [IX.glc, IX.o2];
+  pool.c.fill(0);
+  pool.c[IX.aa] = 1;
+  for (const i of both) pool.c[i] = q.imports[i] / HOLDS[i];
+  const c = pool.c.slice();
+  const s = { pop: 1, capacity: 1, mass: body.slice(), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  p.lifeScale = 2 * p.world.F[0].length;
+  // The opening supplies one quarter of either substrate. A full
+  // interval brings another ration of glucose and a little more oxygen.
+  for (const i of both) pool.c[i] *= 0.25 / pool.scale(i);
+  const supply = new Transfer('inflow', pool, new Pool('upstream', undefined, { endless: true }),
+    0, { of: both, flux: i => 2 * c[i] * (i === IX.glc ? 1 : 1.1) });
+  const system = new System([], [pool], [life, supply]);
+  system.refine = p.bulk.refine;
+  system.retry = () => assert.fail('missed the partial feeding range');
+  system.step(0.5);
+  assert.equal(system.substeps, 1);
+  life.commit();
+  assert.ok(Math.abs(s.pop - 0.5) < 1e-8);
+  assert.ok(Math.abs(pool.amount(IX.glc) / c[IX.glc] - 0.75) < 1e-8);
+  assert.ok(Math.abs(pool.amount(IX.o2) / c[IX.o2] - 0.85) < 1e-8);
+});

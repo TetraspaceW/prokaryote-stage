@@ -220,10 +220,26 @@ export class Life {
       if (s.ex.end?.q !== q) s.ex.end = new CellBudget(q);
       const end = s.ex.end;
       end.evaluate(s.ex.c, current);
+      // Losing surplus ATP cannot interrupt the planned births.
+      // For a non-growing population still resolve the time to starvation.
+      if (opening.rate && end.supplyATP >= q.upkeep + opening.rate * q.copyATP) continue;
       const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, q.limit) * q.copyATP);
       if (opening.supplyATP - end.supplyATP > tolerance * scale) return true;
     }
     return false;
+  }
+  // Feeding is flat below maintenance and above full supply. If a
+  // correction jumps from one to the other, put just the limiting
+  // substrate halfway between them. The next trial sees the cost of
+  // feeding without forcing a tie with other returning substrates.
+  predict(dx, offset) {
+    const w = this.pool;
+    for (const { minimum, limiting, share } of this.#plan.rows) {
+      if (share || !limiting || minimum === 1) continue;
+      const { i, need } = limiting;
+      const full = need * w.depth / w.scale(i), start = w.level(i);
+      if (start + dx[offset + i] >= full) dx[offset + i] = (1 + minimum) * full / 2 - start;
+    }
   }
   // Jacobian probes only raise one input. Only a current minimum can
   // increase a feeding fraction. Trials leave the booking point alone.
@@ -236,10 +252,11 @@ export class Life {
     if (!trial) this.#limited = 0;
     for (const row of this.#plan.rows) {
       const { s, start, fed, idle, old, inputs, minimum } = row;
-      let share = 1, mask = 0;
-      for (const { i, need } of inputs) {
+      let share = 1, limiting;
+      for (const input of inputs) {
+        const { i, need } = input;
         const f = w.amount(i) / w.depth / need;
-        if (f < share) { share = f; mask = 1 << i; }
+        if (f < share) { share = f; limiting = input; }
       }
       if (minimum) share = share <= minimum ? 0 : (share - minimum) / (1 - minimum);
       const rest = 1 - share, seconds = share * fed.seconds;
@@ -251,7 +268,8 @@ export class Life {
       const left = Math.min(pop, Math.max(0, old - dead));
       if (!trial) {
         row.share = share; row.pop = pop; row.left = left; row.dead = dead;
-        this.#limited |= mask;
+        row.limiting = limiting;
+        if (limiting) this.#limited |= 1 << limiting.i;
       }
       for (let i = 0; i < NF; i++) total[i] += released(s, i, seconds, change, old - left);
     }

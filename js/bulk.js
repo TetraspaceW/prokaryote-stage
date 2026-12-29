@@ -583,7 +583,7 @@ export class System {
       if (n >= 6 && stalls >= 2) { stalled = true; break; }
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was2 = was; was = e;
-      valid = this.correct(n >= 4 ? this.predict : undefined);
+      valid = this.correct(n >= 4);
       if (!valid) break;
     }
     let settled = valid && n < 16 && !stalled;
@@ -723,12 +723,15 @@ export class System {
     }
     return true;
   }
-  correct(predict) {
+  correct(usePrediction = false) {
     const dx = this.solve();
     // A kink in a rate law can make Newton alternate across the kink.
     // On slow convergence let the process suggest a better trial point.
     // This never changes the residual, acceptance test, or recorded flux.
-    predict?.(dx);
+    if (usePrediction) {
+      this.predict?.(dx);
+      for (const life of this.populations) life.predict?.(dx, this.at.get(life.pool) * NF);
+    }
     for (let k = 0; k < this.order.length; k++) {
       const p = this.order[k];
       for (let i = 0; i < NF; i++) {

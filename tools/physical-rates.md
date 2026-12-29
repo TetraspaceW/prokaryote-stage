@@ -99,9 +99,9 @@ its births, solvent use and exports.
 
 If the opening water cannot cover maintenance, incoming food can still
 save part of a population. If the current assay supports growth in its
-reference water, use that as the feeding case. Estimate where net growth reaches zero by
-interpolating between the opening starvation rate and the assay's growth
-rate. Only the food above that threshold supports feeding patches. For
+reference water, use that as the feeding case. Estimate where net growth
+reaches zero by interpolating between the opening starvation rate and the
+assay's growth rate. Only the food above that threshold supports feeding patches. For
 example, if the threshold is at half the assay supply, a supply of three
 quarters can support half the patches. A [recovery test](../tests/integration.test.mjs)
 checks the surviving cells and methane against the acetate actually used.
@@ -111,9 +111,19 @@ mixing, weathering and reactions. It never awards the first species in
 the list first access to the food. A reaction that returns a limiting
 substrate can sustain more activity during the same interval. A pathway
 that needs a new substrate or a different allocation can start at the
-next substep. A large loss of ATP supply triggers a shorter step to resolve
-starvation. The [pulse and recycling tests](../tests/metabolism.test.mjs)
-compare this approximation with finer time steps.
+next substep.
+
+When a trial jumps from starvation to full feeding, the next correction
+can send it straight back. In a stalled solve the planet tries the
+limiting food halfway between the two thresholds. This changes only the
+guess. The solved water still has to pay for every reaction and birth.
+
+When the remaining ATP supply still covers upkeep and the planned
+births, a loss of surplus energy needs no extra update. A large fall
+that threatens those births triggers a shorter step. For a population
+already maintaining itself without growth, shorter steps can locate
+the onset of starvation. The [pulse and recycling tests](../tests/metabolism.test.mjs)
+compare these outcomes with finer time steps.
 
 A trial changes no living population. The accepted census counts deaths
 across all patches before retiring parent bodies. It uses the same body
