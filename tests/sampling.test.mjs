@@ -5,8 +5,8 @@ import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { WATERS } from '../js/hydrology.js';
 import { CLUMPED, CLUMPS } from '../js/planet.js';
-import { BARE_WALL, makePart, placeCost } from '../js/parts.js';
-import { neighbours, unlockCost } from '../js/web.js';
+import { BARE_WALL, makePart } from '../js/parts.js';
+import { neighbours } from '../js/web.js';
 import { Rng } from '../js/util.js';
 import { PATCHY } from '../js/virus.js';
 import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '../js/cell.js';
@@ -258,8 +258,7 @@ test('the first grid reflects funded founders and map comparisons survive an edi
   w.rest(0);
   assert.deepEqual(firstRow(), before);
 
-  game.openEditor();
-  const save = game.save(), oxygen = game.initialWater.open[IX.o2];
+  const save = { ...game.save(), phase: 'editor' }, oxygen = game.initialWater.open[IX.o2];
   delete save.parts; // Older saves kept only the parts placed on the cell.
   save.chem.open[IX.o2] += 0.1;
   const restored = Game.load(save);
@@ -321,6 +320,7 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
   const ready = game.world.player;
   for (const b of BUILD) ready[b.g] = ready.sp.ph.cost[b.k];
   ready.grow = 1;
+  game.world.conj = { 1: 1, 2: 1 }; // extra points to buy both regression enzymes
   assert.ok(game.divide());
   // Supply the two enzymes from the original regression case, independent of web generation.
   const reactions = ['glc+no3>aa+co2+h2o', 'ace+so4>co2+h2o+h2s'];
@@ -328,7 +328,6 @@ test('resuming an edited protocell with a zero-duration frame keeps stores and r
   for (const [i, rx] of reactions.entries()) {
     const tile = tiles[i], { id } = tile.part;
     tile.part = { ...makePart('enzyme', { ...game.sp.home, rx, ring: tile.ring }, Rng(rx)), id };
-    game.mp = unlockCost(game.web, id) + placeCost(tile.part);
     assert.ok(game.unlock(id));
     assert.ok(game.place(tile.part, { s: i ? 0.8 : 0.3 }));
   }

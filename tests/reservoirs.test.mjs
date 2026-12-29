@@ -404,10 +404,10 @@ test('a mutation uses parental metabolism until production replaces the last old
 });
 
 test('a pending phenotype survives save and load without enabling its machinery', () => {
-  const game = new Game({ seed: 'test', name: 'test', webSeed });
+  const saved = new Game({ seed: 'test', name: 'test', webSeed }).save();
+  const game = Game.load({ ...saved, phase: 'editor', mp: 4 });
   const before = game.sp.g.extra;
-  game.openEditor();
-  game.g.extra += 1;
+  assert.ok(game.setExtra(before + 1));
   game.closeEditor();
   game.world.planet.freshen(game.sp);
   const loaded = Game.load(JSON.parse(JSON.stringify(game.save())));

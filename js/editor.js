@@ -2,10 +2,10 @@
 import { TAU, clamp } from './util.js';
 import { CHEM, isNeutral } from './chem.js';
 import { REGION, richIn, shifted, sunlit } from './biomes.js';
-import { TYPES, CATS, WALLS, WALL_MAX, WALL_MIN, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName, payment } from './parts.js';
+import { TYPES, CATS, WALLS, BARE, isBare, wallOf, AGENTS, facts, formula, rxOf, placeCost, socketName, payment } from './parts.js';
 import { infects } from './virus.js';
 import { unlockCost, openNeighbours, neighbours, DIRS, kid } from './web.js';
-import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, SPARE_MAX, forecast, swimSpeed, fit, drive, driven, works, suited, pigmented } from './cell.js';
+import { shape, pack, rim, rimNearest, radiusOf, widthOf, express, complexity, plasmidRoom, SUPPLY, forecast, swimSpeed, fit, drive, driven, works, suited, pigmented } from './cell.js';
 import { drawIcon, drawRimPart, drawInner, drawBody, shade, wallW, filament } from './draw.js';
 import { processes, listInto, signed } from './metabolism.js';
 import { WALL_OPENS, WALL_SWITCH, REMOVE_COST } from './game.js';
@@ -31,7 +31,11 @@ export class Editor {
     for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => { sound.play('tick'); this.show(b.dataset.tab); };
     $('bUndo').onclick = () => this.history(-1); $('bRedo').onclick = () => this.history(1); $('bRelease').onclick = () => app.release();
     const st = this.stageEl;
-    st.addEventListener('pointerdown', e => this.down(e)); st.addEventListener('pointermove', e => this.move(e)); st.addEventListener('pointerup', e => this.up(e)); st.addEventListener('pointercancel', () => { this.drag = null; });
+    st.addEventListener('pointerdown', e => this.down(e));
+    st.addEventListener('pointermove', e => this.move(e));
+    st.addEventListener('pointerup', e => this.up(e));
+    for (const event of ['pointercancel', 'lostpointercapture'])
+      st.addEventListener(event, e => { if (this.drag?.pointer === e.pointerId) this.drag = null; });
     st.addEventListener('pointerleave', () => { this.hover = null; if (!this.drag) this.ghost = null; });
     st.addEventListener('contextmenu', e => { e.preventDefault(); this.sel = null; this.ghost = null; this.panel(); });
     st.addEventListener('wheel', e => { e.preventDefault(); this.wheel(e); }, { passive: false });
@@ -39,10 +43,15 @@ export class Editor {
     new ResizeObserver(() => { if (app.mode === 'editor') { this.app.frameCell(); this.drawWeb(); this.drawMap(); } }).observe(st);
   }
   get m() { return this.app.m; }
-  open() { const p = this.m.world.player; this.plan = null; this.m.visit(); const land = this.m.world.land, s = land.regionAt(p.x, p.y), been = [...this.m.been].map(k => land.site(...k.split(',').map(Number))); this.map = { cx: (s.i + 0.5) * REGION, cy: (s.j + 0.5) * REGION, span: 0, known: [...new Set([s, ...land.around(s), ...been])], been }; this.mapDue = false; this.home = null; this.base = null; this.sel = null; this.proc = null; this.pick = -1; this.sig = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
-  close() { $('editor').hidden = true; }
-  history(d) { if (d < 0 ? this.m.undo() : this.m.redo()) { sound.play('remove'); this.pick = -1; this.touch(); this.show(this.tab); } else sound.play('no'); }
+  open() { const p = this.m.world.player; this.plan = null; this.m.visit(); const land = this.m.world.land, s = land.regionAt(p.x, p.y), been = [...this.m.been].map(k => land.site(...k.split(',').map(Number))); this.map = { cx: (s.i + 0.5) * REGION, cy: (s.j + 0.5) * REGION, span: 0, known: [...new Set([s, ...land.around(s), ...been])], been }; this.mapDue = false; this.home = null; this.base = null; this.deselect(); this.proc = null; $('editor').hidden = false; this.tile = null; this.touch(); this.show('cell'); }
+  deselect() {
+    this.sel = this.hover = this.ghost = this.drag = this.burst = null;
+    this.pick = -1;
+  }
+  close() { clearTimeout(this.pt); this.deselect(); $('editor').hidden = true; }
+  history(d) { if (d < 0 ? this.m.undo() : this.m.redo()) { sound.play('remove'); this.deselect(); this.touch(); this.show(this.tab); } else sound.play('no'); }
   show(t) {
+    this.drag = null;
     this.tab = t; for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t);
     this.webEl.hidden = t !== 'web'; $('bigmap').hidden = t !== 'map'; $('stats').hidden = t !== 'cell'; this.ghost = null;
     if (t === 'web') { this.fitWeb(); this.drawWeb(); } this.drawMap();
@@ -50,8 +59,8 @@ export class Editor {
   }
   // The draft changed: refresh the drawn cell, numbers and buttons
   touch() {
-    const m = this.m; this.sp = { id: 'draft', g: m.g, hue: m.sp.hue, ph: express(m.g) };
-    if ($('mpN').textContent !== String(m.mp)) $('mpN').textContent = m.mp; $('bUndo').disabled = !m.undoStack.length; $('bRedo').disabled = !m.redoStack.length; this.app.frameCell(); this.stats(); this.app.later();
+    const m = this.m; this.seen = null; this.sp = { id: 'draft', g: m.g, hue: m.sp.hue, ph: express(m.g) };
+    if ($('mpN').textContent !== String(m.mp)) $('mpN').textContent = m.mp; $('bUndo').disabled = !m.canUndo; $('bRedo').disabled = !m.canRedo; this.app.frameCell(); this.stats(); this.app.later();
   }
   // The water the draft is judged in: where the cell is, or a region picked on the map
   water() {
@@ -88,7 +97,7 @@ export class Editor {
     const m = this.m, P = $('panel'), top = P.scrollTop, doing = `<details id="edDoing" ${this.shut ? '' : 'open'}><summary>Metabolism</summary><div class="procs" id="edRows"></div></details>`, first = innerWidth > 860; let h = '';
     if (this.tab === 'cell') {
       const it = m.g.items[this.pick];
-      if (it) { const fresh = m.placedNow.has(this.pick); h += this.head(it.p) + this.factsHtml(it.p) + `<button class="wide" data-act="remove">${fresh ? 'Take back (refunds ' + placeCost(it.p) + ')' : 'Remove (costs ' + REMOVE_COST + ')'}</button>`; }
+      if (it) { h += this.head(it.p) + this.factsHtml(it.p) + `<button class="wide" data-act="remove">${it.paid != null ? 'Take back (refunds ' + it.paid + ')' : 'Remove (costs ' + REMOVE_COST + ')'}</button>`; }
       if (first) h += doing;
       const have = Object.keys(m.web.unlocked).map(k => m.web.tile(k).part).filter(p => p.type !== 'phago');
       for (const cat of Object.keys(CATS)) {
@@ -170,15 +179,21 @@ export class Editor {
     if (b.dataset.wall) { sound.play(m.setWallType(b.dataset.wall) ? 'unlock' : 'no'); this.touch(); this.panel(); return; }
     if (a === 'back') this.choose(null);
     if (a === 'remove') this.removePick();
-    if (a === 'thin' || a === 'thick') this.wall(a === 'thin' ? -2 : 2);
-    if (a === 'dnaless' || a === 'dnamore') this.dna(a === 'dnaless' ? -1 : 1);
+    if (a === 'thin' || a === 'thick') this.adjust('wall', a === 'thin' ? -2 : 2);
+    if (a === 'dnaless' || a === 'dnamore') this.adjust('dna', a === 'dnaless' ? -1 : 1);
     if (a === 'unlock') this.unlock(this.tile);
     if (a === 'use') { const p = m.web.tile(this.tile).part; this.show('cell'); this.sel = p; this.panel(); this.tip(); }
   }
-  removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.pick = -1; this.touch(); this.panel(); }
-  burst(k) { const t = performance.now(); if (this.bk !== k || t - this.bt > 700) this.m.mark(); this.bk = k; this.bt = t; } // one undo step per run of clicks
-  wall(d) { const m = this.m, nm = clamp(m.g.wall.nm + d, WALL_MIN, WALL_MAX); if (isBare(m.g.wall) || nm === m.g.wall.nm || m.mp < 1) return sound.play('no'); this.burst('wall'); if (m.setWall(nm)) sound.play('tick'); this.touch(); this.soon(); }
-  dna(d) { const m = this.m, v = clamp(m.g.extra + d, 0, SPARE_MAX); if (v === m.g.extra || m.mp < 4) return sound.play('no'); this.burst('dna'); if (m.setExtra(v)) sound.play('tick'); this.touch(); this.soon(); }
+  removePick() { if (this.pick < 0) return; sound.play(this.m.remove(this.pick) ? 'remove' : 'no'); this.deselect(); this.touch(); this.panel(); }
+  adjust(k, delta) {
+    const m = this.m, now = performance.now();
+    // One gesture for a run of clicks on the same stepper.
+    if (this.burst?.k !== k || now - this.burst.time > 700) this.burst = { k };
+    this.burst.time = now;
+    const ok = k === 'wall' ? m.setWall(m.g.wall.nm + delta, this.burst) : m.setExtra(m.g.extra + delta, this.burst);
+    if (!ok) return sound.play('no');
+    sound.play('tick'); this.touch(); this.soon();
+  }
   soon() { clearTimeout(this.pt); this.pt = setTimeout(() => this.app.mode === 'editor' && this.panel(), 60); }
   unlock(id) {
     const m = this.m, won = m.won; if (!m.unlock(id)) return sound.play('no');
@@ -197,40 +212,47 @@ export class Editor {
   }
   spotAt(p, x, y) {
     const sh = shape(this.m.g); if (isRim(p)) return { s: rimNearest(sh, x, y) };
-    const hx = clamp(x, -sh.l / 2, sh.l / 2), d = Math.hypot(x - hx, y), M = sh.r - radiusOf(p) - 0.1, f = d > M ? M / d : 1; return { x: (hx + (x - hx) * f) / (1 + sh.l / (2 * sh.r)), y: y * f };
+    const hx = clamp(x, -sh.l / 2, sh.l / 2), d = Math.hypot(x - hx, y), M = Math.max(0, sh.r - radiusOf(p) - 0.1), f = d > M ? M / d : 1; return { x: (hx + (x - hx) * f) / (1 + sh.l / (2 * sh.r)), y: y * f };
   }
   down(e) {
-    if (this.tab !== 'cell') { this.drag = { pan: 1, x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, far: 0 }; this.stageEl.setPointerCapture(e.pointerId); return; }
-    if (e.button) return; const [x, y] = this.local(e), m = this.m;
+    if (this.drag || e.button) return;
+    if (this.tab !== 'cell') { this.drag = { pointer: e.pointerId, pan: 1, x: e.clientX, y: e.clientY, cx: this.cam.x, cy: this.cam.y, far: 0 }; this.stageEl.setPointerCapture(e.pointerId); return; }
+    const [x, y] = this.local(e), m = this.m;
     if (this.sel) {
       const sh = shape(m.g), out = Math.hypot(x - clamp(x, -sh.l / 2, sh.l / 2), y); if (out > sh.r + 1.3) { this.sel = null; this.ghost = null; this.panel(); this.tip(); return; }
       if (m.place(this.sel, this.spotAt(this.sel, x, y))) { sound.play('place'); this.touch(); if (placeCost(this.sel) > m.mp) { this.sel = null; this.ghost = null; } this.panel(); this.tip(); }
       else { sound.play('no'); this.tip(`Not enough points: this needs ${placeCost(this.sel)} and you have ${m.mp}.`); } return;
     }
-    const h = this.hit(x, y); if (h.i !== this.pick) { this.pick = h.i; this.panel(); if (h.i >= 0) $('panel').scrollTop = 0; } if (h.i >= 0) { this.drag = { i: h.i, x, y, live: false }; this.stageEl.setPointerCapture(e.pointerId); sound.play('tick'); }
+    const h = this.hit(x, y); if (h.i !== this.pick) { this.pick = h.i; this.panel(); if (h.i >= 0) $('panel').scrollTop = 0; } if (h.i >= 0) { this.drag = { pointer: e.pointerId, i: h.i, x, y, live: false }; this.stageEl.setPointerCapture(e.pointerId); sound.play('tick'); }
   }
   move(e) {
+    if (this.drag && this.drag.pointer !== e.pointerId) return;
     if (this.tab !== 'cell') {
       const web = this.tab === 'web';
       if (this.drag && this.drag.pan) { const d = this.drag, dx = e.clientX - d.x, dy = e.clientY - d.y; d.far = Math.max(d.far, Math.hypot(dx, dy)); if (web && d.far > 5) { this.cam.x = d.cx - dx; this.cam.y = d.cy - dy; this.drawWeb(); } }
       else if (!web) this.stageEl.style.cursor = this.regionUnder(e) ? 'pointer' : 'default';
       else { const id = this.tileAt(e); if (id !== this.over) { this.over = id; this.stageEl.style.cursor = id ? 'pointer' : 'grab'; this.drawWeb(); } } return;
     }
-    const [x, y] = this.local(e), m = this.m;
-    if (this.drag) { const d = this.drag; if (!d.live && Math.hypot(x - d.x, y - d.y) < 0.05) return; if (!d.live) { m.mark(); d.live = true; } const it = m.g.items[d.i]; if (it) { this.moved = [it, x, y]; } return; }
+    const [x, y] = this.local(e);
+    if (this.drag) { const d = this.drag; if (!d.live && Math.hypot(x - d.x, y - d.y) < 0.05) return; d.live = true; d.pending = [x, y]; return; }
     if (this.sel) { this.ghost = this.spotAt(this.sel, x, y); this.stageEl.style.cursor = 'copy'; return; }
-    const h = this.hit(x, y); this.hover = h; this.stageEl.style.cursor = h.i >= 0 ? 'grab' : 'default';
+    const h = this.hit(x, y), m = this.m; this.hover = h; this.stageEl.style.cursor = h.i >= 0 ? 'grab' : 'default';
     if (h.i >= 0) this.tip(m.g.items[h.i].p.name + ': ' + keyFact(m.g.items[h.i].p)); else if (h.core) this.tip('Nucleoid.'); else this.tip();
   }
   // Once a frame: a mouse can report many moves in that time
   tick() {
-    if (this.moved) { const [it, x, y] = this.moved; this.moved = null; Object.assign(it, this.spotAt(it.p, x, y)); this.touch(); }
+    const d = this.drag;
+    if (d?.pending) {
+      const [x, y] = d.pending, it = this.m.g.items[d.i];
+      d.pending = null;
+      if (it && this.m.move(d.i, this.spotAt(it.p, x, y), d)) this.touch();
+    }
     if (this.webDue) { this.webDue = false; this.paintWeb(); }
     if (this.mapDue) { this.mapDue = false; this.paintMap(); }
   }
   drawWeb() { this.webDue = true; }
   drawMap() { this.mapDue = true; }
-  up(e) { this.tick(); const d = this.drag; this.drag = null; if (!d) return; if (d.pan && d.far <= 5 && this.tab === 'map') { const s = this.regionUnder(e); if (s) { sound.play('tick'); this.choose(s); } } else if (d.pan && d.far <= 5) { const id = this.tileAt(e); if (id) { this.tile = id; sound.play('tick'); this.panel(); this.drawWeb(); } } if (d.live) sound.play('place'); }
+  up(e) { const d = this.drag; if (d?.pointer !== e.pointerId) return; this.tick(); this.drag = null; if (d.pan && d.far <= 5 && this.tab === 'map') { const s = this.regionUnder(e); if (s) { sound.play('tick'); this.choose(s); } } else if (d.pan && d.far <= 5) { const id = this.tileAt(e); if (id) { this.tile = id; sound.play('tick'); this.panel(); this.drawWeb(); } } if (d.live) sound.play('place'); }
   wheel(e) {
     if (this.tab === 'web') { const r = this.webEl.getBoundingClientRect(), mx = e.clientX - r.left - r.width / 2 + this.cam.x, my = e.clientY - r.top - r.height / 2 + this.cam.y, s = clamp(this.cam.s * Math.exp(-e.deltaY * 0.0012), 20, 92), k = s / this.cam.s; this.cam.x += mx * (k - 1); this.cam.y += my * (k - 1); this.cam.s = s; this.drawWeb(); return; }
   }
@@ -248,8 +270,8 @@ export class Editor {
 
   // ---------- the hexagonal web
   sight(id) { // 0 open, 1 adjacent (known), 2 its kind is known, 3 dark
-    const m = this.m, key = Object.keys(m.web.unlocked).length + '/' + m.mp + '/' + m.gen;
-    if (this.sig !== key) { this.sig = key; const s = this.seen = {}; let edge = Object.keys(m.web.unlocked); edge.forEach(k => { s[k] = 0; }); for (let d = 1; d <= 3; d++) { const nx = []; for (const k of edge) for (const t of neighbours(m.web, k)) if (s[t.part.id] === undefined) { s[t.part.id] = d === 1 ? 1 : 2; nx.push(t.part.id); } edge = nx; } }
+    const m = this.m;
+    if (!this.seen) { const s = this.seen = {}; let edge = Object.keys(m.web.unlocked); edge.forEach(k => { s[k] = 0; }); for (let d = 1; d <= 3; d++) { const nx = []; for (const k of edge) for (const t of neighbours(m.web, k)) if (s[t.part.id] === undefined) { s[t.part.id] = d === 1 ? 1 : 2; nx.push(t.part.id); } edge = nx; } }
     return this.seen[id] === undefined ? 3 : this.seen[id];
   }
   pos(t, s = this.cam.s) { return [s * Math.sqrt(3) * (t.q + t.r / 2), s * 1.5 * t.r]; }

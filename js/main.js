@@ -30,7 +30,7 @@ configureSprites(water.gl);
 const modal = $('modal');
 const app = {
   m: null, manualPause: false,
-  get mode() { return this.m?.world.player?.dead ? 'dead' : this.m?.phase ?? 'title'; },
+  get mode() { return this.m?.phase ?? 'title'; },
   get paused() { return this.manualPause || modal.open; },
   get swimming() { return this.mode === 'swim' && !this.paused; },
   view: { x: 0, y: 0, ppu: 30, cx: 0, cy: 0 }, want: { ppu: 30 }, dpr: 1, zoom: 46, agent: 0, wscale: 2 / 3,
@@ -159,7 +159,7 @@ function attach() {
 function engulf() { const w = app.m.world, r = w.engulf(w.player); if (r === 'ok') sound.play('gulp'); else { sound.play('no'); hint({ none: 'Get right up against a smaller cell first.', big: 'That one is too big to swallow.', wall: 'Your wall is too stiff. Thin it to 14 nm or less.', tired: 'Not enough ATP to wrap the membrane.' }[r], 2.6); } }
 function divide() { if (!app.m.divide()) return; sound.play('split'); enterEditor(); save(); }
 function enterEditor() { stopSteering(); $('hud').hidden = true; app.ed.open(); app.frameCell(); }
-app.release = () => { if (app.mode !== 'editor' || modal.open) return; const m = app.m; m.closeEditor(); m.world.player.want = 0; app.ed.close(); $('hud').hidden = false; buildHud(); save(); sound.play('split'); if (m.gen === 2) hint('A new generation. Your relatives carry the same changes.', 5); };
+app.release = () => { const m = app.m; if (modal.open || !m.closeEditor?.()) return; m.world.player.want = 0; app.ed.close(); $('hud').hidden = false; buildHud(); save(); sound.play('split'); if (m.gen === 2) hint('A new generation. Your relatives carry the same changes.', 5); };
 app.later = () => { clearTimeout(app.sv); app.sv = setTimeout(save, 500); };
 
 function events() {
@@ -236,7 +236,7 @@ function hud() {
   put(el, need.text);
   el.classList.toggle('single', need.i != null);
   if (need.i != null) el.style.setProperty('--food', CHEM[need.i].col);
-  const ready = app.swimming && p.grow >= 1;
+  const ready = app.swimming && app.m.canDivide;
   $('aDivide').disabled = !ready; $('aDivide').classList.toggle('ready', ready); $('aAttach').classList.toggle('on', !!p.hold);
   const grip = $('aAttach').firstChild;
   const action = p.hold ? 'Let go' : 'Attach';
@@ -472,7 +472,7 @@ for (const b of document.querySelectorAll('#hud button')) b.addEventListener('po
 addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('input')) { if (e.key === 'Enter') $('bStart').click(); return; } const k = e.key.toLowerCase(); sound.wake();
   if (modal.open) return;
-  if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.sel = null; app.ed.ghost = null; app.ed.pick = -1; app.ed.panel(); app.ed.tip(); } return; }
+  if (app.mode === 'editor') { if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); app.ed.history(e.shiftKey ? 1 : -1); } else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); app.ed.history(1); } else if (k === 'delete' || k === 'backspace') app.ed.removePick(); else if (k === 'escape') { app.ed.deselect(); app.ed.panel(); app.ed.tip(); } return; }
   if (app.mode !== 'swim' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (app.swimming && ('wasd'.includes(k) || k.startsWith('arrow'))) { keys.add(k); e.preventDefault(); }
   if (e.repeat) return;
