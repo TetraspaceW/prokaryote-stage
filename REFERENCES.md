@@ -71,6 +71,8 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 
 ## Cells, ecology and colour
 
+- Acetate production from gases or sugar in the [starting cells](js/parts.js) and possible relatives in alkaline vents — [Pierce2008](https://doi.org/10.1111/j.1462-2920.2008.01679.x), [Brazelton2022](https://doi.org/10.1128/aem.00929-22)
+- Modern examples of cyanobacterial metabolism, marine heterotrophy and nitrate-storing sulfur bacteria — [McNeely2011](https://doi.org/10.1128/AEM.02792-10), [Gonzaga2012](https://doi.org/10.1128/JB.01565-12), [Otte1999](https://doi.org/10.1128/AEM.65.7.3148-3157.1999)
 - Early life in [biomes.js](js/biomes.js) and [climate.js](js/climate.js) — [Weiss2016](https://doi.org/10.1038/nmicrobiol.2016.116), [Moody2024](https://doi.org/10.1038/s41559-024-02461-1)
 - Size, growth, motility and maintenance in [cell.js](js/cell.js) — [Gray2019](https://doi.org/10.1016/j.cell.2019.05.017), [Lynch2015](https://doi.org/10.1073/pnas.1514974112), [Schavemaker2022](https://doi.org/10.7554/elife.77266), [Pirt1965](https://doi.org/10.1098/rspb.1965.0069)
 - Population regulation in [planet.js](js/planet.js) and resource limits in [cell.js](js/cell.js) — [Thingstad2000](https://doi.org/10.4319/lo.2000.45.6.1320), [Kooijman2010](https://doi.org/10.1017/cbo9780511805400)

@@ -788,12 +788,12 @@ export class Planet {
     for (const life of Object.values(this.lives)) life.record(null, 0, false);
     this.bulk.h = undefined;
   }
-  step(dt, chemistrySteps = 1) {
+  step(dt, chemistrySteps = 1, accepted) {
     this.due += dt;
-    while (this.advance(dt, chemistrySteps)) dt = 0;
+    while (this.advance(dt, chemistrySteps, accepted)) dt = 0;
   }
   // Return true if the same interval needs another trial or substep.
-  advance(dt, chemistrySteps) {
+  advance(dt, chemistrySteps, accepted) {
     // The worker can pause between substeps while the window keeps swimming.
     const remaining = this.stepLeft || STEP;
     if (this.waiting || this.due < remaining) return;
@@ -854,6 +854,9 @@ export class Planet {
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
     // Releases accumulate until the window samples them or the batch ends.
     this.carryReleases = !!this.stepLeft;
+    // The next substep overwrites the transfer ledger. Let a live
+    // observer sample each accepted transfer exactly once.
+    accepted?.();
     // The initial nutrient pulse resolves deep mixing before the first
     // regular interval. Later substeps and retries do not cause refits.
     if (this.stepLeft && this.firstInterval) for (const s of this.everyone()) this.freshen(s);

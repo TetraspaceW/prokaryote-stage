@@ -6,16 +6,15 @@ export const START_TEXT = {
   // Starts among alkaline vents, making acetate from H₂ and CO₂ with one enzyme (Wood–Ljungdahl complex). It does not ferment.
   // No flagellum and no wall: a bare membrane. A peptidoglycan wall can be grown for 40 mutation points from the first generation. It brings no mutation points
   acetogen: { title: 'Protocell', blurb: 'A bare membrane that reduces carbon dioxide to acetate and barely moves.' },
+  fermenter: { title: 'Fermenter', blurb: 'Ferments glucose into acetate. Swim up to a blue sugar flake and press Space to release glucose.' },
   // Starts in sunlit shallows, which are bright all over: there is no surface to stay near
   phototroph: { title: 'Photosynthesizer', blurb: 'Makes glucose in sunlight and uses it for respiration, amino acids and membrane fats.' },
   // PLACEHOLDER: the title is a guess and the blurb is only the reaction. Starts in open seawater (25 °C, pH 7.4), with few rocks.
   // One enzyme: respires glucose with oxygen. Can't make amino acids, so it has to find those too. One flagellum, thin 10 nm wall.
   // Alteromonas is a common open-ocean swimmer that eats sugars and other dissolved leftovers, and turns up fast where there is a lot of it
   heterotroph: { title: 'Heterotroph', blurb: 'Swims in open seawater, using respiration to get energy from dissolved glucose.' },
-  // Starts in a sulfur mat, where sulfide and nitrate are both present, each richest in its own patches about 100 um apart. No diving
-  // Tagged "Like Thioploca", which glides between nitrate above and sulfide below, carrying nitrate in a vacuole.
-  // This one has a flagellum and one nitrate microcompartment
-  sulfur: { title: 'Sulfur diver', blurb: "Carries nitrate down into sulfide-rich mud. Gains energy by oxidizing sulfide and turns the nitrate into ammonia." },
+  // Like Thioploca, it can store nitrate and use it in sulfidic sediment.
+  sulfur: { title: 'Sulfur diver', blurb: 'Carries nitrate in a storage compartment. Follow yellow arrows to sulfide seeps in the mud to make ATP.' },
 };
 
 export const HINTS = {

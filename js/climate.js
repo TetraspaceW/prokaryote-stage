@@ -9,9 +9,8 @@
 //   and it is drawn down. Ice-covered land does not weather, which is how a frozen planet eventually thaws. The CO2 is the air's
 //   (planet.js), where volcanoes and weathering move it as transfers (bulk.js), at the rates worked out here, and life's breathing
 //   moves it too; the sea's carbonate takes up most of any change (carbonate).
-// Geology keeps its own clock (GEO): a second of play is a million years. The first cells to keep their genes in DNA begin near the
-// last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago [@Moody2024], half an hour
-// of play before the onset of the Great Oxygenation around 2.43 billion years ago [@Gumsley2017].
+// The Hadean start is near the last universal common ancestor, an acetogen living on vent hydrogen some 4.2 billion years ago
+// [@Moody2024]. Great Oxygenation began around 2.43 billion years ago [@Gumsley2017].
 // By default each era starts at 10 °C, with ice on the polar seas and
 // enough CO₂ to compensate for the faint Sun. This sets initial conditions only.
 import { climateModel as model, luminosity } from './geology.js';
@@ -19,7 +18,7 @@ import { clamp } from './util.js';
 import { BIOMES } from './habitats.js';
 import { HOLDS, IX } from './chem.js';
 
-export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // millions of years per second of play, and when each era's games begin, in millions of years ago
+export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // Myr per planetary second and start ages in Myr
 export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
 const { solarFlux:S0, startK:START, iceK:TICE, habitats:FEEL } = model;
 export const P0 = model.referenceCO2;
@@ -80,7 +79,7 @@ export const MIX = i => HOLDS[i] * 0.21 / 0.15 / 4;
 // Each actual water inventory responds to finite exchange with its neighbours.
 const B = SEA / NA / Math.sqrt(P0 * MIX(IX.co2));
 export const dissolvedCarbon = c => B * Math.sqrt(Math.max(0,c));
-// Mol a year of compound i, as concentration of the air per second of play
+// Mol a year of compound i, as concentration of the air per planetary second
 export const perSecond = (i, mol) => mol * GEO.myr * 1e6 / (NA * MIX(i));
 // Era methane background before biological activity [@Kasting2005].
 export const BACKGROUND = model.methane;

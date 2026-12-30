@@ -2,10 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../js/game.js';
 import { World } from '../js/world.js';
+import { BUILD } from '../js/cell.js';
+import { GEO } from '../js/climate.js';
+import { ecology, geology } from '../js/geology.js';
+import { compileEcology } from '../js/environment.js';
 import { prepareOpening, discardOpening } from '../js/opening.js';
 import { webSeed } from './fixtures/cells.mjs';
 
 const options = { start: 'fermenter', seed: 'play617', name: 'Test' };
+
+test('swimming pace is independent of the biological and planetary clocks', () => {
+  const { swimSecondsPerMyr, ...old } = geology.ecology;
+  assert.equal(compileEcology(old).swimSecondsPerMyr, 1);
+  assert.equal(compileEcology(old).ticksPerYear, ecology.ticksPerYear);
+  for (const bad of [0, -1, Infinity, '2'])
+    assert.throws(() => compileEcology({ ...old, swimSecondsPerMyr: bad }), /swimSecondsPerMyr/);
+
+  const w = new Game({ ...options, webSeed }).world, p = w.planet;
+  let elapsed = 0, sampled = 0;
+  p.work = () => {};
+  p.step = dt => { elapsed += dt; p.t += dt; };
+  w.recycle = dt => { sampled += dt; };
+  for (const fraction of [0, 0.5, 1]) {
+    const c = w.player;
+    for (const b of BUILD) c[b.g] = fraction * c.sp.ph.cost[b.k];
+    c.atp = 0;
+    w.step(0.02);
+  }
+  assert.ok(Math.abs(elapsed * GEO.myr - 0.06 / swimSecondsPerMyr) < 1e-12);
+  assert.ok(Math.abs(sampled - 0.06) < 1e-12);
+});
 
 test('the title animates the local water without running planetary chemistry or assays', () => {
   const world = new World('mat', 'shallows');
@@ -242,7 +268,8 @@ test('a cyanobacterium keeps swimming while a slow step stays in flight', () => 
   assert.equal(requests, 1);
   assert.equal(p.t, 0);
   assert.ok(Math.abs(w.t - start - 2.5) < 1e-10);
-  assert.ok(Math.abs(p.save().due - 2.5) < 1e-10);
+  const due = p.save().due;
+  assert.ok(Math.abs(due * GEO.myr * ecology.swimSecondsPerMyr - 2.5) < 1e-10);
 });
 
 test('background settlement yields between founders without exposing half a habitat', () => {

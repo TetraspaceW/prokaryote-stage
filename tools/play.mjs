@@ -7,8 +7,7 @@
 //   node tools/play.mjs --seeds 20 --secs 600       more seeds, longer games
 //   node tools/play.mjs --root ../other-checkout    the same games in another copy of the game, to compare two versions
 // For each start: the mean time to the first division, the divisions and deaths over all its games, and each game's first division
-// (a dash where there was none, counted as the whole game in the mean). Wild cells move at random, so a seed varies a little between runs:
-// compare means over several seeds, not single games. 45 s is as fast as any cell can grow.
+// (a dash where there was none, counted as the whole game in the mean). Compare several seeds.
 import { resolve, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { execFile } from 'child_process';
@@ -17,7 +16,12 @@ const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k);
 const me = fileURLToPath(import.meta.url);
 const root = resolve(opt('--root', resolve(dirname(me), '..'))), seeds = +opt('--seeds', 8), secs = +opt('--secs', 300);
 const load = f => import(pathToFileURL(resolve(root, 'js', f)).href);
-const [{ Game }, { comfort, byLight }, { IX }, { STARTS }] = await Promise.all(['game.js', 'cell.js', 'chem.js', 'parts.js'].map(load));
+const [{ Game }, { comfort, byLight, BUILD }, { IX }, { STARTS }, { Rng }] =
+  await Promise.all(['game.js', 'cell.js', 'chem.js', 'parts.js', 'util.js'].map(load));
+const { foodDirections, missing } = await load('feeding.js').catch(error => {
+  if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+  return {}; // --root can point at a build predating food arrows.
+});
 const starts = args.length ? args : STARTS.map(s => s.id);
 const unknown = starts.filter(id => !STARTS.some(s => s.id === id));
 if (unknown.length) { console.error(`No start called ${unknown.join(', ')}. The starts are: ${STARTS.map(s => s.id).join(', ')}.`); process.exit(1); }
@@ -36,15 +40,53 @@ function steer(w, p) {
   if (best > here + 0.02) { p.want = a; p.thrust = p.meal ? 0.4 : 1; } else p.thrust = 0; // a cell swallowing something swims slowly, as the player's does
 }
 
+// Use the same distant arrows the player sees. With little energy, seek
+// the scarcest reactant of the best energy source. Stop inside the patch.
+function follow(w, c) {
+  if (!foodDirections) return steer(w, c);
+  const ph = c.sp.ph, low = c.atp < 0.55 * ph.atpCap;
+  const energy = ph.enz.filter(e => e.atp > 0 && !e.light)
+    .sort((a, b) => b.atp / b.rx.norm - a.atp / a.rx.norm)[0];
+  const fuel = energy?.rx.reL.length ? energy.rx.reL.reduce((a, b) =>
+    c.st[a[0]] / a[1] <= c.st[b[0]] / b[1] ? a : b)[0] : undefined;
+  const sugar = ph.sec.findIndex(s => s.p.agent === 'glycosidase');
+  if (sugar >= 0 && (low || missing(c, BUILD.find(b => b.i === IX.glc)))) {
+    const cost = w.price(ph.sec[sugar]);
+    if (c.st[IX.aa] >= cost.aa && c.atp >= cost.atp) {
+      const dist = f => Math.hypot(f.x - c.x, f.y - c.y);
+      const flake = w.flakes.filter(f => f.k === 'sugar' && f.m > 3 && dist(f) < 35).sort((a,b) => dist(a) - dist(b))[0];
+      if (flake) {
+        c.aim = c.want = Math.atan2(flake.y - c.y, flake.x - c.x);
+        c.thrust = dist(flake) > 2 ? 1 : 0;
+        if (dist(flake) < 3 && !flake.dig) w.secrete(c, sugar);
+        return;
+      }
+    }
+  }
+  if (low && fuel != null && w.conc(fuel, c.x, c.y) > 0.07) { c.thrust = 0; return; }
+  let best = 0, target;
+  for (const { i, strength, x, y } of foodDirections(w, c)) {
+    const block = BUILD.find(b => b.i === i), hungry = low && fuel === i;
+    if (!hungry && !(block && missing(c, block))) continue;
+    if (comfort(ph, w.T(x, y), w.pH(x, y)) < 0.35) continue;
+    const score = hungry ? 2 + strength : strength;
+    if (score > best) { best = score; target = Math.atan2(y - c.y, x - c.x); }
+  }
+  if (target == null) return steer(w, c);
+  c.want = target;
+  c.thrust = 1;
+}
+
 function play(id) {
   const firsts = []; let divs = 0, deaths = 0;
   for (let s = 0; s < seeds; s++) {
-    const g = new Game({ start: id, seed: 'play' + s, name: 'Bot' }), w = g.world, dt = 1 / 30; let first = null;
+    Math.random = Rng('play' + s + '/swim');
+    const g = new Game({ start: id, seed: 'play' + s, name: 'Bot' }), w = g.world, dt = 1 / 40; let first = null;
     for (let t = 0; t < secs / dt; t++) {
-      if (t % 8 === 0) steer(w, w.player); // four times a second, about as often as a person corrects course
+      if (t % 10 === 0) follow(w, w.player);
       w.step(dt);
       if (w.player.dead) { deaths++; g.rebirth(); }
-      if (w.player.grow >= 1 && g.divide()) { if (first === null) first = t * dt; g.closeEditor(); divs++; }
+      if (w.player.grow >= 1 && g.divide()) { if (first === null) first = (t + 1) * dt; g.closeEditor(); divs++; }
     }
     firsts.push(first);
   }

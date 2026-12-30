@@ -330,7 +330,7 @@ export class Game {
     };
     const at = d.p ? [d.p.x, d.p.y] : null;
     if (at && !at.every(Number.isFinite)) throw new Error('Invalid player position in save');
-    const startTiles = d.startTiles ?? (d.start === 'phototroph' ? 4 : undefined);
+    const startTiles = d.startTiles ?? ({ phototroph: 4, fermenter: 2 })[d.start];
     const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, era: d.planet.climate.era, at }), w = m.world;
     w.planet.load(d.planet);
     m.#spent = d.spent ?? 0;

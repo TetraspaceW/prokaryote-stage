@@ -22,6 +22,7 @@
           "light":{"$ref":"#/$defs/fraction"},"silt":{"$ref":"#/$defs/fraction"},
           "water":{"$ref":"#/$defs/composition"},"early":{"$ref":"#/$defs/composition"},
           "earlyScale":{"$ref":"#/$defs/composition"},"nitriteFraction":{"$ref":"#/$defs/fraction"},
+          "rockPlumes":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/text"}},
           "rocks":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[
             {"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},
             {"type":"array","minItems":1,"items":{"type":"string","pattern":"^[a-z]+$"}}
@@ -101,6 +102,7 @@
         "squareM3":{"$ref":"#/$defs/positive"},
         "bodyUnitMol":{"$ref":"#/$defs/positive"},
         "doublingHours":{"$ref":"#/$defs/positive"},
+        "swimSecondsPerMyr":{"$ref":"#/$defs/positive"},
         "copySeconds":{"$ref":"#/$defs/positive"},
         "substrateHalf":{"$ref":"#/$defs/positive"},
         "antennaGain":{"$ref":"#/$defs/positive"},

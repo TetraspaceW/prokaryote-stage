@@ -11,6 +11,19 @@ import { webSeed } from './fixtures/cells.mjs';
 const play = () => new Game({ start: 'fermenter', seed: 'resume', name: 'test', webSeed });
 const resume = m => Game.load(JSON.parse(JSON.stringify(m.save())));
 
+test('new fermenters can digest sugar flakes and legacy saves retain their old starting web', () => {
+  const fresh = play();
+  assert.equal(fresh.sp.ph.sec[0].p.agent, 'glycosidase');
+  assert.equal(resume(fresh).startTiles, 3);
+  const old = new Game({ start: 'fermenter', startTiles: 2, seed: 'resume', name: 'test', webSeed });
+  const data = JSON.parse(JSON.stringify(old.save()));
+  delete data.startTiles;
+  const restored = resume(Game.load(data));
+  assert.equal(restored.startTiles, 2);
+  assert.equal(restored.sp.ph.sec.length, 0);
+  assert.deepEqual(restored.web.unlocked, old.web.unlocked);
+});
+
 test('resuming a depleted patch gives no starter food, healing or cooldown reset', () => {
   const m = play(), w = m.world, p = w.player;
   for (const stock of Object.values(w.remains)) {

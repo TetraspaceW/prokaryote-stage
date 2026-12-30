@@ -1,9 +1,9 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
-import { CHEM, IX } from './chem.js';
+import { CHEM } from './chem.js';
 import { AGENTS, TYPES } from './parts.js';
 import { flakeRadius } from './cell.js';
-import { foodSignal } from './feeding.js';
+import { foodDirections } from './feeding.js';
 import { FLAKE } from './world.js';
 import { REGION } from './biomes.js';
 
@@ -229,16 +229,21 @@ export class Scene {
     return this.arrows[i] = cv;
   }
 
-  // Chemoreception: marks on a ring round the cell, pointing up the gradient of whatever it is short of
-  // They keep the size they have at the plain zoom when the view backs off from a long cell
+  // The field changes slowly. Recheck a few times per second and turn
+  // towards the same spot between samples as the player swims past it.
   senses(w, v) {
-    const q = w.player, c = this.c, p = v.ppu, m = Math.max(p, v.near || 0), ph = q.sp.ph, R = (ph.L + q.grow * (ph.sh.l + 1.5 * ph.sh.r)) / 2 * p + 1.15 * m, x = this.sx(v, q.x), y = this.sy(v, q.y); q.sense = q.sense || {};
+    const q = w.player, c = this.c, p = v.ppu, ph = q.sp.ph;
+    const m = Math.max(p, v.near || 0, 30 * this.cv.width / innerWidth);
+    const R = (ph.L + q.grow * (ph.sh.l + 1.5 * ph.sh.r)) / 2 * p + 1.15 * m;
+    const x = this.sx(v, q.x), y = this.sy(v, q.y);
+    if (this.sensed !== q || w.t >= this.nextScan) {
+      this.sensed = q;
+      this.nextScan = w.t + 0.15;
+      this.directions = foodDirections(w, q);
+    }
     let slot = 0;
-    for (const i of ph.use) {
-      if (i === IX.co2 || CHEM[i].unlimited) continue; let bx = 0, by = 0, top = 0; const here = w.conc(i, q.x, q.y);
-      for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; for (const d of [7, 15]) { const u = q.x + Math.cos(a) * d, z = q.y + Math.sin(a) * d, n = Math.max(0, w.conc(i, u, z) - here); bx += Math.cos(a) * n / d; by += Math.sin(a) * n / d; top = Math.max(top, n); } }
-      const str = foodSignal(q, i, here, top), S = q.sense[i] = q.sense[i] || { x: bx, y: by, s: 0 }; S.x += (bx - S.x) * 0.06; S.y += (by - S.y) * 0.06; S.s += (str - S.s) * 0.06;
-      if (S.s < 0.12) continue; const a = Math.atan2(S.y, S.x), rr = R + slot++ * 0.28 * m, z = (0.16 + 0.2 * S.s) * m;
+    for (const { i, strength, x: tx, y: ty } of this.directions) {
+      const a = Math.atan2(ty - q.y, tx - q.x), rr = R + slot++ * 0.38 * m, z = (0.18 + 0.2 * strength) * m;
       c.setTransform(1, 0, 0, 1, clamp(x + Math.cos(a) * rr, z * 1.3, this.cv.width - z * 1.3), clamp(y + Math.sin(a) * rr, z * 1.3, this.cv.height - z * 1.3)); c.rotate(a); c.drawImage(this.arrow(i), -1.3 * z, -1.3 * z, 2.6 * z, 2.6 * z);
     }
     c.setTransform(1, 0, 0, 1, 0, 0);

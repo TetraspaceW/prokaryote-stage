@@ -19,7 +19,7 @@ import { processes, samePayments, listInto, reading, ledger, signed } from './me
 import { sound } from './sound.js';
 import { SaveSlot } from './saves.js';
 
-import { modName, definitions } from './geology.js';
+import { modName, definitions, ecology } from './geology.js';
 const $ = id => document.getElementById(id), KEY = 'prokaryote-stage' + (modName ? '-' + modName : '');
 if (modName) document.querySelector('#titlebox h1').textContent += ' · ' + modName;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -233,7 +233,8 @@ function hud() {
   metab(p, T, q, w.light(p.x, p.y));
   for (const b of BUILD) $(COPIED[b.k]).style.width = p[b.g] / ph.cost.all * 100 + '%';
   put($('vGrow'), Math.floor(p.grow * 1000) / 10 + '%');
-  const need = copyStatus(p), el = $('vNeed');
+  const power = procs.find(g => g.pow > 0 && g.source !== 'light' && g.why?.startsWith('-'));
+  const need = copyStatus(p, power && Number(power.why.slice(1))), el = $('vNeed');
   put(el, need.text);
   el.classList.toggle('single', need.i != null);
   if (need.i != null) el.style.setProperty('--food', CHEM[need.i].col);
@@ -302,7 +303,9 @@ function mineralGuide() {
 }
 function guide() {
   sheet(`<h2>Guide</h2><p>Take in what the cell builds from until it has copied itself, then divide. Use amino acids for its complexes, amino acids and glucose for its wall if it has one, lipids for its membrane, and nucleotides for its genome. Absorb lipids and nucleotides from the water or evolve complexes that make them. Every division earns 100 mutation points, plus more for plasmids. Spend them opening tiles on the complex web and placing what you find. The stage ends when you unlock phagocytosis.</p>
-<p>The copy bar shows how much more you need after using your stores. A plus sign shows how much of the last missing material enters your stores each second, including what your cell makes. It can go straight into the copy. Follow the matching arrow towards richer water. If there’s no arrow and the amount stays the same, explore further.</p>
+<p>Swim into coloured clouds to absorb food. Your neighbours feed there too. The arrows point to richer water nearby. If a cloud runs out and there’s no arrow, swim farther afield.</p>
+<p>The copy bar shows how much more you need after using your stores. A plus sign shows how much of the last missing material enters your stores each second, including what your cell makes. It can go straight into the copy.</p>
+<p>Each million years takes ${ecology.swimSecondsPerMyr} ${ecology.swimSecondsPerMyr === 1 ? 'second' : 'seconds'} of swimming. The planet keeps changing while you search for food. Pausing or opening the editor stops the clock.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Pause</td><td>P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Feeding on flakes</h3><p>Each flake matches the colour of the compound it releases. Protease turns protein flakes into amino acids. Glycosidase turns sugar flakes into glucose. Lipase releases lipids from membrane flakes. Nuclease releases nucleotides from DNA flakes. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
 <h3>Metabolism</h3><p>Each row shows a reaction, its inputs and outputs, and the ATP it makes or spends each second. The bar shows how fast the reaction runs. The words beside it tell you what slows it down. Balance is what the whole cell has left after upkeep, swimming and copying.</p>

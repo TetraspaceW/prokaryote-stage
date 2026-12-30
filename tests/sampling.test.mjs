@@ -4,6 +4,8 @@ import { World, biota, W, H, GS, GX, GY, swimmers } from '../js/world.js';
 import { IX, HOLDS, NF, RX } from '../js/chem.js';
 import { Game } from '../js/game.js';
 import { WATERS } from '../js/hydrology.js';
+import { ecology } from '../js/geology.js';
+import { GEO } from '../js/climate.js';
 import { CLUMPED, CLUMPS } from '../js/planet.js';
 import { BARE_WALL, makePart } from '../js/parts.js';
 import { neighbours } from '../js/web.js';
@@ -13,6 +15,33 @@ import { newCell, live, express, BUILD, contents, ReactionSum, exchange } from '
 import { enzymeGenome, fermenter, webSeed } from './fixtures/cells.mjs';
 
 const dissolved = (w, i) => w.F[i].reduce((n, v) => n + v * HOLDS[i], 0);
+
+test('sulfur mat outlets sample delivered sulfide and moving the window never refills them', () => {
+  const w = new World('play3sulfur', 'mat', undefined, undefined, 'oxic'), p = w.planet;
+  const i = IX.h2s, sources = w.rockSources.filter(s => s.i === i && s.f.a === p.water.mat);
+  assert.equal(sources.length, 1);
+  const { f } = sources[0];
+  const visible = () => [...w.chunks.values()].map(q => q.outlet)
+    .filter(o => o?.site === 'mat' && w.inside(o.x, o.y));
+  const outlets = visible(), x = w.ox + W / 2, y = w.oy + H / 2;
+  assert.ok(outlets.length);
+  w.F[i].fill(0);
+  f.moved[i] = 0;
+  w.releaseRock();
+  assert.equal(dissolved(w, i), 0);
+  const delivery = f.a.depth / (p.squaresPerFlux * HOLDS[i] * GEO.myr * ecology.swimSecondsPerMyr);
+  const stock = f.a.c[i];
+  f.moved[i] = delivery;
+  w.releaseRock();
+  const expected = outlets.reduce((n, o) => n + o.area, 0) / (W * H);
+  assert.ok(Math.abs(dissolved(w, i) - expected) < 1e-6 * expected);
+  assert.equal(f.a.c[i], stock);
+  assert.equal(f.moved[i], delivery);
+  w.focus(x + 2 * W, y);
+  w.focus(x, y);
+  assert.deepEqual(visible(), outlets);
+  assert.deepEqual(w.F[i], w.B[i]);
+});
 
 test('the short survey selects the nearest site of each kind, including ties', () => {
   const { land, planet } = new World('hadean-01', 'shallows');
@@ -292,7 +321,9 @@ test('local patches sample cell activity once, regardless of the planetary multi
     p.recordDebris('alkaline', body, 2 * p.turnover);
     for (const i of [IX.glc, IX.fa, IX.ace]) p.excreted.alkaline[i] = 5 / (p.squaresPerFlux * HOLDS[i]);
     const releases = p.excreted.alkaline.slice(), stock = w.arrivals('alkaline');
-    const patch = 1 - 1 / CLUMPS;
+    // The test supplies one planetary second of releases. Sample that
+    // activity at the cell's rate for all the swim time it represents.
+    const patch = (1 - 1 / CLUMPS) * GEO.myr * ecology.swimSecondsPerMyr;
     const expected = { well: [5, 10, 0, 7, 5], flake: [10, 0, 2, 0] };
     for (const [kind, amounts] of Object.entries(expected)) amounts.forEach((amount, i) =>
       assert.ok(Math.abs(stock[kind][i] - amount * patch) < 1e-10));
@@ -311,7 +342,7 @@ test('new water remembers recent debris even when the dissolved pool is empty', 
   p.dead.open[i] = 1200 / (p.squaresPerFlux * HOLDS[i]);
   // The biome blend can give this window less than a full patch.
   // Fresh debris uses that window's sample. Re-entry uses a full patch.
-  const particulate = 1200 * (1 - 1 / CLUMPS);
+  const particulate = 1200 * (1 - 1 / CLUMPS) * GEO.myr * ecology.swimSecondsPerMyr;
   const aminoAcids = debris => debris.flake[0] + debris.well[CLUMPED.indexOf(i)];
   const fresh = w.clumps(0, 0);
   assert.ok(Math.abs(aminoAcids(fresh) - particulate * w.sampleFraction()) < 1e-10);

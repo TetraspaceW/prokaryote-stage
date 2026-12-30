@@ -50,8 +50,8 @@ export function compileEcology(e, habitatsById = BIOME) {
   // Retain the original guild sizes for complete older geology files.
   const early = { producers: 1, plankton: 1, others: 7 };
   const late = { producers: 2, plankton: 2, others: 6 };
-  e = { cyclicGain: 1, sunlitFounders: { hadean: early, archean: early, oxic: late }, ...e };
-  settings(e,'ecology',['biologyMultiplier','squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
+  e = { swimSecondsPerMyr: 1, cyclicGain: 1, sunlitFounders: { hadean: early, archean: early, oxic: late }, ...e };
+  settings(e,'ecology',['swimSecondsPerMyr','biologyMultiplier','squareM3','bodyUnitMol','doublingHours','copySeconds','substrateHalf','antennaGain','phageHalfLife','wallHalfNm'],
     ['sticking','reserveFraction','phageDispersal','phageMutation'],
     ['plankton','sunlitFounders','maintenance','maintenancePerMass','photoATPPerPair','cyclicGain','phageLoss']);
   const eraNames = ['hadean','archean','oxic'];

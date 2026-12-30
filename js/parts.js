@@ -203,18 +203,21 @@ const part = (type, o, seed) => makePart(type, { ring: 0, ...o }, Rng('start' + 
 const E = (rx, rate, T, pH, size, source) => part('enzyme', { rx, rate, T, pH, size, source }, rx);
 export const STARTS = [
   {
-    id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline', era: 'hadean', // as the last common ancestor lived (GEO)
+    // Potential acetogens at Lost City [@Brazelton2022]. The Hadean habitat is a hypothesis.
+    id: 'acetogen', ...START_TEXT.acetogen, tag: 'Carried over from the last stage', biome: 'alkaline', era: 'hadean',
     hue: 172, mp: 0, wall: { ...BARE_WALL },
     parts: [E('co2+h2>ace+h2o', 1.9, 60, 8.8, 1.8)], put: [[0, 0.12], [0, 0.62]],
   },
   {
-    id: 'fermenter', title: 'Fermenter', tag: 'Like Clostridium', biome: 'mud',
-    blurb: 'Hunts sugar and amino acids with a flagellum. Simple and quick to divide, but fermenting wins little ATP from each glucose.',
-    hue: 18, mp: 0, wall: { type: 'peptidoglycan', nm: 20 },
-    parts: [E('glc>ace', 2.2, 34, 7.1, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 32, pH: 7.2 }, 'a')],
-    put: [[0, 0.1], [0, 0.32], [0, 0.72], [1, 0.5]],
+    // One real acetogen can use both this sugar route and the Protocell's gas route [@Pierce2008].
+    id: 'fermenter', ...START_TEXT.fermenter, tag: 'Like Clostridium', biome: 'mud',
+    hue: 18, mp: 0, wall: { type: 'peptidoglycan', nm: 6 },
+    parts: [E('glc>ace', 2.2, 34, 7.1, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 32, pH: 7.2 }, 'a'),
+      part('secretion', { agent: 'glycosidase', size: 1.5, T: 34, pH: 7.1 }, 'sugar')],
+    put: [[0, 0.1], [1, 0.5], [2, 0.72]],
   },
   {
+    // Cyanobacteria can also respire the carbon they fix in daylight [@McNeely2011].
     id: 'phototroph', ...START_TEXT.phototroph, tag: 'Like the first cyanobacteria', biome: 'shallows',
     hue: 140, mp: 0, wall: { type: 'peptidoglycan', nm: 24 },
     parts: [E('co2+h2o>glc+o2', 2.3, 26, 7.6, 2.4, 'light'), E('glc+o2>co2+h2o', 1.5, 26, 7.5, 1.8), E('glc+nh3>aa+h2o', 1.3, 27, 7.4, 1.5), part('antenna', { ant: 3, size: 1, T: 26, pH: 7.5 }, 'q'),
@@ -222,13 +225,15 @@ export const STARTS = [
     put: [[0, 0.08], [0, 0.4], [0, 0.72], [1, 0.24], [2, 0.88], [3, 0], [3, 0], [4, 0.56]],
   },
   {
+    // Alteromonas thrives on local pulses of organic matter [@Gonzaga2012].
     id: 'heterotroph', ...START_TEXT.heterotroph, tag: 'Like Alteromonas', biome: 'open', era: 'oxic', // it breathes oxygen, so it begins after the Great Oxygenation
     hue: 215, mp: 0, wall: { type: 'peptidoglycan', nm: 10 },
     parts: [E('glc+o2>co2+h2o', 2, 25, 7.6, 2), part('movement', { kind: 'flagellum', force: 0.13, size: 2, T: 25, pH: 7.6 }, 'h')],
     put: [[0, 0.12], [0, 0.38], [1, 0.5]],
   },
   {
-    id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thioploca', biome: 'mat', era: 'oxic', // it breathes nitrate, which there is only once there is oxygen
+    // Thioploca stores nitrate and uses it to oxidize sulfide [@Otte1999].
+    id: 'sulfur', ...START_TEXT.sulfur, tag: 'Like Thioploca', biome: 'mat', era: 'oxic',
     hue: 48, mp: 0, wall: { type: 'peptidoglycan', nm: 20 },
     parts: [E('h2o+h2s+no3>nh3+so4', 1.8, 38, 6.4, 2.2), E('glc+nh3>aa+h2o', 1.1, 36, 6.8, 1.5), part('movement', { kind: 'flagellum', force: 0.14, size: 2, T: 36, pH: 6.6 }, 'c'), part('micro', { res: IX.no3, size: 2.2, T: 36, pH: 6.6 }, 'd')],
     put: [[0, 0.12], [0, 0.7], [1, 0.32], [2, 0.5], [3, 0]],

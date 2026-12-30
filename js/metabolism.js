@@ -67,4 +67,4 @@ export function ledger(c) {
   const made = r.enz.reduce((s, e) => s + e.made, 0);
   return { made, keep: -r.keep, swim: -r.swim, copy: -r.copy, net: made - r.keep - r.swim - r.copy };
 }
-export const signed = v => { const t = Math.abs(v).toFixed(Math.abs(v) < 9.95 ? 1 : 0); return +t ? (v > 0 ? '+' : '−') + t : '0'; };
+export const signed = v => { const n = Math.abs(v), t = n.toFixed(n < 0.1 ? 2 : n < 9.95 ? 1 : 0); return +t ? (v > 0 ? '+' : '−') + t : '0'; };

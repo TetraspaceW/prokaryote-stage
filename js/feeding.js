@@ -1,9 +1,9 @@
 // What the swimming cell still has to find. Stores count units of food,
 // while the copy bar counts the body each molecule can build.
 import { BUILD, COPY_INTACT, copyBill, drawRate, GROWS, MIN_COPY_SECONDS } from './cell.js';
-import { CHEM } from './chem.js';
+import { CHEM, IX } from './chem.js';
 import { AGENTS } from './parts.js';
-import { clamp } from './util.js';
+import { clamp, TAU } from './util.js';
 
 const block = new Map(BUILD.map(b => [b.i, b]));
 const copyRate = (ph, b) => ph.cost[b.k] / (b.per * MIN_COPY_SECONDS);
@@ -34,6 +34,43 @@ export function foodSignal(c, i, here, rise) {
   return gain > flowThreshold(ph, i) ? Math.max(base, gain / there) : base;
 }
 
+// Sample out to the edge of the water that stays loaded as the player
+// swims. Space the samples about one patch radius apart, even far away.
+const samples = [], reach = 78;
+for (let d = 6; d <= reach; d += 8) {
+  const n = Math.ceil(TAU * d / 8);
+  for (let k = 0; k < n; k++) {
+    const a = TAU * k / n;
+    samples.push({ dx: Math.cos(a) * d, dy: Math.sin(a) * d, weight: reach / (reach + d) });
+  }
+}
+
+// Aim at a real patch. Averaging the gradients from two food sources
+// could send the swimmer down the empty channel between them.
+export function foodDirections(w, c) {
+  const arrows = [];
+  for (const i of c.sp.ph.use) {
+    if (i === IX.co2 || CHEM[i].unlimited) continue;
+    const here = w.conc(i, c.x, c.y);
+    let best, rise = 0, score = 0;
+    for (const point of samples) {
+      const gain = w.conc(i, c.x + point.dx, c.y + point.dy) - here;
+      // Prefer nearby food, but even the farthest cloud wins if it
+      // offers twice the gain. Ignore food underneath a rock.
+      if (gain * point.weight > score) {
+        const x = c.x + point.dx, y = c.y + point.dy;
+        if (w.solidsNear(x, y).some(s => (x - s.x) ** 2 + (y - s.y) ** 2 < s.r ** 2)) continue;
+        best = point;
+        rise = gain;
+        score = gain * point.weight;
+      }
+    }
+    const strength = foodSignal(c, i, here, rise);
+    if (strength >= 0.12) arrows.push({ i, strength, x: c.x + best.dx, y: c.y + best.dy });
+  }
+  return arrows;
+}
+
 // The arrows beside a store show both flows when food goes straight into
 // the new cell. The store threshold alone can miss even full-speed growth.
 function flowThreshold(ph, i) {
@@ -51,11 +88,16 @@ function amount(b, n) {
   return (v || '<0.01') + '\u00a0' + (v === 1 ? food.root : food.name.toLowerCase());
 }
 
-export function copyStatus(c) {
+export function copyStatus(c, fuel) {
   if (c.grow >= 1) return { text: 'Ready to divide' };
   if (c.load) return { text: 'Copying virus instead' };
   if (c.intact <= COPY_INTACT) return { text: 'Copying paused by damage' };
-  if (c.atp <= c.sp.ph.atpCap * GROWS) return { text: 'Too little ATP to copy' };
+  // The ATP store is measured *after* paying for this frame's growth.
+  // Show the shortage only when the cell actually stopped building.
+  if (c.atp <= c.sp.ph.atpCap * GROWS && !(c.run?.sinceCopy < 1)) {
+    return fuel == null ? { text: 'Too little ATP to copy' }
+      : { i: fuel, text: 'Low ATP · Find ' + CHEM[fuel].name.toLowerCase() };
+  }
   const needs = [];
   for (const b of BUILD) {
     const n = missing(c, b);

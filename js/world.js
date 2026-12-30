@@ -10,6 +10,7 @@ import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { ecology } from './geology.js';
+import { GEO } from './climate.js';
 import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
 import { WATERS } from './hydrology.js';
 import { bodyColor } from './pigment.js';
@@ -21,6 +22,9 @@ function producerWater(at, needsLipids = false) {
 }
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
+// Only the swimming window bridges these clocks. Planet and the headless
+// histories always integrate the same physical fluxes per million years.
+const SWIM_SECONDS_PER_TICK = ecology.swimSecondsPerMyr * GEO.myr;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side
@@ -53,7 +57,7 @@ function read(A, { k, nw, ne, sw, se }) {
 // CLUMPS is total / dissolved. Split the particulate share between
 // patches and flakes as for a local death (lyse). Ages are residence
 // times in seconds of swimming for water outside the live window.
-const PATCH = 1 - 1 / CLUMPS, WELL_SIZE = 95, FLAKE_SIZE = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
+const PATCH = 1 - 1 / CLUMPS, PORTION = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
 const tetherLimit = (c, o) => (c.sp.ph.L + o.sp.ph.L) * 0.42 + 0.25 + c.sp.ph.reach * 1.8 + c.sp.ph.grip;
 const flakeGap = (c, f) => lineDist(c, f.x, f.y) - c.sp.ph.radius - flakeRadius(f);
 // Keep the order of the original save slots. Acetate only forms patches
@@ -75,7 +79,7 @@ function diet(at) {
     if (!CLUMPED.includes(i) || !c[i]) continue;
     const locked = c[i] * PATCH * FLAKED;
     c[i] -= locked;
-    flakes.push(flakeFood(k, locked * HOLDS[i] / (GS ** 2 * FLAKE_SIZE), FLAKE_SIZE, GS));
+    flakes.push(flakeFood(k, locked * HOLDS[i] / (GS ** 2 * PORTION), PORTION, GS));
   }
   return { ...at, c, flakes, bulk: false };
 }
@@ -119,6 +123,13 @@ export class World {
     this.rng = Rng(hashStr(seed + '/world'));
     this.land = new Land(seed, home);
     this.planet = new Planet(this); // the air every biome shares, and what life does to water out of sight
+    const p = this.planet;
+    this.rockSources = p.flows.flatMap(f => {
+      if (!f.flux || f.b !== p.reservoirs.crust || f.a !== p.water[f.a.id]) return [];
+      return (BIOME[f.a.id].rockPlumes || []).map(k => IX[k])
+        .filter(i => f.compounds.includes(i)).map(i => ({ f, i }));
+    });
+    this.sampleRocks = this.rockSources.length ? () => this.releaseRock() : undefined;
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
     this.F = RESOURCES.map(grid); this.B = RESOURCES.map(grid); this.tmp = grid();
@@ -293,12 +304,27 @@ export class World {
   }
   zone(x, y) { return this.land.regionAt(x, y).b.name; }
 
+  // Sample the rock delivery before dilution just as we sample fresh
+  // excretions. The planet already booked it. There is no second source
+  // and no food on entering a patch or when the rock runs out.
+  releaseRock() {
+    const perArea = this.planet.squaresPerFlux * SWIM_SECONDS_PER_TICK / (W * H);
+    for (const { outlet } of this.chunks.values()) {
+      if (!outlet || !this.inside(outlet.x, outlet.y)) continue;
+      for (const { f, i } of this.rockSources) if (f.a.id === outlet.site && f.moved[i] > 0) {
+        const mass = f.moved[i] * HOLDS[i] * perArea * outlet.area / f.a.depth;
+        this.pour({ i, x: outlet.x, y: outlet.y, r: GS }, mass);
+      }
+    }
+  }
+
   // An unseen window contains recent debris. The live window gets only
   // new arrivals. Its cells compete for the same finite patches in F.
   arrivals(k, fraction = this.sampleFraction(k)) {
     // Convert bulk releases back to the activity of the cells we sample.
     // A local cell eats and excretes at 1×, whatever the planetary multiplier.
-    const d = this.planet.dead[k], per = PATCH * this.planet.squaresPerFlux * fraction;
+    // Sample that rate for the swimming time covered by the accepted step.
+    const d = this.planet.dead[k], per = PATCH * this.planet.squaresPerFlux * fraction * SWIM_SECONDS_PER_TICK;
     return portions(i => d[i] * HOLDS[i] * per, i => this.planet.excreted[k][i] * HOLDS[i] * per);
   }
   clumps(x, y, old = false) {
@@ -324,16 +350,16 @@ export class World {
     const r = this.rng, c = this.clumps(x + w / 2, y + h / 2, old);
     const part = w * h / (W * H), count = (mass, mean) => Math.floor(sum(mass) / mean * part + r());
     const inset = old ? 0 : 8;
-    for (let n = count(c.well, WELL_SIZE); n > 0; n--)
+    for (let n = count(c.well, PORTION); n > 0; n--)
       this.spawnWell(old, x + r.range(inset, w - inset), y + r.range(inset, h - inset));
     const edge = old ? 0 : 4;
-    for (let n = count(c.flake, FLAKE_SIZE); n > 0; n--)
+    for (let n = count(c.flake, PORTION); n > 0; n--)
       this.debris(x + r.range(edge, w - edge), y + r.range(edge, h - edge), old);
   }
   spawnWell(old, x, y) {
     const r = this.rng, c = this.clumps(x, y, old).well;
     if (!c.some(v => v > 0)) return;
-    const w = { i: r.weighted(PATCHES, (_, k) => c[k]), x, y, r: r.range(6, 11), left: r.range(60, 130), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
+    const w = { i: r.weighted(PATCHES, (_, k) => c[k]), x, y, r: r.range(3, 5), left: r.range(10, PORTION * 2 - 10), dx: r.range(-0.3, 0.3), dy: r.range(-0.2, 0.2) };
     this.wells.push(w);
     if (old) { this.pour(w, w.left * 0.75); w.left *= 0.25; }
   }
@@ -376,7 +402,7 @@ export class World {
     }
     this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, bx: 0, by: 0, br: 0 });
   }
-  debris(x, y, old = false) { const r = this.rng, c = this.clumps(x, y, old).flake; if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(kinds, (_, k) => c[k]), r.range(10, FLAKE_SIZE * 2 - 10)); }
+  debris(x, y, old = false) { const r = this.rng, c = this.clumps(x, y, old).flake; if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(kinds, (_, k) => c[k]), r.range(10, PORTION * 2 - 10)); }
 
   // The resting water in sight, two rows at a time, as its biomes' water changes
   restRows() { for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY); }
@@ -1264,9 +1290,9 @@ export class World {
     // The title is a local aquarium. It has no geological history to run.
     if (!this.preview) {
       const before = this.planet.t, opening = this.planet.firstInterval;
-      this.planet.step(dt);
+      this.planet.step(dt / SWIM_SECONDS_PER_TICK, 1, this.sampleRocks);
       if (opening && !this.planet.firstInterval) this.completeOpening();
-      if (this.remains && this.planet.t > before) this.recycle(this.planet.t - before);
+      if (this.remains && this.planet.t > before) this.recycle((this.planet.t - before) * SWIM_SECONDS_PER_TICK);
       this.slow = (this.slow || 0) + dt;
       if (!this.planet.pendingStep && (this.slow > 0.1 || this.planet.settling)) {
         this.slow = 0;

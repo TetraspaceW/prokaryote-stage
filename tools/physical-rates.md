@@ -9,8 +9,12 @@ inventory and area. The biological flux conversion combines the
 [physical copy time and cell mass](goe.md#standing-biomass-and-geological-turnover)
 with `ecology.biologyMultiplier`, the representation of local patches across
 the planet. Only `doublingHours` sets the physical duration of a copy.
-The geological clock, 90-second generation and local cell metabolism
-are unchanged. Organic burial occurs through deep-sea sedimentation.
+The offline simulation advances 90 Myr per evolutionary turn. In the
+game, `ecology.swimSecondsPerMyr` sets a fixed pace of 1.5 seconds of
+active swimming per Myr. A player dividing after 90–180 seconds will
+advance 60–120 Myr, with 135 seconds corresponding to one offline turn.
+Time spent in the editor or paused adds nothing. Organic burial occurs
+through deep-sea sedimentation.
 
 Modern budgets, laboratory measurements and early-Earth estimates
 constrain different parts of the model. The [calibration](goe.md)
@@ -244,8 +248,11 @@ population step records the mass of the dead across all chemistry
 substeps. Dead biomass and excretions are already included in the
 planetary mass balance. To sample these releases for swimming, multiply
 their concentrations by the storage per square and `squaresPerFlux`
-(the number of squares divided by the biological multiplier). This
-undoes the global scaling once. This returns the local release rate per swimming second.
+(the number of squares divided by `lifeScale`). This recovers the
+activity of the local population over the accepted planetary interval.
+Multiply by `GEO.myr × ecology.swimSecondsPerMyr` to sample that activity
+for the swimming time covered by the interval. This keeps local food
+delivery per swimming second independent of the speed of geological time.
 
 For glucose, amino acids, lipids and nucleotides, the biome stores `CLUMPS` times
 the dissolved inventory. The window treats `1 − 1 / CLUMPS` of the
@@ -253,6 +260,9 @@ release as particulate and samples the same fraction of the
 population as it does for living cells. Half of each structural material
 goes into flakes, as in local cell lysis. Patches release the rest
 and sampled excretions into the shared grid where all cells feed.
+Both clouds and flakes average 22 units apiece. The number of each
+is stochastically rounded, so a single swimming window can differ
+from its expected share of the inventory.
 
 Newly explored water samples each biome's recent debris. The expected
 amount decays with the existing 200-second patch and 380-second flake
@@ -261,6 +271,18 @@ worlds and saves without debris initialize this estimate from the
 biome's particulate inventory. In older saves with debris, only releases
 above the estimated surviving initial stock are rescaled. New saves
 retain the local estimate. Actual positions are sampled on entry.
+
+### Localized seep outlets
+
+The sulfur mat samples fresh sulfide before it mixes into the background.
+For each accepted chemistry substep, divide the crustal delivery per unit
+area by the site's depth, then use the same local concentration and time
+conversion as for excretions. An outlet represents a 160 × 160 µm area of
+the 320 × 210 µm swimming window. This spacing is a gameplay choice.
+The map picks an unobstructed spot in a seeded block and keeps it there.
+Once released, the sulfide diffuses and competes for uptake in the same
+grid as other solutes. The window samples the planet's transfer once.
+It never adds another transfer to the planetary ledger.
 
 ### Competition and infection
 

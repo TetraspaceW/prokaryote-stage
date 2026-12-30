@@ -571,6 +571,7 @@ export function live(c, env, dt, o = {}) {
     for (let i = 0; i < NF; i++) { c.net[i] += ((st[i] - before[i]) / dt - c.net[i]) * ease; c.came[i] += (CAME[i] / dt - c.came[i]) * ease; c.went[i] += (WENT[i] / dt - c.went[i]) * ease; }
     c.net[NF] += ((c.atp - atp0) / dt - c.net[NF]) * ease;
     const r = c.run; r.keep += (ph.keepUp + mend / dt - r.keep) * ease; r.swim += ((o.work || 0) - r.swim) * ease; r.copy += (copy / dt - r.copy) * ease;
+    r.sinceCopy = copy > 0 ? 0 : (r.sinceCopy || 0) + dt;
   }
 }
 

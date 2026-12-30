@@ -1,6 +1,7 @@
 // Water shaders fed by the simulation's own fields, so what you see is what is there.
 import { labString } from './colour.js';
 import { RESOURCES } from './chem.js';
+import { CLUMPED } from './planet.js';
 import { GX, GY, W, H } from './world.js';
 
 const VS = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
@@ -169,7 +170,14 @@ export class Water {
     const w = this.world, M = this.food, N = GX * GY; M.fill(0);
     for (let i = 0; i < RESOURCES.length; i++) if (this.show[i]) {
       const f = w.F[i], [l, a, b] = this.cols[i], gas = RESOURCES[i].gas, base = gas ? 0.3 : 0.06, k = gas ? 0.7 : 1;
-      for (let j = 0, q = 0; j < N; j++, q += 4) { const v = (f[j] - base) * k; if (v > 0) { M[q] += l * v; M[q + 1] += a * v; M[q + 2] += b * v; M[q + 3] += v; } }
+      // Reveal dilute food and seep plumes against the local background.
+      // Keep the usual diffuse tint for a concentrated gas.
+      const ambient = CLUMPED.includes(i) || w.rockSources?.some(s => s.i === i) ? w.B[i] : null;
+      for (let j = 0, q = 0; j < N; j++, q += 4) {
+        const diffuse = (f[j] - base) * k;
+        const v = ambient ? Math.max(gas ? diffuse : 0, Math.sqrt(Math.max(0, f[j] - ambient[j]))) : diffuse;
+        if (v > 0) { M[q] += l * v; M[q + 1] += a * v; M[q + 2] += b * v; M[q + 3] += v; }
+      }
     }
     for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; M[q] *= m; M[q + 1] *= m; M[q + 2] *= m; M[q + 3] = a * m; }
     if (this.gl && !this.lost) {

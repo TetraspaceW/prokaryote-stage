@@ -220,7 +220,18 @@ export class Land {
     const r = this.roll('rock', cx + this.di * 1e4, cy + this.dj * 1e4), X = cx * CHUNK, Y = cy * CHUNK;
     this.blend(X + CHUNK / 2, Y + CHUNK / 2);
     const b = r.weighted(this.hood, (_, k) => this.W[k]).b;
-    return { cx, cy, ...this.rocks(b, r, X, Y) };
+    const chunk = { cx, cy, ...this.rocks(b, r, X, Y) };
+    // One outlet per two-by-two block. Draw it after the rock layout
+    // so enabling a seep never changes the map or the swimming RNG.
+    if (b.rockPlumes?.length && cx % 2 === 0 && cy % 2 === 0) {
+      for (let n = 0; n < 16; n++) {
+        const x = X + r.range(8, CHUNK - 8), y = Y + r.range(8, CHUNK - 8);
+        if (chunk.solids.some(o => Math.hypot(x - o.x, y - o.y) < o.r + 4)) continue;
+        chunk.outlet = { x, y, site: b.id, area: (2 * CHUNK) ** 2 };
+        break;
+      }
+    }
+    return chunk;
   }
   rocks(b, r, X, Y) {
     const solids = [], vents = [], add = (x, y, q, k) => solids.push({ x, y, r: q, k, seed: r() * 999 });

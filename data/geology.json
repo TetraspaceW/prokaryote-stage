@@ -57,6 +57,7 @@
   },
   "ecology": {
     "$comment": "At biologyMultiplier 1, each local cell per nL represents one per nL globally [@Orcutt2011]. This conversion scales cell counts and their fluxes together. Only the biological clock sets the time per copy. Sticking is a scenario [@Cruz2019, @Hansen1997]. Light collection and ATP yield are model assumptions motivated by antenna structure and electron flow [@Lokstein2021, @Erdrich2014].",
+    "swimSecondsPerMyr": 1.5,
     "biologyMultiplier": 0.15, "squareM3": 1e-12, "bodyUnitMol": 1e-17, "doublingHours": 12, "copySeconds": 45,
     "plankton": ["open", "ice", "shallows", "lower", "twilight", "sea"], "sticking": 0.1,
     "maintenance": 0.0145, "maintenancePerMass": 0.0033, "substrateHalf": 0.07, "reserveFraction": 0.75,
@@ -106,7 +107,7 @@
       "early": {"fe2": 0.6, "fe3": 0.25}, "silt": 1, "rocks": [4.5, 2, 6.5, ["rock", "rock", "clay", "clay", "quartz"]]
     },
     "mat": {
-      "name": "Sulfur mat", "T": 35, "pH": 6.6, "light": 0.12,
+      "name": "Sulfur mat", "T": 35, "pH": 6.6, "light": 0.12, "rockPlumes": ["h2s"],
       "water": {"co2": 0.4, "o2": 0.03, "nh3": 0.2, "glc": 0.045, "aa": 0.045, "ace": 0.08, "ch4": 0.04, "h2s": 0.32, "so4": 0.25, "h2": 0.03, "no3": 0.2, "fa": 0.03, "pho": 0.1, "nuc": 0.03, "fe2": 0.15, "fe3": 0.3},
       "early": {"fe2": 0.4, "fe3": 0.1}, "silt": 0.45, "rocks": [3, 1.6, 4.6, ["pyrite", "clay", "rock"]], "nitriteFraction": 0.25
     },

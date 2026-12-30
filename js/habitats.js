@@ -21,7 +21,10 @@ export function compileHabitats({ habitats, habitatDefaults:defaults }) {
   for (const [id,h] of Object.entries(habitats)) {
     const path = 'habitats.'+id;
     check(/^[a-zA-Z][\w-]*$/.test(id) && !Object.hasOwn(Object.prototype,id) && id !== 'carbon',path);
-    fields(h,path,['name','T','pH','light','water','rocks'],['early','earlyScale','nitriteFraction','silt','vent']);
+    fields(h,path,['name','T','pH','light','water','rocks'],['early','earlyScale','nitriteFraction','silt','vent','rockPlumes']);
+    if ('rockPlumes' in h) check(Array.isArray(h.rockPlumes) && h.rockPlumes.every(k =>
+      typeof k === 'string' && Object.hasOwn(IX,k) && IX[k] < RESOURCES.length) &&
+      new Set(h.rockPlumes).size === h.rockPlumes.length,path+'.rockPlumes');
     check(typeof h.name === 'string' && h.name.trim() && !/[<>&"]/.test(h.name),path+'.name');
     check(Number.isFinite(h.T) && h.T > -273.15 && Number.isFinite(h.pH) &&
       fraction(h.light) && fraction(h.silt ?? 0),path);

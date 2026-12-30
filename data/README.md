@@ -36,6 +36,7 @@ at uniform concentration.
 
 | Setting | Meaning | What to compare across matched seeds |
 |---|---|---|
+| `ecology.swimSecondsPerMyr` | Seconds of active swimming per million years | Geological age reached at division in live play |
 | `ecology.biologyMultiplier` | Number of planetary cells represented by a swimming cell at fixed water volume | Standing biomass and uptake per year. The biological clock stays fixed. |
 | `processes.riverPhosphate.rate.molYear` | Phosphorus delivery at full ice-free land exposure | Nutrient supply, new production and O₂ |
 | `processes.hydrogen.rate.molYear` | Reference H₂ output from serpentinization | Reducing power, iron depletion and timing of oxygenation |
@@ -217,7 +218,12 @@ methane warming while keeping methane chemistry.
   patches a habitat represents. For example, at 0.1 the same local census
   represents a tenth as many cells globally as at 1. Body inventories
   and total metabolism change together. Local encounter rates, the amount
-  of water and both clocks are independent of this setting.
+  of water and the clocks are independent of this setting.
+  `swimSecondsPerMyr` sets the pace of the planet during active play.
+  At 1.5, 135 seconds of swimming advances the planet 90 Myr. The planet
+  keeps going at that rate even if copying stalls. A complete legacy
+  configuration without the setting retains its old rate of 1.
+  The offline ensemble still advances by 90 Myr per evolutionary turn.
   A full-speed copy takes `copySeconds` of cell time and `doublingHours` of
   biological time. Turnover, plankton collisions and phage transport use
   that conversion. The list `plankton` selects suspended populations.
@@ -334,6 +340,14 @@ minimum and maximum sizes, and the list of rock types to sample. A
 temperature and pH. Its optional `enrichment` gives the local plume
 increments by compound. It only affects the swimming sample. Global
 sources still need a process with a material route.
+
+Use `"rockPlumes": ["h2s"]` to show sulfide entering the sulfur mat at
+fixed points on the swimming map. Each entry must be a distinct dissolved
+compound. An outlet gets a share of the actual positive delivery from
+`crust` to that habitat. With no delivery it stays quiet. Moving the
+camera does not trigger a release. To try the same effect with methane,
+add `"rockPlumes": ["ch4"]` to the `seep` habitat. Its methane supply is
+already defined in [geology.json](geology.json).
 
 The swimming map derives each biome’s preferences from its reference
 conditions after applying mods. Heat runs from 0 at the lowest `T` to 1
