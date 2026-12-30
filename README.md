@@ -13,6 +13,17 @@ When adding a source, give it a stable key such as `Millero1987` in
 `REFERENCES.bib`, link it under the relevant process in `REFERENCES.md`,
 and cite the author and year beside the assumption it informs.
 
+## Serving the game
+
+Serve the directory as static files, including `refresh.js` next to
+`index.html`. On HTTPS or localhost the game revalidates its own modules
+and data before using them. Unchanged files can use HTTP 304. A player
+coming from an older cached launch page may need one ordinary reload.
+This leaves saves and preferences alone.
+
+On hosts without service workers, set `Cache-Control: no-cache` for HTML,
+JavaScript, CSS and JSON so a browser checks for updates on launch.
+
 ## Testing during development
 
 For a quick check of the planet, run `node tests/integration.test.mjs`.

@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="fonts" rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
 <link rel="stylesheet" href="css/style.css">
+<template id="modules">
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/util.js">
 <link rel="modulepreload" href="js/data.js">
@@ -31,6 +32,7 @@
 <link rel="modulepreload" href="js/editor.js">
 <link rel="modulepreload" href="js/sound.js">
 <link rel="modulepreload" href="js/virus.js">
+</template>
 </head>
 <body>
 <canvas id="water" aria-hidden="true"></canvas>
@@ -93,6 +95,8 @@
 
 <dialog id="modal" aria-labelledby="sheetTitle"><div id="sheet" tabindex="-1"></div></dialog>
 <script type="module">
+  import './js/startup.js';
+  document.head.append(document.getElementById('modules').content);
   import('./js/main.js').catch(error => {
     const message = document.createElement('p');
     message.setAttribute('role', 'alert');

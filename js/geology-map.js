@@ -9,6 +9,7 @@ const filters = ['compound','place','process'];
 
 async function load() {
   if ($('data')) return JSON.parse($('data').textContent);
+  await import('./startup.js');
   const { analyse } = await import('./geology-graph.js');
   const { modName } = await import('./data.js');
   return { graph:analyse(), modName };
