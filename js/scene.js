@@ -29,6 +29,43 @@ function rockLook(w, s) {
   return s.look = { body: poly(1, 0, 0), lit: poly(0.8, -s.r * 0.08, -s.r * 0.12), top: poly(0.5, -s.r * 0.2, -s.r * 0.26), a: css(mix(c, deep, 0.4)), b: css(c), t: css(mix(c, [255, 250, 230], 0.24)), k: css(mix(c, [6, 20, 28], 0.8)), specks: Array.from({ length: 5 + s.r * 2 | 0 }, () => { const a = r() * TAU, d = Math.sqrt(r()) * s.r * 0.75; return [Math.cos(a) * d, Math.sin(a) * d, r.range(0.06, 0.2)]; }) };
 }
 
+// A passable fissure in the sediment. The first solute in rockPlumes
+// colours the crust. Regenerate the same broken rim on every visit.
+function outletLook(s) {
+  const r = Rng('seep/' + s.x + '/' + s.y), col = CHEM[s.i].col;
+  const rim = new Path2D(), cleft = new Path2D(), grains = new Path2D(), tips = new Path2D();
+  const ridge = [], angle = r.range(-0.76, 0.76);
+  for (let j = -8; j <= 8; j++) {
+    const scale = 1 - Math.abs(j) / 8;
+    ridge.push({ x: j ? j * 0.38 + r.range(-0.12, 0.12) : 0, y: j ? r.range(-0.24, 0.24) : 0,
+      width: scale * r.range(0.09, 0.3) });
+  }
+  for (const side of [-1, 1]) {
+    for (const { x, y, width } of ridge) {
+      const edge = y + side * width * r.range(0.55, 1.45), crust = r.range(0.15, 0.55);
+      cleft.lineTo(x, edge);
+      rim.lineTo(x, edge + side * crust);
+      for (let j = 0; j < 5; j++) {
+        const u = x + r.range(-0.18, 0.18), d = r() ** 2;
+        const v = edge + side * (0.09 + d * crust * 2.2), a = (1 - 0.81 * d) * r.range(0.045, 0.09 + crust * 0.25);
+        grains.moveTo(u - a, v); grains.lineTo(u - 0.45 * a, v - a);
+        grains.lineTo(u + 0.68 * a, v - 0.8 * a); grains.lineTo(u + a, v + 0.35 * a);
+        grains.lineTo(u - 0.15 * a, v + a); grains.closePath();
+        tips.moveTo(u - a, v); tips.lineTo(u - 0.45 * a, v - a);
+        tips.lineTo(u + 0.68 * a, v - 0.8 * a); tips.closePath();
+      }
+    }
+    ridge.reverse();
+  }
+  rim.closePath(); cleft.closePath();
+  // The wisps rise vertically from three points along the tilted crack.
+  const jets = [6, 8, 10].map(j => {
+    const { x, y } = ridge[j], a = Math.cos(angle), b = Math.sin(angle);
+    return { x: x * a - y * b, y: x * b + y * a, phase: r() * TAU, height: j === 8 ? 3.8 : r.range(1.9, 3) };
+  });
+  return { angle, col, rim, cleft, grains, tips, jets };
+}
+
 // A map of the regions around at.x, at.y, at.span um wide. Its colours are the water's own. known: the only regions to show, if not all
 const DARK = [11, 33, 43];
 export function paintMap(cv, w, at, marks, known) {
@@ -54,6 +91,7 @@ export class Scene {
     const c = this.c, cv = this.cv, p = v.ppu, see = (x, y, m) => { const a = this.sx(v, x), b = this.sy(v, y), q = m * p; return a > -q && b > -q && a < cv.width + q && b < cv.height + q; };
     const um = () => c.setTransform(p, 0, 0, p, v.cx - v.x * p, v.cy - v.y * p);
     um();
+    for (const s of w.outlets) if (see(s.x, s.y, 5)) this.outlet(s, w.t, o.calm);
     for (const s of w.solids) if (see(s.x, s.y, s.r * 1.2)) {
       const k = rockLook(w, s); c.save(); c.translate(s.x, s.y); c.lineJoin = 'round'; c.strokeStyle = k.k; c.lineWidth = 0.26; c.stroke(k.body); c.fillStyle = k.a; c.fill(k.body); c.fillStyle = k.b; c.fill(k.lit); c.fillStyle = k.t; c.fill(k.top);
       c.fillStyle = k.k; c.globalAlpha = 0.28; c.beginPath(); for (const [x, y, r] of k.specks) { c.moveTo(x + r, y); c.arc(x, y, r, 0, TAU); } c.fill(); c.restore();
@@ -67,6 +105,39 @@ export class Scene {
     if (shown) this.cell(me, v, w, true, o);
     um(); for (const e of w.fx) if (see(e.x, e.y, 6)) this.effect(e, o);
     c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  outlet(s, time, calm) {
+    const c = this.c, k = s.look ??= outletLook(s);
+    c.save(); c.translate(s.x, s.y); c.rotate(k.angle); c.lineJoin = 'round';
+    c.lineWidth = 0.19; c.strokeStyle = '#12282da8'; c.stroke(k.rim);
+    c.fillStyle = shade(k.col, -0.63); c.fill(k.rim);
+    c.lineWidth = 0.14; c.strokeStyle = shade(k.col, -0.24); c.stroke(k.cleft);
+    c.fillStyle = '#081e25'; c.fill(k.cleft);
+    c.lineWidth = 0.07; c.strokeStyle = shade(k.col, -0.4); c.stroke(k.grains);
+    c.fillStyle = shade(k.col, 0.38); c.fill(k.grains);
+    c.fillStyle = shade(k.col, 0.81); c.fill(k.tips);
+
+    // The crust remains when flow stops. Wisps follow fresh deliveries
+    // on the swimming clock, so pausing freezes them with the water.
+    const flow = clamp(2 - (time - s.lastRelease));
+    if (flow > 0) {
+      c.rotate(-k.angle);
+      const mist = c.createLinearGradient(0, 0, 0, -3.8);
+      mist.addColorStop(0, shade(k.col, 0.73)); mist.addColorStop(1, 'transparent');
+      c.fillStyle = mist; c.globalAlpha = flow * 0.47;
+      for (const { x, y, phase, height } of k.jets) {
+        const t = phase + (calm ? 0 : time * 2), h = height + 0.25 * Math.sin(t);
+        c.beginPath();
+        for (let j = -20; j <= 20; j++) {
+          const d = 1 - Math.abs(j) / 20, bend = 0.45 * d * Math.sin(t - d * 7);
+          const width = (0.055 + 0.16 * d) * Math.sin(Math.PI * d);
+          c.lineTo(x + bend + Math.sign(j) * width, y - d * h);
+        }
+        c.fill();
+      }
+    }
+    c.restore();
   }
 
   // Debris rotates every frame but its mass changes slowly. Keep the

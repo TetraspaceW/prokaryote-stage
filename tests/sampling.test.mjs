@@ -21,25 +21,30 @@ test('sulfur mat outlets sample delivered sulfide and moving the window never re
   const i = IX.h2s, sources = w.rockSources.filter(s => s.i === i && s.f.a === p.water.mat);
   assert.equal(sources.length, 1);
   const { f } = sources[0];
-  const visible = () => [...w.chunks.values()].map(q => q.outlet)
-    .filter(o => o?.site === 'mat' && w.inside(o.x, o.y));
+  const visible = () => w.outlets.filter(o => o.site === 'mat' && w.inside(o.x, o.y));
+  const positions = () => visible().map(({ x, y }) => [x, y]);
   const outlets = visible(), x = w.ox + W / 2, y = w.oy + H / 2;
+  const original = positions();
   assert.ok(outlets.length);
+  assert.ok(outlets.every(o => o.i === i && !w.solids.includes(o)));
   w.F[i].fill(0);
   f.moved[i] = 0;
   w.releaseRock();
   assert.equal(dissolved(w, i), 0);
+  assert.ok(outlets.every(o => o.lastRelease === -Infinity));
   const delivery = f.a.depth / (p.squaresPerFlux * HOLDS[i] * GEO.myr * ecology.swimSecondsPerMyr);
   const stock = f.a.c[i];
   f.moved[i] = delivery;
   w.releaseRock();
+  assert.ok(outlets.every(o => o.lastRelease === w.t));
   const expected = outlets.reduce((n, o) => n + o.area, 0) / (W * H);
   assert.ok(Math.abs(dissolved(w, i) - expected) < 1e-6 * expected);
   assert.equal(f.a.c[i], stock);
   assert.equal(f.moved[i], delivery);
   w.focus(x + 2 * W, y);
   w.focus(x, y);
-  assert.deepEqual(visible(), outlets);
+  assert.deepEqual(positions(), original);
+  assert.ok(visible().every(o => o.lastRelease === -Infinity));
   assert.deepEqual(w.F[i], w.B[i]);
 });
 

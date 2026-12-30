@@ -343,9 +343,11 @@ sources still need a process with a material route.
 
 Use `"rockPlumes": ["h2s"]` to show sulfide entering the sulfur mat at
 fixed points on the swimming map. Each entry must be a distinct dissolved
-compound. An outlet gets a share of the actual positive delivery from
-`crust` to that habitat. With no delivery it stays quiet. Moving the
-camera does not trigger a release. To try the same effect with methane,
+compound. The first compound colours the mineral crust around the fissure.
+Cells can swim over it, and it remains visible with the water overlay off.
+An outlet gets a share of the actual positive delivery from `crust` to
+that habitat. Wisps fade when delivery stops. Moving the camera does
+not trigger a release. To try the same effect with methane,
 add `"rockPlumes": ["ch4"]` to the `seep` habitat. Its methane supply is
 already defined in [geology.json](geology.json).
 

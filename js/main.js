@@ -132,7 +132,7 @@ function draw() {
   drawWater(v, cv);
   const s = app.scene; s.clear();
   if (ed) { if (app.ed.tab === 'cell') { const p = m.world.player; s.cell({ x: p.x, y: p.y, dir: p.dir, sp: app.ed.sp, grow: 0, thrust: 0.4, phase: calm ? 0 : app.t * 3, flash: 0, hp: 1e9 }, v, m.world, false, { mark: app.ed.marked() }); app.ed.draw(s.c, v); } return; }
-  s.pool(m.world, v, { halo: app.mode === 'swim', player: app.mode !== 'title', mark: app.mode === 'swim' && app.mark }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
+  s.pool(m.world, v, { calm, halo: app.mode === 'swim', player: app.mode !== 'title', mark: app.mode === 'swim' && app.mark }); if (app.mode === 'swim') s.senses(m.world, v); if (unfinished()) app.stale = true;
 }
 
 // ---------- playing

@@ -197,8 +197,12 @@ export class World {
   }
   layRocks() {
     const x0 = Math.floor((this.ox - REACH) / CHUNK), x1 = Math.floor((this.ox + W + REACH) / CHUNK), y0 = Math.floor((this.oy - REACH) / CHUNK), y1 = Math.floor((this.oy + H + REACH) / CHUNK), was = this.chunks, now = this.chunks = new Map();
-    this.solids = []; this.vents = []; this.rocks.fill(NONE);
-    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const k = i + ',' + j, c = was.get(k) || this.land.chunk(i, j); now.set(k, c); this.solids.push(...c.solids); this.vents.push(...c.vents); }
+    this.solids = []; this.vents = []; this.outlets = []; this.rocks.fill(NONE);
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+      const k = i + ',' + j, c = was.get(k) || this.land.chunk(i, j);
+      now.set(k, c); this.solids.push(...c.solids); this.vents.push(...c.vents);
+      if (c.outlet) this.outlets.push(c.outlet);
+    }
     for (const o of this.solids) { // in every square within 3 um of it
       const g = v => Math.floor(v / 10) + 2, X = o.x - this.ox, Y = o.y - this.oy;
       for (let j = Math.max(0, g(Y - o.r - 3)); j <= Math.min(RY10 - 1, g(Y + o.r + 3)); j++) for (let i = Math.max(0, g(X - o.r - 3)); i <= Math.min(RX10 - 1, g(X + o.r + 3)); i++) { const k = j * RX10 + i; if (this.rocks[k] === NONE) this.rocks[k] = []; this.rocks[k].push(o); }
@@ -309,11 +313,12 @@ export class World {
   // and no food on entering a patch or when the rock runs out.
   releaseRock() {
     const perArea = this.planet.squaresPerFlux * SWIM_SECONDS_PER_TICK / (W * H);
-    for (const { outlet } of this.chunks.values()) {
-      if (!outlet || !this.inside(outlet.x, outlet.y)) continue;
+    for (const outlet of this.outlets) {
+      if (!this.inside(outlet.x, outlet.y)) continue;
       for (const { f, i } of this.rockSources) if (f.a.id === outlet.site && f.moved[i] > 0) {
         const mass = f.moved[i] * HOLDS[i] * perArea * outlet.area / f.a.depth;
         this.pour({ i, x: outlet.x, y: outlet.y, r: GS }, mass);
+        outlet.lastRelease = this.t;
       }
     }
   }

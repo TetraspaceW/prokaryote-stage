@@ -227,7 +227,7 @@ export class Land {
       for (let n = 0; n < 16; n++) {
         const x = X + r.range(8, CHUNK - 8), y = Y + r.range(8, CHUNK - 8);
         if (chunk.solids.some(o => Math.hypot(x - o.x, y - o.y) < o.r + 4)) continue;
-        chunk.outlet = { x, y, site: b.id, area: (2 * CHUNK) ** 2 };
+        chunk.outlet = { x, y, site: b.id, area: (2 * CHUNK) ** 2, i: IX[b.rockPlumes[0]], lastRelease: -Infinity };
         break;
       }
     }
