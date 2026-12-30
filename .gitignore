@@ -1,4 +1,10 @@
 /clade-audits/
+# Local Arcweld scheduler, guide, tests and private job state
+/.arcweld/
+/tools/arcweld*
+/tests/test_arcweld*
+/tools/__pycache__/arcweld*.pyc
+/tests/__pycache__/test_arcweld*.pyc
 # Local simulations, timing logs and plots
 /results/
 /plots/
