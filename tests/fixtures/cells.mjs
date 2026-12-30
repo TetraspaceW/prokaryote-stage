@@ -13,6 +13,10 @@ export function enzymeGenome(rx, { source, wall = BARE_WALL } = {}) {
   return { items: [{ p, s: 0.5 }], wall: { ...wall }, extra: 0 };
 }
 
+export function antenna() {
+  return { p: makePart('antenna', { T: 25, pH: 8, size: 1, ant: 2 }, Rng('light')), s: 0.2 };
+}
+
 export function richWater() {
   return { c: new Float64Array(NF).fill(1), T: 25, pH: 8, light: 1 };
 }

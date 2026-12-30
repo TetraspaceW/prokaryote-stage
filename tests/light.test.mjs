@@ -2,14 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF, RX, energyAt, ATP_PER_MJ } from '../js/chem.js';
 import { express, exchange, enzymeAt, cyclicATP, CellBudget, share, newCell, live, drive } from '../js/cell.js';
-import { energyOf, facts, makePart } from '../js/parts.js';
+import { energyOf, facts } from '../js/parts.js';
 import { compileEcology } from '../js/environment.js';
 import { geology } from '../js/geology.js';
 import { appraise } from '../js/species.js';
-import { Rng } from '../js/util.js';
 import { CORE, SUN, caught, photoATP, photonCost } from '../js/biomes.js';
 import { processes, samePayments } from '../js/metabolism.js';
-import { enzymeGenome } from './fixtures/cells.mjs';
+import { antenna, enzymeGenome } from './fixtures/cells.mjs';
 
 const genome = rx => enzymeGenome(rx, { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
 
@@ -118,10 +117,6 @@ test('the editor shows how much of each reaction its bare core can power in full
     assert.ok(Math.abs(percent / 100 - ratio) < 0.05 * ratio, label);
   }
 });
-
-function antenna() {
-  return { p: makePart('antenna', { T: 25, pH: 8, size: 1, ant: 2 }, Rng('light')), s: 0.2 };
-}
 
 test('a bare reaction centre catches light but usually needs an antenna to cover upkeep', () => {
   for (const rx of ['co2+h2o>glc+o2', 'co2+h2o+n2>ace+no3', 'h2o>h2+o2']) {

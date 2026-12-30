@@ -9,7 +9,7 @@ import { ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js
 import { makePart } from '../js/parts.js';
 import { Selection, TRAITS } from '../js/selection.js';
 import { HOLDS, IX, NF, RX } from '../js/chem.js';
-import { enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
+import { antenna, enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 
 test('a returning trace substrate can restart an inactive metabolic pathway', () => {
   const w = new World('trace', 'open'), p = w.planet, s = fermenter(w, 'open');
@@ -42,6 +42,7 @@ test('a returning trace substrate can restart an inactive metabolic pathway', ()
 test('light, heat and acidity change a resident even when all solutes stay fixed', () => {
   const w = new World('habitat', 'open'), p = w.planet;
   const g = enzymeGenome('co2+h2o>glc+o2', { source: 'light', wall: { type: 'peptidoglycan', nm: 4 } });
+  g.items.push(antenna()); // A bare centre spends its limited light on maintenance.
   const s = { home: { k: 'open' }, g, pop: 1, mass: new Float64Array(NF) };
   const at = richWater();
   p.water.open.c.fill(0.1);
