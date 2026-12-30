@@ -4,21 +4,46 @@ import { LOW_IRON } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 import { TODAY } from '../js/processes.js';
 
+// Keep the last n observations in order. At least 90% of them are >= low
+// and at least 90% are <= high. At the start use only the available past.
+function windowBounds(o2, n) {
+  const low = [], high = [], window = [];
+  for (let i = 0; i < o2.length; i++) {
+    if (i >= n) window.splice(window.indexOf(o2[i - n]), 1);
+    const at = window.findIndex(v => v >= o2[i]);
+    if (at < 0) window.push(o2[i]);
+    else window.splice(at, 0, o2[i]);
+    const trim = Math.floor(window.length / 10);
+    low.push(window[trim]);
+    high.push(window.at(-1 - trim));
+  }
+  return { low, high };
+}
+
 // Absolute GOE oxygen levels are uncertain [@Crockford2026]. Compare gains
 // within one history, independently of PAL, the target date and other seeds.
-function detect(o2, stepMyr, startMa, throughEnd = false) {
+function detect(o2, stepMyr, startMa, rule = 'sustained') {
   const n = 90 / stepMyr;
   if (!Number.isSafeInteger(n) || n < 1) throw Error('Sample interval must divide 90 Myr');
-  // Scan backwards for the suffix minimum used by the through-end check.
-  // Both checks require a complete 90 Myr follow-up, including its last sample.
+  const bounds = rule === 'sustained' && windowBounds(o2, n);
+  // Every rule requires a complete 90 Myr follow-up.
   const held = [];
   let largest = null, minimum = Infinity;
   for (let end = o2.length - 1; end >= n; end--) {
-    if (throughEnd) minimum = Math.min(minimum, o2[end]);
+    if (rule === 'toEnd') minimum = Math.min(minimum, o2[end]);
     if (end + n >= o2.length) continue;
-    const start = end - n, rise = o2[end] - o2[start];
+    const start = end - n;
+    let rise = o2[end] - o2[start];
     if (!(rise > 0)) continue;
-    if (throughEnd) {
+    if (bounds) {
+      // Credit only the part of the observed gain supported on both sides.
+      // A low outlier at the start cannot manufacture a rebound. A high
+      // outlier at the end cannot set the level the whole future must hold.
+      const before = Math.max(o2[start], bounds.high[start]);
+      const after = Math.min(o2[end], bounds.low[end + n]);
+      rise = after - before;
+      if (!(rise > 0)) continue;
+    } else if (rule === 'toEnd') {
       if (o2[end] > minimum) continue;
     } else if (o2.slice(end + 1, end + n + 1).some(v => v < o2[end])) continue;
     const candidate = { start, rise, midpointMa: startMa - start * stepMyr - 45 };
@@ -41,13 +66,15 @@ function detect(o2, stepMyr, startMa, throughEnd = false) {
   return { first, largest };
 }
 
+// rise is the supported increase. analyse also reports the raw change
+// between these two samples so an overshoot remains visible.
 export function event(o2, stepMyr, startMa = GEO.hadean) {
   return detect(o2, stepMyr, startMa).first;
 }
 
 // Diagnostic only. Require the endpoint to hold through the final sample.
 export function eventToEnd(o2, stepMyr, startMa = GEO.hadean) {
-  return detect(o2, stepMyr, startMa, true).first;
+  return detect(o2, stepMyr, startMa, 'toEnd').first;
 }
 
 function median(values) {
@@ -82,7 +109,8 @@ export function analyse({ seed, rows, oxygen, skipped }, era = 'hadean') {
   // The Paleoproterozoic scenario opens after the event. A rebound
   // in this record cannot date the transition that preceded the start.
   if (era === 'oxic') return { ...common, midpointMa: null, medianPAL2200to1700: median(pal) };
-  const { first: fine, largest } = detect(oxygen, 0.5, startMa);
+  const fine = event(oxygen, 0.5, startMa);
+  const { first: strict, largest } = detect(oxygen, 0.5, startMa, 'strict');
   const toEnd = eventToEnd(oxygen, 0.5, startMa);
   // Keep the 90 Myr selection rule independent of subsequent reversals.
   const end = fine && fine.start + 180;
@@ -98,7 +126,10 @@ export function analyse({ seed, rows, oxygen, skipped }, era = 'hadean') {
   const later = fine ? pal.slice(end + 180 + 1) : []; // strictly after the retention window
   return {
     ...common, midpointMa: fine?.midpointMa, snapshotMa: coarse?.midpointMa,
-    risePAL: fine && fine.rise / TODAY,
+    risePAL: fine && (oxygen[end] - oxygen[fine.start]) / TODAY,
+    supportedRisePAL: fine && fine.rise / TODAY,
+    strictMidpointMa: strict?.midpointMa ?? null,
+    strictRisePAL: strict && strict.rise / TODAY,
     largestHeldMidpointMa: largest?.midpointMa ?? null,
     largestHeldRisePAL: largest && largest.rise / TODAY,
     firstLowIronMa: rows.find(r => r.fe2 < LOW_IRON)?.climate.ago,
@@ -140,7 +171,7 @@ if (import.meta.main) {
   if (!rows.length) throw Error('Supply tools/planet.mjs --trace-o2 JSON files');
   console.log(Object.keys(rows[0]).join(','));
   for (const row of rows) console.log(Object.values(row).join(','));
-  if (era !== 'oxic') for (const key of ['midpointMa', 'largestHeldMidpointMa', 'snapshotMa', 'toEndMidpointMa']) {
+  if (era !== 'oxic') for (const key of ['midpointMa', 'strictMidpointMa', 'largestHeldMidpointMa', 'snapshotMa', 'toEndMidpointMa']) {
     const dates = rows.map(r => r[key]).filter(Number.isFinite).sort((a, b) => a - b);
     console.error(key, dates.length, 'of', rows.length, 'median', dates.length ? median(dates) : 'none', dates);
   }

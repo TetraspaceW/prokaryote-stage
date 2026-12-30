@@ -235,6 +235,32 @@ test('a larger temporary pulse is reported independently of the qualifying event
   assert.ok(row.midpointMa < 4000);
 });
 
+test('the scorer ranks supported gains and retains raw gains and strict dates for comparison', () => {
+  const data = fixture(), run = data.runs[0];
+  // A quiet trace increase, then a noisy atmosphere. No sample after the
+  // transition holds its exact level for a full 90 Myr.
+  run.oxygen.fill(1e-10 * TODAY, 720);
+  run.oxygen[3600] = 0.1 * TODAY;
+  for (let i = 3601; i < run.oxygen.length; i++) {
+    run.oxygen[i] = i % 23 === 0 ? 0 : (i % 2 ? 0.02 : 0.03) * TODAY;
+  }
+  const row = measure(data, run.seed, data);
+  assert.equal(row.strictMidpointMa, 3885);
+  assert.equal(row.largestHeldMidpointMa, row.strictMidpointMa);
+  assert.equal(row.midpointMa, 2445);
+  assert.ok(Math.abs(row.risePAL - (0.1 - 1e-10)) < 1e-14);
+  assert.ok(Math.abs(row.supportedRisePAL - (0.02 - 1e-10)) < 1e-14);
+  assert.equal(row.endpointPAL, 0.1);
+  assert.equal(row.firstDropMa, 2399.5);
+  const report = summarise([row]);
+  assert.equal(report.strict.medianMa, 3885);
+  assert.equal(report.medianMa, 2445);
+  assert.equal(report.medianInWindow, false);
+  assert.equal(report.supportedRisePAL.median, row.supportedRisePAL);
+  assert.equal(report.supportedGainsAbove1e_6PAL, 1);
+  assert.ok(Math.abs(report.persistentShare.median - row.supportedRisePAL / row.largestRisePAL) < 1e-14);
+});
+
 test('a seed 01 style second oxygenation leaves the first transition in the calibration', () => {
   const data = fixture(), run = data.runs[0];
   run.oxygen.fill(0.03 * TODAY, (4200 - 2227) * 2);

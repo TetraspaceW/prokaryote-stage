@@ -2,14 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyse, event, eventToEnd } from '../tools/goe.mjs';
 
-test('a single dip disqualifies a larger rise even if oxygen recovers', () => {
-  assert.deepEqual(event([0, 10, 9, 10, 11], 90), { start: 2, rise: 1, midpointMa: 3975 });
+test('a dip reduces the credited gain without moving the date to the rebound', () => {
+  const oxygen = [0, 10, 9, 10, 11];
+  assert.deepEqual(event(oxygen, 90), { start: 0, rise: 9, midpointMa: 4155 });
+  assert.deepEqual(eventToEnd(oxygen, 90), { start: 2, rise: 1, midpointMa: 3975 });
 });
 
 test('accept equality and the last fully observable window', () => {
   assert.equal(event([0, 1, 2, 4, 4, 4, 4], 30).midpointMa, 4155);
-  assert.equal(event([0, 1, 2, 4, 4, 4, 3], 30), null);
+  assert.equal(event([0, 1, 2, 4, 4, 4, 3], 30).rise, 3);
+  assert.equal(event([0, 1, 2, 4, 4, 4, 0], 30), null);
   assert.equal(event([0, 1, 2, 4, 4, 4], 30), null);
+});
+
+test('a noisy transition beats a trace precursor and a later, cleaner jump', () => {
+  // The trace step holds exactly. The main rise overshoots, then fluctuates
+  // and briefly returns to baseline. A larger rise follows much later.
+  const raw = Array(1301).fill(0).fill(1e-9, 180).fill(1, 600).fill(5, 1050);
+  raw[600] = 100;
+  for (let i = 601; i < 1050; i++) raw[i] = i % 23 === 0 ? 0 : (i % 2 ? 0.8 : 1.2);
+  for (const scale of [1e-20, 1, 1e5]) {
+    const oxygen = raw.map(x => x * scale);
+    for (const age of [1800, 4200]) {
+      assert.deepEqual(event(oxygen, 0.5, age), {
+        start: 420, rise: 0.8 * scale - 1e-9 * scale, midpointMa: age - 255,
+      });
+    }
+  }
+});
+
+test('a pulse and a short-lived trough in an established atmosphere are not oxygenations', () => {
+  const spike = Array(800).fill(0).fill(100, 240, 280);
+  assert.equal(event(spike, 0.5), null);
+  const trough = Array(800).fill(1).fill(0, 240, 280);
+  assert.equal(event(trough, 0.5), null);
+  assert.equal(event(Array(800).fill(3), 0.5), null);
+});
+
+test('90% support includes equality, counts the last sample, and needs all 90 Myr', () => {
+  const oxygen = Array(361).fill(0).fill(3, 180);
+  oxygen.fill(0, 181, 199); // 18 of 180 follow-up samples
+  assert.equal(event(oxygen, 0.5).rise, 3);
+  oxygen[360] = 0;
+  assert.equal(event(oxygen, 0.5), null);
+  oxygen.pop();
+  assert.equal(event(oxygen, 0.5), null);
 });
 
 test('use absolute gains, never losses or a fixed oxygen threshold', () => {
@@ -54,7 +91,12 @@ test('a later reversal is reported separately from the qualifying rise', () => {
   assert.equal(result.midpointMa, 4155);
   assert.equal(result.firstDropMa, 4019.5);
   oxygen[360] = 0;
-  assert.equal(analyse(run).endpointPAL, null);
+  const dip = analyse(run);
+  assert.equal(dip.midpointMa, result.midpointMa);
+  assert.equal(dip.firstDropMa, 4020);
+  assert.equal(dip.strictMidpointMa, null);
+  assert.equal(dip.largestHeldMidpointMa, null);
+  assert.equal(dip.toEndMidpointMa, null);
 });
 
 test('a smaller sustained rise can outlast a larger qualifying event', () => {

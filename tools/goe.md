@@ -2,6 +2,8 @@
 
 ## Phosphate retention on settling iron
 
+This historical run used 14 biomes and the strict endpoint detector.
+
 **All three starts pass the [median checks](#timing-and-atmospheric-oxygen).**
 The run at [`b63c2a8`](https://github.com/TetraspaceW/prokaryote-stage/commit/b63c2a8)
 used 21 seeds per start. All 63 histories reached 1.7 Ga with no skipped
@@ -369,34 +371,52 @@ The clock advances one Myr per simulated second from 4.2 to 1.7 Gya.
 After 27 generations of 90 seconds, the final interval lasts 70 seconds.
 
 [Event selection](goe.mjs) dates the first substantial, sustained rise in
-each history. It uses the following steps on the 0.5 Myr grid.
+each history. A brief dip used to disqualify even a very large rise. That
+could leave a tiny fluctuation as the only qualifying event. We now
+measure how much of each increase the surrounding record supports.
 
-1. Consider every 90 Myr increase in O₂. Keep it only if every sample
-   over the next 90 Myr equals or exceeds its endpoint, including the last
-   sample. An incomplete follow-up cannot qualify.
-2. Find the first such increase at least one tenth as large as the largest
-   qualifying gain in that history. This identifies the first major rise
-   while excluding small precursors and disregarding spikes that failed to hold.
+1. Consider each 90 Myr rise from sample **A** to sample **B**. Require
+   another 90 Myr of observations after B. For the baseline, take the
+   higher of A and the level at or below which 90% of the preceding samples
+   lie. For the new level, take the lower of B and the level at or above
+   which 90% of the following samples lie. Subtract the baseline from the
+   new level and keep positive differences.
+2. Find the first such difference at least one tenth as large as the
+   largest in that history. This excludes small precursors.
 3. Starting with that window, take the largest qualifying gain whose window
    starts by the end of the first window. This allows a step or ramp to
    finish without following a chain of overlapping windows to a later rise.
    Date the midpoint of the selected window. The earliest wins a tie.
 
-One order of magnitude is a modelling choice. A later sustained gain more
+At 0.5 Myr spacing the baseline uses the 180 samples ending at A, or
+all available samples through A if the record is shorter. The follow-up
+uses the 180 samples strictly after B. Trim at most one tenth of the
+observations on the relevant side, rounding down. For a full window use
+the 19th highest value before and the 19th lowest after. If O₂ rises
+from zero to 10, then fluctuates between 8 and 9 with a few brief dips,
+the supported rise can be 8. A single spike that returns to zero earns
+no gain. A short drop in an already oxygenated atmosphere cannot by
+itself create a new rise.
+
+Both 90% support and one order of magnitude are modelling choices.
+A later sustained gain more
 than ten times larger can still displace an earlier one. No fixed oxygen
 concentration, geological age or other world's history enters selection.
 The target of 2.33 ± 0.10 Gya applies only after dating. Even trace gains
 can qualify in an anoxic history, so the [ensemble report](ensemble.mjs)
 separately quantifies abundance.
 
-For example, before the sediment chemistry changes (`bf6b3e8`),
-Hadean seed 01 first accumulated substantial O₂ at 2.309 Ga.
-Its selected 2.317–2.227 Ga window gives a midpoint of **2.272 Ga**.
-The later, larger step centred on 1.976 Ga began at 5.78% PAL. The CSV
-preserves that former selection in `largestHeldMidpointMa` and
-`largestHeldRisePAL`. The `snapshotMa` and `toEndMidpointMa` diagnostics
-apply the same first-rise rule to the coarse record and to gains held
-through the end of the run, respectively.
+The CSV reports the supported gain in `supportedRisePAL` and the raw B − A
+change in `risePAL`. The ratio `persistentShare` compares the supported gain
+with the largest raw gain that had a complete follow-up. The endpoint,
+first drop, post-event median and late persistence still use unmodified
+samples. The coarse 30 Myr series has its own `snapshotMa`.
+
+The former strict test required every sample for 90 Myr to stay at or
+above B. Its first substantial rise is available as `strictMidpointMa`
+and `strictRisePAL`, and its largest as `largestHeldMidpointMa` and
+`largestHeldRisePAL`. The separate `toEndMidpointMa` diagnostic requires
+the exact endpoint to hold through the last observation.
 
 One present atmospheric level (PAL) is today's atmospheric oxygen.
 The scenario target of **1–20% PAL** corresponds to about 0.21–4.2%

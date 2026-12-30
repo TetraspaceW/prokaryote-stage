@@ -99,7 +99,7 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
     minPAL2220to1700: Math.min(...latePAL),
     fractionAbove1e_6PAL2220to1700: latePAL.filter(x => x > 1e-6).length / latePAL.length,
     largestRisePAL: largest / TODAY,
-    persistentShare: largest && result.risePAL != null ? result.risePAL * TODAY / largest : null,
+    persistentShare: largest && result.supportedRisePAL != null ? result.supportedRisePAL * TODAY / largest : null,
   };
 }
 
@@ -147,7 +147,7 @@ function oxygenSummary(rows, era) {
     };
   }
   const early = era === 'archean' ? 'medianPAL2800to2700' : 'medianPAL3500to2700';
-  const fields = ['risePAL', 'persistentShare', 'medianPAL90BeforeStart', early, 'pal2330',
+  const fields = ['risePAL', 'supportedRisePAL', 'persistentShare', 'medianPAL90BeforeStart', early, 'pal2330',
     'endpointPAL', 'peakPAL', 'finalPAL', 'retainedGainPAL', 'minPALFromEndpoint', 'minPALAfterRetention', 'minPAL2220to1700', 'minPALFinal300', 'medianPALFinal300',
     'fractionAbove1e_6PAL2220to1700', 'lateMinusEarlyPAL', 'lateOverEarly',
     'pal2200', 'medianPALFromEndpoint', 'medianPAL2220to1700', 'fractionInBand2220to1700'];
@@ -176,11 +176,13 @@ function oxygenSummary(rows, era) {
     stayedAboveStart: rows.filter(r => r.retainedGainPAL > 0).length,
     aboveEarly2220to1700: rows.filter(r => r.minPAL2220to1700 > r[early]).length,
     gainsAbove1e_6PAL: rows.filter(r => r.risePAL > 1e-6).length,
+    supportedGainsAbove1e_6PAL: rows.filter(r => r.supportedRisePAL > 1e-6).length,
     finalAbove1e_6PAL: rows.filter(r => r.finalPAL > 1e-6).length,
     sustainedAbove1e_6PAL2220to1700: rows.filter(r => r.minPAL2220to1700 > 1e-6).length,
     sustainedAbove1e_6PALFromEndpoint: rows.filter(r => r.minPALFromEndpoint > 1e-6).length,
     finalOverEndpoint: distribution(rows.filter(r => r.endpointPAL > 0).map(r => r.finalPAL / r.endpointPAL)),
     ...levels,
+    strict: timing(rows, 'strictMidpointMa'),
     toEnd: {
       ...timing(rows, 'toEndMidpointMa'),
       risePAL: distribution(rows.map(r => r.toEndRisePAL)),
@@ -326,7 +328,8 @@ async function ensemble(config) {
       const width = Math.floor(20 * ++done / seeds.length);
       console.log('[' + '#'.repeat(width) + '-'.repeat(20 - width) + ']', done + '/' + seeds.length, seed,
         era === 'oxic' ? 'final ' + row.finalPAL.toExponential(3) + ' PAL' :
-        row.midpointMa == null ? 'no qualifying rise' : row.midpointMa + ' Ma, gain ' + row.risePAL.toExponential(3) + ' PAL');
+        row.midpointMa == null ? 'no qualifying rise' :
+          row.midpointMa + ' Ma, sustained gain ' + row.supportedRisePAL.toExponential(3) + ' PAL');
     }
   }
   try {
