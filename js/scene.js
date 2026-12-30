@@ -31,34 +31,30 @@ function rockLook(w, s) {
 }
 
 // A passable fissure in the sediment. The first solute in rockPlumes
-// colours the crust. Regenerate the same broken rim on every visit.
+// tints the bed. Regenerate the same mineral stain on every visit.
 function outletLook(s) {
   const r = Rng('seep/' + s.x + '/' + s.y), col = CHEM[s.i].col;
-  const rim = new Path2D(), cleft = new Path2D(), grains = new Path2D(), tips = new Path2D();
+  const stain = new Path2D(), cleft = new Path2D(), flecks = new Path2D();
   const ridge = [], angle = r.range(-0.76, 0.76);
   for (let j = -8; j <= 8; j++) {
     const scale = 1 - Math.abs(j) / 8;
     ridge.push({ x: j ? j * 0.38 + r.range(-0.12, 0.12) : 0, y: j ? r.range(-0.24, 0.24) : 0,
-      width: scale * r.range(0.09, 0.3) });
+      width: scale * r.range(0.05, 0.16) });
   }
   for (const side of [-1, 1]) {
     for (const { x, y, width } of ridge) {
-      const edge = y + side * width * r.range(0.55, 1.45), crust = r.range(0.15, 0.55);
+      const edge = y + side * width * r.range(0.55, 1.45), spread = r.range(0.12, 0.46);
       cleft.lineTo(x, edge);
-      rim.lineTo(x, edge + side * crust);
+      stain.lineTo(x, edge + side * spread);
       for (let j = 0; j < 5; j++) {
         const u = x + r.range(-0.18, 0.18), d = r() ** 2;
-        const v = edge + side * (0.09 + d * crust * 2.2), a = (1 - 0.81 * d) * r.range(0.045, 0.09 + crust * 0.25);
-        grains.moveTo(u - a, v); grains.lineTo(u - 0.45 * a, v - a);
-        grains.lineTo(u + 0.68 * a, v - 0.8 * a); grains.lineTo(u + a, v + 0.35 * a);
-        grains.lineTo(u - 0.15 * a, v + a); grains.closePath();
-        tips.moveTo(u - a, v); tips.lineTo(u - 0.45 * a, v - a);
-        tips.lineTo(u + 0.68 * a, v - 0.8 * a); tips.closePath();
+        const v = edge + side * (0.05 + d * spread * 2.2), a = (1 - 0.8 * d) * r.range(0.02, 0.08);
+        flecks.moveTo(u + a, v); flecks.arc(u, v, a, 0, TAU);
       }
     }
     ridge.reverse();
   }
-  rim.closePath(); cleft.closePath();
+  stain.closePath(); cleft.closePath();
   // Give every delivered compound its own wisp along the tilted crack.
   const count = Math.max(3, s.compounds.length);
   const jets = Array.from({ length: count }, (_, n) => {
@@ -66,7 +62,7 @@ function outletLook(s) {
     const { x, y } = ridge[j], a = Math.cos(angle), b = Math.sin(angle);
     return { i, x: x * a - y * b, y: x * b + y * a, phase: r() * TAU, height: j === 8 ? 4.8 : r.range(3.1, 4.1) };
   });
-  return { angle, col, rim, cleft, grains, tips, jets };
+  return { angle, col, stain, cleft, flecks, jets };
 }
 
 // A map of the regions around at.x, at.y, at.span um wide. Its colours are the water's own. known: the only regions to show, if not all
@@ -112,16 +108,14 @@ export class Scene {
 
   outlet(s, time, calm) {
     const c = this.c, k = s.look ??= outletLook(s);
-    c.save(); c.translate(s.x, s.y); c.rotate(k.angle); c.lineJoin = 'round';
-    c.lineWidth = 0.19; c.strokeStyle = '#12282da8'; c.stroke(k.rim);
-    c.fillStyle = shade(k.col, -0.63); c.fill(k.rim);
-    c.lineWidth = 0.14; c.strokeStyle = shade(k.col, -0.24); c.stroke(k.cleft);
-    c.fillStyle = '#081e25'; c.fill(k.cleft);
-    c.lineWidth = 0.07; c.strokeStyle = shade(k.col, -0.4); c.stroke(k.grains);
-    c.fillStyle = shade(k.col, 0.38); c.fill(k.grains);
-    c.fillStyle = shade(k.col, 0.81); c.fill(k.tips);
+    c.save(); c.translate(s.x, s.y); c.rotate(k.angle);
+    // Let the water show through. Only solid rocks have raised edges.
+    c.fillStyle = k.col;
+    c.globalAlpha = 0.12; c.fill(k.stain);
+    c.globalAlpha = 0.23; c.fill(k.flecks);
+    c.fillStyle = '#071821'; c.globalAlpha = 0.36; c.fill(k.cleft);
 
-    // The crust remains when flow stops. Wisps follow fresh deliveries
+    // The crack remains when flow stops. Wisps follow fresh deliveries
     // on the swimming clock, so pausing freezes them with the water.
     if (time - s.lastRelease < 2) {
       c.rotate(-k.angle);

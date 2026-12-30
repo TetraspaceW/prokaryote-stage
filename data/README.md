@@ -342,9 +342,9 @@ increments by compound. It only affects the swimming sample. Global
 sources still need a process with a material route.
 
 Use `"rockPlumes": ["ch4", "h2s"]` to show both gases entering a cold
-seep. Every entry must be a distinct dissolved compound. The first colours
-the mineral crust. Each gets its own wisp when a geological supply actually
-delivers it, including products of `flux` reactions such as serpentinization.
+seep. Every entry must be a distinct dissolved compound. The first tints
+the sediment around the crack. Each gets its own wisp when geology delivers
+it, including products of `flux` reactions such as serpentinization.
 Moving the camera never triggers delivery. `outletHeat` adds a local
 temperature rise in °C. The spring has a 22 °C rise, the acid pool 40 °C.
 The outlets can be swum over and remain visible with the water overlay off.
