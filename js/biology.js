@@ -17,10 +17,10 @@ export const biology = Object.freeze({
 // A death recycles a body. Replacing a parent can return a different
 // mixture of compounds than building a daughter costs. Count the net
 // stock change directly, even after billions of births and deaths.
-function released(s, i, seconds, change, retired) {
+function released(s, budget, i, seconds, change, retired) {
   const parent = s.replacing ? s.replacing.old[i] : s.mass[i] / s.pop;
-  const { q, scratch } = s.ex;
-  return seconds * scratch.chemistry[i] + retired * (parent - q.body[i]) - q.body[i] * change;
+  const { q } = budget;
+  return seconds * budget.chemistry[i] + retired * (parent - q.body[i]) - q.body[i] * change;
 }
 
 // Each habitat has one plan for the water solver and one ledger of
@@ -52,19 +52,20 @@ export class Life {
       if (rows[i].accepted) this.#accepted.set(s, rows[i].accepted);
     });
   }
-  #evaluate(assay, available) {
-    if (assay.scratch?.q !== assay.q) assay.scratch = new CellBudget(assay.q);
-    assay.scratch.evaluate(assay.c, available);
-    return assay.scratch;
+  #evaluate(assay, available, slot = 'scratch') {
+    if (assay[slot]?.q !== assay.q) assay[slot] = new CellBudget(assay.q);
+    assay[slot].evaluate(assay.c, available);
+    return assay[slot];
   }
-  #concentrations() {
+  #concentrations(ceiling) {
     const p = this.pool, available = this.#available;
     // A numerical trace smaller than one molecule in this entire
     // habitat cannot sustain an import. Leave the actual pools intact.
     const molecules = this.P.volume(this.k) * p.liquid * globalMol * AVOGADRO;
     for (let i = 0; i < NF; i++) {
       const c = p.amount(i) / p.wetDepth;
-      available[i] = c * HOLDS[i] * molecules >= 1 ? c : 0;
+      const amount = c * HOLDS[i] * molecules >= 1 ? c : 0;
+      available[i] = ceiling ? Math.min(amount, ceiling[i]) : amount;
     }
     return available;
   }
@@ -187,7 +188,7 @@ export class Life {
       for (let i = 0; i < NF; i++) {
         if (ex.net[i] >= 0 || !reference[i]) continue;
         // Recycled bodies can cover the entire demand inside the patch.
-        if (released(s, i, fed.seconds, fed.change, fed.retired) >= 0) continue;
+        if (released(s, ex, i, fed.seconds, fed.change, fed.retired) >= 0) continue;
         // Import at the measured membrane rate, or at the reference
         // rate for a standalone assay without a membrane.
         const draw = q.draw ? q.draw[i] : q.imports[i] / c[i];
@@ -200,28 +201,32 @@ export class Life {
       // Interpolate to zero net growth between these two supplies.
       if (recovery) minimum += (1 - minimum) * loss / (loss + q.rate - q.starve);
       const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
-      rows.push({ s, start, fed, idle, old, inputs, minimum });
+      // A measured membrane permits reallocating activity. A prescribed
+      // exchange has to keep its original ratios.
+      const flexible = q.draw && q.release && !starve;
+      if (flexible) this.#plan.opening ??= opening.slice();
+      rows.push({ s, start, full: fed, idle, old, inputs, minimum, flexible, budget: ex });
     }
   }
   refine(h, tolerance) {
     if (!this.#plan || !h) return false;
     const current = this.#concentrations(), one = 1 / (h * this.P.turnover);
-    for (const { s, share, minimum } of this.#plan.rows) {
+    for (const { s, share, minimum, budget } of this.#plan.rows) {
       if ((this.#accepted.get(s)?.pop ?? s.pop) < this.oneCell) continue;
       const { q, scratch: opening } = s.ex;
-      const growth = opening.rate - opening.starve;
+      const growth = budget.rate - budget.starve;
       if (share && !s.aggregation && (s.capacity ?? Infinity) === Infinity && growth - (s.dying ?? 0) > one) return true;
       if (minimum || share >= 1 - tolerance || !q.upkeep || growth < 0) continue;
       // A severe loss of energy can end a feeding pulse in mid-step.
       // Recheck the solved water in a separate budget. Scale the error
       // by the ATP for growth, with one copy as the short-step floor.
-      if (s.ex.end?.q !== q) s.ex.end = new CellBudget(q);
-      const end = s.ex.end;
-      end.evaluate(s.ex.c, current);
+      const end = this.#evaluate(s.ex, current, 'end');
       // Losing surplus ATP cannot interrupt the planned births.
       // For a non-growing population still resolve the time to starvation.
       if (opening.rate && end.supplyATP >= q.upkeep + opening.rate * q.copyATP) continue;
-      const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, q.limit) * q.copyATP);
+      // A theoretical copy limit can dwarf the actual energy supply.
+      // Compare with the rate the population could pay for at the start.
+      const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, opening.rate) * q.copyATP);
       if (opening.supplyATP - end.supplyATP > tolerance * scale) return true;
     }
     return false;
@@ -239,22 +244,55 @@ export class Life {
       if (start + dx[offset + i] >= full) dx[offset + i] = (1 + minimum) * full / 2 - start;
     }
   }
-  // Jacobian probes only raise one input. Only a current minimum can
-  // increase a feeding fraction. Trials leave the booking point alone.
+  // A trace input for a side reaction must not throttle independent
+  // pathways. Solve the same cellular allocation with the reduced supply.
+  // Keep the fed/idle mixture if even the new diet cannot pay upkeep.
+  #limitedDiet(row, available, trial, compound) {
+    const { s, budget } = row;
+    // Jacobian probes raise one input. More of a nonbinding input cannot
+    // change the optimum. Never overwrite the budget used by record().
+    if (trial && budget !== s.ex.scratch && !(row.bound & (1 << compound))
+        && available[compound] * s.ex.q.draw[compound] >= budget.supply[compound]) return budget;
+    const diet = this.#evaluate(s.ex, available, trial ? 'probe' : 'end');
+    if (!trial) {
+      row.bound = 0;
+      for (const { i } of diet.intake) {
+        if (available[i] < this.#plan.opening[i] && diet.net[i] === -diet.supply[i]) row.bound |= 1 << i;
+      }
+      this.#limited |= row.bound;
+    }
+    return diet.starve ? null : diet;
+  }
+  // Probes can raise a limiting fraction or relax a binding import.
   unchanged(i) { return !(this.#limited & (1 << i)); }
   flow(add, trial, compound, h = 1) {
     // A direct assay samples fresh water. System fixes a plan before
     // trying endpoints, even when continuation varies the trial time.
     if (!this.#plan || (!trial && !this.#plan.fixed)) this.forecast(h, false);
     const total = this.#flux.fill(0), w = this.pool, one = this.oneCell;
+    let available;
     if (!trial) this.#limited = 0;
     for (const row of this.#plan.rows) {
-      const { s, start, fed, idle, old, inputs, minimum } = row;
+      const { s, start, idle, old, inputs, minimum } = row;
+      let budget = s.ex.scratch, fed = row.full;
       let share = 1, limiting;
       for (const input of inputs) {
         const { i, need } = input;
         const f = w.amount(i) / w.wetDepth / need;
         if (f < share) { share = f; limiting = input; }
+      }
+      // Only a shortage needs a fresh allocation. New supplies can expand
+      // the diet at the next forecast.
+      if (limiting && row.flexible) {
+        available ??= this.#concentrations(this.#plan.opening);
+        const diet = this.#limitedDiet(row, available, trial, compound);
+        if (diet) {
+          budget = diet;
+          fed = trial && diet === row.budget ? row.fed :
+            this.census(s, diet.rate, 0, this.#plan.h, this.#accepted.get(s), true);
+          share = 1;
+          limiting = undefined;
+        }
       }
       if (minimum) share = share <= minimum ? 0 : (share - minimum) / (1 - minimum);
       const rest = 1 - share, seconds = share * fed.seconds;
@@ -267,9 +305,10 @@ export class Life {
       if (!trial) {
         row.share = share; row.pop = pop; row.left = left; row.dead = dead;
         row.limiting = limiting;
+        row.fed = fed; row.budget = budget;
         if (limiting) this.#limited |= 1 << limiting.i;
       }
-      for (let i = 0; i < NF; i++) total[i] += released(s, i, seconds, change, old - left);
+      for (let i = 0; i < NF; i++) total[i] += released(s, budget, i, seconds, change, old - left);
     }
     if (!trial) this.#plan.evaluated = true;
     const per = this.#plan.h * this.P.squaresPerPopulation / w.depth;
@@ -282,10 +321,10 @@ export class Life {
     }
     if (h && this.#plan?.h !== h) this.forecast(h);
     if (h && !this.#plan.evaluated) this.flow(() => {}, false, undefined, h);
-    if (h) for (const { s, fed, idle, share, pop, left, old, dead } of this.#plan.rows) {
+    if (h) for (const { s, fed, budget: ex, idle, share, pop, left, old, dead } of this.#plan.rows) {
       let a = this.#accepted.get(s);
       if (!a) this.#accepted.set(s, a = { born: 0, dead: 0, minutes: 0, retired: 0, intrinsic: 0 });
-      const seconds = share * fed.seconds, ex = s.ex.scratch;
+      const seconds = share * fed.seconds;
       a.pop = pop; a.left = left; a.retired += old - left;
       a.minutes += (seconds + (1 - share) * idle.seconds) / 60;
       a.born += share * fed.born;

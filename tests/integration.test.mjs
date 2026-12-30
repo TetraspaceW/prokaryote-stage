@@ -428,6 +428,112 @@ test('oxygen from the shallows lets a distant community respire through a shared
   assert.ok(b.c[IX.glc] < 1 && b.c[IX.co2] > 0);
 });
 
+// At capacity, every daughter replaces a parent. Acetate supplies
+// 1 ATP per molecule, cyclic flow supplies 1.5 ATP even without acetate.
+// One ATP goes to upkeep. Each daughter costs a further 1.5 ATP.
+test('an energy-limited route can slow without shutting off cyclic flow', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.cycle(1.5);
+  sum.run(RX['ace>ch4+co2'], 1, 1);
+  sum.transfer(IX.ch4, 1);
+  sum.transfer(IX.co2, 1);
+  const c = new Float64Array(NF).fill(1), draw = new Float64Array(NF);
+  draw[IX.ace] = draw[IX.aa] = 1;
+  const q = sum.exchange(1, 1, body, 1, 0, 1.5, { c, draw });
+  // A weighted population can sit one representable value above its limit.
+  const s = { pop: 1 + Number.EPSILON, capacity: 1, mass: body.map(v => v * (1 + Number.EPSILON)), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  pool.c.fill(0);
+  for (const i of [IX.aa, IX.ace]) pool.c[i] = pool.depth / pool.scale(i);
+  p.lifeScale = 6 * p.world.F[0].length * HOLDS[IX.ace];
+  const system = new System([], [pool], [life]);
+  system.refine = p.bulk.refine;
+  const h = 0.5;
+  system.step(h);
+  assert.ok(!system.skipped);
+  assert.equal(system.substeps, 1);
+  // Light supplies 1.5 per second throughout. Integrate the other
+  // ATP source from actual acetate loss, regardless of subdivision.
+  const { born, dead, minutes, pop } = life.opening().rows[0].accepted;
+  const copies = born / (minutes * 60);
+  assert.equal(pop, 1);
+  assert.ok(Math.abs(born - dead) < 1e-10);
+  assert.ok(Math.abs(pool.amount(IX.aa) / pool.depth - 1) < 1e-10);
+  const left = pool.amount(IX.ace) / pool.depth;
+  assert.ok(left > 0 && left < 1);
+  const energy = 1.5 + (1 - left) / (6 * h);
+  assert.ok(Math.abs(energy - 1 - 1.5 * copies) < 1e-9, 'rate ' + copies);
+  for (const i of [IX.ch4, IX.co2]) {
+    const made = pool.amount(i) * HOLDS[i] / pool.depth;
+    assert.ok(Math.abs(made - (1 - left) * HOLDS[IX.ace]) < 1e-9);
+  }
+});
+
+test('a trace input limits its reaction without throttling the other pathways', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  const trace = 1e-8;
+  body[IX.fa] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  sum.transfer(IX.ch4, 1);
+  sum.transfer(IX.co2, 1);
+  sum.run(RX['glc+nh3>aa+h2o'], trace, 0);
+  sum.transfer(IX.aa, 2 * trace);
+  c[IX.nh3] = 2 * trace;
+  c[IX.ace] = 10 * (1 + HOLDS[IX.nh3] / HOLDS[IX.ace]);
+  const q = sum.exchange(1, 1, body, 1, 0, 1, { c, draw });
+  const s = { pop: 0.99, capacity: 1, mass: body.map(v => v * 0.99), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  for (let i = 0; i < NF; i++) pool.c[i] = c[i] * pool.depth / pool.scale(i);
+  p.lifeScale = 8 * p.world.F[0].length * HOLDS[IX.nh3];
+  const system = new System([], [pool], [life]);
+  system.refine = p.bulk.refine;
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  const { born, minutes, pop } = life.opening().rows[0].accepted;
+  const seconds = minutes * 60;
+  assert.equal(pop, 1);
+  assert.ok(Math.abs(born / seconds - 1) < 1e-9);
+  const change = i => (pool.amount(i) / pool.depth - c[i]) * HOLDS[i];
+  const extent = seconds / p.squaresPerPopulation;
+  for (const i of [IX.ch4, IX.co2]) assert.ok(Math.abs(change(i) / extent - 1) < 1e-9);
+  assert.ok(Math.abs(change(IX.ace) / extent + 1) < 1e-9);
+  assert.ok(change(IX.nh3) < 0 && -change(IX.nh3) < trace * extent);
+  assert.ok(Math.abs(change(IX.nh3) + change(IX.aa)) < 1e-12 * extent);
+});
+
+test('a water probe cannot replace the accepted diet or hide the onset of starvation', () => {
+  const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  body[IX.fa] = 1;
+  sum.run(RX['glc>ace'], 1, 2);
+  sum.transfer(IX.ace, 3);
+  // A fast maximum copy rate, but just two ATP available at full supply.
+  const q = sum.exchange(1, 100, body, 1, 0, 1, { c, draw });
+  const s = { pop: 1, capacity: 1, mass: body.slice(), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  const h = 0.5;
+  for (let i = 0; i < NF; i++) pool.c[i] = c[i] * pool.depth / pool.scale(i);
+  life.forecast(h);
+  const feed = (amount, trial = false) => {
+    pool.c[IX.glc] = amount * pool.depth / pool.scale(IX.glc);
+    life.flow(() => {}, trial, IX.glc, h);
+  };
+  feed(0.25); // 0.5 ATP falls short of upkeep
+  assert.ok(life.refine(h, p.activityTolerance));
+  feed(0.75); // 1.5 ATP pays upkeep and half a copy
+  assert.ok(!life.refine(h, p.activityTolerance));
+  feed(0.875, true);
+  life.record(null, h);
+  const { born, minutes, exports } = life.opening().rows[0].accepted;
+  assert.ok(Math.abs(born / (60 * minutes) - 0.5) < 1e-10);
+  assert.ok(Math.abs(exports[IX.ace] / (60 * minutes) - 2.25) < 1e-10);
+});
+
 function partiallyFedPatch() {
   const p = headlessPlanet(), life = p.lives.spring, pool = life.pool;
   const sum = new ReactionSum(), body = new Float64Array(NF);
