@@ -665,3 +665,33 @@ test('two returning substrates can restart feeding in a single coupled solve', (
   assert.ok(Math.abs(pool.amount(IX.glc) / c[IX.glc] - 0.75) < 1e-8);
   assert.ok(Math.abs(pool.amount(IX.o2) / c[IX.o2] - 0.85) < 1e-8);
 });
+test('a continuing food supply sustains a fraction of a patch until the supply stops', () => {
+  for (const parts of [1, 512]) {
+    const { p, life, pool } = partiallyFedPatch();
+    p.lifeScale = 8 * p.world.F[0].length * HOLDS[IX.glc];
+    p.activityTolerance = 0.05;
+    pool.c[IX.nh3] = 100;
+    const upstream = new Pool('upstream', undefined, { endless: true });
+    // At maintenance (0.5 glucose) a full population would consume four
+    // units per Myr. The supply can sustain half that many cells.
+    let rate = 2;
+    const food = new Transfer('inflow', pool, upstream, 0, { of: [IX.glc], flux: () => rate });
+    const system = new System([], [pool], [life, food]);
+    system.refine = p.bulk.refine;
+    for (let i = 0; i < parts; i++) system.step(0.5 / parts, i > 0);
+    const check = () => {
+      assert.ok(!system.skipped);
+      const { born, dead, pop } = life.opening().rows[0].accepted;
+      const left = pool.amount(IX.glc) / pool.depth;
+      assert.ok(Math.abs(left - 0.5) < 0.01);
+      // The starting meal plus one unit delivered, less one glucose per daughter.
+      assert.ok(Math.abs(1.6 - left - born / (p.squaresPerPopulation * HOLDS[IX.glc])) < 1e-8);
+      assert.ok(Math.abs(1 + born - dead - pop) < 1e-12 * born);
+      return pop;
+    };
+    assert.ok(Math.abs(check() - 0.5) < 0.01);
+    rate = 0;
+    system.step(0.5, true);
+    assert.equal(check(), 0);
+  }
+});
