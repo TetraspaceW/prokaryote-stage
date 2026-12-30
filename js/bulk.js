@@ -410,7 +410,7 @@ export class System {
     return true;
   }
   // dF/d(inventory), trying each concentration of each pool a little different in the processes that read it
-  jacobian(h, relative = 1e-7, probe = 1e-200) {
+  jacobian(h, relative = 1e-7, probe = 1e-200, lagFeedingIn = -1) {
     const { order, J, N, H, original, raised } = this;
     J.fill(0);
     for (let r = 0; r < N; r++) J[this.jacobianIndex(r, r)] = 1;
@@ -422,6 +422,7 @@ export class System {
       // columns of one process together also keeps its operands hot.
       for (const f of this.readers[k]) {
         const p = f.proc;
+        if (k === lagFeedingIn && p.forecast) continue;
         if (p.independent) {
           c.set(raised);
           for (let q = 0; q < f.rows.length; q++) clear(f.rows[q].trial, f.outputs);
@@ -790,8 +791,11 @@ export class System {
       stalls = n > 48 && e > UNSETTLED && e * (e / was) ** (71 - n) > UNSETTLED ? stalls + 1 : 0;
       if (stalls >= 2) return false;
       was = e;
-      this.jacobian(h, FINE);
       const boost = n < 48 ? 2 ** (40 - n) : 0;
+      // Crossing a diet's saturation point can flip the Newton correction
+      // back and forth. While damping, hold feeding fixed in the worst
+      // pool's derivative only. Every residual still uses the full diet.
+      this.jacobian(h, FINE, undefined, boost ? this.worstPool : -1);
       for (let i = 0; i < this.N; i++) this.J[this.jacobianIndex(i, i)] += boost;
       this.factor();
       this.h = undefined; // never reuse a regularised factorisation

@@ -23,6 +23,38 @@ test('a saturating sink converges without splitting or skipping the step', () =>
   assert.ok(Math.abs(x - 1 - records[0][1]) < 1e-9);
 });
 
+test('a diet crossing saturation settles once and books the actual feeding rate', () => {
+  // A stiff oxidation sink competes for iron. Iron availability limits
+  // feeding, which in turn reduces oxygen and slows oxidation.
+  const pool = new Pool('seep'), c = pool.c;
+  const { fe2: iron, o2: oxygen } = IX, k = 1e4;
+  c[iron] = c[oxygen] = 1;
+  const chemistry = {
+    pool, reads: [pool],
+    flow(add) {
+      add(pool, iron, k * (1 - c[iron] * c[oxygen]));
+      add(pool, oxygen, k * (3.001 - c[oxygen]));
+    },
+    record() {},
+  };
+  const records = [];
+  const cells = {
+    pool, reads: [pool], forecast() {},
+    flow(add) { add(pool, oxygen, -2 * k * Math.min(1, c[iron])); },
+    record(into, h) { records.push(-into[oxygen] * h); },
+  };
+  const system = new System([], [pool], [chemistry, cells]);
+  system.ptc = true;
+  system.step(1);
+  assert.ok(!system.skipped);
+  assert.equal(system.substeps, 1);
+  assert.ok(c[iron] > 0 && c[iron] < 1);
+  assert.equal(records.length, 1);
+  assert.ok(Math.abs(records[0] - 2 * k * c[iron]) < 1e-8);
+  assert.ok(Math.abs(c[iron] - 1 - k * (1 - c[iron] * c[oxygen])) < 1e-8);
+  assert.ok(Math.abs(c[oxygen] - 1 - k * (3.001 - c[oxygen]) + records[0]) < 1e-8);
+});
+
 test('continuation finds one implicit step without advancing the initial inventory', () => {
   const pool = new Pool('water');
   pool.c[0] = 1;

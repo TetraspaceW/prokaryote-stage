@@ -163,6 +163,13 @@ rule out a trial. Only a full balance can accept one. If the next interval
 has the same length, the solver uses the sum of the accepted transfers as
 its first guess. It recomputes the balance from the new starting water.
 
+When feeding crosses saturation, the solver can bounce between two
+different estimates of the limiting nutrient. During damped recovery it
+holds feeding fixed while estimating slopes in the pool with the largest
+error. Each trial still recalculates the entire diet. The ordinary slopes
+return when damping ends, and only the fluxes of the accepted balance
+enter the inventories.
+
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
 The game discards stale results after changes in the population or
