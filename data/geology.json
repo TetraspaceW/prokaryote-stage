@@ -57,7 +57,7 @@
   },
   "ecology": {
     "$comment": "At biologyMultiplier 1, each local cell per nL represents one per nL globally [@Orcutt2011]. This conversion scales cell counts and their fluxes together. Only the biological clock sets the time per copy. Sticking is a scenario [@Cruz2019, @Hansen1997]. Light collection and ATP yield are model assumptions motivated by antenna structure and electron flow [@Lokstein2021, @Erdrich2014].",
-    "biologyMultiplier": 0.1, "squareM3": 1e-12, "bodyUnitMol": 1e-17, "doublingHours": 12, "copySeconds": 45,
+    "biologyMultiplier": 0.15, "squareM3": 1e-12, "bodyUnitMol": 1e-17, "doublingHours": 12, "copySeconds": 45,
     "plankton": ["open", "ice", "shallows", "lower", "twilight", "sea"], "sticking": 0.1,
     "maintenance": 0.0145, "maintenancePerMass": 0.0033, "substrateHalf": 0.07, "reserveFraction": 0.75,
     "antennaGain": 600, "photoATPPerPair": 1, "cyclicGain": 2,
@@ -285,10 +285,10 @@
     "weatheringMolYear": 7.5e12,
     "smokerCarbonMolKg": 0.01,
     "ventPhosphateMolKg": 5e-7,
-    "organicBurialYears": 4125,
+    "organicBurialYears": 2000,
     "rockHeatingYears": 50e6,
     "organicPYears": 1e6,
-    "anoxicPReleaseRatio": 3,
+    "anoxicPReleaseRatio": 9,
     "floorFraction": 0.25,
     "settlingMetresDay": 5,
     "sideritePK": 10.24,
@@ -307,7 +307,7 @@
     "ventHydrogen": "min(1, h2 / hydrogenThreshold)",
     "oxygenAccess": "o2 / (o2 + 0.008 / molPerM3)",
     "phosphateRetention": "(1 + anoxicPReleaseRatio * oxygenAccess) / (1 + anoxicPReleaseRatio)",
-    "rustBinding": "fe3 / (pho + 1 / (rustPartitionPerUM * molPerM3 * 1000))",
+    "rustBinding": "fe3 / (pho + 1 / (rustPartitionPerUM * molPerM3 * 1000)) * phosphateRetention",
     "aqueousSulfide": "h2s / sulfideIons",
     "ironSaturation": "FeS * 10^(7.5 - pH) / max(1e-300, h2s * (1 - 1 / sulfideIons))",
     "freePhosphate": "pho * phosphateFraction",
@@ -334,9 +334,9 @@
       "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "mixing"}
     },
     "riverPhosphate": {
-      "$comment": "Modern dissolved river phosphorus [@Zhao2024] scaled to exposed ice-free land, as for the clay supply.",
+      "$comment": "Use 20 Gmol/yr within the 12–30 Gmol/yr range for preindustrial dissolved reactive P [@Palastanga2011, para. 16]. Scale with ice-free land, as for clay.",
       "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat"], "batch": "{site}'s rock",
-      "rate": {"type": "flux", "molYear": 28e9, "factor": "exposedLand"}
+      "rate": {"type": "flux", "molYear": 20e9, "factor": "exposedLand"}
     },
     "ventRecharge": {
       "$comment": "Hydrothermal circulation takes phosphate with the deep seawater entering the crust. The return flow below is gross effluent. Plume entrainment is a separate exchange.",
@@ -425,7 +425,7 @@
       "rate": {"type": "stockRetention", "molYear": 5e12, "fraction": "x / (x + 0.001)", "reference": 0.15, "driver": "o2"}
     },
     "scavenging": {
-      "$comment": "P/Fe slope in mol/mol per µM P at 0.67 mM Si [@Rego2023, table 1]. Allow one P per Fe as a limiting loading.",
+      "$comment": "P/Fe slope per µM P at 0.67 mM Si [@Rego2023, table 1]. Assume up to one P per Fe. Oxygen favours net retention on iron oxides [@Laakso2014, p. 83]. Use the local sediment retention fraction and leave the remainder dissolved.",
       "from": "site", "to": "crust", "name": "{site}'s rust and phosphate", "sites": ["@aboveBottom"], "compound": "pho",
       "rate": {"type": "firstOrder", "perStep": "rustBinding / (settlingTime * depth)"}
     },
@@ -455,7 +455,7 @@
       "rate": {"type": "extent", "perStep": "yearsRate(10 / 365.25) * max(0, min((pho - vivianiteP) / 2, (fe2 - vivianiteFe) / 3))"}
     },
     "deepScavenging": {
-      "$comment": "Same partition as surface rust [@Rego2023], settling through the full deep layer.",
+      "$comment": "Same loading and retention as surface rust [@Rego2023, @Laakso2014], using bottom water concentrations.",
       "from": "sea", "to": "crust", "name": "rust and phosphate settling", "compound": "pho",
       "rate": {"type": "firstOrder", "perStep": "rustBinding / (settlingTime * depth)"}
     },
@@ -490,7 +490,7 @@
       "rate": {"type": "firstOrder", "lifetimeYears": "rockHeatingYears"}
     },
     "organicPRetention": {
-      "$comment": "Minerals can free nucleotide phosphate [@Klein2019P]. Split a single sedimentary turnover between apatite and return to the water [@Ingall1994, @VanCappellen1996]. Organic P lifetime, product partition and the low-O₂ ratio are model assumptions.",
+      "$comment": "Minerals can free nucleotide phosphate [@Klein2019P]. Split one sedimentary turnover between apatite and return to the water [@Ingall1994, @VanCappellen1996]. Modern anoxic basins differ in total P burial [@Dijkstra2018]. The shared retention ratio and organic P lifetime are scenarios.",
       "sites": ["sea"], "name": "buried nucleotides to apatite", "reaction": "calcium+h2o+nuc>apatite+co2+nh3+organic", "basis": "nuc",
       "route": {"h2o": "water.h2o", "nuc": "crust.organic", "organic": "crust.organic", "nh3": "crust.ammonium", "apatite": "crust", "calcium": "crust"},
       "rate": {"type": "firstOrder", "lifetimeYears": "organicPYears", "factor": "phosphateRetention"}
@@ -513,7 +513,7 @@
       "rate": {"type": "flux", "molYear": 5e11}
     },
     "organicBurial": {
-      "$comment": "Effective lifetime from 660 Pg dissolved C [@Hansell2021] divided by 0.16 Pg C/yr total burial [@Hedges1995].",
+      "$comment": "Effective lifetime scenario. Scale 660 Pg dissolved C [@Hansell2021] by 0.33 Pg C/yr total burial, within the modern 0.2–0.4 range [@Middelburg2019].",
       "from": "sea", "to": "crust.organic", "compounds": ["glc", "aa", "fa", "ace", "nuc"], "batch": "the sea floor",
       "rate": {"type": "firstOrder", "lifetimeYears": "organicBurialYears * bottomVolume / oceanVolume"}
     },

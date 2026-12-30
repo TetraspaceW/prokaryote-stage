@@ -28,10 +28,11 @@ with an external mantle H₂ supply. The submarine factor still applies.
 Use one mod for all three starting eras. The following settings in
 [geology.json](geology.json) represent different uncertainties. Their
 effects can interact as species evolve and reservoirs fill or empty.
-The [calibration runs](../tools/goe.md) use the same three choices at
-all starts. A local census represents 0.1 times the reference global
-density, erosion exposes 12 Pg of rock per year at reference stock and
-volcanism supplies a reference 10 Gmol of H₂S per year to water.
+The [calibration runs](../tools/goe.md) use the same settings at all
+starts. A local census represents 0.15 times the reference global density.
+Fully exposed ice-free land supplies 20 Gmol of reactive phosphate per
+year. Uneaten organics have a whole-ocean burial time of 2,000 years
+at uniform concentration.
 
 | Setting | Meaning | What to compare across matched seeds |
 |---|---|---|
@@ -40,8 +41,13 @@ volcanism supplies a reference 10 Gmol of H₂S per year to water.
 | `processes.hydrogen.rate.molYear` | Reference H₂ output from serpentinization | Reducing power, iron depletion and timing of oxygenation |
 | `processes.sulfide.rate.molYear` | Reference H₂S supply to water | Archean sulfate, pyrite and elemental sulfur |
 | `constants.erosionPgYear` | Exposure of weatherable rock in Pg/yr | River iron, O₂ consumed on land and late O₂ |
-| `constants.anoxicPReleaseRatio` | Phosphates released per phosphate retained from buried nucleotides in anoxic water | Contrast in P recycling between anoxic and oxic water |
+| `constants.anoxicPReleaseRatio` | Phosphates released per phosphate retained in anoxic water | P recycling from buried nucleotides, retention on rust and apatite formation |
 | `constants.organicBurialYears` | Whole-ocean inventory divided by burial flux, in years | Food available to deep cells before burial and oxygen variability |
+
+To isolate the feedback from settling iron alone, remove
+`* phosphateRetention` from `kinetics.rustBinding` in a mod. Setting
+`anoxicPReleaseRatio` to zero instead turns off the oxygen response
+of all three phosphate pathways. Neither change sets the oxygen level.
 
 For example, this `mods/exposure.json` experiment changes two settings.
 

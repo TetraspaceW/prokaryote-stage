@@ -246,7 +246,7 @@ test('sea-floor removal and mineral precipitation use independent physical rates
   // A seafloor sink acts on the bottom layer. Compare the implied
   // whole-ocean lifetime at a uniform reference concentration.
   const lifetime = (i, proc = floor) => -years * c[i] / proc.pace(i) * OCEAN.m3 / WATERS.sea.volumeM3;
-  close(lifetime(IX.glc), 4125);
+  close(lifetime(IX.glc), 2000);
   close(lifetime(IX.so4, mineral(p,'gypsum precipitation')), 24.92e6);
   // Fresh mud supply controls ammonium burial. Changing it leaves the
   // other sea-floor channels alone (full NH₄⁺ balance in nitrogen.test).
@@ -254,12 +254,14 @@ test('sea-floor removal and mineral precipitation use independent physical rates
   assert.ok(ammonium > 0 && Number.isFinite(ammonium));
   p.k.exposedLand /= 2;
   close(lifetime(IX.nh3), 2 * ammonium);
-  close(lifetime(IX.glc), 4125);
-  const oxygenated = lifetime(IX.pho, mineral(p,'apatite precipitation'));
-  assert.ok(oxygenated > 40000 && oxygenated < 160000);
-  c[IX.o2] = 0;
-  close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 160000);
+  close(lifetime(IX.glc), 2000);
   const molPerM3 = NA * MIX(IX.fe2) / (AIR * OCEAN.mixedMetres * OCEAN.area);
+  const ratio = geology.constants.anoxicPReleaseRatio;
+  for (const oxygen of [250, 8, 0]) {
+    c[IX.o2] = oxygen / (1000 * molPerM3);
+    const retained = (1 + ratio * oxygen / (oxygen + 8)) / (1 + ratio);
+    close(lifetime(IX.pho, mineral(p,'apatite precipitation')), 40000 / retained);
+  }
   const dt = 365.25 * 86400;
   const h2s = c[IX.h2s] * molPerM3 / 1000 / ions(IX.h2s, p.acidity());
   close(-mineral(p, 'pyrite from rust').pace(IX.fe3) / c[IX.fe3] / years / dt, 1.03e-4 * h2s);

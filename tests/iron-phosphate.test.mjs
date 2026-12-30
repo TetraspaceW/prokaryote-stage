@@ -45,23 +45,52 @@ test('one rock budget pays for terrestrial oxidation and unoxidised river export
   close(MODERN_CRUST.ferrous - p.crustMol.ferrous, annualFe * 1e5);
 });
 
-test('both layers export phosphate with the local molar flux of settling rust', () => {
+test('local oxygen controls how much phosphate settling rust retains in each layer', () => {
   const p = planet();
+  const ratio = geology.constants.anoxicPReleaseRatio;
   for (const [w, iron, phosphate] of [
     [p.water.open, "open's bottom", "open's rust and phosphate"],
     [p.sea, 'the sea floor', 'rust and phosphate settling'],
   ]) {
     const rust = flow(p, iron), scavenging = flow(p, phosphate);
     w.c[IX.fe3] = 10 / uM(IX.fe3);
-    for (const dissolved of [0, 0.06, 1000]) {
-      w.c[IX.pho] = dissolved / uM(IX.pho);
-      const loading = 0.042 * dissolved;
-      close(scavenging.pace(IX.pho) * mol(IX.pho) / (rust.pace(IX.fe3) * mol(IX.fe3)),
-        loading / (1 + loading));
+    const settled = -rust.pace(IX.fe3) * mol(IX.fe3);
+    assert.ok(settled > 0);
+    for (const oxygen of [0, 8, 250]) {
+      w.c[IX.o2] = oxygen / uM(IX.o2);
+      const retained = 1 - ratio / (1 + ratio) * 8 / (8 + oxygen);
+      for (const dissolved of [0, 0.06, 1000]) {
+        w.c[IX.pho] = dissolved / uM(IX.pho);
+        const loading = 0.042 * dissolved;
+        close(-rust.pace(IX.fe3) * mol(IX.fe3), settled);
+        close(-scavenging.pace(IX.pho) * mol(IX.pho) / settled, retained * loading / (1 + loading));
+      }
     }
     w.c[IX.fe3] = 0;
     close(scavenging.pace(IX.pho), 0);
   }
+});
+
+test('phosphate that escapes burial stays in the water without a second source or an oxygen debit', () => {
+  const settle = oxygen => {
+    const p = planet(), w = p.sea;
+    const rust = flow(p, 'the sea floor'), phosphate = flow(p, 'rust and phosphate settling');
+    w.c.fill(0);
+    w.c[IX.fe3] = 10 / uM(IX.fe3);
+    w.c[IX.pho] = 1 / uM(IX.pho);
+    w.c[IX.o2] = oxygen / uM(IX.o2);
+    const fe = w.amount(IX.fe3), P = w.amount(IX.pho);
+    const system = new System([], [w], [rust, phosphate]);
+    system.step(YEARS(1));
+    assert.ok(!system.skipped);
+    close(w.amount(IX.fe3) - fe, rust.moved[IX.fe3]);
+    close(w.amount(IX.pho) - P, phosphate.moved[IX.pho]);
+    close(w.c[IX.o2] * uM(IX.o2), oxygen);
+    return {iron: -rust.moved[IX.fe3], buried: -phosphate.moved[IX.pho]};
+  };
+  const low = settle(0), high = settle(250);
+  close(low.iron, high.iron);
+  assert.ok(low.buried > 0 && high.buried > low.buried);
 });
 
 test('river input and Fe-enhanced clay burial share one ice-free continental budget', () => {
@@ -78,7 +107,7 @@ test('river input and Fe-enhanced clay burial share one ice-free continental bud
     p.forcing();
     p.updateSources(0);
     const exposure = land(age) / land(0) * (1 - p.climate.ice);
-    close(annual('rock', IX.pho), 28e9 * exposure);
+    close(annual('rock', IX.pho), 20e9 * exposure);
     for (const [fe, pho, loss] of [[0, 32.3, 0], [20, 0, 0], [20, 3.23, 4.8e9], [20, 32.3, 48e9], [20, 100, 48e9]]) {
       for (const w of Object.values(p.water)) {
         w.c[IX.fe2] = fe / uM(IX.fe2);

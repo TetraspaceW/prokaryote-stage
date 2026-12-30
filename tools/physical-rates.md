@@ -14,10 +14,9 @@ are unchanged. Organic burial occurs through deep-sea sedimentation.
 
 Modern budgets, laboratory measurements and early-Earth estimates
 constrain different parts of the model. The [calibration](goe.md)
-varies three shared settings across the three starts. They control how
-many cells a patch represents, how much rock weathers and how much
-volcanic sulfide reaches water. The reservoir volumes, clocks and
-chemical stoichiometry stay fixed.
+uses one set of parameters for all starts. It varies how many cells a
+patch represents, the supply of reactive phosphate and the removal of
+uneaten organics. The reservoir volumes, clocks and stoichiometry stay fixed.
 
 ## Climate and environmental feedbacks
 
@@ -790,8 +789,9 @@ use the same stoichiometric compiler and finite stocks as weathering.
   The one phosphorus atom either enters apatite or returns as dissolved
   phosphate. The two balanced reactions divide **one** turnover rate.
   The fraction retained is `(1 + r × oxygenAccess) / (1 + r)`, where
-  `r = anoxicPReleaseRatio`. At zero O₂, r = 3 sends three phosphates back
-  for every one retained. The same factor scales direct apatite formation.
+  `r = anoxicPReleaseRatio`. At zero O₂ the water gets r phosphates back
+  for every one retained. The same factor scales direct apatite formation
+  and [phosphate retained on rust](#iron-and-phosphate-burial).
 - Heated ammonium can reduce ferric iron, returning nitrogen to the sea
   through 2 NH₃ + 3 Fe₂O₃ → N₂ + 6 FeO + 3 H₂O. When either stock runs
   out, this source of N₂ stops. The balances use oxide components and
@@ -913,8 +913,8 @@ That preserves the implied global flux at uniform concentration.
 | Photochemical Fe oxidation | A [siderite UV study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3690895/) estimates an upper capacity of 10¹³ mol Fe/yr. Use this as a proxy for the existing Fe²⁺ pathway at full light, scaling with local illumination, ozone transmission and Fe supply up to the reference concentration. The mineral and dissolved reactions differ. |
 | Water-column pyrite | [Rickard's FeS conversion coefficient](https://www.sciencedirect.com/science/article/pii/S0016703796003213) of 1.03 × 10⁻⁴ L mol⁻¹ s⁻¹ at 25 °C multiplies molecular H₂S. Supersaturated Fe²⁺ or reactive rust stands in for the separate FeS intermediate. For Fe²⁺ we use [mackinawite dissolution at 23 °C](https://doi.org/10.1016/j.gca.2006.02.029), log K = 3.5 for FeS + 2 H⁺ ⇌ Fe²⁺ + H₂S. For marine habitats and the deep ocean, use the [seawater Fe²⁺ activity coefficient of 0.23](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14). Assume unit activity coefficients for inland Fe²⁺ and molecular H₂S. We omit aqueous FeS complexes and changes in salinity over time. |
 | Siderite and vivianite | Relax excess above saturation over two years and ten days, respectively. These are estimates informed by [slow siderite equilibration](https://orbit.dtu.dk/en/publications/the-solubility-of-rhodochrosite-mncosub3sub-and-siderite-fecosub3/) and [1–20 day phosphate precipitation](https://www.sciencedirect.com/science/article/pii/0016703778900352). Every layer uses the same kinetics. |
-| Organic burial | [660 Pg C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) divided by [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gives a 4,125-year whole-ocean reference lifetime for uneaten organics. Burial draws on the bottom layer alone. This inventory/flux proxy combines dissolved carbon and total sediment burial. Individual compounds have different lifetimes. The default `organicBurial` process is the only route into sedimentary organic carbon. Organisms can consume released compounds before they settle. |
-| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The whole-ocean reference rate is $(0.25+0.75a)/40000$ per year. The oxygen response $a$ uses [8 µM](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14) as a proxy for half-saturation. It changes retention without consuming O₂. The reference lifetime approaches 40,000 years at high oxygen and is 160,000 years in anoxia. Other P sinks are computed separately. |
+| Organic burial | Divide [660 Pg of dissolved C](https://pmc.ncbi.nlm.nih.gov/articles/PMC8482078/) by a scenario burial flux of 0.33 Pg C/yr, within the [modern estimate of 0.2–0.4 Pg C/yr](https://doi.org/10.1007/978-3-030-10822-9_4). This gives a 2,000-year whole-ocean reference time. The previous [0.16 Pg C/yr](https://depts.washington.edu/aog/pubs/hedges-keil-the-tome.pdf#page=6) gave 4,125 years. Both comparisons use total sediment burial as a proxy for loss of dissolved food. The actual flux depends on how much uneaten food reaches the bottom layer. |
+| Apatite | [20,000 years for total marine P turnover](https://www.nature.com/articles/s43017-024-00603-4) with [roughly half](https://www.nature.com/articles/s41467-020-15673-3) assigned to apatite. The whole-ocean reference rate is `phosphateRetention / 40000` per year. The oxygen response uses [8 µM](https://gmd.copernicus.org/articles/14/2713/2021/gmd-14-2713-2021.pdf#page=14) as a proxy for half-saturation. It changes retention without consuming O₂. The reference lifetime approaches 40,000 years at high oxygen and is 40,000 × (1 + r) years in anoxia. Other P sinks are computed separately. |
 | Ammonium burial | [Stüeken (2016), pp. 732–733](https://ntrs.nasa.gov/api/citations/20230001217/downloads/ast.2016.1478.pdf#page=3) estimates 5 × 10¹² kg of marine mud per year. At ammonium activity `a = 0.57 × [NH₄⁺]` in mol/L each kilogram binds `0.96 × a / (1/5.1 + a)` mol N. We calculate the NH₄⁺ share of total ammonia with pKₐ 9.25, scale mud delivery by the same ice-free land factor as river phosphorus and track all retained N in `crust.ammonium`. Full retention is an upper bound for this mud supply. The model omits direct desorption. Heating can return the nitrogen as N₂ while consuming ferric iron. |
 | Gypsum and pyrite weathering | [1.5 and 1.3 Tmol S/yr](https://www.sciencedirect.com/science/article/pii/S0012821X18302991), respectively. Assume evaporite burial balances the first flux at 28 mmol sulfate/kg, giving 24.92 Myr. The [pyrite reaction](#oxidative-weathering) supplies the second flux directly as sulfate. |
 
@@ -962,9 +962,31 @@ assumed ocean volume or concentrations.
 * **Settling rust.** [Rego et al., table 1](https://doi.org/10.1093/pnasnexus/pgad025)
   use a partition coefficient of 0.042 per µM phosphate at 0.67 mM silica.
   For dissolved phosphate P in µM, let a = 0.042 P. Each mole of settling
-  ferric iron carries a/(1 + a) mol P. The one-to-one saturation limit is
-  an assumption to bound the extrapolation at high P. Surface and deep
-  waters use their own concentrations and settling times.
+  ferric iron can carry a/(1 + a) mol P. The one-to-one saturation limit is
+  an assumption to bound the extrapolation at high P.
+* **Oxygen and retention.** Oxygen penetration into sediment helps iron
+  oxides trap phosphate that would otherwise escape to the water
+  [Laakso and Schrag, p. 83](https://doi.org/10.1016/j.epsl.2013.11.049).
+  Use the oxygen in the source water as a proxy for that penetration.
+  If O is local dissolved O₂ in µM and r is `anoxicPReleaseRatio`, net
+  P burial per mole of settling Fe is
+  `a/(1 + a) × (1 + r × O/(O + 8))/(1 + r)`.
+  The second factor is the same `phosphateRetention` used for apatite
+  and buried nucleotides. Its shape and strength are model assumptions.
+  Low oxygen leaves more P available to cells. At higher oxygen the
+  same iron flux removes more P, which can limit further production.
+  Only the retained share leaves the water. This calculation neither
+  reduces the iron nor adds a separate phosphate release flux.
+  For context, [Dijkstra et al.](https://doi.org/10.1016/j.gca.2017.11.016)
+  estimated total P burial efficiencies near 27% in the Black Sea
+  and cited values below 12% in the Baltic. The pilots use 25% and
+  10% retention in anoxia. Basin-wide efficiencies give a sense of the
+  range but cannot pin down retention in any one reaction.
+* **River supply.** Use 20 Gmol P/yr at full exposure, within the
+  [12–30 Gmol/yr preindustrial range for dissolved reactive P](https://doi.org/10.1029/2010GB003827).
+  The previous [28 Gmol/yr](https://doi.org/10.1038/s43017-024-00603-4)
+  accounts for total dissolved P. The game makes the entire input
+  available to cells as phosphate.
 * **River clay.** Both dissolved phosphorus delivery and clay supply scale
   with ice-free exposed land, estimated from the model’s subaerial volcanism
   fraction relative to today. For the additional Fe²⁺-enhanced adsorption
@@ -996,7 +1018,7 @@ are capped by geological supply where atmospheric loss exceeds supply.
 
 | Input | Reference mol/yr |
 |---|---:|
-| [Riverine dissolved phosphate](https://www.nature.com/articles/s43017-024-00603-4) | 2.8 × 10¹⁰ |
+| [Riverine dissolved reactive phosphate](#iron-and-phosphate-burial) | 2 × 10¹⁰ |
 | [River Fe²⁺ under anoxia](https://doi.org/10.1126/sciadv.aav2869), the unretained share of [rock weathering](#oxidative-weathering) | 5 × 10¹² |
 | [Archean high-temperature fluids](https://doi.org/10.1029/2019GL081970), 3 × 10¹³ kg/yr × 80 mmol Fe²⁺/kg, scaled by submarine volcanism | 2.4 × 10¹² |
 | [Early Earth H₂ outgassing scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5) | 3 × 10¹² |
