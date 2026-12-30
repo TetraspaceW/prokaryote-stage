@@ -49,8 +49,8 @@ class ReuseTests(unittest.TestCase):
         for name in ("one", "two"):
             (self.saved / "archean" / (name + ".json")).write_bytes(name.encode())
 
-    def read(self):
-        return batch.reusable(self.saved, self.current, "26", "", self.tasks, ["--scale", "3"])
+    def read(self, mod=""):
+        return batch.reusable(self.saved, self.current, mod, self.tasks, ["--scale", "3"])
 
     def test_only_completed_matches_are_rescored_before_reuse(self):
         self.tasks[1]["args"][-1] = "4"
@@ -65,14 +65,38 @@ class ReuseTests(unittest.TestCase):
             self.assertFalse((output / "two.json").exists())
 
         with patch.object(batch.subprocess, "run", side_effect=check) as run:
-            self.assertEqual(self.read(), {("archean", "one"): b"one"})
+            self.assertEqual(self.read(), {("archean", "one"): (b"one", "26")})
             run.assert_called_once()
         self.assertTrue((self.saved / "archean/two.json").is_file())
 
-    def test_different_model_version_or_mod_cannot_be_mixed_in(self):
-        for node, mod in [("27", ""), ("26", "other")]:
-            with self.assertRaises(SystemExit):
-                batch.reusable(self.saved, self.current, node, mod, self.tasks, [])
+    def test_expanding_a_pilot_keeps_each_original_node_version(self):
+        manifest = self.saved / "plan.json"
+        plan = json.loads(manifest.read_text())
+        plan["reused"] = [dict(era="archean", seed="one", node="24"),
+                          dict(era="archean", seed="two")]  # Older plan format.
+        manifest.write_text(json.dumps(plan))
+        out = self.saved.parent / "expanded"
+        args = ["batch.py", "--local", "--era", "archean", "--reuse", str(self.saved), "--out", str(out)]
+        batch.snapshot(self.saved / "model", "")
+        with (
+            patch.object(sys, "argv", args),
+            patch.dict(batch.os.environ, GEOLOGY_MOD=""),
+            patch.object(batch.subprocess, "check_output", side_effect=["27 1", json.dumps(self.tasks)]),
+            patch.object(batch.subprocess, "run"), patch("builtins.print"),
+            patch.object(batch, "local_results", return_value=[("archean", "three", b"three")]) as run,
+        ):
+            batch.main()
+        self.assertEqual(run.call_args.args[0], self.tasks[2:])
+        expanded = json.loads((out / "plan.json").read_text())
+        self.assertEqual(expanded["node"], "27")
+        self.assertEqual(expanded["reused"], [dict(era="archean", seed="one", node="24"),
+                                             dict(era="archean", seed="two", node="26")])
+        for seed in ("one", "two", "three"):
+            self.assertEqual((out / "archean" / (seed + ".json")).read_bytes(), seed.encode())
+
+    def test_different_model_or_mod_cannot_be_mixed_in(self):
+        with self.assertRaisesRegex(SystemExit, "geology mod"):
+            self.read("other")
         (self.current / "chem.js").write_text("changed")
         with self.assertRaisesRegex(SystemExit, "chem.js"):
             self.read()

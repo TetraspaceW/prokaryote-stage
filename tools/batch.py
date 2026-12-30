@@ -40,14 +40,18 @@ def snapshot(model, mod):
         shutil.copyfile(source, model / path)
 
 
-def reusable(previous, model, node, mod, tasks, flags):
+def reusable(previous, model, mod, tasks, flags):
     """Check a saved pilot against this plan before starting any workers."""
     if not previous:
         return {}
     try:
         plan = json.loads((previous / "plan.json").read_text())
-        if plan["node"] != node or plan["geology"] != mod:
-            raise SystemExit("Cannot reuse a batch with a different Node version or geology mod")
+        if plan["geology"] != mod:
+            raise SystemExit("Cannot reuse a batch with a different geology mod")
+        # A pilot can itself include histories from an earlier machine.
+        # Older plans required identical versions and only recorded one.
+        node = plan["node"]
+        versions = {(r["era"], r["seed"]): r.get("node", node) for r in plan.get("reused", [])}
         old = previous / "model"
         for source in model.rglob("*"):
             # planet.mjs never loads the planner/scorer. We compare its
@@ -72,8 +76,9 @@ def reusable(previous, model, node, mod, tasks, flags):
                 continue
             target = Path(scratch, era, path.name)
             target.parent.mkdir(exist_ok=True)
-            found[key] = path.read_bytes()
-            target.write_bytes(found[key])
+            data = path.read_bytes()
+            found[key] = data, versions.get(key, node)
+            target.write_bytes(data)
         for era in ERAS:
             names = [seed for e, seed in found if e == era]
             if names:
@@ -156,7 +161,7 @@ def main():
         # A pilot or an interrupted run should cover each starting era
         # before queuing the next seed. Keep seed order within each era.
         tasks = [task for group in zip(*plans, strict=True) for task in group]
-        cached = reusable(args.reuse, model, node, mod, tasks, settings)
+        cached = reusable(args.reuse, model, mod, tasks, settings)
         todo = [t for t in tasks if (t["era"], t["seed"]) not in cached]
         jobs = min(len(todo), args.jobs or (63 if args.modal else min(8, int(cpus))))
         backend = "Modal" if args.modal else "local"
@@ -175,10 +180,11 @@ def main():
         shutil.copyfile(__file__, out / "model/tools/batch.py")
         manifest = dict(node=node, geology=mod, backend=backend, jobs=jobs, tasks=tasks)
         if cached:
-            manifest["reused"] = [dict(era=era, seed=seed) for era, seed in cached]
+            manifest["reused"] = [dict(era=era, seed=seed, node=version)
+                                  for (era, seed), (_, version) in cached.items()]
         (out / "plan.json").write_text(json.dumps(manifest, indent=2) + "\n")
         started = time.monotonic()
-        for (era, seed), data in cached.items():
+        for (era, seed), (data, _) in cached.items():
             (out / era / (seed + ".json")).write_bytes(data)
         results = ()
         if todo:

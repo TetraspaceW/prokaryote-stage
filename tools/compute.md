@@ -69,24 +69,28 @@ python3 tools/batch.py --local --era all --reuse results/compute-pilot \
   --out results/compute-full > results/compute-full.log 2>&1
 ```
 
-The runner checks the Node version, mod selection, model files and exact
-simulation arguments. A change to the planner and scorer in
+The runner checks mod selection, model files and exact simulation
+arguments. A change to the planner and scorer in
 `tools/ensemble.mjs` alone permits reuse if the planet commands still
 match. The runner validates the histories with the current scorer before
 submitting work. The simulation imports `tools/goe.mjs` for its sulfate
 sampling age, so changes to that file still invalidate reuse. A missing
 file or different job arguments will queue that world again. A changed
 model or invalid history stops reuse. The original directory stays
-untouched. Each new batch records the reused seeds in its plan and
-computes fresh summaries over all requested worlds. Use the same host
-environment for reproducibility.
+untouched. Each new batch computes fresh summaries over all requested
+worlds.
+
+You can expand a pilot on a different Node version. The plan records
+the original version for each reused world, even after several expansions.
+Different runtimes can produce different trajectories from the same
+seed. For an exact replay, keep the same runtime and host environment.
 
 ## Modal pilot
 
 Check the workspace's remaining credits and set a [spend limit](https://modal.com/docs/guide/budgets)
 before submitting. Use `uvx --from modal==1.7.1 modal setup` once to sign in.
-Use the same local Node version as the pilot (tested locally with 26.15.0). The
-worker requests the matching `node:<version>-bookworm-slim` image.
+The worker requests the `node:<version>-bookworm-slim` image matching the
+launcher’s Node version (tested locally with 26.15.0).
 
 **`--modal` uploads code and can incur charges.** The upload includes the
 Python worker, the job arguments, `js/*.js`, the geology and molecule JSON
