@@ -1,5 +1,127 @@
 # Planetary transport and biological calibration
 
+## Phosphate retention on settling iron
+
+**All three starts pass the [median checks](#timing-and-atmospheric-oxygen).**
+The run at [`b63c2a8`](https://github.com/TetraspaceW/prokaryote-stage/commit/b63c2a8)
+used 21 seeds per start. All 63 histories reached 1.7 Ga with no skipped
+chemistry. Every world entered the 1–20% PAL range at some point. PAL is
+the present atmospheric inventory of oxygen.
+
+The two older starts target a rise at 2.33 ± 0.10 Ga and sulfate below
+25 µM at 2.5 Ga. For persistence, the target is at least 90% of the time
+at 1–20% PAL from 2.22 Ga to 1.7 Ga, or from 2.2 Ga for the youngest
+start. Typical O₂ is the median after the rise window ends, or across
+the whole history for the youngest start.
+
+| Start | Median GOE | Deep sulfate at 2.5 Ga | Typical O₂ | Late time in range | O₂ at 1.7 Ga | Passed all checks |
+|---|---:|---:|---:|---:|---:|---:|
+| Hadean, 4.2 Ga | 2.3575 Ga | 0.593 µM | 8.67% PAL | 98.27% | 7.51% PAL | 12/21 |
+| Neoarchean, 2.8 Ga | 2.3565 Ga | 0.441 µM | 6.29% PAL | 100% | 9.06% PAL | 15/21 |
+| Paleoproterozoic, 2.2 Ga | — | — | 2.84% PAL | 94.70% | 4.69% PAL | 17/21 |
+
+Each measurement has its own median. For persistence, rank the fraction
+of the late interval each world spent in range. The middle Hadean world
+by duration was seed 04, with 511 of 520 Myr in range. The middle world
+by GOE date was seed 02. It spent 100 Myr above the upper limit.
+
+| Start | Earliest to latest GOE (Ga) | Middle half (Ga) | Early / in window / late | In range ≥90% of the time | Ended in range |
+|---|---:|---:|---:|---:|---:|
+| Hadean | 2.441–1.9075 | 2.393–2.2645 | 1 / 17 / 3 | 17/21 | 18/21 |
+| Neoarchean | 2.4525–2.1985 | 2.385–2.335 | 2 / 16 / 3 | 19/21 | 21/21 |
+| Paleoproterozoic | — | — | — | 17/21 | 21/21 |
+
+Dropping seeds 01–03 used in the pilots still gives passing medians
+in all three starts. The two median dates move to 2.3635 and 2.355 Ga.
+Time in range becomes 98.80%, 100% and 94.20%, respectively. Each group
+also passes after omitting any one seed. These checks measure sensitivity
+to the sampled worlds. They do not measure geological uncertainty.
+
+### What the medians miss
+
+- **Oxygen before the rise.** Median O₂ was 4.26 × 10⁻⁹ PAL over
+  3.5–2.7 Ga for Hadean starts and 8.84 × 10⁻⁹ PAL over 2.8–2.7 Ga for
+  Neoarchean starts. In the 90 Myr immediately before the selected rise
+  windows, the medians were 1.96 × 10⁻⁸ and 2.70 × 10⁻⁸ PAL. Three and
+  five worlds respectively exceeded 10⁻⁶ PAL in that second comparison.
+  The detector can pick a later rise. Hadean seed 18 first entered the
+  target range at 2.3675 Ga but its selected rise dates to 1.9075 Ga.
+- **Late losses.** Hadean seeds 07 and 19 ended below 10⁻⁶ PAL. Seed 19
+  still spent 92% of the late interval in range. The endpoint check
+  catches this failure.
+- **Youngest start.** All 21 worlds began at 10% PAL and fell below
+  1% PAL within 3.5 Myr. The median time below 1% was 26.5 Myr. All
+  recovered by the end, but only nine stayed in range throughout the
+  final 410 Myr.
+- **Nitrogen.** Median final deep nitrate was 32.7, 33.8 and 17.2 mM
+  in table order. These concentrations remain very high compared with
+  [modern bottom water](https://repository.library.noaa.gov/view/noaa/60602/noaa_60602_DS1.pdf#page=68)
+  [@Garcia2024, Fig. 3.6]. The nitrogen cycle needs separate validation.
+
+### From the baseline to the new feedback
+
+Rerunning the merged model (`664890b`, Node 26.15.0) reproduced the
+[baseline medians](#oxygen-across-63-worlds) for all three starts.
+In the Hadean start most histories spent too little time at 1–20% of
+modern oxygen. Seed 19 never entered that range. Seed 03 reached
+38.9% PAL, yet no 90 Myr gain larger than 10⁻⁶ PAL held its endpoint for
+the following 90 Myr. The same was true of seeds 12, 19 and 20. The
+[date detector](#timing-and-atmospheric-oxygen) counts even those tiny
+gains. The diagnostic cutoff plays no role in scoring.
+
+The first repairs changed how cells spend resources when water gets
+poorer than in their assay. They pay upkeep and make daughters before
+trying to match the measured waste stream. The solver also handles
+oscillations at the boundary between two feeding regimes. With just
+these repairs, seeds 01–03 spent a median 47.7%, 69.2% and 82.4% of
+the late interval in range across the three starts, respectively.
+
+The new feedback uses **local dissolved oxygen**. More oxygen lets
+settling rust retain more of its phosphate. That leaves less for growth
+and can slow further oxygen production. In low oxygen, more phosphate
+stays available. This uses the same [retention fraction](physical-rates.md#iron-and-phosphate-burial)
+as apatite formation and sedimentary nucleotide breakdown. No organism
+or geological process reads the target oxygen level or date.
+
+### Choosing the settings
+
+All three starts share the same [geology](../data/geology.json). In
+the following trials, exposed land supplies 20 Gmol of reactive P per
+year at reference exposure, down from 28. The whole-ocean reference
+time for burial of uneaten food falls from 4,125 to 2,000 years.
+Both are [scenarios based on modern budgets](physical-rates.md#iron-and-phosphate-burial).
+The biological multiplier changes how many cells a patch represents
+globally. One copy still takes at least 12 biological hours.
+
+The pilots used seeds 01–03 in each era. The last row shows the same
+three seeds from the full run. Each percentage in the last three
+columns is the median fraction of the late interval spent in range.
+
+| Biology multiplier | P retained at zero O₂ | Hadean | Neoarchean | Paleoproterozoic |
+|---:|---:|---:|---:|---:|
+| 0.15 | 25% | 96.8% | 98.9% | 89.1% |
+| 0.20 | 10% | 85.1% | 98.7% | 98.4% |
+| 0.15 | 10% | 80.8% | 100% | 96.8% |
+
+The first pilot missed the youngest start's persistence target. The
+second missed the oldest start's timing and persistence targets. The
+full run therefore pairs **0.15 with 10%** (`anoxicPReleaseRatio = 9`).
+On seeds 01–03 that comparison changes only the retention ratio relative
+to the first pilot and only the biological multiplier relative to the second.
+Expanding from three to 21 Hadean worlds moved the median time in range
+from 80.8% to 98.27%.
+
+### Reproducing the calibration
+
+Run [the batch tool](compute.md) on the model at `b63c2a8` with
+`--era all --count 21`, no geology mod and the default shallows home.
+Each generation spans 90 Myr, with a shorter final generation to end
+exactly at 1.7 Ga. Chemistry and oxygen samples are spaced 0.5 Myr apart.
+The two pilots and the full run used Node 26.7.0. Nine completed
+histories were reused after a pause. The input snapshot and all nine
+histories were checked byte for byte. Runtime differences can change
+individual trajectories. Compare ensembles using the same seeds.
+
 ## What the simpler population model keeps
 
 One cell calculation now supplies a diet for each local lineage at the
@@ -7,8 +129,8 @@ start of a [chemistry step](physical-rates.md). All the lineages sharing
 the water compete for the same finite supply. As the water changes, the
 solver adjusts how many cells can feed. The next step can change their diet.
 
-The following experiments use the default geology and the shallows as
-home. The short [integration checks](../tests/integration.test.mjs)
+The following baseline experiments used the original simplified geology
+and the shallows as home. The short [integration checks](../tests/integration.test.mjs)
 exercise competition, starvation and oxygen transfer through the
 atmosphere. See [running planetary batches](compute.md) for timing and
 commands.
