@@ -9,7 +9,7 @@ import { copyStatus, trend } from './feeding.js';
 import { prepareOpening, discardOpening, backgroundSolver } from './opening.js';
 import { mutate } from './species.js';
 import { REGION, sunlit } from './biomes.js';
-import { HINTS, GUIDE_PLACES } from './copy.js';
+import { HINTS, GUIDE_PLACES, GUIDE_HABITATS } from './copy.js';
 import { Water } from './water.js';
 import { GEO } from './climate.js';
 import { Scene, paintMap } from './scene.js';
@@ -153,7 +153,8 @@ function attach() {
   if (r === 'flake') {
     const kind = p.hold.flake.k;
     app.agent = p.sp.ph.sec.findIndex(s => s.p.agent === flakeEnzyme[kind]);
-    hint(`Gripping a ${kind} flake. Space digests a bite. E lets go.`, 4);
+    const verb = p.hold.flake.snow ? 'Riding' : 'Gripping';
+    hint(`${verb} a ${kind} flake. Space digests a bite. E lets go.`, 4);
   } else if (r === 'cell' && p.sp.ph.sec.length) hint('Attached. Space delivers the selected agent directly to this cell. E lets go.', 4);
   else if (r === 'solid') hint('Holding on. Swim straight out to let go.', 3);
 }
@@ -308,6 +309,7 @@ function guide() {
 <p>Each million years takes ${ecology.swimSecondsPerMyr} ${ecology.swimSecondsPerMyr === 1 ? 'second' : 'seconds'} of swimming. The planet keeps changing while you search for food. Pausing or opening the editor stops the clock.</p>
 <h3>Controls</h3><table><tr><td>Swim</td><td>Hold the pointer, or WASD</td></tr><tr><td>Secrete, change agent</td><td>Space, Tab</td></tr><tr><td>Attach or let go</td><td>E</td></tr><tr><td>Divide</td><td>R</td></tr><tr><td>Engulf, once unlocked</td><td>Q</td></tr><tr><td>Zoom</td><td>Scroll</td></tr><tr><td>Pause</td><td>P</td></tr><tr><td>Show more or less metabolism</td><td>M</td></tr></table>
 <h3>Feeding on flakes</h3><p>Each flake matches the colour of the compound it releases. Protease turns protein flakes into amino acids. Glycosidase turns sugar flakes into glucose. Lipase releases lipids from membrane flakes. Nuclease releases nucleotides from DNA flakes. Aim and press Space to release food into the water. With pili or fimbriae, press E near a matching flake to grip it and select the enzyme. Press Space for each bite. Up to half goes straight into your stores. The rest drifts free. Press E to let go.</p>
+<p>Flakes wrapped in pale threads are marine snow. Grip one to ride it as it sinks. Cells higher up can eat it before it reaches the depths.</p>
 <h3>Metabolism</h3><p>Each row shows a reaction, its inputs and outputs, and the ATP it makes or spends each second. The bar shows how fast the reaction runs. The words beside it tell you what slows it down. Balance is what the whole cell has left after upkeep, swimming and copying.</p>
 <p>Water that is too hot or too cold slows a reaction down. A reaction that makes ATP will keep making it as long as it runs. Your cell can still spend ATP faster than it makes it.</p>
 <h3>Resources</h3><p>To find the energy a reaction needs, add up the bond energies of its reactants and subtract those of its products. Include any shielding cost. At 25 °C this tells you whether the reaction releases energy for the cell to store as ATP or needs energy from ATP or light. Each complex has a yield or cost at its preferred temperature. The surrounding water can lower that yield or raise that cost. All complexes in the same cell share this limit.</p>
@@ -315,7 +317,9 @@ function guide() {
 <p>Oxygen steals electrons from a complex that holds them low enough to reduce carbon dioxide, sulfate or nitrogen. Beside oxygen, such a complex must first spend ATP on the compound to lift it out of reach, which adds to what it needs. Nitrogen gives ATP nothing to hold on to, so nothing fixes it beside oxygen. Water never runs out. Everything else has to come from somewhere: hydrogen seeps from the alkaline vents, and some fermenters give it off as waste. Iron comes ferrous, dissolved in water without oxygen, as the early sea was full of it, or as rust, which oxygen makes of it and which dissolves slowly. Some cells live by rusting iron, others by breathing rust.</p><table><tr><th>Chemical</th><th>Formula or representative</th><th>MJ/mol</th></tr>${CHEM.map(c => `<tr><td><span class="swatch" style="background:${c.col}"></span>${esc(c.name)}</td><td>${esc(c.as ?? c.short)}</td><td>${c.E.toFixed(2)}</td></tr>`).join('')}</table>
 <h3>Nitrogen cycle</h3><p>Ammonia oxidizers release nitrite (HNO₂). Nitrite oxidizers use oxygen to turn it into nitrate (HNO₃). Complete nitrification does both jobs. Anammox instead combines nitrite with ammonia to release nitrogen gas.</p>
 ${mineralGuide()}
-<h3>Staying alive</h3><p>${GUIDE_PLACES}</p><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. While attached to another cell, Space delivers the agent directly to it. Slime slows the held cell instead of forming a capsule. Dead cells leave nutrient patches and drifting flakes. An enzyme cloud dissolves every matching flake it touches. Any nearby cell can absorb the released food. Use protease for protein, glycosidase for sugar, lipase for membrane fragments or nuclease for DNA. Bacteriocin harms everyone, less so behind a thick wall.</p>
+<h3>Reading the water</h3><p>${GUIDE_PLACES}</p>
+<table>${GUIDE_HABITATS.map(([name, text]) => `<tr><td>${name}</td><td>${text}</td></tr>`).join('')}</table>
+<h3>Staying alive</h3><p>Lysozyme cuts peptidoglycan walls, glycosidase cuts polysaccharide, and protease cuts glycoprotein. While attached to another cell, Space delivers the agent directly to it. Slime slows the held cell instead of forming a capsule. Dead cells leave nutrient patches and drifting flakes. An enzyme cloud dissolves every matching flake it touches. Any nearby cell can absorb the released food. Use protease for protein, glycosidase for sugar, lipase for membrane fragments or nuclease for DNA. Bacteriocin harms everyone, less so behind a thick wall.</p>
 <div class="row"><button class="go" data-close>Back</button><button id="bSound">${sound.on ? 'Sound is on' : 'Sound is off'}</button>${app.mode === 'title' ? '' : '<button data-new>New lineage</button>'}</div>`);
 }
 app.victory = () => {

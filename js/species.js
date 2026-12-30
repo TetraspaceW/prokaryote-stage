@@ -1,10 +1,10 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
 import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, isNeutral } from './chem.js';
-import { catchRate } from './digestion.js';
+import { catchRate, feedingExchange, FLAKE, flakeEnzyme } from './digestion.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
-import { express, exchangePhenotype, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
 
 // Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
 // transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
@@ -164,6 +164,27 @@ function simpleGenome(rng, at, ring, power) {
   return { items, wall: { type: 'peptidoglycan', nm: rng.int(4, 10) }, extra: 0 };
 }
 
+// A two-enzyme protocell cannot even try living on marine snow. Where
+// particles arrive in the dark, also offer attached scavengers. All
+// components are ordinary, removable parts, paid for in full. Selection
+// decides between these and the usual free-living candidates.
+function scavenger(rng, at, ring, route, food) {
+  const items = [spot(rng, randomPart(rng, at, ring, 'enzyme', [], route))];
+  const add = (type, options = {}) => items.push(spot(rng, makePart(type,
+    { T:at.T + rng.norm() * 5, pH:at.pH + rng.norm() * 0.4, ring, ...options },rng)));
+  add('attachment');
+  if (rng() < 0.5) add('movement');
+  for (const [k,i] of food) {
+    // Protein pays for the next secretion. Try specialists as well as
+    // cells that spend extra ATP opening other building materials.
+    if (i === AA || route.reL.some(([j]) => j === i) || rng() < 0.5)
+      add('secretion', { agent:flakeEnzyme[k] });
+  }
+  if (!items.some(it => it.p.type === 'secretion'))
+    add('secretion', { agent:flakeEnzyme[rng.pick(food)[0]] });
+  return { items, wall:{ type:'peptidoglycan', nm:rng.int(4,10) }, extra:0 };
+}
+
 let nextId = 1;
 export const setNextId = n => { nextId = n; };
 // IDs belong to this game. A worker-selected founder already has a name.
@@ -185,7 +206,7 @@ export function dress(sp, rng) {
 // near ties in full, since the allocation can round either way.
 export function founderScore(g, at, incumbent) {
   const ph = express(g);
-  if (incumbent >= 0) {
+  if (incumbent >= 0 && !(at.particles && ph.sec.length)) {
     const v = cruise(ph, at);
     for (const { i, k, per } of BUILD) {
       if (!ph.cost[k] || ph.makes.includes(i) || ph.enz.some(e => e.rx.reL.some(([j]) => j === i))) continue;
@@ -193,7 +214,7 @@ export function founderScore(g, at, incumbent) {
       if (ceiling === 0 || ceiling < incumbent * (1 - 1e-12)) return 0;
     }
   }
-  return exchangePhenotype(ph, at).rate;
+  return feedingExchange(ph, at).rate;
 }
 
 // worth(g, incumbent) may skip an assay only if the candidate cannot win.
@@ -209,10 +230,17 @@ export function newSpecies(rng, at, ring, home, worth, producer = false, establi
     const u = usable(r, at.c, 1);
     if (u > 0) power.push({ r, weight: u * Math.min(6, -E * ATP_PER_MJ / r.norm) });
   }
+  // Flakes can supply building blocks even when dissolved substrates
+  // pay for the enzymes. Draw power from the same pool as free swimmers.
+  const food = at.particles && !at.light && power.length
+    ? Object.entries(FLAKE).filter(([,i]) => at.particles.locked[i] && at.c[i] > 0) : [];
   for (let i = 0; i < 26; i++) {
     // Give even trace acceptors a trial. Growth in this water decides which wins.
     const route = respiration.length ? respiration[i % respiration.length] : null;
-    const g = producer ? producerGenome(rng, at, ring, established, route) : simpleGenome(rng, at, ring, power), s = worth(g, bs);
+    const g = producer ? producerGenome(rng, at, ring, established, route) :
+      i % 2 && food.length ? scavenger(rng, at, ring, rng.weighted(power, p => p.weight).r, food) :
+      simpleGenome(rng, at, ring, power);
+    const s = worth(g, bs);
     if (!best || s > bs) { bs = s; best = g; }
   }
   return dress({ id: nextId++, g: best, hue: Math.round(rng.range(0, 360)), home: { ...home, T: at.T, pH: at.pH }, nerve: rng(), born: 0, deaths: 0, kills: 0 }, rng);

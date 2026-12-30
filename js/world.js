@@ -2,9 +2,9 @@
 // simulated; the land beyond is worked out by biomes.js when the window gets there.
 import { Rng, clamp, TAU, angDiff, hashStr } from './util.js';
 import { MOBILITY, IX, NF, RESOURCES, HOLDS } from './chem.js';
-import { contents, exchange, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
+import { contents, exchange, express, live, newCell, speedAt, swimSpeed, motorForce, SWIM_ATP, GROWS, brownian, flakeRadius, LAG, comfort, fit, payment, AA, GLC, FA, NUC, ACE, BUILD, laid, unlaid, rim } from './cell.js';
 import { newSpecies, founderScore, restoreFounder, ventPower, colony, appraise, mutate, branch, dress } from './species.js';
-import { FLAKE, flakeEnzyme, appetite, flakeFood, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
+import { FLAKE, flakeEnzyme, appetite, particleDiet, feedingExchange, nearbyFlakes, shot, SEARCH, MIN_FLAKE, LINGER, PLUME, TETHER, SHARE } from './digestion.js';
 import { Selection, traits } from './selection.js';
 import { AGENTS, offensive, wallOf } from './parts.js';
 import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, countViruses, exposure, release } from './virus.js';
@@ -58,6 +58,8 @@ function read(A, { k, nw, ne, sw, se }) {
 // patches and flakes as for a local death (lyse). Ages are residence
 // times in seconds of swimming for water outside the live window.
 const PATCH = 1 - 1 / CLUMPS, PORTION = 22, FLAKED = 0.5, WELL_AGE = 200, FLAKE_AGE = 380;
+const SNOW_SPEED = 1.6, SNOW_PORTION = 2 * MIN_FLAKE;
+const settling = silt => SNOW_SPEED * (1 - 0.9 * silt);
 const tetherLimit = (c, o) => (c.sp.ph.L + o.sp.ph.L) * 0.42 + 0.25 + c.sp.ph.reach * 1.8 + c.sp.ph.grip;
 const flakeGap = (c, f) => lineDist(c, f.x, f.y) - c.sp.ph.radius - flakeRadius(f);
 // Keep the order of the original save slots. Acetate only forms patches
@@ -71,18 +73,8 @@ const digestive = new Set(Object.values(flakeEnzyme));
 // The swimming forecast sees either measured dissolved food and nearby
 // fragments, or a single bulk inventory. In the latter case take the
 // expected flake mass out of that inventory before scoring any genome.
-function diet(at) {
-  if (!at.bulk) return at;
-  const c = at.c.slice(), flakes = [];
-  for (const k of kinds) {
-    const i = FLAKE[k];
-    if (!CLUMPED.includes(i) || !c[i]) continue;
-    const locked = c[i] * PATCH * FLAKED;
-    c[i] -= locked;
-    flakes.push(flakeFood(k, locked * HOLDS[i] / (GS ** 2 * PORTION), PORTION, GS));
-  }
-  return { ...at, c, flakes, bulk: false };
-}
+const debris = { grid:GS, mass:PORTION, stock:1, locked:RESOURCES.map((_,i) => CLUMPED.includes(i) ? PATCH * FLAKED : 0) };
+const diet = at => at.bulk ? particleDiet(at, at.particles ?? debris) : at;
 
 function portions(amount, dissolved = () => 0) {
   const flake = kinds.map(k => amount(FLAKE[k]) * FLAKED);
@@ -94,6 +86,25 @@ const particulate = (c, i, squares = GX * GY) => CLUMPED.includes(i) ? c[i] * (C
 const initialDebris = (c, squares) => portions(i => particulate(c, i, squares));
 const LOST = biota(); // takes the records of cells in a biome that is hardly in sight
 const sum = a => a.reduce((s, v) => s + v, 0);
+
+// Look up the accepted transfer or reaction that feeds each visible
+// outlet. A mod can move an outlet without changing the sampling code.
+function rockSources(p) {
+  const sources = [];
+  for (const [site, a] of Object.entries(p.water)) {
+    const runoff = p.flows.filter(f => f.a === a && f.phase === 'dissolved' && !f.b.endless);
+    for (const key of BIOME[site].rockPlumes || []) {
+      const i = IX[key];
+      const flush = () => runoff.reduce((rate, f) => rate + f.relaxation(i),
+        WATERS[site].exchangesPerYear * GEO.myr * 1e6);
+      for (const f of p.flows) if (f.a === a && f.flux && f.b.endless && f.compounds.includes(i))
+        sources.push({ site, i, f, flush, amount: () => f.moved[i] * HOLDS[i] });
+      for (const r of p.burns) if (r.definition?.type === 'flux' && r.pool === a && r.of(i) > 0)
+        sources.push({ site, i, f:r, flush, amount: () => r.ran * r.of(i) * r.depth });
+    }
+  }
+  return sources;
+}
 
 // A cell is a rod: a line of half-length halfOf(c) along its heading, with a round cap on each end. Cells have no
 // top size, so anything asking what touches one has to ask about the whole line, not just its middle.
@@ -118,22 +129,22 @@ function between(a, b) {
 }
 
 export class World {
-  constructor(seed, home, x, y, era, deferWater = false) {
+  constructor(seed, home, x, y, era, deferWater = false, map) {
     this.seed = seed;
     this.rng = Rng(hashStr(seed + '/world'));
-    this.land = new Land(seed, home);
+    this.land = new Land(seed, home, map);
     this.planet = new Planet(this); // the air every biome shares, and what life does to water out of sight
     const p = this.planet;
-    this.rockSources = p.flows.flatMap(f => {
-      if (!f.flux || f.b !== p.reservoirs.crust || f.a !== p.water[f.a.id]) return [];
-      return (BIOME[f.a.id].rockPlumes || []).map(k => IX[k])
-        .filter(i => f.compounds.includes(i)).map(i => ({ f, i }));
-    });
-    this.sampleRocks = this.rockSources.length ? () => this.releaseRock() : undefined;
+    this.rockSources = rockSources(p);
+    this.settling = p.flows.filter(f => f.phase === 'particles');
+    this.sinks = new Set(this.settling.map(f => f.a.id));
+    this.snow = Object.fromEntries(this.settling.map(f => [f.b.id, kinds.map(() => 0)]));
+    this.sampleTransfers = h => { this.releaseRock(h); this.collectSnow(); };
     this.t = 0; this.fieldT = 0; this.ring = 0;
     const grid = () => new Float32Array(GX * GY);
     this.F = RESOURCES.map(grid); this.B = RESOURCES.map(grid); this.tmp = grid();
     this.Tg = grid(); this.Pg = grid(); this.Lg = grid(); this.Sg = grid();
+    this.ice = grid(); this.brine = grid(); this.strata = grid();
     this.due = new Float32Array(NF); this.turn = 0; this.tick = 0;
     this.chunks = new Map(); this.solids = []; this.vents = []; this.rocks = Array.from({ length: RX10 * RY10 }, () => NONE);
     this.wells = []; this.flakes = []; this.puffs = []; this.virions = []; this.cells = []; this.species = []; this.fx = [];
@@ -186,7 +197,7 @@ export class World {
   slide(di, dj) {
     const offset = dj * GX + di, overlap = Math.abs(di) < GX && Math.abs(dj) < GY;
     if (overlap && offset) {
-      for (const field of [...this.F, ...this.B, this.Tg, this.Pg, this.Lg, this.Sg])
+      for (const field of [...this.F, ...this.B, this.Tg, this.Pg, this.Lg, this.Sg, this.ice, this.brine, this.strata])
         field.copyWithin(Math.max(0, -offset), Math.max(0, offset));
     }
     for (let j = 0; j < GY; j++) {
@@ -203,6 +214,7 @@ export class World {
       now.set(k, c); this.solids.push(...c.solids); this.vents.push(...c.vents);
       if (c.outlet) this.outlets.push(c.outlet);
     }
+    this.plumes = this.vents.concat(this.outlets.filter(o => o.T));
     for (const o of this.solids) { // in every square within 3 um of it
       const g = v => Math.floor(v / 10) + 2, X = o.x - this.ox, Y = o.y - this.oy;
       for (let j = Math.max(0, g(Y - o.r - 3)); j <= Math.min(RY10 - 1, g(Y + o.r + 3)); j++) for (let i = Math.max(0, g(X - o.r - 3)); i <= Math.min(RX10 - 1, g(X + o.r + 3)); i++) { const k = j * RX10 + i; if (this.rocks[k] === NONE) this.rocks[k] = []; this.rocks[k].push(o); }
@@ -236,13 +248,16 @@ export class World {
   conc(i, x, y) { return this.sample(this.F[i], x, y); }
   // The resting water anywhere on the map, in the window or not
   // waterAt caches what stays the same about each spot (biomes.js).
-  climate(x, y, vents = this.vents) { const o = this.land.waterAt(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
+  climate(x, y, vents = this.plumes) { const o = this.land.waterAt(x, y, vents); return { T: o.T, pH: o.pH, light: o.light, c: Array.from(o.c) }; }
   // A planetary assay sees the habitat's bulk vent supply. Individual plumes
   // are local features, loaded and unloaded as the camera moves.
   expect(x, y) {
     const at = this.climate(x, y, null);
     for (const i of CLUMPED) at.c[i] *= CLUMPS;
     at.bulk = true;
+    const k = this.land.regionAt(x, y).b.id;
+    if (this.sinks.has(k) || this.snow[k])
+      at.particles = { ...debris, stock:this.planet.stock, mass:SNOW_PORTION };
     return at;
   }
   // What a group of cells is living in now, on average: this is what wild species evolve for
@@ -311,14 +326,37 @@ export class World {
   // Sample the rock delivery before dilution just as we sample fresh
   // excretions. The planet already booked it. There is no second source
   // and no food on entering a patch or when the rock runs out.
-  releaseRock() {
+  releaseRock(h = 0) {
     const perArea = this.planet.squaresPerFlux * SWIM_SECONDS_PER_TICK / (W * H);
     for (const outlet of this.outlets) {
       if (!this.inside(outlet.x, outlet.y)) continue;
-      for (const { f, i } of this.rockSources) if (f.a.id === outlet.site && f.moved[i] > 0) {
-        const mass = f.moved[i] * HOLDS[i] * perArea * outlet.area / f.a.depth;
-        this.pour({ i, x: outlet.x, y: outlet.y, r: GS }, mass);
-        outlet.lastRelease = this.t;
+      const area = perArea * outlet.area, water = this.planet.water[outlet.site];
+      for (const source of this.rockSources) if (source.site === outlet.site) {
+        const i = source.i, mass = source.amount() * area / water.wetDepth;
+        if (!(mass > 0)) continue;
+        // A fast spring replaces its water many times in one bulk step.
+        // Integrate the excess in a mixed square at constant inflow. In
+        // stagnant water the same expression reduces to an ordinary spill.
+        const volume = area * h * source.flush();
+        this.spill(outlet.x, outlet.y, GS, (k, share) => {
+          const field = this.F[i], turns = share * volume;
+          if (!turns) return deposit(field, k, share * mass / HOLDS[i]);
+          const excess = Math.max(0, field[k] - this.B[i][k]);
+          field[k] += -Math.expm1(-turns) * (mass / volume / HOLDS[i] - excess);
+        });
+        outlet.released[i] = outlet.lastRelease = this.t;
+      }
+    }
+  }
+  // The receiving water has already gained the same particles the
+  // upstream layer lost. Sample the flux even in an uninhabited layer.
+  collectSnow() {
+    const per = this.planet.squaresPerFlux * SWIM_SECONDS_PER_TICK;
+    for (const f of this.settling) {
+      const incoming = this.snow[f.b.id];
+      for (let n = 0; n < kinds.length; n++) {
+        const i = FLAKE[kinds[n]];
+        incoming[n] += -f.moved[i] * f.share * HOLDS[i] * per / f.b.depth;
       }
     }
   }
@@ -345,8 +383,14 @@ export class World {
       const add = this.arrivals(k);
       for (let i = 0; i < stock.well.length; i++) stock.well[i] = stock.well[i] * well + add.well[i];
       for (let i = 0; i < stock.flake.length; i++) stock.flake[i] = stock.flake[i] * flake + add.flake[i];
+      if (this.snow[k]) {
+        const left = flake * Math.exp(-dt * settling(BIOME[k].silt) / (H / 2));
+        stock.snow ??= kinds.map(() => 0);
+        for (let i = 0; i < kinds.length; i++) stock.snow[i] = stock.snow[i] * left + this.snow[k][i];
+      }
     }
     this.scatterFood(this.window(), false);
+    for (const arrivals of Object.values(this.snow)) arrivals.fill(0);
     // A worker may have committed just part of the planetary interval.
     // Its next substep must not release these same cells a second time.
     this.planet.carryReleases = false;
@@ -360,6 +404,21 @@ export class World {
     const edge = old ? 0 : 4;
     for (let n = count(c.flake, PORTION); n > 0; n--)
       this.debris(x + r.range(edge, w - edge), y + r.range(edge, h - edge), old);
+    // Sample both sides of a boundary, so a nearby plume of particles
+    // doesn't switch on for the entire screen when its centre crosses.
+    for (let dx = 0; dx < w; dx += CHUNK) for (let dy = 0; dy < h; dy += CHUNK) {
+      const width = Math.min(CHUNK, w - dx), height = Math.min(CHUNK, h - dy);
+      const k = this.land.regionAt(x + dx + width / 2, y + dy + height / 2).b.id;
+      const snow = old ? this.remains?.[k]?.snow : this.snow[k];
+      if (!snow) continue;
+      const mass = sum(snow) * width * height / (W * H);
+      if (!(mass > 0)) continue;
+      // Combine very large fluxes into fewer aggregates, retaining mass.
+      const size = Math.max(SNOW_PORTION, mass / 12);
+      for (let n = Math.floor(mass / size + r()); n > 0; n--)
+        this.spawnFlake(x + dx + r() * width, y + dy + r() * height,
+          r.weighted(kinds, (_, j) => snow[j]), size, false, true);
+    }
   }
   spawnWell(old, x, y) {
     const r = this.rng, c = this.clumps(x, y, old).well;
@@ -371,6 +430,9 @@ export class World {
   // Distribute an entire spill across the visible part of its patch.
   pour({ i, x, y, r }, amt) {
     if (amt === 0) return;
+    this.spill(x, y, r, (k, share) => deposit(this.F[i], k, amt * share / HOLDS[i]));
+  }
+  spill(x, y, r, add) {
     const n = Math.ceil(r / GS * 1.6), weights = [];
     const cx = Math.floor((x - this.ox) / GS), cy = Math.floor((y - this.oy) / GS);
     let sum = 0;
@@ -381,15 +443,18 @@ export class World {
       sum += weight;
       weights.push([b * GX + a, weight]);
     }
-    for (const [k, weight] of weights) deposit(this.F[i], k, amt * weight / sum / HOLDS[i]);
+    for (const [k, weight] of weights) add(k, weight / sum);
   }
-  spawnFlake(x, y, k, m, fresh = false) {
+  spawnFlake(x, y, k, m, fresh = false, snow = false) {
     if (!(m > 0)) return;
     // Reserve space for local deaths. At capacity, keep excess material particulate.
     if (this.flakes.length >= (fresh ? 224 : 160)) {
-      const merge = (kind, px, py, mass) => {
+      // Combining sinking particles with slow debris would silently stop
+      // the snow (or carry a rider away with the wrong current).
+      const same = (f, kind, sinking) => f.k === kind && f.snow === sinking;
+      const merge = (kind, px, py, mass, sinking) => {
         let nearest, distance = Infinity;
-        for (const f of this.flakes) if (f.k === kind) {
+        for (const f of this.flakes) if (same(f, kind, sinking)) {
           const d = (f.x - px) ** 2 + (f.y - py) ** 2;
           if (d < distance) { nearest = f; distance = d; }
         }
@@ -399,15 +464,20 @@ export class World {
         nearest.shakeT = 0;
         return true;
       };
-      if (merge(k, x, y, m)) return;
-      // Make room for an absent kind by combining two of an existing kind.
-      const n = this.flakes.findIndex((f, i, all) => all.some((q, j) => i !== j && q.k === f.k));
+      if (merge(k, x, y, m, snow)) return;
+      // Make room without retiring the particle the player is riding.
+      const rider = this.player?.hold?.flake;
+      const n = this.flakes.findIndex(f => f !== rider && this.flakes.some(q => q !== f && same(q, f.k, f.snow)));
       const [other] = this.flakes.splice(n, 1);
-      merge(other.k, other.x, other.y, other.m);
+      merge(other.k, other.x, other.y, other.m, other.snow);
     }
-    this.flakes.push({ x, y, k, m, m0: m, a: this.rng() * TAU, seed: this.rng() * 999, bx: 0, by: 0, br: 0 });
+    this.flakes.push({ x, y, k, m, m0: m, snow, a: this.rng() * TAU, seed: this.rng() * 999, bx: 0, by: 0, br: 0 });
   }
-  debris(x, y, old = false) { const r = this.rng, c = this.clumps(x, y, old).flake; if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(kinds, (_, k) => c[k]), r.range(10, PORTION * 2 - 10)); }
+  debris(x, y, old = false) {
+    const r = this.rng, c = this.clumps(x, y, old).flake;
+    if (c.some(v => v > 0)) this.spawnFlake(x, y, r.weighted(kinds, (_, k) => c[k]),
+      r.range(10, PORTION * 2 - 10), false, this.sinks.has(this.land.regionAt(x,y).b.id));
+  }
 
   // The resting water in sight, two rows at a time, as its biomes' water changes
   restRows() { for (let j = 0; j < 2; j++) this.rest(this.row = ((this.row || 0) + 1) % GY); }
@@ -417,8 +487,9 @@ export class World {
     const fresh = mode === 'new', restore = mode === 'restore';
     for (let i = left; i < right; i++) {
       const k = j * GX + i;
-      const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.vents);
+      const o = this.land.water(this.ox + (i + 0.5) * GS, this.oy + (j + 0.5) * GS, this.plumes);
       this.Tg[k] = o.T; this.Pg[k] = o.pH; this.Lg[k] = o.light; this.Sg[k] = o.silt;
+      this.ice[k] = o.ice; this.brine[k] = o.brine; this.strata[k] = o.strata;
       for (let q = 0; q < NF; q++) {
         const background = Math.fround(o.c[q]);
         if (fresh) this.F[q][k] = background;
@@ -434,7 +505,26 @@ export class World {
       c.fill(0); // older saves can omit nitrite
       c.set(chem[k]);
       if (oldDebris && CLUMPED.includes(FA)) c[FA] /= CLUMPS;
+      const pool = this.planet.water[k], liquid = pool.liquid;
+      if (this.planet.savedLiquid) {
+        pool.liquid = this.planet.savedLiquid[k] ?? 1;
+        if (!(pool.liquid > 0 && pool.liquid <= 1)) throw RangeError('Invalid saved liquid volume');
+        pool.partition(liquid);
+      }
     }
+    if (!chem.thermal && chem.open && this.planet.water.thermal) {
+      // The new seafloor patch takes precisely this much volume from
+      // open water. Split the old water, keep its residents in the ocean.
+      const p = this.planet, open = p.water.open, mud = p.water.thermal;
+      for (let i = 0; i < NF; i++) mud.c[i] = open.amount(i) / mud.scale(i);
+      const ratio = 1 + p.volume('thermal') / p.volume('open');
+      for (const s of p.living('open')) {
+        s.pop *= ratio;
+        if (s.mass) for (let i = 0; i < NF; i++) s.mass[i] *= ratio;
+      }
+      for (const strain of this.life.get('open')?.strains ?? []) strain.pop *= ratio;
+    }
+    this.planet.savedLiquid = undefined;
     if (savedTurnover != null) this.planet.restoreBiomass(savedTurnover);
     this.planet.climate.feel(); // local pH follows the restored dissolved carbon
     this.rewater();
@@ -536,8 +626,10 @@ export class World {
         }
       }
     }
-    for (const [k,c] of Object.entries(this.land.chem))
-      remains[k] ??= initialDebris(c,this.planet.squaresPerPopulation);
+    // Older maps gave the new heated footprint to open water. Inherit
+    // that window's surviving debris, never a new initial food pulse.
+    for (const k of Object.keys(this.land.chem))
+      remains[k] ??= structuredClone(remains.open) ?? portions(() => 0);
     return remains;
   }
   // The dissolved fraction is already in F. Start unseen water with
@@ -560,7 +652,7 @@ export class World {
     // Marine organic reserves were booked as physical patch inventories.
     // Convert just the particulate remainder after paying the founders.
     this.remains = remains ?? Object.fromEntries(Object.entries(this.land.chem).map(([k, c]) =>
-      [k, initialDebris(c, WATERS[k].marine ? this.planet.squaresPerPopulation : GX * GY)]));
+      [k, initialDebris(c, this.planet.water[k].liquid * (WATERS[k].marine ? this.planet.squaresPerPopulation : GX * GY))]));
     this.furnish(this.window(), false);
   }
   wild() { return this.species.filter(s => !s.kin); }
@@ -670,12 +762,13 @@ export class World {
     const p = this.planet, volume = p.volume(k);
     if (!volume) return null;
     const { x, y } = site, at = this.expect(x, y);
+    const food = at.particles ? diet(at) : at;
     const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
       s.ex?.active && !s.replacing && p.volume(s.home.k) &&
       (!residents || (WATERS[s.home.k].exchangesPerYear && !residents.some(r => r.name === s.name))) &&
       // Steady-state appraisal can predict growth for an immigrant that
       // dies from the heat before copying. Check survival before moving it.
-      (BIOME[k].vent ? exchange(s.ex.active, at).rate > 0 : Number.isFinite(appraise(s.ex.active, at).t)));
+      (BIOME[k].vent ? exchange(s.ex.active, at).rate > 0 : Number.isFinite(appraise(s.ex.active, food).t)));
     if (!sources.length) return null;
     const a = this.rng.weighted(sources, s => s.pop * p.volume(s.home.k));
     const b = colony(a, { k, x, y }, at, this.rng);
@@ -771,7 +864,7 @@ export class World {
     // fatty acids for lineages that already have to import them.
     if (sp && !this.planet.inView(sp.home.k)) {
       const bare = producerWater({ ...at, c: at.c.slice() }, !sp.ph.makes.includes(IX.fa));
-      const parent = exchange(sp.g, bare);
+      const parent = feedingExchange(sp.ph, bare);
       if (parent.rate > 0) {
         // A branch can offer the same deletion, gain or wall repeatedly.
         // Reuse assays only in this fixed water. Internal drawing positions
@@ -785,7 +878,7 @@ export class World {
               if (b.items[i].p !== g.items[i].p || b.items[i].s !== g.items[i].s) continue candidate;
             return scores[j];
           }
-          const q = exchange(g, bare);
+          const q = feedingExchange(express(g), bare);
           tried.push(g);
           scores.push(q.died ? -1 / q.died : q.rate);
           return scores[scores.length - 1];
@@ -990,7 +1083,7 @@ export class World {
     for (const f of flakes) {
       if (!ph.sec.some(s => s.p.agent === flakeEnzyme[f.k]) || !this.canGrip(c, f)) continue;
       const d = flakeGap(c, f);
-      if (d <= bd) { bd = d; best = { flake: f }; }
+      if (d <= bd) { bd = d; best = { flake: f, x:f.x, y:f.y }; }
     }
     const cells = target ? (target.cell ? [target.cell] : []) : this.cells.concat(this.player || []);
     for (const o of cells) {
@@ -1075,7 +1168,11 @@ export class World {
     if (c.thrust > 0) c.dir += clamp(d, -turn * dt, turn * dt);
     c.dir += c.br * dt;
     const way = ph.F ? c.dir : c.want, go = sp * (c.thrust > 0 ? (ph.F ? clamp(Math.cos(d) * 0.7 + 0.45, 0.15) : 1) : 0); // a cell without motors glides the way it wants, however it is turned
-    const [u, v] = this.flow(c.x, c.y);
+    // A rider follows the displacement of its particle, including
+    // settling and Brownian motion. Don't add the current a second time.
+    const h = c.hold;
+    const [u, v] = h?.flake && dt ? [(h.flake.x - h.x) / dt, (h.flake.y - h.y) / dt] : this.flow(c.x, c.y);
+    if (h?.flake) { h.x = h.flake.x; h.y = h.flake.y; }
     c.vx = Math.cos(way) * go + c.bx + u + (c.px || 0); c.vy = Math.sin(way) * go + c.by + v + (c.py || 0); c.px = c.py = 0;
     c.speed = go;
     c.x += c.vx * dt; c.y += c.vy * dt;
@@ -1295,7 +1392,7 @@ export class World {
     // The title is a local aquarium. It has no geological history to run.
     if (!this.preview) {
       const before = this.planet.t, opening = this.planet.firstInterval;
-      this.planet.step(dt / SWIM_SECONDS_PER_TICK, 1, this.sampleRocks);
+      this.planet.step(dt / SWIM_SECONDS_PER_TICK, 1, this.sampleTransfers);
       if (opening && !this.planet.firstInterval) this.completeOpening();
       if (this.remains && this.planet.t > before) this.recycle((this.planet.t - before) * SWIM_SECONDS_PER_TICK);
       this.slow = (this.slow || 0) + dt;
@@ -1334,7 +1431,8 @@ export class World {
       this.jiggle(f, dt);
       const [u, v] = this.flow(f.x, f.y);
       f.x += (u * 0.7 + f.bx) * dt;
-      f.y += (v * 0.7 + 0.32 + f.by) * dt;
+      const sink = f.snow ? settling(this.silt(f.x, f.y)) : 0.32;
+      f.y += (v * 0.7 + sink + f.by) * dt;
       f.a += f.br * dt;
       for (const s of this.solidsNear(f.x, f.y)) { const dx = f.x - s.x, dy = f.y - s.y, d = Math.hypot(dx, dy) || 0.01; if (d < s.r) { f.x = s.x + dx / d * s.r; f.y = s.y + dy / d * s.r; } }
     }

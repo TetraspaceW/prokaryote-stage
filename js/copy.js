@@ -14,7 +14,7 @@ export const START_TEXT = {
   // Alteromonas is a common open-ocean swimmer that eats sugars and other dissolved leftovers, and turns up fast where there is a lot of it
   heterotroph: { title: 'Heterotroph', blurb: 'Swims in open seawater, using respiration to get energy from dissolved glucose.' },
   // Like Thioploca, it can store nitrate and use it in sulfidic sediment.
-  sulfur: { title: 'Sulfur diver', blurb: 'Carries nitrate in a storage compartment. Follow yellow arrows to sulfide seeps in the mud to make ATP.' },
+  sulfur: { title: 'Sulfur diver', blurb: 'Store nitrate in the green bands of the sulfur mat. Dive into the gold for sulfide to make ATP.' },
 };
 
 export const HINTS = {
@@ -37,4 +37,12 @@ export const PLANET_NEWS = {
 };
 // Under "Staying alive" in the guide. Water hotter than complexes like, or too acidic or alkaline for them, unfolds them and harms the
 // cell, by how much of its complexes (by size) it unfolds. Cold only slows them, so a cell lives in cold water if what still works keeps it fed
-export const GUIDE_PLACES = 'The green bands on the gauges show the temperature and pH your cell prefers. Shallows, hot springs, soda lakes and sea ice are bright. Acidic pools get less light. The lower sunlit ocean is dim. In the twilight and midnight zones, cells need chemical energy to survive. Currents bring food down from above and dissolved minerals up from the seafloor. Alkaline vents, black smokers and hot springs are hot. Cold seeps and sea ice are cold. Acidic pools are highly acidic, black smokers are acidic, alkaline vents are basic and soda lakes are highly basic. Sulfur mats and warm mud are warm and slightly acidic. Open seawater is moderate in all three factors.';
+export const GUIDE_PLACES = 'The green bands on the gauges show the temperature and pH your cell prefers. Shallows and open water get plenty of sunlight. Light fades below the surface and disappears in the twilight and midnight zones. Alkaline vents and black smokers are hot and dark.';
+export const GUIDE_HABITATS = [
+  ['Sea ice', 'When the water freezes, look for dark channels through the ice. Dissolved nutrients collect there and drain away as it melts.'],
+  ['Sulfur mats', 'Swim up into green bands for oxygen and nitrate, then down into gold bands for sulfide. A nitrate store lets you carry it between them.'],
+  ['Springs and pools', 'Look for wisps over cracks. Hot springs release hydrogen, iron and carbon dioxide. Acidic pools release sulfide and carbon dioxide. The water is hotter near the cracks.'],
+  ['Soda lakes', 'Minerals wash in and concentrate as the water evaporates. Watch the pH gauge.'],
+  ['Cold seeps', 'Cracks in the dark seafloor release methane and sulfide.'],
+  ['Mud', 'Debris settles in warm mud near the shallows. Hydrothermal mud is hotter and dark. Heating buried organic material releases acetate there.'],
+];

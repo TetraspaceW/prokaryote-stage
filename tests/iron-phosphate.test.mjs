@@ -15,7 +15,8 @@ const close = (v, expected) =>
 
 test('one rock budget pays for terrestrial oxidation and unoxidised river export', () => {
   const p = planet(), rock = p.burns.find(r => r.id === 'ferrous mineral oxidation');
-  const rivers = ['mud', 'mat'].map(k => flow(p, k + "'s rock"));
+  const rivers = geology.processes.riverIron.sites.map(k => flow(p, k + "'s rock"));
+  assert.ok(rivers.some(t => t.a === p.water.spring));
   p.crustMol.ferrous = MODERN_CRUST.ferrous;
   p.crustMol.ferric = 0;
   const annualFe = 5e12 * geology.constants.erosionPgYear / geology.constants.modernErosionPgYear;
@@ -95,7 +96,8 @@ test('phosphate that escapes burial stays in the water without a second source o
 
 test('river input and Fe-enhanced clay burial share one ice-free continental budget', () => {
   const p = planet();
-  const annual = (name, i) => ['shallows', 'mud', 'mat'].reduce((sum, k) =>
+  const annual = (name, i) => (name !== 'rock' ? geology.processes.detritalPhosphate :
+    i === IX.pho ? geology.processes.riverPhosphate : geology.processes.riverIron).sites.reduce((sum, k) =>
     sum + p.cover[k] * flow(p, k + "'s " + name).pace(i) * p.water[k].holds(i) * mol(i) * YEARS(1), 0);
   assert.ok(annual('rock', IX.fe2) > 0);
   p.crustMol.ferrous = 0;

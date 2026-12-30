@@ -31,7 +31,8 @@ vec3 tint(vec4 f){
 }
 vec2 at(vec2 w){return (w-off)/vec2(${W}.,${H}.);}
 `;
-const BACK = HEAD + `float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+const BACK = HEAD + `uniform sampler2D habitat;
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p=mat2(2.,1.,-1.,2.)*p+7.1;a*=.5;}return s;}
 vec3 ramp(float l){vec3 a=vec3(.030,.135,.180),b=vec3(.075,.300,.345),c=vec3(.235,.560,.540),d=vec3(.660,.880,.770);
  return l<.14?mix(a,b,l/.14):l<.45?mix(b,c,(l-.14)/.31):mix(c,d,min(1.,(l-.45)/.5));}
@@ -48,6 +49,20 @@ void main(){
  c=mix(c,vec3(.80,.30,.20),hot*.62);
  c=mix(c,vec3(.42,.43,.16),(1.-smoothstep(3.8,6.4,pH))*.38*(1.-hot*.6));
  c=mix(c,vec3(.50,.40,.62),smoothstep(8.2,10.4,pH)*.36*(1.-hot*.5));
+ // The same fields that redistribute dissolved material define the
+ // underwater bands and the ice walls. Their location stays fixed.
+ vec4 h=texture2D(habitat,at(w));
+ c=mix(c,vec3(.10,.51,.49),h.b*(.28+.28*n));
+ c=mix(c,vec3(.62,.42,.13),h.a*(.27+.38*n2));
+ if(h.r>0.){
+  float pore=h.g/h.r;
+  float edge=smoothstep(.03,.24,pore)*(1.-smoothstep(.24,.47,pore));
+  float facet=vn(w*.64);
+  vec3 ice=mix(vec3(.33,.63,.77),vec3(.84,.98,1.),.6*facet+.4*n);
+  c=mix(c,ice,h.r*(.36+.30*facet));
+  c=mix(c,vec3(.02,.23,.32),h.r*smoothstep(.02,.83,pore)*.76);
+  c+=vec3(.64,.98,1.)*edge*h.r*(.07+.32*facet);
+ }
  float ray=vn(vec2(w.x*.12+w.y*.04+time*.05,time*.06))*vn(vec2(w.x*.04+w.y*.02-time*.03,3.));
  c+=vec3(.95,1.,.78)*smoothstep(.22,.75,ray)*L*L*.42;
  for(int i=0;i<4;i++){vec2 d=w-vent[i].xy;float up=-d.y+3.;if(up>0.&&up<95.){float wd=2.2+up*.17;float m=(vn(vec2(d.x*.2,up*.12-time*.9))-.5)*up*.16;
@@ -123,7 +138,8 @@ void main(){
 
 export class Water {
   constructor(canvas) {
-    this.version = 0; this.cv = canvas; this.env = new Uint8Array(GX * GY * 4); this.show = new Array(RESOURCES.length).fill(false); this.food = new Float32Array(GX * GY * 4);
+    this.version = 0; this.cv = canvas; this.env = new Uint8ClampedArray(GX * GY * 4); this.show = new Array(RESOURCES.length).fill(false); this.food = new Float32Array(GX * GY * 4);
+    this.habitat = new Uint8ClampedArray(GX * GY * 4);
     // Normalise only for texture storage. The same encoding works on devices
     // limited to byte textures. Blend in Lab before converting to display RGB.
     this.cols = RESOURCES.map(({ lab: [l, a, b] }) => [l / 100, a / 256 + 0.5, b / 256 + 0.5]);
@@ -148,10 +164,12 @@ export class Water {
       if (!gl.getProgramParameter(q.p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(q.p), ...q.sh.map(o => gl.getShaderInfoLog(o)));
       gl.useProgram(q.p); q.u = {}; for (const k of ['res', 'cam', 'off', 'ppu', 'time', 'calm', 'dim', 'env', 'food', 'back', 'vent', 'layer', 'cols']) q.u[k] = gl.getUniformLocation(q.p, k);
       gl.uniform1i(q.u.env, 0); gl.uniform1i(q.u.food, 1); gl.uniform1i(q.u.back, 2);
+      if (q.src === BACK) gl.uniform1i(gl.getUniformLocation(q.p, 'habitat'), 3);
     }
     this.triangle = gl.createBuffer(); this.points = gl.createBuffer(); this.capacity = 0;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.triangle); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    [0, 1, 2].forEach(i => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); });
+    // Leave the reduced-resolution framebuffer texture bound last.
+    [0, 1, 3, 2].forEach(i => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); });
     this.small = { fb: gl.createFramebuffer(), tex: gl.getParameter(gl.TEXTURE_BINDING_2D), w: 0, h: 0 }; this.sent = [];
   }
   upload(i, data) {
@@ -161,8 +179,7 @@ export class Water {
   }
   bind(world) {
     this.world = world; this.moves = world.moves;
-    for (let k = 0; k < GX * GY; k++) { this.env[k * 4] = Math.min(255, world.Tg[k] / 130 * 255); this.env[k * 4 + 1] = world.Pg[k] / 14 * 255; this.env[k * 4 + 2] = world.Lg[k] * 255; this.env[k * 4 + 3] = world.Sg[k] * 255; }
-    this.refresh(); if (this.gl) this.upload(0, this.env);
+    this.refresh();
   }
   // Tint = the compounds currently being sensed, weighted by concentration (alpha premultiplied)
   refresh() {
@@ -175,12 +192,25 @@ export class Water {
       const ambient = CLUMPED.includes(i) || w.rockSources?.some(s => s.i === i) ? w.B[i] : null;
       for (let j = 0, q = 0; j < N; j++, q += 4) {
         const diffuse = (f[j] - base) * k;
-        const v = ambient ? Math.max(gas ? diffuse : 0, Math.sqrt(Math.max(0, f[j] - ambient[j]))) : diffuse;
+        const v = ambient ? Math.max(CLUMPED.includes(i) ? 0 : diffuse, Math.sqrt(Math.max(0, f[j] - ambient[j]))) : diffuse;
         if (v > 0) { M[q] += l * v; M[q + 1] += a * v; M[q + 2] += b * v; M[q + 3] += v; }
       }
     }
     for (let q = 0; q < N * 4; q += 4) { const a = M[q + 3], m = (a > 1.5 ? 1.5 / a : 1) / 1.6; M[q] *= m; M[q + 1] *= m; M[q + 2] *= m; M[q + 3] = a * m; }
     if (this.gl && !this.lost) {
+      // The planet keeps warming or freezing even while we stay still.
+      for (let j = 0, q = 0; j < N; j++, q += 4) {
+        this.env[q] = w.Tg[j] / 130 * 255;
+        this.env[q+1] = w.Pg[j] / 14 * 255;
+        this.env[q+2] = w.Lg[j] * 255;
+        this.env[q+3] = w.Sg[j] * 255;
+        this.habitat[q] = w.ice[j] * 255;
+        this.habitat[q+1] = w.brine[j] * 255;
+        this.habitat[q+2] = -w.strata[j] * 255;
+        this.habitat[q+3] = w.strata[j] * 255;
+      }
+      this.upload(0, this.env);
+      this.upload(3, this.habitat);
       if (this.bytes) for (let i = 0; i < M.length; i++) this.bytes[i] = M[i] * 255;
       this.upload(1, this.bytes || M);
     }
@@ -231,7 +261,15 @@ export class Water {
     for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
       const k = (j * GX + i) * 4, x = (w.ox + i * 2.5 - cam.x) * ppu + cv.width / 2, y = (w.oy + j * 2.5 - cam.y) * ppu + cv.height / 2;
       const alpha = F[k + 3];
-      if (x < -s || y < -s || x > cv.width || y > cv.height || alpha < 12 / 255) continue;
+      if (x < -s || y < -s || x > cv.width || y > cv.height) continue;
+      const n = k / 4;
+      if (w.ice[n] || w.strata[n]) {
+        c.fillStyle = w.ice[n] ? (w.brine[n] > w.ice[n] * 0.3 ? '#084654' : '#bbe4ef') :
+          w.strata[n] > 0 ? '#a97925' : '#1a847c';
+        c.globalAlpha = 0.5 * Math.max(w.ice[n], Math.abs(w.strata[n])) * (1 - dim);
+        c.fillRect(x, y, s, s); c.globalAlpha = 1;
+      }
+      if (alpha < 12 / 255) continue;
       const lab = [100 * F[k] / alpha, 256 * F[k + 1] / alpha - 128, 256 * F[k + 2] / alpha - 128];
       c.fillStyle = labString(lab, alpha * 0.6);
       c.fillRect(x, y, s + 1, s + 1);

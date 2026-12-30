@@ -19,6 +19,9 @@ Search for `@Key` (for example, `@Millero1987`) to find where a source is used. 
 
 ## Planetary chemistry in [the rate notes](tools/physical-rates.md)
 
+- Marine snow, brine channels and heated sediment — [WHOISnow](https://twilightzone.whoi.edu/explore-the-otz/climate/), [SeaIce2024](https://doi.org/10.1007/s00300-024-03296-z), [Guaymas2024](https://doi.org/10.1093/femsec/fiae093)
+- Closed soda lakes, hydrothermal gases and sunlit iron springs — [LastChance2024](https://doi.org/10.1038/s43247-023-01192-8), [YellowstoneChemistry](https://www.usgs.gov/observatories/yvo/news/diverse-chemistry-yellowstones-hydrothermal-features), [Pierson2000](https://doi.org/10.1111/j.1574-6941.2000.tb00711.x)
+- Nitrate storage and transport across sulfur mats — [Fossing1995](https://doi.org/10.1038/374713a0)
 - Archean seawater sulfate, phosphorus and the Lomagundi sulfate rise — [Crowe2014](https://doi.org/10.1126/science.1258966), [Rego2023](https://doi.org/10.1093/pnasnexus/pgad025), [Planavsky2012](https://doi.org/10.1073/pnas.1120387109)
 - Continental growth, crustal organic carbon and sediment sulfur — [Dhuime2017](https://doi.org/10.1016/j.sedgeo.2017.06.001), [Hayes2006](https://doi.org/10.1098/rstb.2006.1840), [Stueken2012](https://doi.org/10.1038/ngeo1585)
 - Cumulative oxidation by hydrogen escape — [Pope2012](https://doi.org/10.1073/pnas.1115705109)

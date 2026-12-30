@@ -29,8 +29,20 @@ export class Pool {
   constructor(id, c = new Float64Array(NF), o = {}) {
     this.id = id; this.c = c; this.depth = o.depth ?? 1; this.rest = o.rest || NONE; this.capacity = o.capacity; this.storage = o.storage; this.most = o.most ?? Infinity;
     this.endless = !!o.endless; this.pH = o.pH ?? 7;
+    this.liquid = 1;
   }
-  scale(i) { return this.depth * (this.capacity?.[i] ?? 1); }
+  // Depth measures the whole column. Solutes occupy its liquid part.
+  // Freezing and evaporation change concentrations, never the number of
+  // molecules. Ice and vapour still belong to the planet's solvent stock.
+  get wetDepth() { return this.depth * this.liquid; }
+  partition(fraction) {
+    if (!(fraction > 0 && fraction <= 1)) throw RangeError('Liquid fraction in ' + this.id);
+    if (this.liquid === fraction) return;
+    const ratio = this.liquid / fraction;
+    for (let i = 0; i < this.c.length; i++) writeLevel(this,i,this.level(i) * ratio);
+    this.liquid = fraction;
+  }
+  scale(i) { return this.wetDepth * (this.capacity?.[i] ?? 1); }
   // Newton's unknown is inventory per unit capacity. Only rate laws,
   // save files and the rest of the game need the concentration.
   level(i, c = this.c[i]) {

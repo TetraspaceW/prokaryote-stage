@@ -48,7 +48,9 @@ test('rock inputs respond to their own source factors and respect site boundarie
   const p = planet();
   const rock = k => p.flows.find(t => t.id === k + "'s rock");
   const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
-  assert.deepEqual(vents.map(r => r.pool.id).sort(), ['alkaline','smoker']);
+  assert.deepEqual(vents.map(r => r.pool.id).sort(), ['alkaline','smoker','spring']);
+  const spring = vents.find(r => r.pool.id === 'spring'), onshore = spring.pace(IX.h2);
+  assert.ok(onshore > 0);
   const h = vents[0].pace(IX.h2), sulfide = rock('mat').pace(IX.h2s);
   assert.ok(h > 0 && sulfide > 0);
   assert.equal(rock('spring').pace(IX.h2), 0);
@@ -56,6 +58,7 @@ test('rock inputs respond to their own source factors and respect site boundarie
   p.k.sea = 0.25;
   p.updateSources(0.5);
   assert.equal(vents[0].pace(IX.h2), h / 8);
+  assert.equal(spring.pace(IX.h2), onshore / 2);
   assert.equal(rock('mat').pace(IX.h2s), sulfide);
   assert.equal(rock('smoker').pace(IX.fe2), 0);
   const save = p.save();
@@ -295,6 +298,14 @@ test('mod expressions reject hidden cycles, ambiguous names and invalid environm
   invalid({climate:{greenhouse:{methane:[]}}});
   invalid({climate:{iceWidthK:0}});
   invalid({climate:{habitats:{smoker:{latitude:30}}}});
+  invalid({climate:{habitats:{ice:{liquid:'temperatureOfMysteryPool'}}}});
+  invalid({habitats:{ice:{brine:1.1}}});
+  invalid({habitats:{mat:{strata:{above:['h2s'],below:['h2s']}}}});
+  invalid({habitats:{spring:{rockPlumes:['fe2','fe2']}}});
+  invalid({processes:{surfaceSnow:{compounds:['ace']}}});
+  invalid({processes:{springRunoff:{to:'spring'}}});
+  invalid({processes:{sulfide:{weights:{open:1}}}});
+  invalid({processes:{hydrogen:{weights:{spring:-1}}}});
   invalid({ecology:{plankton:['unknown']}});
   invalid({ecology:{sunlitFounders:{archean:{others:-1}}}});
   invalid({ecology:{sunlitFounders:{oxic:{plankton:0.5}}}});

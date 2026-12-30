@@ -10,8 +10,8 @@
 //   Pools: each biome's water, including the deep ocean layers, the air every biome shares, and the crust,
 //   the mantle and space. The crust has finite stocks of organic carbon, gypsum, pyrite and iron.
 //   Geology, the only source of anything that life and sunlight do not make: volcanoes breathe out CO2 (climate.js) and hydrothermal
-//   water brings ferrous iron to the sea; marine habitats receive geological inputs (data/geology.json) from vent fluid,
-//   volcanic gas, seeps and rivers, sharing a global flux. Vent H₂ comes from water
+//   water brings ferrous iron to the sea. Marine and inland habitats share
+//   supplies from vents, volcanoes, seeps and rivers. Vent and spring H₂ comes from water
 //   oxidizing ferrous minerals. Oxygen weathers pyrite into sulfate and silicate
 //   weathering removes CO2 (climate.js).
 //   Exchange: exposed water trades gases with the air. The layers mix dissolved gases, inorganic carbon and nutrients
@@ -32,17 +32,17 @@
 // and oxidation draw it down, while hydrothermal sources and iron reducers replenish it. Oxygen can accumulate
 // when production exceeds all sinks, including reduced gases and weathering. Escaping H₂ removes reducing power
 // from the atmosphere. The shift in volcanic activity onto land (LAND) reduces submarine supplies.
-// Food (sugar, amino acids, lipids, nucleotides and acetate) comes only from life and the rock at vents: every cell that
-// dies, in view or not, comes apart into what it was built of and what it had stored (flux, World.lyse); vent rock catalyses a little
-// acetate, amino acids and lipids out of hydrogen (ABIOTIC); and life can eat it again. Uneaten organics mix into the sea
-// and settle there (organicBurial in data/geology.json). Uptake by life out of sight depends on the concentrations in its water (Life).
-// Most of a biome's sugar, amino acids, fatty acids and nucleotides are in clumps of the dead (CLUMPS). The window sees these as welling patches
-// and flakes as often as its biome's life makes them (world.js). The window is a sample of its biomes, far too small to change them.
+// Food comes from cells, vent chemistry and heating buried organic matter.
+// The dissolved fraction mixes with neighbouring water. Clumps can settle
+// into mud or through the water column. Life in each layer competes with
+// the onward flux. The swimming window samples releases and arrivals as
+// patches and flakes (world.js), without debiting the planet a second time.
 import { clamp, Rng } from './util.js';
 import { CHEM, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
-import { brownian, CellBudget, feedingSquares, biomass, exchangePhenotype, express, fit } from './cell.js';
+import { brownian, CellBudget, feedingSquares, biomass, express, fit } from './cell.js';
+import { feedingExchange } from './digestion.js';
 import { branch } from './species.js';
 import { Climate, MIX, GEO, P0, dissolvedCarbon, perSecond } from './climate.js';
 import { Pool } from './bulk.js';
@@ -216,6 +216,10 @@ export class Planet {
   // The initial concentrations describe a transient, not a maintained state.
   ground() {
     const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = new Float64Array(NF), s = this.sea.c;
+    for (const [k,pool] of Object.entries(this.water)) {
+      pool.liquid = 1;
+      pool.c.set(from[k]);
+    }
     this.inventory.reset(c.era, OCEAN_MOLES, WATER_MOLES);
     this.k = {};
     this.forcing();
@@ -260,18 +264,6 @@ export class Planet {
       if (LAYERS.includes(pool.id) && !reservoirs[pool.id].initialFrom) pool.c.set(s);
       override(pool);
     }
-    // Establish carbonate before pH, since pH affects other gas solubilities.
-    for (const [k,pool] of Object.entries(this.water)) if (WATERS[k].marine && !WATERS[k].sky && !LAYERS.includes(k))
-      pool.c[CO2] = s[CO2];
-    for (const t of this.carbonTrades) if (t.k(CO2) > 0) t.a.c[CO2] = t.eq(CO2, this.air.c[CO2]);
-    c.feel();
-    // Start exposed marine gases at local equilibrium. NH₃ shares a
-    // finite fixed nitrogen supply below.
-    for (const [k, t] of this.trades) if (WATERS[k].marine && WATERS[k].sky && t.eq) {
-      for (const i of GAS) if (i !== CO2 && i !== IX.nh3 && t.compounds.includes(i)) {
-        t.a.c[i] = t.eq(i, this.air.c[i]);
-      }
-    }
     // Initialise marine inorganic nutrients from the same scenario as
     // the deep water. The starting food in data/geology.json describes only the
     // finite contents of a swimming patch, in the units a cell can eat.
@@ -285,7 +277,33 @@ export class Planet {
       if (ox && total > 0) for (const i of [IX.nh3, IX.no2, IX.no3]) pool.c[i] = ammonia * n[i] / total;
       for (const i of MADE) pool.c[i] = from[k][i] * this.stock;
     }
+    this.partition();
+    // Establish carbonate before pH, since pH affects other gas solubilities.
+    for (const [k,pool] of Object.entries(this.water)) if (WATERS[k].marine && !WATERS[k].sky && !LAYERS.includes(k))
+      pool.c[CO2] = s[CO2];
+    for (const t of this.carbonTrades) if (t.k(CO2) > 0) t.a.c[CO2] = t.eq(CO2, this.air.c[CO2]);
+    c.feel();
+    // Start exposed marine gases at local equilibrium. NH₃ shares the
+    // finite fixed nitrogen supply partitioned above.
+    for (const [k, t] of this.trades) if (WATERS[k].marine && WATERS[k].sky && t.eq) {
+      for (const i of GAS) if (i !== CO2 && i !== IX.nh3 && t.compounds.includes(i)) {
+        t.a.c[i] = t.eq(i, this.air.c[i]);
+      }
+    }
     this.updateSources(0);
+  }
+  // Store the fractional expansion between accepted solves. The next
+  // interval can have a different length, especially after a retry.
+  partition(flush = false) {
+    let changed = false;
+    for (const [k,pool] of Object.entries(this.water)) {
+      const at = this.climate.at[k];
+      at.thaw = flush ? Math.max(0, at.liquid / pool.liquid - 1) : 0;
+      if (pool.liquid === at.liquid) continue;
+      pool.partition(at.liquid);
+      changed = true;
+    }
+    if (changed) this.climate.feel(); // pH follows the new dissolved carbon
   }
   // The sea's surface, in °C, as warm as the planet on average, but never below where sea water freezes; its pH, as the air's CO2 has
   // it (climate.js); and how much of gas i it holds for each unit of it in the air
@@ -337,7 +355,7 @@ export class Planet {
     // Temperature, pH and light come from the home site. Measure substrates
     // in the same water the solver will debit, including aggregated food.
     const home = this.water[s.home.k];
-    for (let i = 0; i < NF; i++) at.c[i] = home.amount(i) / home.depth;
+    for (let i = 0; i < NF; i++) at.c[i] = home.amount(i) / home.wetDepth;
     // An assay made without a substrate cannot run that pathway when
     // the substrate returns. Even the initial phosphate concentration is
     // below the old absolute cutoff. Ignore only numerical noise and
@@ -355,7 +373,7 @@ export class Planet {
       // cohort at its booked composition rather than rewriting paid mass.
       r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, express(s.g));
     }
-    const q = exchangePhenotype(ph, at, r?.recipe);
+    const q = feedingExchange(ph, at, r?.recipe);
     s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new WeakMap() };
     if (!s.mass) this.found(s);
     return true;
@@ -429,7 +447,8 @@ export class Planet {
     if (!(want > 0)) return;
     const k = s.home.k, pool = this.water[k], n = this.squaresPerPopulation;
     const budget = new CellBudget(s.ex.q);
-    const available = pool.c.map((v,i) => pool.amount(i) / pool.depth);
+    const available = pool.c.map((v,i) => pool.amount(i) / pool.wetDepth);
+    const wet = n * pool.liquid;
     budget.evaluate(s.ex.c, available);
     if (!(budget.rate > 0 && Number.isFinite(budget.rate))) return;
     const mol = this.volume(k) * globalMol / n;
@@ -437,14 +456,14 @@ export class Planet {
     // slow producer. An immigrant gets at most the gap between arrivals.
     let seconds = want * Math.min(1 / budget.rate, elapsed * this.turnover);
     for (let i = 0; i < NF; i++) if (budget.net[i] < 0)
-      seconds = Math.min(seconds, available[i] * HOLDS[i] * n / -budget.net[i]);
+      seconds = Math.min(seconds, available[i] * HOLDS[i] * wet / -budget.net[i]);
     if (budget.water < 0) seconds = Math.min(seconds, this.waterMol / (-budget.water * mol));
     if (!(seconds > 0 && Number.isFinite(seconds))) return;
     // Do not spend the last maintenance substrate on adding cells that
     // will starve immediately. Stop when the population can just subsist.
     const end = new CellBudget(s.ex.q);
     function supported(t) {
-      const after = available.map((v, i) => Math.max(0, v + t * budget.net[i] / (n * HOLDS[i])));
+      const after = available.map((v, i) => Math.max(0, v + t * budget.net[i] / (wet * HOLDS[i])));
       end.evaluate(s.ex.c, after);
       return !end.starve;
     }
@@ -609,6 +628,7 @@ export class Planet {
   // and river export together can consume at most the starting inventory.
   updateSources(h) {
     // Freeze these forcings for the planetary step, outside the nonlinear solve.
+    this.sourceInterval = h;
     const c = this.climate;
     const values = { ...this.k, ageMa: c.ago(this.t), temperature: c.Tm, ice: c.ice,
       o2: this.air.c[O2], co2: this.air.c[CO2], sulfate: this.columnMean(SO4) };
@@ -726,7 +746,10 @@ export class Planet {
     this.t = input.t; this.lifeScale = input.lifeScale;
     // The snapshot already supplies the era, reservoirs and funded populations.
     this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
-    for (const k in c.at) Object.assign(this.climate.at[k], c.at[k]);
+    for (const k in c.at) {
+      Object.assign(this.climate.at[k], c.at[k]);
+      this.water[k].liquid = c.at[k].liquid; // worker receives concentrations already partitioned
+    }
     for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
     this.bulk.order.forEach((pool, i) => pool.c.set(input.pools[i]));
     for (const [k, list] of input.life) {
@@ -856,7 +879,7 @@ export class Planet {
     this.carryReleases = !!this.stepLeft;
     // The next substep overwrites the transfer ledger. Let a live
     // observer sample each accepted transfer exactly once.
-    accepted?.();
+    accepted?.(h);
     // The initial nutrient pulse resolves deep mixing before the first
     // regular interval. Later substeps and retries do not cause refits.
     if (this.stepLeft && this.firstInterval) for (const s of this.everyone()) this.freshen(s);
@@ -869,6 +892,7 @@ export class Planet {
   // Settle climate once with the resulting atmospheric composition.
   carbon() {
     this.climate.settle(this.t, this.air.c[CO2] * MIX(CO2), this.methane(), this.nitrous());
+    this.partition(true);
     this.forcing(); // report exposed land with the new ice cover, including just before a save
   }
   // Who dies out of sight, in the step to come, in every biome, by the window's own rules: cells as their viruses burst them, as they
@@ -1047,10 +1071,7 @@ export class Planet {
   begin(era = 'archean') {
     if (era === this.climate.era) return;
     this.oxicStart = era === 'oxic';
-    if (this.oxicStart || this.climate.era === 'oxic') for (const b of BIOMES) {
-      this.land.from[b.id] = this.oxicStart ? b.c : b.start;
-      this.land.chem[b.id].set(this.land.from[b.id]);
-    }
+    for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.told = this.oxicStart ? { rusted: 1, oxic: 1 } : {};
     this.climate.reset(era, this.t); this.ground();
     for (const s of this.everyone()) { s.mass = null; if (s.ex) this.found(s); }
@@ -1065,6 +1086,11 @@ export class Planet {
     const custom = Object.keys(extra).length || Object.keys(stocks).length ? { pools:extra, stocks:structuredClone(stocks) } : {};
     if (this.stepLeft) custom.stepLeft = this.stepLeft;
     if (this.stepLimit) custom.stepLimit = this.stepLimit;
+    custom.liquid = {};
+    for (const [k,at] of Object.entries(this.climate.at)) {
+      if (at.liquid !== 1) custom.liquid[k] = at.liquid;
+      if (at.thaw) (custom.thaw ??= {})[k] = at.thaw;
+    }
     return { ...custom, column:true, ...(modName ? { modName } : {}), t: this.t, due: this.due, lifeScale: this.lifeScale, stock: this.stock, turnover: this.turnover, waterMol: this.waterMol, crustMol: { ...this.crustMol }, told: this.told, air: o(this.air.c), sea: o(this.sea.c), oxic: this.oxicStart || undefined, climate: this.climate.save() };
   }
   // World.restore then puts back each biome's water as it was
@@ -1085,6 +1111,8 @@ export class Planet {
     for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
     this.climate.load(d.climate); this.ground();
+    this.savedLiquid = d.liquid ?? {};
+    for (const [k,at] of Object.entries(this.climate.at)) at.thaw = d.thaw?.[k] ?? 0;
     for (const pool of this.core) if (d.pools?.[pool.id]) pool.c.set(d.pools[pool.id]);
     for (const [id,values] of Object.entries(this.inventory.mol)) if (d.stocks?.[id]) Object.assign(values,d.stocks[id]);
     if (d.crustMol) Object.assign(this.crustMol, d.crustMol);

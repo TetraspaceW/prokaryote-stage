@@ -23,9 +23,12 @@ export function compileClimate(c, habitatsById = BIOME) {
   fields(c.methane,'climate.methane',eras);
   for (const v of Object.values(c.methane)) check(fraction(v),'climate.methane');
   fields(c.habitats,'climate.habitats',Object.keys(habitatsById));
+  const habitats = {};
   for (const [k,h] of Object.entries(c.habitats)) {
     const path = 'climate.habitats.'+k;
-    fields(h,path,['heat','pH'],['deep','latitude','underIce']);
+    fields(h,path,['heat','pH'],['deep','latitude','underIce','liquid']);
+    const liquid = 'liquid' in h ? expression(String(h.liquid),['ice','celsius']) : null;
+    habitats[k] = { ...h, liquid };
     check(fraction(h.heat) && fraction(h.pH) && (!('underIce' in h) || typeof h.underIce === 'boolean'),path);
     check('deep' in h ? h.deep === true && !('latitude' in h) :
       Number.isFinite(h.latitude) && h.latitude >= 0 && h.latitude <= 90,path);
@@ -37,7 +40,7 @@ export function compileClimate(c, habitatsById = BIOME) {
   });
   const temperature = key => expression(c[key], name => name === 'temperature' ? t => t : undefined);
   return {
-    ...c, acidityShift:expression(c.acidityShift, k => k === 'ratio' ? v => v : undefined),
+    ...c, habitats, acidityShift:expression(c.acidityShift, k => k === 'ratio' ? v => v : undefined),
     cooling:temperature('cooling'), deep:temperature('deep'),
     warming(co2,ch4,n2o) {
       const air = { co2, ch4, n2o, referenceCO2:c.referenceCO2 };

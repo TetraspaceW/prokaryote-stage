@@ -189,7 +189,7 @@ test('initial debris accounts for the particulate share of each planetary water 
     const actual = [...stock.well, ...stock.flake].reduce((a, b) => a + b, 0);
     const squares = WATERS[k].marine ? w.planet.squaresPerPopulation : GX * GY;
     const expected = CLUMPED.reduce((a, i) =>
-      a + pool.c[i] * (pool.holds(i) / pool.depth - 1) * HOLDS[i] * squares, 0);
+      a + (pool.amount(i) - pool.c[i] * pool.wetDepth) / pool.depth * HOLDS[i] * squares, 0);
     assert.ok(Math.abs(actual - expected) < 1e-8, k);
   }
 });

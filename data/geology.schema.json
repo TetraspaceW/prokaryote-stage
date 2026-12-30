@@ -18,11 +18,15 @@
       "additionalProperties":{
         "type":"object","additionalProperties":false,"required":["name","T","pH","light","water","rocks"],
         "properties":{
+          "$comment":{"type":"string"},
           "name":{"$ref":"#/$defs/text"},"T":{"type":"number","exclusiveMinimum":-273.15},"pH":{"type":"number"},
           "light":{"$ref":"#/$defs/fraction"},"silt":{"$ref":"#/$defs/fraction"},
           "water":{"$ref":"#/$defs/composition"},"early":{"$ref":"#/$defs/composition"},
           "earlyScale":{"$ref":"#/$defs/composition"},"nitriteFraction":{"$ref":"#/$defs/fraction"},
           "rockPlumes":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/text"}},
+          "outletHeat":{"$ref":"#/$defs/number"},"brine":{"$ref":"#/$defs/fraction"},
+          "strata":{"type":"object","required":["above","below"],"additionalProperties":false,
+            "properties":{"above":{"$ref":"#/$defs/list"},"below":{"$ref":"#/$defs/list"}}},
           "rocks":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[
             {"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},
             {"type":"array","minItems":1,"items":{"type":"string","pattern":"^[a-z]+$"}}
@@ -189,6 +193,7 @@
       "oneOf":[{"required":["deep"]},{"required":["latitude"]}],
       "properties":{
         "latitude":{"type":"number","minimum":0,"maximum":90},"deep":{"const":true},"underIce":{"type":"boolean"},
+        "liquid":{"$ref":"#/$defs/value"},
         "heat":{"$ref":"#/$defs/fraction"},"pH":{"$ref":"#/$defs/fraction"}
       }
     },
@@ -264,7 +269,9 @@
         "$comment":{"$ref":"#/$defs/text"},
         "name":{"$ref":"#/$defs/text"}, "from":{"$ref":"#/$defs/pool"}, "to":{"$ref":"#/$defs/pool"},
         "sites":{"$ref":"#/$defs/list"}, "compound":{"$ref":"#/$defs/text"},
-        "compounds":{"oneOf":[{"$ref":"#/$defs/list"},{"enum":["all","gases","nonGases"]}]},
+        "compounds":{"oneOf":[{"$ref":"#/$defs/list"},{"enum":["all","gases","nonGases","clumps"]}]},
+        "phase":{"enum":["particles","dissolved"]},
+        "weights":{"type":"object","additionalProperties":{"$ref":"#/$defs/positive"}},
         "exclude":{"$ref":"#/$defs/list"}, "batch":{"$ref":"#/$defs/text"},
         "reaction":{"$ref":"#/$defs/text"}, "massAction":{"type":"boolean"}, "report":{"const":"rust"},
         "reactions":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"$ref":"#/$defs/text"}},

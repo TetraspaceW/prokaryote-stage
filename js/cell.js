@@ -305,7 +305,10 @@ export const filamentDrag = p => { const f = filamentOf(p); return 2 * TAU * f /
 export const GLIDE = 0.02;
 // Effective radius in micrometres for both drawing and Brownian motion.
 // Even single-cell fragments start visible, then shrink as cells collect material.
-export const flakeRadius = f => Math.max(0.08, (0.14 + 0.065 * Math.sqrt(f.m0)) * Math.sqrt(f.m / f.m0));
+// A loose marine aggregate includes the space between its fibres. The
+// rider and the collision test use the very same radius as the sprite.
+export const flakeRadius = f => Math.max(0.08, (f.snow ? 0.28 + 0.21 * Math.cbrt(f.m0) :
+  0.14 + 0.065 * Math.sqrt(f.m0)) * Math.sqrt(f.m / f.m0));
 // How fast a body of radius a (um) spreads by Brownian motion, in um2/s: Stokes-Einstein. Thin, hot water matters most
 export const brownian = (T, a) => 7.32e-4 * (T + 273) / (viscosity(T) * a);
 // Seconds a Brownian push lasts. Everything that jiggles is pushed smoothly over this long, so it drifts instead of flickering,
@@ -645,19 +648,25 @@ export function exchange(g, at, recipe) {
 // Use the same physiology for the planet, the forecast and a swimmer.
 // A measured cell starts with no food, so the newborn stores cannot
 // support a recurring reaction. Only membrane crossings count as export.
-export function exchangePhenotype(ph, at, recipe) {
+export function exchangePhenotype(ph, at, recipe, feeding) {
   const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at);
   const env = pond(ph, at, v, dt, true);
   const cell = newCell({ ph }, 0, 0, () => 0);
   cell.st.fill(0);
-  const draw = new Float64Array(NF);
-  for (let i = 0; i < NF; i++) draw[i] = drawRate(ph, i, v);
+  const draw = feeding?.draw ?? Float64Array.from(RESOURCES, (_, i) => drawRate(ph, i, v));
   const { body, copyATP } = recipe ?? biomass(ph);
   const limit = env.habitat.intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
   const upkeep = ph.keepUp + work;
   const run = { work, reactions: null };
-  let start = 30, end = 70, whole = false;
-  const finish = () => run.reactions.exchange(end - start, limit, body, upkeep, 0, copyATP, { draw, c: at.c });
+  let start = 30, end = 70, whole = false, spent = 0;
+  const forage = feeding?.forage, caught = forage && new Float64Array(NF);
+  const finish = () => {
+    const span = end - start, c = feeding?.stock ?? at.c;
+    // Only meals actually taken in this measurement window contribute
+    // to recurring clearance. Depletion reduces uptake in CellBudget.
+    const clearance = caught ? draw.map((v,i) => c[i] ? Math.max(0, v + caught[i] / span / c[i]) : v) : draw;
+    return run.reactions.exchange(span, limit, body, upkeep + spent / span, 0, copyATP, { draw:clearance, c });
+  };
   for (let t = 0; t < end; t += dt) {
     if (cell.grow >= 1) {
       // If possible measure a complete cycle between two divisions.
@@ -668,7 +677,16 @@ export function exchangePhenotype(ph, at, recipe) {
       unlaid(cell);
       if (t >= 5 && end === 70) { start = t; end = 120; whole = true; }
     }
-    if (t === start) run.reactions = new ReactionSum();
+    if (t === start) {
+      run.reactions = new ReactionSum();
+      caught?.fill(0);
+      spent = 0;
+    }
+    if (forage) {
+      const bill = forage(cell, dt, caught, run.reactions);
+      run.work = work + bill / dt;
+      spent += bill;
+    }
     live(cell, env, dt, run);
     if (cell.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
     if (t + dt === 70 && end === 70 && upkeep > 0 && cell.atp > ph.atpCap * 0.7 && env.throttles) {

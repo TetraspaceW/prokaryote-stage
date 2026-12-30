@@ -134,8 +134,11 @@ export class Climate {
     const dd = deep(this.Tm) - climateReference.deep0;
     for (const b of BIOMES) {
       const f = FEEL[b.id], o = this.at[b.id];
-      const ice = f.deep || f.underIce ? 0 : iceOf(band(this.T, f.latitude));
+      o.ice = f.deep ? 0 : iceOf(band(this.T, f.latitude));
+      const ice = f.underIce ? 0 : o.ice;
       o.dT = f.heat && f.heat * (f.deep ? dd : band(this.T, f.latitude) - band(bands0, f.latitude));
+      o.liquid = f.liquid ? f.liquid({ice:o.ice, celsius:b.T + o.dT}) : 1;
+      if (!(o.liquid > 0 && o.liquid <= 1)) throw RangeError('Invalid liquid fraction in ' + b.id);
       o.dpH = f.pH && f.pH * (this.carbon ? acidityShift(this.carbon(b.id)) : this.dpH);
       o.light = 1 - (1 - model.iceLight) * ice;
       o.air = 1 - (1 - model.iceAir) * ice;

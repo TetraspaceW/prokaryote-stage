@@ -183,7 +183,9 @@ function readers(p, pool) {
   const gamma = pool === p.sea || WATERS[pool.id]?.marine ? 0.23 : 1;
   const vivianiteK = VIV / gamma ** 3;
   return {
-    ...fixed, ...concentrations, FeS: () => FES / gamma, pH, depth: () => pool.depth, oxidationScale: () => BURN.air,
+    ...fixed, ...concentrations, FeS: () => FES / gamma, pH, depth: () => pool.wetDepth, oxidationScale: () => BURN.air,
+    liquid: () => pool.liquid,
+    thaw: () => p.sourceInterval ? (c.at[pool.id]?.thaw ?? 0) / p.sourceInterval : 0,
     exposedLand: () => p.k.exposedLand, FeCO3: () => FECO3 / gamma ** 2, vivianiteK: () => vivianiteK,
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     incidentUV: () => p.k.incidentUV, uv: q => sky(q).uv, oxygenAvailability: q => sky(q).oxygenAvailability,
@@ -211,6 +213,7 @@ function dependencies(p, pool, k) {
 }
 
 function kinetic(d, env, area) {
+  if (d.k.used.includes('footprint')) env = { ...env, footprint: () => area };
   if (d.k.used.includes('receivingVolume')) {
     if (!area) return () => 0;
     const depth = env.depth;
@@ -242,6 +245,7 @@ const shareOf = (p,pool) => BIOME[pool.id] ? p.cover[pool.id] || 0 : 1;
 function routedReaction(p,d,pool,name,rate,options,maximum) {
   const share = shareOf(p,pool);
   const proc = new Reaction(d.rx,pool,rate,{ ...options, terms:d.terms, share });
+  proc.definition = d;
   proc.maximum = maximum;
   proc.id = name;
   proc.area = share;
@@ -300,16 +304,16 @@ function reaction(p, d, pool, env, area, name) {
       const account = p.inventory.accounts[basis.stock];
       options.perPatch = true;
       rate = q => area ? account.mol / (basis.atoms * globalMol * area) * nonnegative(k(q),d.id) : 0;
-      if (d.k.used.every(key => Object.hasOwn(fixed,key))) maximum = rate;
+      if (d.k.used.every(key => key === 'footprint' || Object.hasOwn(fixed,key))) maximum = rate;
     } else if (d.type === 'firstOrder') {
       const i = basis.i;
-      rate = q => (route[i]?.c ?? q)[i] * HOLDS[i] * nonnegative(k(q),d.id);
+      rate = q => (route[i]?.c ?? q)[i] * HOLDS[i] * nonnegative(k(q),d.id) * pool.liquid;
     } else if (d.type === 'yield') {
       const [,n] = rx.prL.find(([i]) => i === IX[r.product]);
       const throughput = r.kgYear === 'ventFlow' ? VENT_FLOW : r.kgYear;
       const capacity = throughput * r.molKg / (area * n * MOLES_PER_UNIT * YEARS(1)) * AIR;
       rate = q => capacity * nonnegative(k(q),d.id);
-    } else rate = q => nonnegative(k(q),d.id) * UNIT;
+    } else rate = q => nonnegative(k(q),d.id) * UNIT * pool.liquid;
     // A mod may replace the rate law while inheriting the solver hint.
     if (d.predict === 'vivianite' && ['fe2','pho','vivianiteK','phosphateFraction'].every(k => d.k.used.includes(k)))
       p.predictions.push({ pool, predict: (c,dx,offset) =>
@@ -331,10 +335,11 @@ function exchange(p,d,b,name) {
   const k = b.id, at = p.climate.at[k], pool = p.water[k];
   // Cache only the equilibrium parameters, never a trial concentration.
   const rates = [], ratios = [], dissolved = [], coefficients = [];
-  let lastT, lastPH, lastIce;
+  let lastT, lastPH, lastIce, lastLiquid;
   function refresh() {
     const t = Math.max(-1.8,b.T + at.dT), ph = b.pH + at.dpH;
-    if (t === lastT && ph === lastPH && at.air === lastIce) return;
+    if (t === lastT && ph === lastPH && at.air === lastIce && pool.liquid === lastLiquid) return;
+    lastLiquid = pool.liquid;
     lastIce = at.air;
     lastT = t; lastPH = ph;
     for (const { i,law } of d.channels) {
@@ -350,7 +355,10 @@ function exchange(p,d,b,name) {
   for (const { i,law,k: formula } of d.channels) {
     const f = formula.bind({ ...fixed, mixing: () => mixing, sky: () => Number(sky),
       exposure: () => exposure, iceExposure: () => at.air, dissolved: () => dissolved[i] });
-    rates[i] = () => nonnegative(f(),d.id);
+    // Transport through a fixed area depends on dissolved concentration.
+    // Neither entrained clumps nor absent solvent multiply the throughput.
+    const capacity = d.phase === 'dissolved' ? pool.capacity?.[i] ?? 1 : 1;
+    rates[i] = () => nonnegative(f(),d.id) / (capacity * pool.liquid);
     if (law === 'carbonate') eqs[i] = v => p.carbonate(v);
     else if (law === 'solubility') eqs[i] = i === O2 && d.from === 'air' ?
       v => ratios[i] * p.sky(v).o2 : v => ratios[i] * v;
@@ -460,7 +468,8 @@ class StockTransfer {
 function batchTransfers(p,items,b,name,env) {
   const first = items[0].d, source = first.type === 'flux';
   const from = first.from === 'site' ? p.water[b.id] : p.reservoirs[first.from];
-  const to = first.to === 'site' ? p.water[b.id] : p.reservoirs[first.to];
+  const to = first.to === 'site' ? p.water[b.id] : p.reservoirs[first.to] ?? p.water[first.to];
+  if (BIOME[to.id]) env = { ...env, targetArea: () => shareOf(p,to) };
   const localExport = first.from === 'site' && !to.endless;
   const forward = !source && !to.endless && !localExport;
   const a = source || forward ? to : from, other = a === from ? to : from;
@@ -484,7 +493,11 @@ function batchTransfers(p,items,b,name,env) {
       of.push(i);
       depends.add(i);
       const endpoint = endpoints[i] = source ? d.source : d.sinks[i];
-      let rate = source ? k : () => nonnegative(k(from.c),d.id);
+      // Capacity is the ratio of total to dissolved inventory. A channel
+      // transports either a phase or the whole stock, never both twice.
+      const dissolved = 1 / (from.capacity?.[i] ?? 1);
+      const part = d.phase === 'dissolved' ? dissolved : d.phase === 'particles' ? 1 - dissolved : 1;
+      let rate = source ? k : () => nonnegative(k(from.c),d.id) * part;
       if (endpoint.stock) {
         const mol = shareOf(p,a) * globalMol * HOLDS[i] * endpoint.atoms;
         const channel = { limit:Infinity, maximum:source ? k : null };
@@ -493,7 +506,7 @@ function batchTransfers(p,items,b,name,env) {
         p.inventory.bind(endpoint.stock,channel,d.retention ? 0 : source ? -mol : mol,change);
         if (source) rate = () => Math.min(channel.limit,k());
         else rate = () => {
-          const loss = nonnegative(k(from.c),d.id);
+          const loss = nonnegative(k(from.c),d.id) * part;
           return channel.limit < Infinity && from.c[i] > 0 ?
             Math.min(loss,channel.limit / (from.c[i] * from.holds(i))) : loss;
         };
@@ -501,11 +514,13 @@ function batchTransfers(p,items,b,name,env) {
       rates[i] = rate;
     }
   }
-  const options = { independent, of, endpoints, reads:[...reads], dependsOn:[...depends], share:b && !source ? p.cover[b.id] || 0 : 1 };
+  const share = other.endless ? (b && !source ? p.cover[b.id] || 0 : 1) : shareOf(p,a) / shareOf(p,other);
+  const options = { independent, of, endpoints, reads:[...reads], dependsOn:[...depends], share };
   if (source) options.flux = i => rates[i]();
   if (localExport) options.eq = () => 0;
   if (forward) options.flux = i => rates[i]() * from.c[i] * from.holds(i);
   const t = new Transfer(name,a,other,options.flux ? null : i => rates[i]?.() ?? 0,options);
+  t.phase = first.phase;
   if (to.escape) p.escapes.push(t);
   if (from === p.air && !forward) p.sinks.push(t);
   p.flows.push(t);
@@ -520,11 +535,11 @@ export function install(p,biology) {
   for (const k of ['flows','burns','weathering','sourceRates','sinks','escapes','rusting','trades','carbonTrades','predictions']) p[k] = [];
   p.lives = {};
   const area = new Map(definitions.map(d => [d, d.sites.length ? BIOMES.reduce((sum,b) =>
-    sum + (d.sites.includes(b.id) ? p.cover[b.id] || 0 : 0),
+    sum + (d.sites.includes(b.id) ? (p.cover[b.id] || 0) * (d.weights?.[b.id] ?? 1) : 0),
     d.sites.filter(id => !BIOME[id]).length) : 1]));
   for (const { habitat:b, items:group } of plan) {
     const items = group.map(({ d,site,name,empty }) => ({
-      d, name, pool:b ? p.water[site] : p.reservoirs[site], area:empty ? null : area.get(d),
+      d, name, pool:b ? p.water[site] : p.reservoirs[site], area:empty ? null : area.get(d) / (d.weights?.[site] ?? 1),
     }));
     const { d,pool,name,area:total } = items[0], env = readers(p,pool);
     if (d.type === 'climateFlux') carbonProcess(p,d,name);
@@ -583,7 +598,12 @@ export class PlanetSystem extends System {
         throw TypeError('Unknown material operation');
       }
     }
-    super(sites, p.core, Object.freeze(operations));
+    // The block solver can eliminate a local pool only if all its
+    // neighbours are hubs. Promote the common receivers of local runoff,
+    // drainage and settling without changing the saved column layout.
+    const hubs = new Set(p.core);
+    for (const t of operations) if (t instanceof Transfer && !t.b.endless && !hubs.has(t.a)) hubs.add(t.b);
+    super(sites.filter(w => !hubs.has(w)), [...hubs], Object.freeze(operations));
     // Every operation here reads all pools it changes. Transfers read
     // both endpoints, reactions include all routed pools, and each
     // population acts only in its own water. Preserve process order.

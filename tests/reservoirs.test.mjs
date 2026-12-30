@@ -103,7 +103,7 @@ test('fast transport conserves oxygen across the atmosphere and all ocean layers
   close(RENEWAL * GEO.myr * 1e6, 12.5);
   close(GEO.myr * 1e6 * 365.25 / KX, 50 / 4.2);
   const inventory = () => p.air.depth * p.air.c[i] +
-    Object.entries(p.cover).reduce((a, [k, area]) => a + area * p.water[k].depth * p.water[k].c[i], 0);
+    Object.entries(p.cover).reduce((a, [k, area]) => a + area * p.water[k].amount(i), 0);
   const transports = p.flows.filter(t => t.batch);
   assert.ok(transports.every(t => t.a !== p.sea));
   const system = new PlanetSystem(p, transports);
@@ -507,7 +507,7 @@ test('only exposed waters trade gases with air and every layer starts with its o
       for (const i of [IX.o2, IX.h2, IX.h2s, IX.ch4, IX.n2, IX.n2o]) {
         const gas = i === IX.o2 ? p.sky().o2 : p.air.c[i];
         const equilibrium = solubility(i, T) * ions(i, b.pH + at.dpH) * gas;
-        close(p.water[k].c[i], marine && sky ? equilibrium : LAYERS.includes(k) ? p.sea.c[i] : p.land.from[k][i]);
+        close(p.water[k].c[i], marine && sky ? equilibrium : LAYERS.includes(k) ? p.sea.c[i] : p.land.from[k][i] / at.liquid);
       }
       close(p.water[k].c[i], deep);
       close(at.dpH, p.climate.dpH * geology.climate.habitats[k].pH);
@@ -521,13 +521,13 @@ test('all marine layers inherit the phosphate scenario without loading deep wate
     const p = planet(era), sea = p.sea.c;
     for (const i of [IX.glc, IX.aa, IX.nuc, IX.ace, IX.fa, IX.no2, IX.no3]) assert.equal(sea[i], 0);
     for (const [k, pool] of Object.entries(p.water)) if (WATERS[k].marine) {
-      assert.equal(pool.c[IX.pho], sea[IX.pho]);
+      close(pool.c[IX.pho] * pool.liquid, sea[IX.pho]);
       if (LAYERS.includes(k)) {
         assert.deepEqual(pool.c, sea);
         continue;
       }
       const n = pool.c[IX.nh3] + pool.c[IX.no2] + pool.c[IX.no3];
-      close(n, p.air.c[IX.nh3] * p.even(IX.nh3));
+      close(n * pool.liquid, p.air.c[IX.nh3] * p.even(IX.nh3));
       if (era !== 'oxic') assert.equal(pool.c[IX.no2] + pool.c[IX.no3], 0);
     }
     if (era === 'oxic') assert.ok(p.water.mat.c[IX.no3] > 0);

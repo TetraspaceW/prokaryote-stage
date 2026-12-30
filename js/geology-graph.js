@@ -38,7 +38,7 @@ function operation(d,site,water,constants,ventFlow) {
       ? d.k.bind(Object.fromEntries(d.k.used.map(k=>[k,()=>fixed[k]])))() : undefined;
   }
   const base = { id:d.id, process:root(d.id), site, type:d.type, basis:d.basis,
-    reads:[...reads], kinetics:d.k?.terms, molYear };
+    reads:[...reads], kinetics:d.k?.terms, molYear, phase:d.phase, weights:d.weights };
   if (d.type === 'biology') return { ...base, kind:'biology', call:d.rate.call };
   if (d.terms) {
     const terms = d.terms.map(t => ({
@@ -68,7 +68,8 @@ export function analyse(data = model) {
   for (const [id,r] of Object.entries(data.reservoirs)) if (r.type !== 'biomes') nodes[id] = r;
   for (const [id,b] of Object.entries(habitats)) {
     nodes[id] = { ...nodes[id], type:'habitat', name:b.name, T:b.T, pH:b.pH, light:b.light,
-      water:composition(b.c), early:composition(b.start), vent:b.vent,
+      water:composition(b.c), early:composition(b.start), vent:b.vent, rockPlumes:b.rockPlumes,
+      outletHeat:b.outletHeat, strata:b.strata, brine:b.brine,
       climate:data.climate.habitats[id], ...hydrology.waters[id] };
   }
   // Standalone SVG readers can render CSS lab() fills and stops as black.

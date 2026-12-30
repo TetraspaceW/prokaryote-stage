@@ -1,5 +1,6 @@
 // Campaign state: generations, mutation points, the editor's transactions, saving.
 import { World, biota } from './world.js';
+import { BIOME } from './habitats.js';
 import { STARTS, WALLS, WALL_MAX, WALL_MIN, BARE_WALL, isBare, TYPES, placeCost, enzymeName } from './parts.js';
 import { makeWeb, unlockCost } from './web.js';
 import { express, newCell, comfort, nucleoidMin, AA, GLC, SPARE_MAX, BUILD, NUC } from './cell.js';
@@ -93,7 +94,7 @@ export class Game {
     this.deaths = 0; this.kills = 0; this.time = 0; this.history = []; this.told = {}; this.been = new Set(); // keys of the regions the cell has been in, which stay on the map
     const ids = Object.keys(this.web.unlocked);
     const g = { items: s.put.map(([i, f]) => (TYPES[s.parts[i].type].cat === 'internal' ? { p: this.web.tile(ids[i]).part, x: 0.25, y: 0.1 } : { p: this.web.tile(ids[i]).part, s: f })), wall: { ...s.wall }, extra: 0 };
-    this.world = new World(o.seed + s.id, s.biome, o.at?.[0], o.at?.[1], o.bare ? o.era : s.era, !o.bare);
+    this.world = new World(o.seed + s.id, s.biome, o.at?.[0], o.at?.[1], o.bare ? o.era : s.era, !o.bare, o.map);
     // Compare map changes against the initialized water, including the
     // starting atmosphere and the conversion from patch units.
     this.initialWater = Object.fromEntries(Object.entries(this.world.land.chem).map(([k, c]) => [k, c.slice()]));
@@ -311,7 +312,7 @@ export class Game {
       deaths: this.deaths, kills: this.kills + (this.world.kills || 0), eaten: this.world.eaten, time: this.time, spent: this.spent, history: this.history, told: this.told, news: this.news || [], gained: this.gained || 0, been: [...this.been],
       p: saveCell(this.world, p), heir: p?.dead ? saveCell(this.world, this.successor()) : undefined,
       lastBirth: this.lastBirth, donors: Object.keys(this.world.conj), sensed: this.sensed,
-      planet: this.world.planet.save(), kin: { ...inventory(this.sp), home: this.sp.home },
+      planet: this.world.planet.save(), map: this.world.land.map, kin: { ...inventory(this.sp), home: this.sp.home },
       remains: this.world.remains, localReleases: true,
       // Column habitats already have a single full-precision entry in planet.
       chem: Object.fromEntries(Object.entries(this.world.land.chem)
@@ -331,7 +332,11 @@ export class Game {
     const at = d.p ? [d.p.x, d.p.y] : null;
     if (at && !at.every(Number.isFinite)) throw new Error('Invalid player position in save');
     const startTiles = d.startTiles ?? ({ phototroph: 4, fermenter: 2 })[d.start];
-    const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, era: d.planet.climate.era, at }), w = m.world;
+    const map = d.map ?? (BIOME.thermal && !d.chem.thermal && {
+      legacy:[...Object.keys(d.chem), 'lower', 'twilight', 'sea'], been:d.been ?? [],
+      homes:[d.p,d.heir,d.kin?.home,...d.life.flatMap(l => l.list.map(s => s.home))],
+    });
+    const m = new Game({ start: d.start, startTiles, seed: d.seed, webSeed: d.webSeed, name: d.name, bare: true, era: d.planet.climate.era, at, map }), w = m.world;
     w.planet.load(d.planet);
     m.#spent = d.spent ?? 0;
     m.#earned = d.mp + m.#spent;

@@ -44,12 +44,13 @@
       "mud": {"latitude": 25, "heat": 0.8, "pH": 0.7},
       "mat": {"latitude": 25, "heat": 1, "pH": 0.7},
       "seep": {"deep": true, "heat": 1, "pH": 0.8},
-      "ice": {"latitude": 70, "heat": 1, "pH": 1, "underIce": true},
+      "thermal": {"deep": true, "heat": 0.1, "pH": 0.2},
+      "ice": {"latitude": 70, "heat": 1, "pH": 1, "underIce": true, "liquid": "1 - 0.04 * ice"},
       "alkaline": {"deep": true, "heat": 0.15, "pH": 0.2},
       "smoker": {"deep": true, "heat": 0.1, "pH": 0},
       "spring": {"latitude": 30, "heat": 0.4, "pH": 0.3},
       "acid": {"latitude": 30, "heat": 0.5, "pH": 0},
-      "soda": {"latitude": 25, "heat": 1, "pH": 0.5},
+      "soda": {"latitude": 25, "heat": 1, "pH": 0.5, "liquid": "1 / (1 + max(0, celsius) / 30)"},
       "lower": {"latitude": 35, "heat": 0.6, "pH": 1},
       "twilight": {"deep": true, "heat": 1, "pH": 1},
       "sea": {"deep": true, "heat": 1, "pH": 1}
@@ -107,17 +108,19 @@
       "early": {"fe2": 0.6, "fe3": 0.25}, "silt": 1, "rocks": [4.5, 2, 6.5, ["rock", "rock", "clay", "clay", "quartz"]]
     },
     "mat": {
+      "$comment": "Nitrate-storing Thioploca transports oxidants across sediment gradients [@Fossing1995]. The repeated bands are a swimming-scale representation.",
       "name": "Sulfur mat", "T": 35, "pH": 6.6, "light": 0.12, "rockPlumes": ["h2s"],
+      "strata": {"above": ["o2", "no3", "no2"], "below": ["h2s"]},
       "water": {"co2": 0.4, "o2": 0.03, "nh3": 0.2, "glc": 0.045, "aa": 0.045, "ace": 0.08, "ch4": 0.04, "h2s": 0.32, "so4": 0.25, "h2": 0.03, "no3": 0.2, "fa": 0.03, "pho": 0.1, "nuc": 0.03, "fe2": 0.15, "fe3": 0.3},
       "early": {"fe2": 0.4, "fe3": 0.1}, "silt": 0.45, "rocks": [3, 1.6, 4.6, ["pyrite", "clay", "rock"]], "nitriteFraction": 0.25
     },
     "seep": {
-      "name": "Cold seep", "T": 8, "pH": 7.8, "light": 0,
+      "name": "Cold seep", "T": 8, "pH": 7.8, "light": 0, "rockPlumes": ["ch4", "h2s"],
       "water": {"co2": 0.3, "o2": 0.02, "nh3": 0.2, "glc": 0.04, "aa": 0.045, "ace": 0.12, "ch4": 0.6, "h2s": 0.12, "so4": 0.36, "h2": 0.04, "no3": 0.04, "fa": 0.015, "pho": 0.08, "nuc": 0.025, "fe2": 0.2, "fe3": 0.15},
       "early": {"fe2": 0.4, "fe3": 0.05}, "silt": 0.3, "rocks": [3, 2, 5.5, ["carbonate", "rock", "rock"]]
     },
     "ice": {
-      "name": "Sea ice", "T": 4, "pH": 8, "light": 0.6,
+      "name": "Sea ice", "T": 4, "pH": 8, "light": 0.6, "brine": 0.6,
       "water": {"co2": 0.42, "o2": 0.34, "nh3": 0.16, "glc": 0.04, "aa": 0.04, "ace": 0.04, "ch4": 0.02, "h2s": 0.01, "so4": 0.28, "h2": 0.006, "no3": 0.3, "fa": 0.003, "pho": 0.04, "nuc": 0.015, "fe2": 0.003, "fe3": 0.05},
       "early": {"fe2": 0.25, "fe3": 0.02}, "rocks": [2.4, 2, 6, ["ice", "ice", "ice", "quartz"]]
     },
@@ -133,11 +136,13 @@
     },
     "spring": {
       "name": "Hot spring", "T": 56, "pH": 7.6, "light": 0.72,
+      "rockPlumes": ["fe2", "h2", "co2"], "outletHeat": 22,
       "water": {"co2": 0.45, "o2": 0.12, "nh3": 0.2, "glc": 0.05, "aa": 0.045, "ace": 0.08, "ch4": 0.03, "h2s": 0.12, "so4": 0.2, "h2": 0.08, "no3": 0.08, "fa": 0.008, "pho": 0.06, "nuc": 0.02, "fe2": 0.02, "fe3": 0.3},
       "early": {"fe2": 0.4, "fe3": 0.05}, "rocks": [2.4, 1.8, 5, ["quartz", "quartz", "carbonate"]]
     },
     "acid": {
       "name": "Acidic pool", "T": 38, "pH": 2.9, "light": 0.5,
+      "rockPlumes": ["h2s", "co2"], "outletHeat": 40,
       "water": {"co2": 0.4, "o2": 0.14, "nh3": 0.22, "glc": 0.045, "aa": 0.045, "ace": 0.05, "ch4": 0.02, "h2s": 0.2, "so4": 0.8, "h2": 0.04, "no3": 0.05, "fa": 0.004, "pho": 0.15, "nuc": 0.015, "fe2": 0.7, "fe3": 0.15},
       "early": {"fe2": 0.8, "fe3": 0.04}, "earlyScale": {"so4": 1}, "rocks": [2.4, 1.6, 4.6, ["pyrite", "clay", "quartz"]]
     },
@@ -145,6 +150,11 @@
       "name": "Soda lake", "T": 30, "pH": 10.2, "light": 0.65,
       "water": {"co2": 0.55, "o2": 0.2, "nh3": 0.38, "glc": 0.05, "aa": 0.05, "ace": 0.08, "ch4": 0.05, "h2s": 0.06, "so4": 0.3, "h2": 0.015, "no3": 0.08, "fa": 0.008, "pho": 0.6, "nuc": 0.03, "fe2": 0.002, "fe3": 0.04},
       "early": {"fe2": 0.04, "fe3": 0.01}, "rocks": [2, 1.6, 4.4, ["salt", "salt", "clay"]]
+    },
+    "thermal": {
+      "name": "Hydrothermal mud", "T": 70, "pH": 6.5, "light": 0, "silt": 0.9,
+      "water": {"fe2": 0.04, "so4": 0.2}, "early": {"fe2": 0.15},
+      "rocks": [4, 1.8, 6, ["clay", "clay", "pyrite", "rock"]]
     },
     "lower": {
       "name": "Lower sunlit ocean", "T": 15, "pH": 7.5, "light": 0.025,
@@ -165,6 +175,7 @@
       "shelf": 0.0891,
       "polar": "1 - sin(70 * pi / 180)",
       "seeps": "km2(10000)",
+      "heatedMud": "km2(2000)",
       "vents": "km2(50)",
       "marineMixing": "upwellingMetresYear / mixedMetres",
       "entrainment": 100,
@@ -177,12 +188,13 @@
       {"id": "sea", "bottomMetres": "m3 / oceanArea"}
     ],
     "habitats": {
-      "open": {"area": "1 - shelf - polar - seeps - vents", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.7},
+      "open": {"area": "1 - shelf - polar - seeps - vents - heatedMud", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.7},
       "ice": {"area": "polar", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.3},
       "shallows": {"area": "shelf / 3", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 1.0},
       "mud": {"area": "shelf / 3", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.04},
       "mat": {"area": "shelf / 3", "marine": true, "exchangesPerYear": "marineMixing", "sky": true, "exposure": 0.15},
       "seep": {"area": "seeps", "marine": true, "exchangesPerYear": "marineMixing", "sky": false, "exposure": 0.02},
+      "thermal": {"area": "heatedMud", "marine": true, "exchangesPerYear": "marineMixing / 10", "sky": false, "exposure": 0},
       "alkaline": {"area": "vents / 2", "marine": true, "exchangesPerYear": "plumeMixing", "sky": false, "exposure": 0.03},
       "smoker": {"area": "vents / 2", "marine": true, "exchangesPerYear": "plumeMixing", "sky": false, "exposure": 0.02},
       "soda": {
@@ -285,6 +297,7 @@
     "referenceCarbon": 15e12,
     "weatheringMolYear": 7.5e12,
     "smokerCarbonMolKg": 0.01,
+    "springCarbonMolYear": 1e10,
     "ventPhosphateMolKg": 5e-7,
     "organicBurialYears": 2000,
     "rockHeatingYears": 50e6,
@@ -318,25 +331,72 @@
   "processes": {
     "upwelling": {
       "$comment": "Marine exchange at 4 m/yr [@Francois1986]. Apply that volume throughput at each open-water interface.",
-      "from": "lower", "to": "site", "name": "{site} and the lower sunlit ocean", "sites": ["@surface"], "compounds": "all",
+      "from": "lower", "to": "site", "name": "{site} and the lower sunlit ocean", "sites": ["@surface"], "compounds": "all", "phase": "dissolved",
       "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "mixing"}
     },
     "twilightMixing": {
-      "from": "twilight", "to": "site", "name": "thermocline mixing", "sites": ["lower"], "compounds": "all",
+      "from": "twilight", "to": "site", "name": "thermocline mixing", "sites": ["lower"], "compounds": "all", "phase": "dissolved",
       "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "mixing"}
     },
     "deepMixing": {
-      "from": "sea", "to": "site", "name": "deep mixing", "sites": ["twilight"], "compounds": "all",
+      "from": "sea", "to": "site", "name": "deep mixing", "sites": ["twilight"], "compounds": "all", "phase": "dissolved",
       "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "mixing"}
     },
     "bottomMixing": {
       "$comment": "Vent habitats exchange with bottom water by plume entrainment [@German2014].",
-      "from": "sea", "to": "site", "name": "{site} and bottom water", "sites": ["@benthic"], "compounds": "all",
+      "from": "sea", "to": "site", "name": "{site} and bottom water", "sites": ["@benthic"], "compounds": "all", "phase": "dissolved",
       "rate": {"type": "exchange", "equilibrium": "equal", "perStep": "mixing"}
+    },
+    "surfaceSnow": {
+      "$comment": "Marine snow [@WHOISnow]. Use the existing aggregate speed [@GonzalezSantana2020] as a scenario. Only the particulate share settles. Every layer can consume or add material.",
+      "from": "site", "sites": ["open", "ice"], "to": "lower", "compounds": "clumps", "phase": "particles", "name": "snow from {site}",
+      "rate": {"type": "firstOrder", "perStep": "1 / (settlingTime * depth)"}
+    },
+    "lowerSnow": {
+      "from": "site", "sites": ["lower"], "to": "twilight", "compounds": "clumps", "phase": "particles", "name": "snow from {site}",
+      "rate": {"type": "firstOrder", "perStep": "1 / (settlingTime * depth)"}
+    },
+    "twilightSnow": {
+      "from": "site", "sites": ["twilight"], "to": "sea", "compounds": "clumps", "phase": "particles", "name": "snow from {site}",
+      "rate": {"type": "firstOrder", "perStep": "1 / (settlingTime * depth)"}
+    },
+    "hotSedimentation": {
+      "$comment": "The heated footprint intercepts net deposition at the ordinary seabed burial rate. Resuspended bottom material does not count as another delivery of fresh snow.",
+      "from": "site", "sites": ["sea"], "to": "thermal", "compounds": "clumps", "phase": "particles", "name": "snow onto hot sediment",
+      "rate": {"type": "firstOrder", "lifetimeYears": "organicBurialYears * bottomVolume / oceanVolume", "factor": "targetArea"}
+    },
+    "shelfSedimentation": {
+      "from": "site", "sites": ["shallows", "mat"], "to": "mud", "compounds": "clumps", "phase": "particles", "name": "shelf debris from {site}",
+      "rate": {"type": "firstOrder", "perStep": "1 / (settlingTime * depth)"}
+    },
+    "sedimentHeating": {
+      "$comment": "Heated sediment can supply acetate [@Guaymas2024]. Only the CH₂O component beneath the heated area is eligible, on the same scenario timescale as kerogen maturation.",
+      "sites": ["thermal"], "name": "acetate from heated sediment", "reaction": "organic>ace",
+      "basis": "organic", "route": {"organic": "crust.organic"},
+      "rate": {"type": "firstOrder", "lifetimeYears": "rockHeatingYears", "factor": "footprint"}
+    },
+    "brineDrainage": {
+      "$comment": "Freezing excludes solutes, brine drains and thaw flushes the channels [@SeaIce2024]. Assume 2 m of ice in 50 m of polar water and annual drainage of that volume.",
+      "from": "site", "sites": ["ice"], "to": "open", "compounds": "all", "phase": "dissolved", "name": "brine drainage and melt",
+      "rate": {"type": "firstOrder", "perStep": "yearsRate(1) * (1 - liquid) + thaw"}
+    },
+    "springRunoff": {
+      "from": "site", "sites": ["spring"], "to": "shallows", "compounds": "all", "phase": "dissolved", "name": "spring runoff",
+      "rate": {"type": "firstOrder", "lifetimeYears": 1}
+    },
+    "poolRunoff": {
+      "from": "site", "sites": ["acid"], "to": "shallows", "compounds": "all", "phase": "dissolved", "name": "acid pool overflow",
+      "rate": {"type": "firstOrder", "lifetimeYears": 10}
+    },
+    "carbonateRunoff": {
+      "$comment": "Closed carbonate basins [@LastChance2024]. Return carbon from the external limestone boundary to dissolved inorganic carbon. Assume 1 mM inflow replenishing one dry-season half-volume each year.",
+      "sites": ["soda"], "name": "carbonate runoff", "reaction": "calcite+h2o>calcium+co2", "basis": "co2",
+      "route": {"calcite": "crust", "h2o": "water.h2o", "calcium": "crust"},
+      "rate": {"type": "flux", "molYear": 9e10, "factor": "exposedLand"}
     },
     "riverPhosphate": {
       "$comment": "Use 20 Gmol/yr within the 12–30 Gmol/yr range for preindustrial dissolved reactive P [@Palastanga2011, para. 16]. Scale with ice-free land, as for clay.",
-      "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat"], "batch": "{site}'s rock",
+      "from": "crust", "to": "site", "compound": "pho", "sites": ["shallows", "mud", "mat", "soda"], "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 20e9, "factor": "exposedLand"}
     },
     "ventRecharge": {
@@ -350,19 +410,19 @@
       "rate": {"type": "flux", "molYear": "ventFlow * ventPhosphateMolKg"}
     },
     "riverIron": {
-      "$comment": "Export the Fe(II) left after terrestrial oxidation. The anoxic limit is consistent with [@Thompson2019, p. 4].",
-      "from": "crust.ferrous", "to": "site", "compound": "fe2", "sites": ["mud", "mat"], "batch": "{site}'s rock",
+      "$comment": "Export the Fe(II) left after terrestrial oxidation. The anoxic limit is consistent with [@Thompson2019, p. 4]. Sunlit iron springs occur at Chocolate Pots [@Pierson2000]. All catchment weights are scenarios.",
+      "from": "crust.ferrous", "to": "site", "compound": "fe2", "sites": ["mud", "mat", "spring"], "weights": {"spring": 100}, "batch": "{site}'s rock",
       "rate": {"type": "flux", "unretained": "ferrousWeathering"}
     },
     "hydrogen": {
       "$comment": "Serpentinization in oxide components [@Klein2019, eq. 3]. Assign the early H₂ scenario [@Claire2014] to this route, scaling exposure by submarine activity and Fe(II) relative to the Hadean estimate (mol Fe).",
-      "sites": ["@vents"], "name": "serpentinization", "reaction": "feo+h2o>fe2o3+h2", "basis": "h2",
+      "sites": ["@vents", "spring"], "weights": {"spring": 0.001}, "name": "serpentinization", "reaction": "feo+h2o>fe2o3+h2", "basis": "h2",
       "route": {"feo": "crust.ferrous", "h2o": "water.h2o", "fe2o3": "crust.ferric"},
       "rate": {"type": "flux", "molYear": 3e12, "inputs": {"ferrous": "crust.ferrous"}, "factor": "ventActivity * ferrous / 1.84e22"}
     },
     "sulfide": {
       "$comment": "Net H₂S delivery to water before volcanic scaling. The 10 Gmol/yr reference is a scenario. For the scale of modern subaerial emissions see [@Aiuppa2025].",
-      "from": "crust", "to": "site", "compound": "h2s", "sites": ["mat", "seep", "smoker"], "batch": "{site}'s rock",
+      "from": "crust", "to": "site", "compound": "h2s", "sites": ["mat", "seep", "smoker", "acid"], "weights": {"acid": 25000}, "batch": "{site}'s rock",
       "rate": {"type": "flux", "molYear": 1e10, "factor": "ventActivity"}
     },
     "sulfate": {
@@ -472,7 +532,7 @@
     },
     "apatite": {
       "$comment": "20 kyr marine P turnover [@Zhao2024], about half via apatite [@Zhao2020]. Reduced retention in anoxic water [@Ingall1994, @VanCappellen1996]. The 8 µM oxygen scale is a proxy [@VandeVelde2021, table 3].",
-      "sites": ["sea"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true, "route": {"calcium": "crust", "apatite": "crust", "h2o": "water.h2o"},
+      "sites": ["sea", "soda"], "name": "apatite precipitation", "reaction": "calcium+pho>apatite+h2o", "basis": "pho", "massAction": true, "route": {"calcium": "crust", "apatite": "crust", "h2o": "water.h2o"},
       "rate": {"type": "firstOrder", "perStep": "yearsRate(40000) * oceanVolume / bottomVolume * phosphateRetention"}
     },
     "clay": {
@@ -619,10 +679,15 @@
       "from": "mantle", "to": "site", "compound": "co2", "sites": ["smoker"], "name": "smoker volcanic CO2",
       "rate": {"type": "flux", "molYear": "min(referenceCarbon, ventFlow * smokerCarbonMolKg / 2)"}
     },
+    "springCarbon": {
+      "$comment": "Geothermal CO₂ discharge [@YellowstoneChemistry]. Reserve a share of the same volcanic budget for terrestrial pools after the smokers.",
+      "from": "mantle", "to": "site", "compound": "co2", "sites": ["spring", "acid"], "name": "{site} volcanic CO2",
+      "rate": {"type": "flux", "molYear": "min(springCarbonMolYear, max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2))"}
+    },
     "volcanicCarbon": {
       "$comment": "Assume twice the modern volcanic CO₂ flux of 7.5 Tmol/yr [@Gerlach2011].",
       "from": "mantle", "to": "air", "name": "volcanic CO2", "compound": "co2",
-      "rate": {"type": "climateFlux", "molYear": "max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2)"}
+      "rate": {"type": "climateFlux", "molYear": "max(0, referenceCarbon - ventFlow * smokerCarbonMolKg / 2 - springCarbonMolYear)"}
     },
     "landWeathering": {
       "$comment": "Assume silicate weathering balances modern degassing [@Gerlach2011] at the shared reference climate. Scale land exposure as for river phosphate. One temperature response for weathering and runoff [@Berner2001] with weak CO₂ dependence for unvegetated land [@Walker1981].",

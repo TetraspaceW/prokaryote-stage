@@ -172,7 +172,7 @@ function viewer({graph,modName}) {
     text{font-family:system-ui,sans-serif;fill:#173645;font-size:16px}
     .cap{font-size:15px;letter-spacing:2.3px;font-weight:750}
     .light{fill:#fffaf0}.soft{fill:#d5e9f6}.small{font-size:14px}
-    .name{font-weight:720;font-size:16px}.sub{font-size:14px;fill:#42616b}
+    .name{font-weight:720;font-size:16px}.name.compact{font-size:14px}.sub{font-size:14px;fill:#42616b}
     .target{cursor:pointer;outline:none}.dim{opacity:.2}
     .target:hover,.target:focus,.selected{opacity:1}
     .target:hover .plate,.target:focus .plate,.selected .plate{stroke:#00877e;stroke-width:3}
@@ -212,8 +212,9 @@ function viewer({graph,modName}) {
       const top = y-39;
       const n = label(id);
       let card = `<rect class="plate" x="${x-w/2}" y="${top}" width="${w}" height="78" rx="9"/>`;
-      const length = Math.max(5,Math.floor((w-11)/8.7));
-      card += text(x,top+22,n.length>length?n.slice(0,length-1)+'…':n,'name')+text(x,top+41,info,'sub');
+      const compact = n.length*8.7 > w-11;
+      const length = Math.max(5,Math.floor((w-11)/(compact?7.6:8.7)));
+      card += text(x,top+22,n.length>length?n.slice(0,length-1)+'…':n,compact?'name compact':'name')+text(x,top+41,info,'sub');
       const cols = Math.ceil(dots.length / 2), step = Math.min(13,(w-17)/cols);
       for (let i=0;i<dots.length;i++) {
         const k=dots[i], selected=compound === k;
@@ -326,11 +327,12 @@ function viewer({graph,modName}) {
       if (i) dock([layers[i-1]],[k],x-gap/2,480,516,null,null,'Mixing','sea','middle',19,true);
       if (k === column.at(-1)) dock([k],['@deep'],x,539,552,null,null,'Bottom mixing','sea','middle',18);
     });
-    const deep = floor.slice(0,3);
+    // Keep the chimneys over the ridge even when a mod appends a mud basin.
+    const deep = floor.slice(0,4).sort((a,b)=>Number(!!nodes[a].vent)-Number(!!nodes[b].vent));
     deep.forEach((k,i)=>{
-      const x = tile(1251,1796,deep.length,i);
+      const x = tile(1180,1796,deep.length,i);
       if (nodes[k].vent) scene+=chimney(x,712,nodes[k].vent);
-      plaque(k,x,593,Math.min(157,545/deep.length-8));
+      plaque(k,x,593,Math.min(157,616/deep.length-6));
       scene+=`<path d="M${x} 633v${nodes[k].vent?26:59}" stroke="#d3e6ed" fill="none" stroke-width="1.6"/><circle cx="${x}" cy="${nodes[k].vent?659:692}" r="3.5" fill="#f6ffff"/>`;
     });
     dock([...column,'@surface'],['crust'],863,491,620,863,651,'Rock and ocean','rock','middle',47);
@@ -399,6 +401,8 @@ function viewer({graph,modName}) {
     const preview = variants.length>1 ? count(variants.length,op.terms?'balanced reaction':'component') :
       gradient && places.length>1 ? count(unique(list.flatMap(o=>chemicals(o))).length,'exchange channel') : equation(op);
     const rateRows = {...rate};
+    if (def.phase) rateRows['Transported fraction'] = def.phase;
+    if (def.weights) rateRows['Area weights'] = def.weights;
     if (gradient) delete rateRows.overrides;
     const extras = Object.fromEntries(kinetics.map(k=>[k,graph.kinetics[k]]));
     for (const k of [...reads]) if (graph.skyReads[k]) {

@@ -272,17 +272,34 @@ biome's particulate inventory. In older saves with debris, only releases
 above the estimated surviving initial stock are rescaled. New saves
 retain the local estimate. Actual positions are sampled on entry.
 
-### Localized seep outlets
+### Outlets, brine and mats
 
-The sulfur mat samples fresh sulfide before it mixes into the background.
-For each accepted chemistry substep, divide the crustal delivery per unit
-area by the site's depth, then use the same local concentration and time
-conversion as for excretions. An outlet represents a 160 × 160 µm area of
-the 320 × 210 µm swimming window. This spacing is a gameplay choice.
-The map picks an unobstructed spot in a seeded block and keeps it there.
-Once released, the sulfide diffuses and competes for uptake in the same
-grid as other solutes. The window samples the planet's transfer once.
-It never adds another transfer to the planetary ledger.
+The sulfur mat samples fresh sulfide, the cold seep samples methane and
+sulfide, the hot spring samples hydrogen, ferrous iron and CO₂, and the
+acidic pool samples sulfide and CO₂. The spring and pool are locally up to
+22 and 40 °C warmer respectively. These peaks and the spacing of one
+outlet per unobstructed 160 × 160 µm block are gameplay assumptions.
+[Chocolate Pots](https://pubmed.ncbi.nlm.nih.gov/10858577/) motivates
+putting ferrous iron within reach of sunlit cells.
+
+The window samples each accepted delivery once, including hydrogen from
+rock oxidation. Divide the delivery by liquid depth and use the local
+time conversion for excretions. For a square receiving mass $M$ in
+concentration units over $n$ changes of water, the excess over the
+background tends towards $M/n$ by a fraction $1-e^{-n}$. As $n$ goes to
+zero, the increment tends to $M$. A spring can flush many times in one
+planetary step. The visible wisp marks fresh delivery, and cells compete
+for it on the ordinary diffusion grid.
+
+Sulfur mats have repeated bands 80 µm thick. A sine wave raises sulfide
+towards the sediment and lowers O₂, nitrate and nitrite by the same
+fraction. Each substance averages to its own bulk concentration through
+a complete pair of bands. Swimming between them can reward nitrate
+storage, as in [Thioploca](https://www.nature.com/articles/374713a0).
+In polar water the model puts up to 60% of the nongaseous solutes into
+forking channels. Each arm has a triangular concentration profile
+normalised by its width. The ice and mat geometry is a local sample.
+It adds no flux to the planetary budget.
 
 ### Competition and infection
 
@@ -877,10 +894,11 @@ Actual Hadean habitat areas remain uncertain.
 | Shallows, mud and microbial mats | Split the 8.91% shelf share from [Harris et al. (2014), Table 6](https://doi.org/10.1016/j.margeo.2014.01.011) equally. | 4 m/yr |
 | Polar waters | Assign the fraction of a sphere poleward of 70° in both hemispheres, about 6.03%. This latitude represents the cold biome. Actual ice cover varies with climate. | 4 m/yr |
 | Cold seeps | Use the 10,000 km² estimate from [Ramirez-Llodra (2020)](https://doi.org/10.1163/9789004391567_004). | 4 m/yr |
+| Hydrothermal mud | Assign 2,000 km² to dark, hot sediment porewater at 70 °C and pH 6.5. Assume a tenth of ordinary bottom exchange. | 0.4 m/yr |
 | Alkaline vents and black smokers | Divide the upper estimate of 50 km² of active habitat from [Orcutt et al. (2020)](https://doi.org/10.1002/lno.11403) equally. | 720 pool volumes/yr |
 | Open water | Remainder of the ocean, about 85.06%. The model assigns each patch to exactly one marine habitat. | 4 m/yr |
 | Soda lakes | Use one Lake Van as a scenario, rounding 3,570 km² from [Litt et al. (2009)](https://doi.org/10.1016/j.quascirev.2009.03.002) to 3,600 km². [Reimer et al. (2009)](https://doi.org/10.1007/s10498-008-9049-9) describe the closed basin. | None |
-| Hot springs and acid pools | Assume 50 km² each. These are illustrative areas with no global estimate in the model. | None |
+| Hot springs and acid pools | Assume 50 km² each. Discharge to the shallows on illustrative residence times. | 1 and 0.1 volumes/yr respectively |
 
 The remaining 98.65% of the ocean is divided into three habitats.
 Depth boundaries follow [modern light zones](https://oceanexplorer.noaa.gov/ocean-fact/light-distributed/)
@@ -897,7 +915,7 @@ are scenario assumptions for the early Earth.
 The 4 m/yr exchange proxy from [François and Gérard (1986)](https://doi.org/10.1029/pa001i004p00355)
 renews 50 m in 12.5 years. We use this same volume throughput between
 neighbouring layers. This simplification omits separate deep currents.
-Surface waters exchange with the lower sunlit layer, vents and seeps
+Surface waters exchange with the lower sunlit layer, vents, seeps and hot mud
 with the midnight zone. [German and Seyfried (2014)](https://doi.org/10.1016/B978-0-08-095975-7.00607-0)
 describe entrainment of 100–1,000 volumes of seawater per volume of vent
 fluid near a plume source. Using the low end for both vent types gives
@@ -905,9 +923,34 @@ fluid near a plume source. Using the low end for both vent types gives
 of habitat. This recirculates existing seawater. The [geological iron
 input](#geological-inputs-and-vents) enters the deep ocean once.
 
-Marine volumes sum to one ocean. Inland pools add 185 km³ and retain
-their own dissolved minerals. They exchange gases with air and receive
-rain. Groundwater supply, runoff and drainage between basins are omitted.
+Marine volumes sum to one ocean. Inland pools add 185 km³. Springs and
+acidic pools discharge solutes straight to the shelf. The closed soda
+lake has no such outflow. Groundwater and rivers are direct supplies.
+There is no intermediate aquifer or estuary population.
+
+### Concentration by freezing and evaporation
+
+The solvent inventory includes ice and vapour. In a layer of volume $V$
+with liquid fraction $f$, the same dissolved inventory $N$ occupies
+$fV$. A change of climate rescales the stored concentration by
+$f_{\rm old}/f_{\rm new}$ between accepted solves. The water depth for
+habitat area and census conversions stays fixed.
+
+* **Sea ice.** For local ice cover $I$, use $f=1-0.04I$, equivalent to
+  2 m of ice in 50 m of water. [Brine drainage and melt](https://link.springer.com/article/10.1007/s00300-024-03296-z)
+  transfer solutes to open water. The drainage coefficient per year is
+  $1-f$. Warming adds a pulse proportional to the fractional expansion
+  of the liquid. The next solver interval spreads this over its own
+  duration, including after a retry.
+* **Soda lake.** Use $f=1/(1+\max(0,T)/30)$ for local temperature $T$ in
+  °C. At 30 °C half the reference volume remains. This approximates a
+  seasonal water balance. There is no independent seasonal clock. Assume
+  runoff containing 1 mmol/L of inorganic carbon replaces half the basin
+  per year at full land exposure. Its 90 Gmol C/yr comes from external
+  carbonate rock. The lake shares river phosphate and can precipitate
+  apatite. [Last Chance Lake](https://www.nature.com/articles/s43247-023-01192-8)
+  motivates the closed, evaporative setting. The coefficients in both
+  basins are scenarios.
 Vents and seeps exchange gases through the deep sea and receive no rain.
 Rainfall fluxes are normalised over exposed area to preserve the
 atmospheric lifetime.
@@ -926,6 +969,43 @@ $\tau V_{\rm bottom}/V_{\rm ocean}$ at the sediment interface.
 That preserves the implied global flux at uniform concentration.
 
 ## Water, particles and sediments
+
+### Marine snow and heated sediment
+
+For glucose, amino acids, lipids and nucleotides, the default storage
+capacity is 2.5. Dissolved exchange carries 40% of the inventory at the
+water turnover rate. The other 60% can [settle as aggregates](https://twilightzone.whoi.edu/explore-the-otz/climate/).
+Use 5 m/day divided by local liquid depth, borrowing the existing
+particle speed as a scenario. Open and polar waters feed the lower
+sunlit ocean, then twilight, then midnight. Shallows and sulfur mats
+feed warm mud. Area-weighted losses in each source exactly fund gains
+at the destination. Uptake by cells, further settling and dissolved
+exchange compete for the same finite stock.
+
+In the swimming window the transferred mass supplies drifting flakes.
+They sink at 1.6 µm/s in clear water and slow as silt increases. This
+is a visual speed. The planetary clock uses the settling speed above.
+Half of the clumped food in a feeding assay is locked in intact flakes.
+Cells need the matching secretor, spend amino acids and ATP and stop
+harvesting when stores fill. A tether gives them the first share.
+The assay uses net uptake after enzyme costs. The remaining loose
+material represents the patches that cells can absorb directly.
+Dark habitats also try founding cells that combine digestion with an
+independent source of energy. For example, a cell can oxidise dissolved
+acetate with nitrate and collect its membrane lipids from sinking flakes.
+It has to pay for each of those parts and find both supplies.
+
+The heated footprint receives a share of the bottom particle inventory at
+the net burial rate scaled by its area. This avoids counting every pass
+over the bottom as fresh deposition. Separately, heating mobilises a
+fraction of buried carbohydrate as acetate. Each C₂H₄O₂ removed from the
+finite stock supplies one C₂H₄O₂ in hot mud. Use the heated fraction of
+the seabed and the existing 50 Myr rock heating time. Observations from
+[Guaymas Basin](https://academic.oup.com/femsec/article/100/8/fiae093/7704441)
+motivate a supply of small organic molecules. Its magnitude and the
+single product are model assumptions. Fermentation requires living cells.
+
+### Other reactions and sinks
 
 | Process | Reference and implementation |
 |---|---|
@@ -1032,9 +1112,13 @@ assumed ocean volume or concentrations.
 
 ## Geological inputs and vents
 
-Global starting budgets are distributed over eligible marine area. Sulfate
-enters the shallows and geological H₂ enters through the two vent types.
-Vent supply scales with submarine activity. Initial
+Each source is divided over eligible area times relative catchment weight.
+The defaults assign a weight of 100 to the hot spring for unretained Fe²⁺,
+0.001 to it for hydrogen and 25,000 to the acidic pool for volcanic sulfide.
+All other weights are one. These are illustrative catchments. In particular
+the phosphate supply is shared by shallows, warm mud, sulfur mats and the
+soda lake. Sulfate enters the shallows. Vent inputs then scale with
+submarine activity. Initial
 biome concentrations are transient. Gas inventories inferred from the ocean
 are capped by geological supply where atmospheric loss exceeds supply.
 
@@ -1044,7 +1128,7 @@ are capped by geological supply where atmospheric loss exceeds supply.
 | [River Fe²⁺ under anoxia](https://doi.org/10.1126/sciadv.aav2869), the unretained share of [rock weathering](#oxidative-weathering) | 5 × 10¹² |
 | [Archean high-temperature fluids](https://doi.org/10.1029/2019GL081970), 3 × 10¹³ kg/yr × 80 mmol Fe²⁺/kg, scaled by submarine volcanism | 2.4 × 10¹² |
 | [Early Earth H₂ outgassing scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/5098/Claire2014GCA_SMIFmodel.pdf?sequence=2#page=5) | 3 × 10¹² |
-| [Volcanic H₂S](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.235.pdf#page=19) | 5 × 10¹⁰ |
+| Volcanic H₂S, assumed net delivery to water, with [modern emissions](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.235.pdf#page=19) as context | 1 × 10¹⁰ |
 | [Gypsum weathering](#finite-crustal-inventories) at the modern inventory | 1.5 × 10¹² |
 | [Geological methane estimate](https://escholarship.org/content/qt4f99s0jf/qt4f99s0jf.pdf#page=6) | 10¹⁰ |
 | [Reduced fixed nitrogen scenario](https://research-repository.st-andrews.ac.uk/bitstream/handle/10023/32250/Stueken_2025_GPL_Igneous-rocks-source-nitrogen-prebiotic-world_CC.pdf) | 10⁹ |
@@ -1098,11 +1182,12 @@ F=3\times10^{12}\,v\,
 \frac{N_{\mathrm{Fe(II)}}}{1.84\times10^{22}\ \mathrm{mol}}.
 $$
 
-Here $v$ is submarine activity relative to the Hadean start. The model
+Here $v$ is submarine activity relative to the Hadean start at the vents
+and one at the terrestrial spring. The model
 assigns the entire reference geological H₂ flux to this pathway. It
 assumes the amount of reactive rock exposed to vent water scales with
 the pooled ferrous inventory relative to its Hadean estimate. Both are
-scenario assumptions. The vents divide the flux by area and compete
+scenario assumptions. The vents and spring divide the flux by weighted area and compete
 with weathering and river export for the same iron. The accepted extent
 also respects the shared water budget.
 
@@ -1124,7 +1209,8 @@ phosphorus. The early vent concentrations are uncertain.
 The [Snake Pit smoker fluid](https://www.vliz.be/imisdocs/publications/287723.pdf)
 contained 10.63 mmol/L total CO₂. Using 10 mmol/kg as a proxy for volcanic
 delivery through half the vent flow sends 90 billion mol/yr to the smokers.
-The atmosphere receives the remaining 14.91 trillion mol/yr. The split is
+The two terrestrial pools split another 10 billion mol/yr. The atmosphere
+receives the remaining 14.90 trillion mol/yr. The split is
 an assumption, since some dissolved carbon can arrive with the source water.
 The reference volcanic budget limits total delivery even in a low-flux mod.
 

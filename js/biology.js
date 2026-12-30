@@ -61,9 +61,9 @@ export class Life {
     const p = this.pool, available = this.#available;
     // A numerical trace smaller than one molecule in this entire
     // habitat cannot sustain an import. Leave the actual pools intact.
-    const molecules = this.P.volume(this.k) * globalMol * AVOGADRO;
+    const molecules = this.P.volume(this.k) * p.liquid * globalMol * AVOGADRO;
     for (let i = 0; i < NF; i++) {
-      const c = p.amount(i) / p.depth;
+      const c = p.amount(i) / p.wetDepth;
       available[i] = c * HOLDS[i] * molecules >= 1 ? c : 0;
     }
     return available;
@@ -235,7 +235,7 @@ export class Life {
     for (const { minimum, limiting, share } of this.#plan.rows) {
       if (share || !limiting || minimum === 1) continue;
       const { i, need } = limiting;
-      const full = need * w.depth / w.scale(i), start = w.level(i);
+      const full = need * w.wetDepth / w.scale(i), start = w.level(i);
       if (start + dx[offset + i] >= full) dx[offset + i] = (1 + minimum) * full / 2 - start;
     }
   }
@@ -253,7 +253,7 @@ export class Life {
       let share = 1, limiting;
       for (const input of inputs) {
         const { i, need } = input;
-        const f = w.amount(i) / w.depth / need;
+        const f = w.amount(i) / w.wetDepth / need;
         if (f < share) { share = f; limiting = input; }
       }
       if (minimum) share = share <= minimum ? 0 : (share - minimum) / (1 - minimum);

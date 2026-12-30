@@ -165,7 +165,7 @@ test('removing or replacing processes changes the solver, including buffered car
     extraMineral:{route:{hematite:'crust.ferric'},sites:['mud'],reaction:'fe3>h2o+hematite',basis:'hematite',
       rate:{type:'extent',perStep:'fe3 * 0.001'}},
   }},`
-    assert.equal(p.flows.some(t => /and the lower sunlit ocean|rain|^pyrite$/.test(t.id)),false);
+    assert.equal(p.flows.some(t => /and the lower sunlit ocean|'s rain$|^pyrite$/.test(t.id)),false);
     assert.equal(p.burns.some(r => r.key === "fe2+h2s>h2+h2o+pyrite"),false);
     const stocks = p.weathering.map(t => t.stock);
     assert.ok(!stocks.includes('organic') && stocks.includes('pyrite') && stocks.includes('ferrous'));
@@ -446,7 +446,7 @@ test('the same modded vent throughput drives plume exchange and synthesis', t =>
     const carbon = p.flows.find(t => t.id === 'smoker volcanic CO2');
     const ocean = carbon.pace(IX.co2) * p.cover.smoker * globalMol * HOLDS[IX.co2] * YEARS(1);
     assert.ok(Math.abs(ocean / 4.5e10 - 1) < 1e-10);
-    assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 15e12 - 4.5e10);
+    assert.equal(p.flows.find(t => t.id === 'volcanic CO2').annual(), 15e12 - 4.5e10 - 1e10);
     assert.equal(WATERS.open.exchangesPerYear,0.04);
     const water = p.water.alkaline;
     const plume = p.flows.find(t => t.a === water && t.b === p.sea);
@@ -490,7 +490,7 @@ test('the wider-vents mod redistributes area and circulation without changing to
       total += t.pace(IX.fe2) * YEARS(1) * t.share * OCEAN.area * OCEAN.mixedMetres;
     }
     assert.ok(Math.abs(total / (100 * VENT_FLOW / 1000) - 1) < 1e-12);
-    assert.equal(p.cover.open,1 - 0.0891 - p.cover.ice - p.cover.seep - 100e6 / OCEAN.area);
+    assert.equal(p.cover.open,1 - 0.0891 - p.cover.ice - p.cover.seep - 100e6 / OCEAN.area - p.cover.thermal);
   `);
 });
 
@@ -498,7 +498,7 @@ test('habitat connections, gas exchange, rain and inland water follow a single J
   fixture(t,{hydrology:{
     variables:{lake:'km2(3600)'},
     habitats:{
-      open:{area:'1 - shelf - polar - seeps - vents - lake',sky:false},
+      open:{area:'1 - shelf - polar - seeps - vents - heatedMud - lake',sky:false},
       soda:{area:'lake',marine:true,exchangesPerYear:12},
       alkaline:{sky:true,exposure:0.5},
     },
@@ -511,7 +511,7 @@ test('habitat connections, gas exchange, rain and inland water follow a single J
     assert.equal(p.waterMol,OCEAN_MOLES + INLAND_M3 * 1000 / 0.01801528);
     p.water.soda.c[IX.fe2] = 0;
     p.water.lower.c[IX.fe2] = 1;
-    close(flow('soda and the lower sunlit ocean').pace(IX.fe2) * YEARS(1),12);
+    close(flow('soda and the lower sunlit ocean').pace(IX.fe2) * p.water.soda.holds(IX.fe2) * YEARS(1),12);
     assert.equal(flow("open's rain"),undefined);
     assert.ok(flow("alkaline's rain"));
     p.water.alkaline.c[IX.o2] = p.water.open.c[IX.o2] = 1;
@@ -521,7 +521,7 @@ test('habitat connections, gas exchange, rain and inland water follow a single J
     const rain = p.flows.filter(t => t.id?.endsWith("'s rain"));
     close(rain.reduce((sum,t) => sum+t.share,0),RAIN_AREA);
     p.air.c[IX.no3] = 1;
-    close(rain.reduce((sum,t) => sum+t.share*t.pace(IX.no3),0),p.air.depth / YEARS(5 / 365.25));
+    close(rain.reduce((sum,t) => sum+t.share*t.pace(IX.no3)*t.a.holds(IX.no3),0),p.air.depth / YEARS(5 / 365.25));
   `);
 });
 

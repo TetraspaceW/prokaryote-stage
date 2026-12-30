@@ -127,12 +127,12 @@ test('lightning fixes mol N, rain deposits the inventory once, both independent 
     const rain = p.flows.filter(t => t.id?.endsWith("'s rain"));
     const destinations = rain.map(t => t.a.id);
     assert.deepEqual(destinations.sort(), Object.keys(WATERS).filter(k => WATERS[k].sky).sort());
-    const removed = rain.reduce((v, t) => v + t.share * t.pace(IX.no3), 0);
+    const removed = rain.reduce((v, t) => v + t.share * t.pace(IX.no3) * t.a.holds(IX.no3), 0);
     close(years * 365.25 * c[IX.no3] * AIR / removed, 5);
   } finally { AIR_BUF.o2 = before; }
 });
 
-test('marine inputs and maximum synthesis yields retain the global budgets', () => {
+test('inland and marine inputs and maximum synthesis yields retain the global budgets', () => {
   for (const id of ['hadean-01', 'hadean-16']) {
     // Evaluate the tabulated rates at their reference inventories and
     // submarine fraction. The Paleoproterozoic has different stocks.
@@ -141,8 +141,8 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
     p.k.exposedLand = 1;
     p.updateSources(0);
     const rock = k => flow(p, k + "'s rock");
-    for (const k of ['soda', 'spring', 'acid'])
-      for (const name of Object.keys(ROCK_MOL_YR)) assert.equal(rock(k).pace(IX[name]), 0);
+    for (const [k,expected] of [['soda','pho'], ['spring','fe2'], ['acid','h2s']])
+      for (const name of Object.keys(ROCK_MOL_YR)) assert.equal(rock(k).pace(IX[name]) > 0, name === expected);
     const gypsum = reaction(p, p.water.shallows, 'gypsum>calcium+so4');
     close(annual(IX.so4, p.cover.shallows * gypsum.pace(IX.so4)), 1.5e12);
     assert.equal(rock('shallows').pace(IX.so4), 0);
@@ -150,14 +150,16 @@ test('marine inputs and maximum synthesis yields retain the global budgets', () 
       const i = IX[name];
       // Mantle carbon and crustal inputs can arrive in separate batches.
       const direct = p.flows.reduce((sum, t) => t.flux && t.b.endless && p.water[t.a.id] === t.a && !p.core.includes(t.a)
-        ? sum + p.cover[t.a.id] * t.pace(i) : sum, 0);
+        ? sum + p.cover[t.a.id] * t.pace(i) * t.a.holds(i) : sum, 0);
+      const mineral = p.burns.filter(r => r.definition.type === 'flux' && r.definition.basis === name)
+        .reduce((sum,r) => sum + r.area * r.pace(i) * r.pool.holds(i),0);
       if (name === 'h2') {
         assert.equal(direct, 0);
         const vents = p.burns.filter(r => r.key === geology.processes.hydrogen.reaction);
         const total = vents.reduce((sum, r) => sum + r.area * r.pace(i) * r.pool.holds(i), 0);
         const exposure = p.sourceRates.find(f => f.definition.id === 'hydrogen').value;
         close(annual(i, total), mol * exposure);
-      } else close(annual(i, direct), mol);
+      } else close(annual(i, direct + mineral), mol);
     }
     close(annual(IX.fe2, flow(p, 'hydrothermal iron').pace(IX.fe2) * p.sea.depth),
       geology.processes.hydrothermalIron.rate.molYear);
@@ -183,7 +185,7 @@ test('net vent phosphate follows deep-water draw and smoker carbon shares the vo
   assert.equal(carbon.a, p.water.smoker);
   const smoker = annual(IX.co2, carbon.pace(IX.co2) * p.cover.smoker);
   close(smoker, 9e10);
-  close(flow(p, 'volcanic CO2').annual() + smoker, geology.constants.referenceCarbon);
+  close(flow(p, 'volcanic CO2').annual() + smoker + geology.constants.springCarbonMolYear, geology.constants.referenceCarbon);
 
   const recharge = flow(p, 'hydrothermal recharge');
   const effluent = ['alkaline', 'smoker'].reduce((sum, k) =>

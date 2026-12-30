@@ -75,6 +75,42 @@ test('fimbriae follow a drifting flake and spill everything that cannot fit', ()
   assert.equal(c.hold, null);
 });
 
+test('crowding preserves both falling food and the flake the player rides', () => {
+  const w = pond(), c = w.player = cell('fimbriae', 'glycosidase');
+  for (let j = 0; j < 160; j++) w.spawnFlake(1.5 + j, 0, 'sugar', 4);
+  assert.equal(w.attach(c), 'flake');
+  const ride = c.hold.flake;
+  for (const mass of [4, 3]) w.spawnFlake(2, 0, 'sugar', mass, false, true);
+  assert.ok(w.flakes.includes(ride));
+  assert.equal(w.flakes.length, 160);
+  const total = snow => w.flakes.reduce((s, f) => s + (f.snow === snow ? f.m : 0), 0);
+  assert.equal(total(false), 640);
+  assert.equal(total(true), 7);
+});
+
+test('riders travel with sinking snow and can digest it, with slower descent in sheltered mud', () => {
+  const travel = silt => {
+    const w = pond(), c = cell('fimbriae','glycosidase');
+    w.preview = true;
+    w.Sg.fill(silt);
+    w.spawnFlake(1.5,0,'sugar',4,false,true);
+    const f = w.flakes[0];
+    assert.equal(w.attach(c),'flake');
+    for (let j = 0; j < 50; j++) { w.step(0.02); w.moveCell(c,0.02); }
+    assert.equal(c.hold.flake,f);
+    assert.ok(c.y>0);
+    assert.ok(Math.abs(c.y-f.y)<0.01);
+    const dissolved = () => w.F[GLC].reduce((a,b) => a+b,0)*HOLDS[GLC];
+    const before = c.st[GLC], water = dissolved();
+    assert.ok(w.secrete(c,0));
+    const shared = dissolved() - water;
+    assert.ok(c.st[GLC]>before && shared>0);
+    assert.ok(Math.abs(f.m+shared+c.st[GLC]-before-4)<1e-5);
+    return c.y;
+  };
+  assert.ok(travel(0)>travel(1));
+});
+
 test('attached attacks hit only the held cell, respect shields and trigger escape', () => {
   const w = pond(), c = cell('pilus', 'protease', 'slime'), prey = cell('slime'), other = cell('slime');
   prey.x = 1; other.x = 2; w.player = c; w.cells = [prey, other];

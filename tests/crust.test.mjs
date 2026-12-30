@@ -21,14 +21,17 @@ function cycle(p, h) {
   p.carbon();
 }
 
-test('volcanic carbon splits between smokers and air while weathering responds to the trial pressure', () => {
+test('one volcanic carbon budget feeds smokers, pools and air while weathering sees trial pressure', () => {
   const p = planet(), i = IX.co2, before = p.air.amount(i);
   const vent = p.water.smoker, source = flow(p, 'smoker volcanic CO2');
   const injected = source.pace(i) * p.cover.smoker;
   assert.ok(injected > 0);
   const netWeathering = () => -carbonFlows(p).reduce((sum, t) => sum + t.annual(), 0);
   const atmospheric = carbonFlows(p).find(t => t.id === 'volcanic CO2').annual();
-  close(atmospheric + mol(i, injected) / (GEO.myr * 1e6), geology.constants.referenceCarbon);
+  const pools = ['spring','acid'].map(k => flow(p,k + ' volcanic CO2'));
+  const inland = pools.reduce((v,t) => v + t.pace(i) * t.a.holds(i) * p.cover[t.a.id],0);
+  assert.ok(pools.every(t => t.pace(i) > 0));
+  close(atmospheric + mol(i, injected + inland) / (GEO.myr * 1e6), geology.constants.referenceCarbon);
   const initial = netWeathering();
   const system = new System([vent], [p.air], [...carbonFlows(p), source]);
   const start = vent.c[i];
@@ -47,7 +50,10 @@ test('matching physical states have the same carbon cycle regardless of starting
     const p = planet(era), c = p.climate;
     p.t = (GEO[era] - GEO.oxic) / GEO.myr;
     c.T.set(common.climate.T);
-    p.bulk.order.forEach((pool, j) => pool.c.set(common.bulk.order[j].c));
+    p.bulk.order.forEach((pool, j) => {
+      pool.liquid = common.bulk.order[j].liquid;
+      pool.c.set(common.bulk.order[j].c);
+    });
     for (const [id, stocks] of Object.entries(common.inventory.mol)) Object.assign(p.inventory.mol[id], stocks);
     p.carbon();
     p.updateSources(0);
@@ -312,7 +318,7 @@ test('weathering cannot spend more rock than exists even with a short lifetime',
     p.air.c[IX.o2] = 0.3;
     for (const { stock } of p.weathering) p.crustMol[stock] = 1e15;
     p.updateSources(0.5);
-    const rivers = ['mud','mat'].map(k => flow(p,k + "'s rock"));
+    const rivers = geology.processes.riverIron.sites.map(k => flow(p,k + "'s rock"));
     const system = new System(rivers.map(t => t.a), [p.air, p.sea], [...p.weathering.map(w => w.reaction), ...rivers]);
     system.step(0.25);
     system.step(0.25, true);

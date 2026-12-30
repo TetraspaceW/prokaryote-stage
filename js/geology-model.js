@@ -18,7 +18,7 @@ const climate = ['ventFlow','temperature','temperature0','ice','exposedLand','pr
 const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
   'minutes','molPerM3','airDepth','oceanVolume','bottomVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
-  'exposedLand','receivingVolume'];
+  'exposedLand','receivingVolume','liquid','thaw','targetArea','footprint'];
 const exchange = ['renewal','mixing','sky','gasVelocity','exposure','iceExposure','dissolved'];
 const unary = ['yearsRate','nitrogenRate','ironRate','clamp01','shade','oxidation'];
 
@@ -94,7 +94,7 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
     result.rx = rx;
     const options = {
       firstOrder:['basis','massAction','report'], extent:['basis','massAction','predict'],
-      yield:['massAction'], stockRetention:['basis'], stockPower:['basis'], stockMonod:['basis'], climateFlux:['basis'], flux:['basis'],
+      yield:['massAction'], stockRetention:['basis'], stockPower:['basis'], stockMonod:['basis'], climateFlux:['basis'], flux:['basis','weights'],
     };
     def(['reaction','sites'],['route',...options[type]]);
     if ('massAction' in d) check(typeof d.massAction === 'boolean',id+'.massAction');
@@ -127,7 +127,7 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
         check(number(r.molYear),id+'.molYear');
       }
       if (!reaction) {
-        def(['from','to','compound'],['batch']);
+        def(['from','to','compound'],['batch','weights']);
         const c = chem.find(c => c.id === d.compound);
         check(c && d.from !== d.to,id+'.compound');
         const from = result.source = at(d.from,c,true), to = result.sink = at(d.to,c,false);
@@ -137,6 +137,10 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
         result.from = from.id;
         result.to = to.id;
       }
+      // Weights multiply the local catchment per unit area. Normalise
+      // them together so a new outlet shares the same total supply.
+      if ('weights' in d) check(sites.length && sites.every(local) && record(d.weights) &&
+        Object.entries(d.weights).every(([k,x]) => sites.includes(k) && positive(x)),id+'.weights');
       if ('override' in r) check(!reaction && r.override === 'volc' && d.to === 'sea' && d.compound === 'fe2' && !result.source.stock,id);
       const inputs = r.inputs ?? {};
       check(record(inputs),id+'.inputs');
@@ -146,7 +150,8 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
       break;
     }
     case 'exchange':
-      def(['from','to','sites'],['compound','compounds','exclude']);
+      def(['from','to','sites'],['compound','compounds','exclude','phase']);
+      if ('phase' in d) check(d.phase === 'dissolved' && local(d.from),id+'.phase');
       rate(['equilibrium','perStep'],['overrides']);
       check(finite(d.from) && d.to === 'site' && sites.every(local) && !sites.includes(d.from),id);
       result.of = selectCompounds(d,id);
@@ -162,11 +167,18 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
       break;
     case 'firstOrder':
       if (!reaction) {
-        def(['from','to'],['compound','compounds','exclude','batch']);
-        result.of = selectCompounds(d,id);
+        def(['from','to'],['compound','compounds','exclude','batch','phase']);
+        result.of = selectCompounds(d.compounds === 'clumps' ? {...d, compounds:table.site.clumps} : d,id);
         const site = k => k === 'site' && sites.every(local);
         check((finite(d.from) || site(d.from)) && d.to !== d.from && (d.to !== 'site' || site(d.to)),id);
-        result.sinks = Object.fromEntries(result.of.map(i => [i,at(d.to,CHEM[i],false)]));
+        if (d.from === 'site') check(!sites.includes(d.to),id+'.to');
+        if ('phase' in d) {
+          check(d.from === 'site' && local(d.to) && !d.batch &&
+            (d.phase === 'dissolved' || d.phase === 'particles' &&
+              result.of.every(i => table.site.clumps.includes(CHEM[i].id))),id+'.phase');
+        }
+        result.sinks = Object.fromEntries(result.of.map(i => [i,
+          d.from === 'site' && local(d.to) ? {id:d.to, bulk:true} : at(d.to,CHEM[i],false)]));
         result.to = result.sinks[result.of[0]].id;
       }
       check(('lifetimeYears' in r) !== ('perStep' in r),id+'.rate');
@@ -232,6 +244,7 @@ function definition(id, d, model, groups, chem, reactions, kineticNames, resolve
       break;
     default: check(false,id+'.rate.type');
   }
+  if (result.k?.used.includes('targetArea')) check(type === 'firstOrder' && !reaction && local(d.to),id+'.targetArea');
   return result;
 }
 

@@ -28,6 +28,55 @@ const plumes = new Map(BIOMES.filter(b => b.vent).map(b => [b,
   Object.entries(b.vent.enrichment ?? {}).map(([id,v]) => [IX[id],v]),
 ]));
 
+// Each arm has a triangular cross-section of unit integral across its
+// strip. Forking, joining and widening redistribute the same solutes.
+const channel = (u, centre, width) => Math.max(0, 1 - Math.abs(u - centre) / width) / width;
+const trapped = RESOURCES.flatMap((c,i) => c.gas ? [] : [i]);
+const layers = new Map(BIOMES.filter(b => b.strata).map(b => [b, [
+  ...b.strata.below.map(k => [IX[k],1]), ...b.strata.above.map(k => [IX[k],-1]),
+]]));
+function mixWater(o, b, q, chem, w, x, y) {
+  const c = o.c;
+  o.T += w * (q ? Math.max(-1.8,b.T + q.dT) : b.T);
+  o.pH += w * (q ? b.pH + q.dpH : b.pH);
+  o.light += w * b.light * (q ? q.light : 1);
+  o.silt += w * b.silt;
+  for (let i = 0; i < NF; i++) c[i] += w * chem[i];
+  if (b.brine && q?.ice) {
+    const strip = Math.floor(x / CHUNK), u = frac(x / CHUNK), v = y / CHUNK;
+    const t = 4 * v + strip * 2.4;
+    const centre = 0.5 + 0.12 * Math.sin(t) + 0.05 * Math.sin(11 * v - strip);
+    const width = 0.14 + 0.052 * Math.sin(6 * v + 3 * strip) + 0.012 * Math.sin(23 * v);
+    const fork = centre + 0.21 * Math.sin(0.76 * t) + 0.018 * Math.sin(19 * v + strip);
+    const pocket = 0.72 * channel(u, centre, width) + 0.28 * channel(u, fork, 0.09);
+    const extra = w * q.ice * b.brine * (pocket - 1);
+    for (const i of trapped) c[i] += extra * chem[i];
+    o.ice += w * q.ice;
+    o.brine += w * q.ice * Math.min(1, pocket / 7);
+  }
+  if (b.strata) {
+    // Outlets occur in the even (lower, sulfide-rich) half of each band.
+    const edge = 4 * Math.sin(x / 32) + 1.5 * Math.sin(x / 8);
+    const below = Math.sin(Math.PI * (y - edge) / CHUNK);
+    for (const [i,sign] of layers.get(b)) c[i] += w * chem[i] * sign * below;
+    o.strata += w * below;
+  }
+}
+
+function plume(o,v,near,far) {
+  o.T += v.T * near;
+  o.pH += v.pH * near;
+  if (far > 0) for (const [i,amount] of v.enrichment) o.c[i] += amount * far;
+}
+function finishWater(o) {
+  o.T = Math.max(-1.8, o.T);
+  o.light = clamp(o.light);
+  // Only the renderer saturates. A channel can hold many times the
+  // background concentration after salt rejection or evaporation.
+  for (let i = 0; i < NF; i++) o.c[i] = Math.max(0, o.c[i]);
+  return o;
+}
+
 // Light must pay for both the uphill chemistry and any ATP kept by the
 // cell. One ATP per net electron pair is a game abstraction, inspired by
 // linear electron transport in cyanobacteria [@Erdrich2014]. It is not a
@@ -59,7 +108,7 @@ const ease = t => t * t * (3 - 2 * t);
 const warpX = (x, y) => 0.063 * Math.sin(y * 4) + 0.027 * Math.sin(x * 8.6 + y * 10), warpY = (x, y) => 0.063 * Math.sin(x * 4.3 + 2) + 0.027 * Math.sin(x * 10.7 - y * 7.9 + 1);
 
 export class Land {
-  constructor(seed, home) {
+  constructor(seed, home, map) {
     this.seed = seed; this.sites = new Map(); this.marks = new Map(); this.di = this.dj = 0;
     this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.start.slice()])); // the water of each biome as life has made it
     this.from = Object.fromEntries(BIOMES.map(b => [b.id, b.start])); // and as it was when the game began: the Archean's, or today's for a lineage from after the planet changed
@@ -67,7 +116,31 @@ export class Land {
     this.clim = null; // habitat warmth, pH and light relative to the common reference climate
     this.spots = new Map(); // waterAt: what stays the same about the spots asked after
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
-    if (home) this.settleOn(home);
+    this.roster = BIOMES;
+    if (map?.legacy) {
+      // Reconstruct the old start and the part of the seeded map the
+      // player knows. Leave unexplored territory open to new habitats.
+      this.roster = BIOMES.filter(b => map.legacy.includes(b.id));
+      this.settleOn(home);
+      for (const key of ['0,0', ...map.been]) {
+        const [i,j] = key.split(',').map(Number);
+        if (Number.isSafeInteger(i) && Number.isSafeInteger(j)) this.site(i,j);
+      }
+      for (const pos of map.homes) if (Number.isFinite(pos?.x) && Number.isFinite(pos.y)) this.regionAt(pos.x,pos.y);
+      map = { di:this.di, dj:this.dj, ...(this.forced && {forced:this.forced}),
+        known:Object.fromEntries([...this.sites].map(([key,s]) => [key,s.b.id])) };
+      this.roster = BIOMES;
+      this.marks.clear();
+    }
+    if (map) {
+      if (!Number.isSafeInteger(map.di) || !Number.isSafeInteger(map.dj)) throw Error('Invalid map origin');
+      this.map = map;
+      this.di = map.di; this.dj = map.dj; this.forced = map.forced;
+      for (const [key,k] of Object.entries(map.known)) {
+        const [i,j] = key.split(',').map(Number);
+        if (BIOME[k]) this.marks.set('s' + (i + this.di) + ',' + (j + this.dj), BIOME[k]);
+      }
+    } else if (home) this.settleOn(home);
   }
   settleOn(home) {
     let best = null, bd = 1e9;
@@ -92,7 +165,7 @@ export class Land {
     const r = this.roll('kind', i, j);
     const w = ['heat', 'sun', 'acid'].map(k => clamp(this.clime(k, i / CLIMES, j / CLIMES) + r.range(-0.13, 0.13)));
     let best, distance = Infinity;
-    for (const b of BIOMES) if (!taken.includes(b)) {
+    for (const b of this.roster) if (!taken.includes(b)) {
       const d = b.like.reduce((t, x, k) => t + (x - w[k]) ** 2, 0);
       if (d < distance) { best = b; distance = d; }
     }
@@ -133,10 +206,11 @@ export class Land {
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water, as life has left it. vents: chimneys near enough to matter. The answer is reused by the next call.
   water(x, y, vents) {
-    const at = this.blend(x, y), o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
+    const at = this.blend(x, y), o = this.out, c = o.c;
+    o.T = o.pH = o.light = o.silt = o.ice = o.brine = o.strata = 0; c.fill(0);
     for (let k = 0; k < 9; k++) {
       const w = this.W[k], b = this.hood[k].b, q = this.clim && this.clim[b.id]; if (!w) continue;
-      o.T += w * (q ? Math.max(-1.8, b.T + q.dT) : b.T); o.pH += w * (q ? b.pH + q.dpH : b.pH); o.light += w * b.light * (q ? q.light : 1); o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * this.chem[b.id][i];
+      mixWater(o,b,q,this.chem[b.id],w,x,y);
     }
     // Patches: a little warmer here, a little more of this or that there. Never enough to need another cell.
     const m = Math.sin(x / 130 + 1) * Math.sin(y / 105) + 0.5 * Math.sin(x / 61 - y / 74);
@@ -147,11 +221,9 @@ export class Land {
     for (let i = 0; i < NF; i++) c[i] *= 0.72 + 0.56 * ripple(i, x, y);
     if (vents) for (const v of vents) {
       const dy = y - v.y, q = Math.hypot(x - v.x, dy * (dy < 0 ? 0.55 : 0.75)); if (q > 110) continue; const near = Math.exp(-q / 17), far = Math.exp(-q / 30) - 0.025;
-      o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
-      for (const [i,amount] of v.enrichment) c[i] += amount * far;
+      plume(o,v,near,far);
     }
-    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
-    return o;
+    return finishWater(o);
   }
   // water() for the same few spots asked after again and again: species'
   // homes and biome sites. Their regions' weights, patches, ripples and
@@ -181,19 +253,16 @@ export class Land {
         s.near.push({ v, near: Math.exp(-q / 17), far: Math.exp(-q / 30) - 0.025 });
       }
     }
-    const o = this.out, c = o.c; o.T = o.pH = o.light = o.silt = 0; c.fill(0);
+    const o = this.out, c = o.c;
+    o.T = o.pH = o.light = o.silt = o.ice = o.brine = o.strata = 0; c.fill(0);
     for (let k = 0; k < s.w.length; k++) {
       const w = s.w[k], b = s.b[k], q = this.clim && this.clim[b.id], chem = this.chem[b.id];
-      o.T += w * (q ? Math.max(-1.8, b.T + q.dT) : b.T); o.pH += w * (q ? b.pH + q.dpH : b.pH); o.light += w * b.light * (q ? q.light : 1); o.silt += w * b.silt; for (let i = 0; i < NF; i++) c[i] += w * chem[i];
+      mixWater(o,b,q,chem,w,x,y);
     }
     o.T += s.T; o.pH += s.pH; o.light *= s.light;
     for (let i = 0; i < NF; i++) c[i] *= s.ripple[i];
-    if (vents) for (const { v, near, far } of s.near) {
-      o.T += v.T * near; o.pH += v.pH * near; if (far < 0) continue;
-      if (v.k === 'alk') { c[IX.h2] += 0.5 * far; c[IX.ch4] += 0.18 * far; c[IX.nh3] += 0.08 * far; } else { c[IX.h2s] += 0.3 * far; c[IX.co2] += 0.12 * far; c[IX.h2] += 0.08 * far; c[IX.fe2] += 0.25 * far; }
-    }
-    o.T = Math.max(1, o.T); o.light = clamp(o.light); for (let i = 0; i < NF; i++) c[i] = clamp(c[i], 0, 1.2);
-    return o;
+    if (vents) for (const { v, near, far } of s.near) plume(o,v,near,far);
+    return finishWater(o);
   }
   // A square of scenery: rocks, and in vent fields sometimes a chimney standing on a heap of rubble
   // Attached vent colonies line the wetted rock in the 2-D window. Sample
@@ -227,7 +296,9 @@ export class Land {
       for (let n = 0; n < 16; n++) {
         const x = X + r.range(8, CHUNK - 8), y = Y + r.range(8, CHUNK - 8);
         if (chunk.solids.some(o => Math.hypot(x - o.x, y - o.y) < o.r + 4)) continue;
-        chunk.outlet = { x, y, site: b.id, area: (2 * CHUNK) ** 2, i: IX[b.rockPlumes[0]], lastRelease: -Infinity };
+        const compounds = b.rockPlumes.map(k => IX[k]);
+        chunk.outlet = { x, y, site:b.id, area:(2 * CHUNK) ** 2, i:compounds[0], compounds,
+          T:b.outletHeat ?? 0, pH:0, enrichment:[], lastRelease:-Infinity, released:[] };
         break;
       }
     }

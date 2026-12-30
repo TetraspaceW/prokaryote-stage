@@ -341,15 +341,31 @@ temperature and pH. Its optional `enrichment` gives the local plume
 increments by compound. It only affects the swimming sample. Global
 sources still need a process with a material route.
 
-Use `"rockPlumes": ["h2s"]` to show sulfide entering the sulfur mat at
-fixed points on the swimming map. Each entry must be a distinct dissolved
-compound. The first compound colours the mineral crust around the fissure.
-Cells can swim over it, and it remains visible with the water overlay off.
-An outlet gets a share of the actual positive delivery from `crust` to
-that habitat. Wisps fade when delivery stops. Moving the camera does
-not trigger a release. To try the same effect with methane,
-add `"rockPlumes": ["ch4"]` to the `seep` habitat. Its methane supply is
-already defined in [geology.json](geology.json).
+Use `"rockPlumes": ["ch4", "h2s"]` to show both gases entering a cold
+seep. Every entry must be a distinct dissolved compound. The first colours
+the mineral crust. Each gets its own wisp when a geological supply actually
+delivers it, including products of `flux` reactions such as serpentinization.
+Moving the camera never triggers delivery. `outletHeat` adds a local
+temperature rise in °C. The spring has a 22 °C rise, the acid pool 40 °C.
+The outlets can be swum over and remain visible with the water overlay off.
+
+Two other features redistribute the habitat's water in the swimming game.
+Neither sets a minimum resource concentration.
+
+* `"strata": {"above":["o2","no3","no2"],"below":["h2s"]}` separates
+  oxidants and sulfide into alternating bands. A compound can appear on
+  only one side. Each band's surplus comes from its neighbour's deficit.
+* `"brine": 0.6` shifts up to 60% of the nongaseous solutes into narrow
+  channels at full local ice cover. Branches share the same inventory.
+  At zero ice cover the channels disappear.
+
+An optional `climate.habitats.<id>.liquid` expression gives the fraction
+of a basin occupied by liquid. It reads `ice` (local fractional cover) and
+`celsius` (local water temperature). The result must be greater than zero
+and at most one. For example, `"1 - 0.04 * ice"` freezes up to 2 m of a
+50 m layer. Ice and vapour stay in the solvent budget. The remaining water
+holds the same solutes in less volume. Changes take effect between accepted
+steps. Saved concentrations include the corresponding liquid fraction.
 
 The swimming map derives each biome’s preferences from its reference
 conditions after applying mods. Heat runs from 0 at the lowest `T` to 1
@@ -451,6 +467,16 @@ stock in a swimming patch, measured in cell units. The same conversion as
 living biomass (10 amol per unit in 1 nL per square) gives the starting
 bulk concentrations. Founders draw their bodies from this stock. Later
 chemistry and ecology determine what's left.
+
+To supply a dark habitat with edible snow, give it an incoming
+[`particles` transfer](#expressions) from a habitat with clumped organics.
+For example, the default open ocean feeds the lower sunlit layer, then
+twilight, then midnight. A cell can intercept a particle in any of these
+layers. Wild scavengers can also power digestion with dissolved substrates
+and use particles to build the next cell. The receiving patch samples
+the delivered mass as drifting flakes, even when it has no residents.
+Deleting a transfer removes that source of snow. Local deaths still leave
+debris.
 
 `ocean.ferrousStart` sets Hadean deep-water Fe²⁺. Later starts override
 it in `reservoirs.sea.archean.fe2` and `reservoirs.sea.oxic.fe2`.
@@ -747,6 +773,10 @@ and climate rates.
   `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
   `incidentUV` is a nonnegative expression for incoming ultraviolet light
   relative to today. It defaults to `"1"` independently of total luminosity.
+* A `flux` may specify positive `weights` by habitat ID beside `sites`.
+  Each site's fraction is its area times its weight divided by the sum of
+  those products. Unlisted sites weigh one. The `factor` then applies
+  at each destination. This lets several outlets share one source.
 * A `flux` can bind opening stock balances to variables in its `factor`
   with `"inputs": {"kerogen": "crust.organic"}`. Values are in stock moles.
 * Supply factors read `ageMa`, `temperature` (K), `ice`, atmospheric `o2`
@@ -765,6 +795,19 @@ and climate rates.
   The engine multiplies the resulting rate coefficient by the current
   amount of the reactant. See `basaltOxidation` for an oxygen-dependent
   example and `sulfate` for weathering at a constant fractional rate.
+* A `firstOrder` transfer from `site` to a named habitat can select
+  `"phase": "dissolved"` for runoff or `"phase": "particles"` for
+  settling. Use `"compounds": "clumps"` to follow the site's storage list.
+  For capacity $C$ the two shares are $1/C$ and $1-1/C$. Only clumping
+  compounds can settle. Omitting `phase` moves the entire inventory at the
+  given rate. Water-to-water `exchange` also accepts `"phase":"dissolved"`.
+  The swimming view samples incoming particles from the accepted ledger.
+* The rate expression can read `liquid`, the current liquid fraction,
+  and `thaw`, the fractional expansion since the previous solve divided
+  by the upcoming step duration. `targetArea` is the receiving habitat's
+  share of ocean area for a first-order transfer. `footprint` is the
+  fraction covered by the sites of a local process. See `hotSedimentation`
+  and `sedimentHeating` for examples.
 * Exchange reads the site's deep-water exchange rate `mixing` per simulation
   second and its sky visibility `sky` (0 or 1). Other inputs are the open
   ocean renewal time `renewal`, `gasVelocity`, `exposure`, `iceExposure`

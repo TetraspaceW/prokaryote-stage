@@ -1,6 +1,7 @@
 // Draws everything alive or solid on the 2D canvas above the water shader.
 import { Rng, TAU, clamp, lerp } from './util.js';
 import { CHEM } from './chem.js';
+import { labString } from './colour.js';
 import { AGENTS, TYPES } from './parts.js';
 import { flakeRadius } from './cell.js';
 import { foodDirections } from './feeding.js';
@@ -58,10 +59,12 @@ function outletLook(s) {
     ridge.reverse();
   }
   rim.closePath(); cleft.closePath();
-  // The wisps rise vertically from three points along the tilted crack.
-  const jets = [6, 8, 10].map(j => {
+  // Give every delivered compound its own wisp along the tilted crack.
+  const count = Math.max(3, s.compounds.length);
+  const jets = Array.from({ length: count }, (_, n) => {
+    const j = 6 + Math.round(4 * n / (count - 1)), i = s.compounds[n % s.compounds.length];
     const { x, y } = ridge[j], a = Math.cos(angle), b = Math.sin(angle);
-    return { x: x * a - y * b, y: x * b + y * a, phase: r() * TAU, height: j === 8 ? 3.8 : r.range(1.9, 3) };
+    return { i, x: x * a - y * b, y: x * b + y * a, phase: r() * TAU, height: j === 8 ? 4.8 : r.range(3.1, 4.1) };
   });
   return { angle, col, rim, cleft, grains, tips, jets };
 }
@@ -120,13 +123,16 @@ export class Scene {
 
     // The crust remains when flow stops. Wisps follow fresh deliveries
     // on the swimming clock, so pausing freezes them with the water.
-    const flow = clamp(2 - (time - s.lastRelease));
-    if (flow > 0) {
+    if (time - s.lastRelease < 2) {
       c.rotate(-k.angle);
-      const mist = c.createLinearGradient(0, 0, 0, -3.8);
-      mist.addColorStop(0, shade(k.col, 0.73)); mist.addColorStop(1, 'transparent');
-      c.fillStyle = mist; c.globalAlpha = flow * 0.47;
-      for (const { x, y, phase, height } of k.jets) {
+      for (const { i, x, y, phase, height } of k.jets) {
+        const flow = clamp(2 - (time - (s.released[i] ?? -Infinity)));
+        if (!flow) continue;
+        const mist = c.createLinearGradient(0, y, 0, y - height);
+        mist.addColorStop(0, shade(CHEM[i].col, 0.42));
+        mist.addColorStop(0.55, labString(CHEM[i].lab, 0.58));
+        mist.addColorStop(1, labString(CHEM[i].lab, 0));
+        c.fillStyle = mist; c.globalAlpha = flow * 0.78;
         const t = phase + (calm ? 0 : time * 2), h = height + 0.25 * Math.sin(t);
         c.beginPath();
         for (let j = -20; j <= 20; j++) {
@@ -135,6 +141,16 @@ export class Scene {
           c.lineTo(x + bend + Math.sign(j) * width, y - d * h);
         }
         c.fill();
+        // Small highlights follow the wisp back to its source. Use the
+        // compound colour even when several streams share one fissure.
+        c.fillStyle = CHEM[i].col; c.strokeStyle = '#faffffdd'; c.lineWidth = 0.034;
+        for (let j = 0; j < 3; j++) {
+          const d = (t / Math.PI + j / 3) % 1;
+          c.globalAlpha = flow * (1 - d*d);
+          c.beginPath();
+          c.arc(x + 0.45*d*Math.sin(t - d*7), y - d*h, 0.07 + 0.045*d, 0, TAU);
+          c.fill(); c.stroke();
+        }
       }
     }
     c.restore();
@@ -168,6 +184,24 @@ export class Scene {
   paintFlake(c, f, r) {
     const g = Rng(Math.floor(f.seed * 1000)), col = CHEM[FLAKE[f.k]].col;
     c.lineJoin = c.lineCap = 'round';
+    // Fine, pale fibres distinguish sinking aggregates. The material
+    // inside keeps the same shape and colour as an ordinary edible flake.
+    if (f.snow) {
+      const strand = Rng('snow/' + f.seed);
+      c.fillStyle = '#dbf6ed40'; c.strokeStyle = '#d9f9e3ac'; c.lineWidth = r * 0.08;
+      c.beginPath();
+      for (let j = 0; j < 17; j++) {
+        const q = TAU * j / 17, d = strand.range(0.7,1.14) * r;
+        c.lineTo(Math.cos(q) * d, Math.sin(q) * d);
+      }
+      c.closePath(); c.fill(); c.stroke();
+      c.beginPath();
+      for (let j = 0; j < 6; j++) {
+        const q = TAU * strand(), x = Math.cos(q) * r, y = Math.sin(q) * r;
+        c.moveTo(-x, -y); c.quadraticCurveTo(y, -x, x, y);
+      }
+      c.stroke();
+    }
     if (f.k === 'membrane') {
       // Follow both sides of the curled strip, spacing heads by arc length.
       const bend = g.range(0.46, 0.7), skew = g.range(-0.24, 0.24);
