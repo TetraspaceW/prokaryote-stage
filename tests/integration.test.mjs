@@ -827,6 +827,28 @@ test('energy turnover can slow while the birth rate is already at its limit', ()
     assert.ok(Math.abs(w.amount(i) / w.depth * HOLDS[i] - (1 - end) * HOLDS[IX.ace]) < 1e-8);
 });
 
+test('a small shrinking energy surplus still controls the duration of a birth pulse', () => {
+  // Replenishment supports upkeep indefinitely. Extra acetate decays
+  // with a 100 s lifetime, giving a surplus of 0.2 exp(−t/100) ATP/s.
+  // Amino acid import caps births at 0.01/s until t = 100 ln(20).
+  const { p, life, w } = acetateColony(1);
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace] * p.turnover / 100;
+  w.c.fill(0);
+  w.c[IX.aa] = 0.01 * w.depth / w.scale(IX.aa);
+  w.c[IX.ace] = 0.6 * w.depth / w.scale(IX.ace);
+  const feed = new Transfer('feed', w, new Pool('in', undefined, { endless:true }), 0, {
+    of:[IX.ace], flux: () => 0.5 * w.depth * p.turnover / 100,
+  });
+  const system = new System([], [w], [life, feed]);
+  system.refine = p.bulk.refine;
+  system.step(600 / p.turnover);
+  assert.equal(system.skipped, 0);
+  const { born, dead, pop } = life.opening().rows[0].accepted;
+  const exact = Math.log(20) + 1 - 20 * Math.exp(-6);
+  assert.ok(Math.abs(born / exact - 1) < p.activityTolerance, 'births ' + born + ' vs ' + exact);
+  assert.ok(Math.abs(born - dead) < 1e-8 && pop === 1);
+});
+
 test('a dwindling feed pays for births before the colony reaches maintenance', () => {
   // The tracer fraction t runs from 0 to 1 in 1000 biological seconds.
   // Uptake removes S/10 per second. Delivering S(t)/10 − 0.005/1000

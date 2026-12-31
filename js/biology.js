@@ -229,7 +229,9 @@ export class Life {
       const { q, c } = s.ex, ex = this.#evaluate(s.ex, opening);
       // A patch can afford maintenance but lose some births to an ATP
       // shortfall. Only switch to the reference diet for a net loss.
-      const initialRate = ex.rate, starve = ex.starve, loss = starve - initialRate;
+      // Save the actual meal before probing the break-even diet.
+      const initialRate = ex.rate, initialSupply = ex.supplyATP;
+      const starve = ex.starve, loss = starve - initialRate;
       // The same measured membrane can adjust to both falling and
       // rising supply. Only a prescribed exchange keeps fixed ratios.
       const flexible = !!(q.draw && q.release && !q.died);
@@ -295,7 +297,7 @@ export class Life {
       if (fixedRecovery) minimum += (1 - minimum) * loss / (loss + q.rate - q.starve);
       const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
       rows.push({
-        s, start, old, full: fed, idle, initialRate, loss, budget: ex,
+        s, start, old, full: fed, idle, initialRate, initialSupply, loss, budget: ex,
         inputs, minimum, stockSlope, initial, flexible, margin, light, recovery,
       });
     }
@@ -323,25 +325,28 @@ export class Life {
             (1 - share) * start > tolerance * prior * 60 * one) return true;
         continue;
       }
-      const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, opening.rate) * q.copyATP);
       if (row.flexible) {
         // The supply that maintains the last cells can also have
         // paid for growth earlier in this step. The opening stock
         // alone bounds neither the duration nor the size of a pulse.
-        const { initialRate, full } = row;
+        const { initialRate, initialSupply, full } = row;
+        if (!full.seconds) continue;
         const changed = Math.abs(initialRate - budget.rate);
-        const prior = this.#accepted.get(s)?.born ?? 0;
+        const prior = (this.#accepted.get(s)?.born ?? 0) / full.seconds;
         // Integrating a changing rate at its endpoint incurs a local
         // error of order dt². To resolve a feeding pulse to relative
         // accuracy ε over many steps, bound that local error by ε²
         // copies before the rate itself is resolved to ε.
-        if (changed > tolerance * Math.max(initialRate, budget.rate) && changed >
-            tolerance * tolerance * Math.max(one, prior / full.seconds)) return true;
+        const significant = tolerance * tolerance * Math.max(one, prior);
+        if (changed > significant && changed > tolerance * Math.max(initialRate, budget.rate)) return true;
         if (row.loss > 0 && Math.abs(growth + row.loss) > tolerance * Math.max(one, row.loss)) return true;
-        // A second nutrient can hold reproduction constant while the
-        // energy pathway is slowing. Charging the slower endpoint rate
-        // for the entire step then leaves food for spurious later births.
-        if (opening.supplyATP - budget.supplyATP > tolerance * scale) return true;
+        // While another nutrient caps births, the surplus above upkeep
+        // controls how long that rate can last. If the whole step could
+        // barely produce any births, resolve only the respiration itself.
+        const power = q.copyATP && initialRate > significant
+          ? initialSupply - q.upkeep : Math.max(initialSupply, q.upkeep);
+        const scale = Math.max(power, q.copyATP * Math.max(one, initialRate));
+        if (initialSupply - budget.supplyATP > tolerance * scale) return true;
         continue;
       }
       if (growth < 0 || minimum || share >= 1 - tolerance) continue;
@@ -352,6 +357,7 @@ export class Life {
       // Losing surplus ATP cannot interrupt the planned births.
       // For a non-growing population still resolve the time to starvation.
       if (opening.rate && end.supplyATP >= q.upkeep + opening.rate * q.copyATP) continue;
+      const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, opening.rate) * q.copyATP);
       if (opening.supplyATP - end.supplyATP > tolerance * scale) return true;
     }
     return false;

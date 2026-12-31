@@ -570,6 +570,13 @@ substantially, even if the final growth rate is zero. The
 [integration tests](../tests/integration.test.mjs) include a colony with
 one resident at both endpoints and five births in between.
 
+When another nutrient limits division, a cell can keep dividing at its
+maximum rate while its energy supply falls. The power **above upkeep**
+sets how long this can last. While the interval can still contribute
+appreciable births, the solver checks changes relative to this surplus.
+Near steady upkeep it checks total respiration and the cost of one copy
+over the step. It never divides by a vanishing surplus.
+
 For audits, use `pool.amount(i)` for stored quantity per patch and
 `pool.holds(i)` for its local slope. At CO₂ pressure $p$, the atmosphere
 holds $N_A p$ moles. The equilibrium dissolved concentration used in
