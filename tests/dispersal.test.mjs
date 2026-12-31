@@ -44,6 +44,16 @@ test('vacancies cannot recruit from isolated water or create a new producer', ()
   assert.equal(a.pop, n);
 });
 
+test('a funded arrival shortens a long forecast without lengthening a pending retry', () => {
+  for (const limit of [undefined, 0.5 / 64]) {
+    const { w, p, habitat, target } = setup();
+    p.t = 12;
+    p.stepLimit = limit;
+    assert.ok(w.disperse(target, habitat, w.F[0].length - 1));
+    assert.equal(p.adaptiveStep(0.5), limit ?? 0.125);
+  }
+});
+
 test('settlement skips occupied surfaces and isolated water', () => {
   const { w, p, a, habitat, resident, source, target } = setup('mat', 'mud');
   const spring = biota();

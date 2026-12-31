@@ -589,6 +589,30 @@ test('a trace exchange also equilibrates beside a large, independent supply', ()
   assert.ok(Math.abs(tiny.moved[i] / stock + 1/3) < 1e-9);
 });
 
+test('an underflowing gradient cannot force another compound onto a tiny time grid', () => {
+  // Exercise both elimination of passive links and ordinary partition
+  // exchange. Preserve the tiny inventory, then reconnect on fresh input.
+  for (const eq of [null, (i, value) => value]) {
+    const a = new Pool('water'), b = new Pool('deep');
+    const link = new Transfer('mix', a, b, 2, { eq, share: 0.125 });
+    const system = new System([a], [b], [link]);
+    const trace = a.c[IX.n2o] = 9e-319;
+    a.c[IX.o2] = 1;
+    system.step(0.5);
+    assert.equal(system.skipped, 0);
+    assert.equal(system.substeps, 1);
+    assert.equal(link.moved[IX.n2o], 0);
+    assert.equal(a.c[IX.n2o], trace);
+    assert.equal(b.c[IX.n2o], 0);
+    assert.ok(Math.abs(link.moved[IX.o2] + 1 / 2.125) < 1e-10);
+    b.c[IX.n2o] = 1;
+    system.step(0.5);
+    assert.equal(system.skipped, 0);
+    assert.ok(Math.abs(link.moved[IX.n2o] - 1 / 2.125) < 1e-10);
+    assert.ok(Math.abs(a.c[IX.n2o] * link.share + b.c[IX.n2o] - 1) < 1e-10);
+  }
+});
+
 test('one whole reaction is recalculated when a trace trial would overdraw its donor', () => {
   const a = new Pool('water'), b = new Pool('air'), t = 0.5;
   a.c[IX.ch4] = 1e-28;

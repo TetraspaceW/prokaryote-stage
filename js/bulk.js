@@ -16,6 +16,10 @@ import { IX, NF, HOLDS, RX, isEquation } from './chem.js';
 import { routesEquation, solvent } from './reservoirs.js';
 
 const NONE = new Float64Array(NF);
+// Subnormal concentrations cannot retain relative precision through
+// the two different volume conversions of a passive exchange. Leave
+// that gradient in the original pools. No stock is rounded to zero.
+const MIN_NORMAL = Number.MIN_VALUE / Number.EPSILON;
 const ALL = Object.freeze(Array.from({ length: NF }, (_, i) => i));
 // A reaction slows to nothing as anything it takes runs out, below about this concentration, so that no step can take more than there is
 const GUARD = 1e-12;
@@ -143,7 +147,13 @@ export class Transfer {
       const i = compounds[j];
       let m;
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
-      else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
+      else {
+        const k = rateOf(rates, i);
+        if (!(k > 0)) continue;
+        const gap = (eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i];
+        if (Math.abs(gap) < MIN_NORMAL) continue;
+        m = k * gap * a.holds(i);
+      }
       if (m === 0) continue;
       add(a, i, m); add(b, i, -m * this.share);
     }
@@ -287,6 +297,13 @@ const UNSETTLED = 1e5; // fallback ceiling in units of the residual tolerance
 // the current Newton trial. The solve remains simultaneous.
 class Mixing {
   constructor(system) {
+    // Local gas exchange already has a restoring slope towards
+    // partition equilibrium. During a feeding transient the provisional
+    // dry projection can switch off all its neighbours on alternate
+    // Newton passes. Keep that slope until the final funding check.
+    this.partition = new Uint8Array(system.N);
+    for (const { proc } of system.flows) if (proc.batch?.eq && system.at.has(proc.a))
+      for (const i of proc.compounds) this.partition[system.at.get(proc.a) * NF + i] = 1;
     this.edges = [];
     this.plan = [];
     this.rates = [];
@@ -343,7 +360,11 @@ class Mixing {
       p.batch?.refresh();
       const coefficients = p.batch?.coefficients ?? p.k;
       for (const i of p.compounds) {
-        const k = rateOf(coefficients,i), g = k * H[reverse.offset+i];
+        // Disable both legs at the same time. Keep the coupling for
+        // empty pairs so a new input can mix on the very first trial.
+        const peak = Math.max(p.a.c[i], p.b.c[i], c0[reverse.offset+i], c0[forward.offset+i]);
+        const rate = rateOf(coefficients,i);
+        const k = peak > 0 && peak < MIN_NORMAL ? 0 : rate, g = k * H[reverse.offset+i];
         conductance[i] = g;
         forward.rate[i] += k;
         reverse.rate[i] += p.share * g / H[forward.offset+i];
@@ -366,7 +387,7 @@ class Mixing {
         // If this trial predicts a negative stock, supply nothing to
         // the remaining neighbours. Earlier substitutions stay in R.
         // Leave the deficit in this row for Newton to resolve.
-        const dry = +(c0[r] + h * (other + incoming) < 0);
+        const dry = +(!(system.rapid && this.partition[r]) && c0[r] + h * (other + incoming) < 0);
         if (sum && dry !== empty[i]) system.h = undefined;
         empty[i] = dry;
         const weight = inverse[i] = 1 / (1 + h * sum);
@@ -426,10 +447,13 @@ class Mixing {
       }
       const width = r < L ? NF + nc : N;
       const first = system.jacobianIndex(r, r < L ? k*NF : 0);
+      const diagonal = r < L ? i : r;
       const w = inverse[i];
       for (let j = 0; j < width; j++) {
-        const col = r >= L ? j : j < NF ? k*NF+j : L+j-NF;
         const v = J[first+j];
+        // A zero on the diagonal still has an identity term to remove.
+        if (v === 0 && j !== diagonal) continue;
+        const col = r >= L ? j : j < NF ? k*NF+j : L+j-NF;
         if (v !== +(col === r)) for (const e of neighbours)
           J[system.jacobianIndex(e.offset+i,col)] += h * e.back.rate[i] * w * (v - (col === r));
         J[first+j] = v * w;
@@ -695,10 +719,14 @@ export class System {
     if (depth) return this.solveStep(h, more, depth);
     if (!(h >= 0 && Number.isFinite(h))) throw RangeError('Invalid step duration');
     if (!more || !this.before) this.checkpoint();
+    this.interval = h;
+    this.rapid = this.populations.some(life => life.fastTurnover?.(h));
     this.skipped = 0;
     this.rejects = this.substeps = this.calm = 0;
-    // A transient often lasts several whole steps. Try doubling the
-    // last good size before spending time on larger steps again.
+    // Reuse a chemical step size while a transient lasts. A rapidly
+    // turning over population can change its whole diet between calls,
+    // so give each new community a chance at the full interval.
+    if (this.rapid) this.carry = Infinity;
     this.known = this.carry;
     this.maxStep = 2 * this.carry;
     this.trend = null;
@@ -747,10 +775,10 @@ export class System {
         H[r] = scale;
       }
     }
-    for (const life of this.populations) life.forecast(h);
+    for (const life of this.populations) life.forecast(h, true, this.interval);
     // Successive whole steps often repeat the same change. Predict
     // the first trial only, leaving the equations and limits alone.
-    if (depth === 0 && h === this.lastH) {
+    if (depth === 0 && h === this.lastH && !this.rapid) {
       for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) {
         const r = k * NF + i;
         writeLevel(order[k], i, Math.max(c0[r] + this.increment[r], 1e-3 * c0[r]));
@@ -780,12 +808,16 @@ export class System {
         if (!trace && !this.mixing.needsPolish(this)) break;
         polished = true;
         if (n < 3) this.h = undefined;
-      } else if (n >= 2 && e <= UNSETTLED && this.atPrecision()) break;
+      } else if (n >= 2 && e <= UNSETTLED) {
+        // A rapid turnover trial can stall inside the fallback ceiling.
+        // Stop iterating there. conserve() must still fund every flux.
+        if (this.atPrecision() || (this.rapid && e >= was / 2)) break;
+      }
       // Once a transient is underway a stalled local site can often
       // settle in two shorter steps. In a sustained stall, keep that
       // smaller limit across siblings. Deep failures still reach the
       // full Newton rescue sequence.
-      if (depth && depth < 16 && this.substeps && this.refine && (this.rejects < 32 || this.continuing)
+      if (!this.rapid && depth && depth < 16 && this.substeps && this.refine && (this.rejects < 32 || this.continuing)
           && n >= 5 && e > UNSETTLED && e > 0.5 * was && this.dominantLeaf(e)) {
         // Near ATP maintenance, repeated halving can cross the same
         // growth/starvation boundary thousands of times. Once the stall
@@ -798,17 +830,15 @@ export class System {
         this.#restore();
         return this.split(h, more, depth);
       }
-      // Newton's method that has twice running failed to halve an error
-      // beyond UNSETTLED, even after the kink prediction (n >= 4) has had
-      // a chance, is cycling or crawling far from any solution: give its
-      // remaining iterations to the rescues and splits.
+      // Repeated failure to halve a large error points to a cycle.
+      // Give a changing diet one extra pass to switch limiting nutrients.
       // Compare with the better of the last two errors, so that a 2-cycle
       // (high, low, high, ...) counts as a stall too.
       stalls = e > UNSETTLED && e > 0.5 * Math.min(was, was2) ? stalls + 1 : 0;
-      if (n >= 6 && stalls >= 2) { stalled = true; break; }
+      if (this.rapid ? n >= 8 && stalls >= 3 : n >= 6 && stalls >= 2) { stalled = true; break; }
       if (h !== this.h || e > 0.03 * was) { this.jacobian(h, n >= 4 ? FINE : undefined); this.factor(); this.h = h; }
       was2 = was; was = e;
-      valid = this.correct(n >= 4);
+      valid = this.correct(n >= (this.rapid ? 1 : 4));
       if (!valid) break;
       // A predicted point can have a larger residual while still
       // revealing a missing slope. Try that slope before declaring a stall.
@@ -833,7 +863,9 @@ export class System {
       // An early shortage can make known tiny. When subsequent steps
       // keep stalling, try damped corrections at the larger size too.
       // Otherwise even a brief shortage can pin a whole interval.
-      const rescue = h <= this.known || this.continuing;
+      const rescue = this.continuing || (this.rapid
+        ? depth >= 5 && this.rejects % 4 === 3
+        : h <= this.known);
       settled = rescue && (this.retry(h, FINE * ABS_TOL)
         || (this.ptc && this.stabilize(h))
         || (depth === 8 && this.continueStep(h))
@@ -852,7 +884,29 @@ export class System {
     // Check the accuracy of the proposed activity at the solved
     // endpoint. An accuracy split leaves the next step limit alone.
     if (!settled || this.refine?.(h)) {
+      // The caller may already need to shorten the entire update.
+      // Avoid refining a coarse solution it would discard. step()
+      // rolls back the trial, including every process receipt.
+      if (!depth && settled && this.rapid && this.retryInterval?.(h)) {
+        this.skipped++;
+        return F;
+      }
       this.#restore();
+      // A turnover transient is typically concentrated at the start.
+      // Approach the long interval on a logarithmic grid instead of
+      // rediscovering each shorter scale by solving and rejecting its
+      // parent. Each piece still has to pass the usual checks.
+      if (!depth && this.rapid) {
+        let elapsed = 0;
+        for (const fraction of [0.001, 0.01, 0.1, 1]) {
+          const end = h * fraction;
+          this.maxStep = Infinity;
+          this.solveStep(end - elapsed, more || elapsed > 0, depth + 1);
+          if (this.skipped) break;
+          elapsed = end;
+        }
+        return F;
+      }
       return this.split(h, more, depth);
     }
     if (!this.conserve(h)) {
@@ -891,9 +945,10 @@ export class System {
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the
     // increase until the recursion reaches a larger interval or it fails.
-    // Raise it after every 8 substeps that settled since the last failure,
-    // as often as a sustained stall that set a provisional limit needs.
-    if (++this.calm % 8 === 0) this.maxStep *= 2;
+    // Raise it after eight settled substeps, or after each success
+    // during rapid turnover when a brief nutrient pulse can end abruptly.
+    if (this.rapid) this.maxStep *= 2;
+    else if (++this.calm % 8 === 0) this.maxStep *= 2;
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
     return F;
   }
@@ -1223,6 +1278,7 @@ function lu(A, n, piv) {
     const d = A[k * n + k];
     if (!d) continue;
     for (let r = k + 1; r < n; r++) {
+      if (A[r * n + k] === 0) continue;
       const f = A[r * n + k] / d;
       A[r * n + k] = f;
       if (f) for (let q = k + 1; q < n; q++) A[r * n + q] -= f * A[k * n + q];

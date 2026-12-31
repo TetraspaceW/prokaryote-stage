@@ -21,6 +21,27 @@ test('the inherited oxygen pulse gets short updates only during the first interv
   assert.equal(p.adaptiveStep(0.5), 0.5);
 });
 
+test('an oxygen transition schedules short trials until its accepted slope settles', () => {
+  const p = headlessPlanet('oxic'), sizes = [];
+  p.t = 0.5;
+  const initial = p.air.c[IX.o2];
+  p.acceptTrial = h => {
+    sizes.push(h);
+    if (sizes.length === 1) return false;
+    if (p.t < 1) p.air.c[IX.o2] *= 0.9;
+    p.t += h;
+    return true;
+  };
+  p.step(0.5);
+  assert.deepEqual(sizes, [0.5, 0.125, 0.125, 0.125, 0.125]);
+  assert.equal(p.adaptiveStep(0.5), 0.125);
+  p.step(0.5);
+  assert.equal(p.t, 1.5);
+  assert.deepEqual(sizes.slice(5), [0.125, 0.125, 0.125, 0.125]);
+  assert.equal(p.adaptiveStep(0.5), 0.5);
+  assert.ok(Math.abs(p.air.c[IX.o2] / initial - 0.9 ** 4) < 1e-12);
+});
+
 test('only the first committed opening pulse reassesses the whole community', () => {
   const p = headlessPlanet('oxic'), accepted = [], assays = [];
   const cell = {};
@@ -826,6 +847,72 @@ function acetateColony(n, d = 0, k = 0, assay = 1) {
   return { p, life, w };
 }
 
+test('a filling colony resolves changing turnover even if either diet fills the patch', () => {
+  const { p, life, w } = acetateColony(0.1);
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace] * p.turnover / 100;
+  w.c.fill(0);
+  w.c[IX.aa] = 1;
+  // Both rates (0.08 and 0.04) fill ten times the starting area
+  // in 1,000 biological seconds, with very different birth counts.
+  const h = 1000 / p.turnover;
+  w.c[IX.ace] = 0.54 * w.depth / w.scale(IX.ace);
+  life.forecast(h, true, h * 1000);
+  w.c[IX.ace] = 0.52 * w.depth / w.scale(IX.ace);
+  life.flow(() => {}, false, undefined, h);
+  assert.ok(life.refine(h, p.activityTolerance));
+});
+
+test('a short step from a previous community cannot pin a steady colony to that timescale', () => {
+  const { p, life, w } = acetateColony(1);
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace];
+  w.c.fill(0);
+  w.c[IX.aa] = 1;
+  w.c[IX.ace] = 0.5 * w.depth / w.scale(IX.ace);
+  const feed = new Transfer('feed', w, new Pool('in', undefined, { endless:true }), 0, {
+    of:[IX.ace], flux: () => 0.5 * w.depth,
+  });
+  const system = new System([], [w], [life, feed]);
+  system.refine = p.bulk.refine;
+  system.carry = 0.5 / 2 ** 20;
+  system.step(0.5);
+  assert.equal(system.skipped, 0);
+  assert.equal(system.substeps, 1);
+  const { pop, born, dead } = life.opening().rows[0].accepted;
+  assert.equal(pop, 1);
+  assert.equal(born, 0);
+  assert.equal(dead, 0);
+  assert.ok(Math.abs(w.amount(IX.ace) / w.depth - 0.5) < 1e-10);
+});
+
+test('a rejected atmosphere rolls back before refining the diet and charges the retry once', () => {
+  const { p, life, w } = acetateColony(1);
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace];
+  w.c.fill(0);
+  w.c[IX.ace] = 0.5 * w.depth / w.scale(IX.ace);
+  const source = new Pool('source', undefined, { endless:true });
+  const feed = new Transfer('feed', w, source, 0, { of: [IX.ace], flux: () => 0.5 * w.depth });
+  const oxygen = new Transfer('oxygen', p.air, source, 0, { of: [IX.o2], flux: () => p.air.scale(IX.o2) });
+  p.air.c[IX.o2] = 0.5;
+  const system = new System([], [w, p.air], [life, feed, oxygen]);
+  system.retryInterval = p.bulk.retryInterval;
+  system.refine = h => h === 0.5;
+  p.sourceInterval = 0.5;
+  system.step(0.5);
+  assert.equal(system.skipped, 1);
+  assert.equal(system.substeps, 0);
+  assert.equal(p.air.c[IX.o2], 0.5);
+  assert.equal(oxygen.moved[IX.o2], 0);
+  assert.equal(feed.moved[IX.ace], 0);
+  assert.equal(life.opening().rows[0].accepted, undefined);
+  p.sourceInterval = 0.125;
+  system.step(0.125);
+  assert.equal(system.skipped, 0);
+  assert.equal(p.air.c[IX.o2], 0.625);
+  assert.equal(oxygen.moved[IX.o2], 0.125 * p.air.scale(IX.o2));
+  assert.equal(feed.moved[IX.ace], 0.0625 * w.depth);
+  assert.equal(life.opening().rows[0].accepted.pop, 1);
+});
+
 test('energy turnover can slow while the birth rate is already at its limit', () => {
   // At capacity, acetate uptake is proportional to concentration.
   // Its lifetime is 10 seconds. The remaining 2 exp(-0.55) ATP/s
@@ -847,7 +934,8 @@ test('energy turnover can slow while the birth rate is already at its limit', ()
     assert.ok(Math.abs(w.amount(i) / w.depth * HOLDS[i] - (1 - end) * HOLDS[IX.ace]) < 1e-8);
 });
 
-test('a small shrinking energy surplus still controls the duration of a birth pulse', () => {
+for (const seconds of [600, 6000, 60000, 6e6])
+test(`a shrinking energy surplus controls a birth pulse across ${seconds} seconds`, () => {
   // Replenishment supports upkeep indefinitely. Extra acetate decays
   // with a 100 s lifetime, giving a surplus of 0.2 exp(−t/100) ATP/s.
   // Amino acid import caps births at 0.01/s until t = 100 ln(20).
@@ -861,10 +949,10 @@ test('a small shrinking energy surplus still controls the duration of a birth pu
   });
   const system = new System([], [w], [life, feed]);
   system.refine = p.bulk.refine;
-  system.step(600 / p.turnover);
+  system.step(seconds / p.turnover);
   assert.equal(system.skipped, 0);
   const { born, dead, pop } = life.opening().rows[0].accepted;
-  const exact = Math.log(20) + 1 - 20 * Math.exp(-6);
+  const exact = Math.log(20) + 1 - 20 * Math.exp(-seconds / 100);
   assert.ok(Math.abs(born / exact - 1) < p.activityTolerance, 'births ' + born + ' vs ' + exact);
   assert.ok(Math.abs(born - dead) < 1e-8 && pop === 1);
 });

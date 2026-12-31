@@ -140,17 +140,12 @@ substrate can sustain more activity during the same interval. A pathway
 that needs a new substrate or a different allocation can start at the
 next substep.
 
-When a trial jumps from starvation to full feeding, the next correction
-can send it straight back. In a stalled solve the planet tries the
-limiting food halfway between the two thresholds. This changes only the
-guess. The solved water still has to pay for every reaction and birth.
-
-When the remaining ATP supply still covers upkeep and the planned
-births, a loss of surplus energy needs no extra update. A large fall
-that threatens those births triggers a shorter step. For a population
-already maintaining itself without growth, shorter steps can locate
-the onset of starvation. The [pulse and recycling tests](../tests/metabolism.test.mjs)
-compare these outcomes with finer time steps.
+For a prescribed diet, the solver can try the limiting food halfway
+between starvation and full feeding. For a measured diet, several
+inputs can substitute for one another. The solver brackets the change
+in time spent feeding, then adjusts the trial concentrations of the
+inputs the colony uses up. The solved water still has to pay for every
+reaction and birth.
 
 A trial changes no living population. The accepted census counts deaths
 across all patches before retiring parent bodies. It uses the same body
@@ -162,9 +157,11 @@ respiration continues after the producer disappears.
 Each habitat interacts with its own water and the shared reservoirs.
 The solver stores just those derivatives for each habitat, plus the full
 rows for shared reservoirs. During backtracking, an error in one pool can
-rule out a trial. Only a full balance can accept one. If the next interval
-has the same length, the solver uses the sum of the accepted transfers as
-its first guess. It recomputes the balance from the new starting water.
+rule out a trial. Only a full balance can accept one. For repeated chemical
+steps the solver can use the previous transfers as its first guess. If
+the community can turn over rapidly, the solver starts each update from
+the actual water and tries the full interval again. A brief shortage in
+one community should not force its successor onto the same tiny steps.
 
 When feeding crosses saturation, the solver can bounce between two
 different estimates of the limiting nutrient. During damped recovery it
@@ -172,6 +169,28 @@ holds feeding fixed while estimating slopes in the pool with the largest
 error. Each trial still recalculates the entire diet. The ordinary slopes
 return when damping ends, and only the fluxes of the accepted balance
 enter the inventories.
+
+Near maintenance, a small change in one nutrient can flip a colony
+between starving and feeding. In the narrow transition where only part
+of a patch has enough power, the [population solver](../js/biology.js)
+accounts for the shortfall through the occupied fraction. Charging the
+same deficit to the fed cells would erode a colony under steady delivery.
+
+The [bulk solver](../js/bulk.js) normally aims for a residual below
+$10^{-14}+10^{-10}\max(q_0,q_1)$ in each inventory coordinate. When
+rapid turnover stalls convergence it can use the existing fallback
+ceiling of $10^5$ times this tolerance earlier. The solver still checks
+each withdrawal against the available stock. Before committing, the
+[planet](../js/processes.js) checks each pool's receipts and the balance
+of atoms across water, air, cells, rock and external transfers. Those
+checks protect the inventories. The [pulse tests](../tests/integration.test.mjs)
+check the separate question of how accurately the solver follows a
+changing rate over time.
+
+For passive exchange, a difference in concentration below the smallest
+normal floating-point number can lose precision when converted between
+volumes. The solver leaves such gradients in place without crediting
+either side. It still mixes fresh inputs and checks each withdrawal.
 
 During swimming, a [worker](../js/chemistry-worker.js) solves a copy
 of the inputs. Elapsed time stays pending until the result is accepted.
@@ -218,15 +237,41 @@ more than 25% of the larger endpoint, the planet retries at 125,000
 years. For an ordinary 0.5 Myr interval this gives four updates of the
 biosphere, atmosphere and climate. Use at least 10⁻⁶ of modern oxygen
 as the comparison scale so noise near zero cannot force retries. The
-test never clips oxygen.
+test never clips oxygen. If a converged trial already crosses this bound
+and needs further refinement, the solver can return it for a shorter
+update before doing that work. During a sustained transition, the last
+accepted oxygen slope can select another short update directly. The
+projection never sets a reservoir's contents.
 
-Chemistry can still take smaller steps to balance the water. After a
-failed solve or a change of genome, successful short updates double
-in length up to 125,000 years. The usual clock returns at the next
-interval. Only accepted updates change stocks, phages, births, deaths
-or elapsed time. The [worker tests](../tests/planet-selection.test.mjs)
+Chemistry can still take smaller steps to balance the water. A newly
+funded colony starts on the 125,000-year schedule. A genome change
+starts with one shorter exposure to the inherited machinery. After
+that census the new diet can try the rest of the interval directly
+unless the last accepted oxygen trend calls for shorter updates.
+The same atmospheric change and budget checks still apply.
+Recovery from a failed solve is more gradual. Each successful short
+update doubles the next trial up to that same limit. Only accepted
+updates change stocks, phages, births, deaths or elapsed time.
+The [worker tests](../tests/planet-selection.test.mjs)
 check this schedule and the rollback of rejected trials. Fast pulses
 can shift in time or disappear at this resolution.
+
+When a measured diet permits more than 1/ε² copies during an
+update (100 at the default activity tolerance of 0.1), a failed full
+trial can instead start with a logarithmic grid. The first attempt
+at each segment ends at 0.1%, 1%, 10% and 100% of the update. The
+solver can still subdivide each segment. It weights rate changes by
+the fraction of the update affected, retaining local resolution when
+few copies are possible. If most surplus ATP is unused because another
+nutrient limits division, the solver also checks the births paid for
+and how much of the current copying rate the remaining power can
+support. A colony filling vacant space can reach the same population
+with very different turnover. Refine a significant rate change if the
+difference in potential births exceeds both a full habitat and all
+births so far in this update. The [integration tests](../tests/integration.test.mjs)
+compare a decaying surplus with its analytic birth count across four
+interval lengths. The activity tolerance controls refinement and gives
+no guarantee of a particular error for each lineage.
 
 ### Food in swimming water
 

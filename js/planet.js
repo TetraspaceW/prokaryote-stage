@@ -70,6 +70,9 @@ const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH
 // The chemistry solver can still divide each update for convergence.
 const RAPID_STEP = STEP / 4;
 const OXYGEN_TOLERANCE = 0.25, TRACE_OXYGEN = TODAY * 1e-6;
+function rapidChange(start, end) {
+  return Math.abs(end - start) > OXYGEN_TOLERANCE * Math.max(start, end, TRACE_OXYGEN);
+}
 export const LOW_IRON = 0.02;
 // Only the news uses this threshold of 1% of today's atmospheric oxygen.
 // The calibration dates the rise independently of absolute abundance (tools/goe.md).
@@ -228,6 +231,10 @@ export class Planet {
     };
     this.activityTolerance = 0.1; // ATP and growth refinement within an update
     this.bulk.refine = h => this.bulk.populations.some(life => life.refine(h, this.activityTolerance));
+    // A rapidly changing atmosphere needs fresh source rates and climate,
+    // even if the chemistry alone could refine the original trial.
+    this.bulk.retryInterval = h => h > RAPID_STEP && h === this.sourceInterval &&
+      rapidChange(this.air.c0[O2], this.air.c[O2]);
   }
   // Equilibrium DIC at a given atmospheric pressure. The water layers
   // themselves carry all dissolved carbon, so air holds gas only.
@@ -446,6 +453,10 @@ export class Planet {
     const requested = s.mass ? 0 : s.pop;
     this.freshen(s);
     if (s.pop < requested) this.establish(s, requested, elapsed);
+    // A new colony can change the diet and atmosphere together. Give
+    // it the first quarter to establish before reassessing competition.
+    // Preserve a shorter pending transition or retry.
+    if (this.t && s.pop > 0) this.stepLimit ??= RAPID_STEP;
   }
   recruit(s, requested) {
     const p = this.water[s.home.k], n = this.squaresPerPopulation, b = s.ex.q.body;
@@ -856,8 +867,7 @@ export class Planet {
         for (let i = 1; i < chemistrySteps && !this.bulk.skipped; i++) this.bulk.step(h / chemistrySteps, true);
       }
       const oxygenAfter = this.air.c[O2];
-      const scale = Math.max(oxygenBefore, oxygenAfter, TRACE_OXYGEN);
-      if (this.bulk.skipped || (canRetry && Math.abs(oxygenAfter - oxygenBefore) > OXYGEN_TOLERANCE * scale)) {
+      if (this.bulk.skipped || (canRetry && rapidChange(oxygenBefore, oxygenAfter))) {
         this.undoTrial(start);
         return false;
       }
@@ -916,6 +926,8 @@ export class Planet {
       if (result && this.matchesOpening(result)) pending = { result };
       else if (this.solver) return this.requestStep(phages, h);
     }
+    const oxygenBefore = this.air.c[O2];
+    const transition = h === TRANSITION_STEP && remaining === STEP && this.everyone().some(s => s.replacing);
     if (!this.acceptTrial(h, chemistrySteps, pending?.result)) {
       // Only a failed chemistry solve can need less than a quarter.
       this.stepLimit = h > RAPID_STEP ? RAPID_STEP : h / 4;
@@ -936,9 +948,15 @@ export class Planet {
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.births();
     this.carbon(h);
-    // Grow back from a short transition or failed solve. Stay on the
-    // finer clock until the next ordinary interval.
-    if (this.stepLimit) this.stepLimit = this.stepLeft ? Math.min(2 * h, RAPID_STEP) : undefined;
+    if (transition || !this.stepLeft) {
+      // Use the last accepted oxygen slope to choose the next step size.
+      // Only the time grid changes. Never extrapolate the actual stock.
+      const oxygen = this.air.c[O2];
+      const projected = oxygen + (oxygen - oxygenBefore) * (STEP / h);
+      this.stepLimit = h <= RAPID_STEP && rapidChange(oxygen, projected) ? RAPID_STEP : undefined;
+    } else if (this.stepLimit) {
+      this.stepLimit = Math.min(2 * h, RAPID_STEP);
+    }
     const k = this.chill || (this.chill = { edge: 90, ice: 0 });
     k.edge = Math.min(k.edge, c.edge); k.ice = Math.max(k.ice, c.ice); // the coldest it got since the last news, so that a brief ice age is told of
     // Releases accumulate until the window samples them or the batch ends.

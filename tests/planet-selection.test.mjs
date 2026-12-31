@@ -97,7 +97,7 @@ test('a new metabolism takes effect inside the planetary step, then the normal c
   assert.ok(!p.bulk.skipped);
   assert.equal(calls[0][1], parent);
   assert.ok(calls[0][0] > 0 && calls[0][0] < 0.5);
-  assert.ok(calls.length > 1 && calls.length < 20);
+  assert.deepEqual(calls.slice(1).map(([h]) => h), [0.5 - calls[0][0]]);
   assert.ok(calls.slice(1).every(([, active]) => active === s.g));
   assert.deepEqual(climate.mock.calls.map(c => c.arguments[0]), calls.map(([h]) => h));
   assert.equal(births.mock.callCount(), calls.length);
