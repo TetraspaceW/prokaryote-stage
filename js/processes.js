@@ -699,7 +699,7 @@ export class PlanetSystem extends System {
       if (!(extent >= 0 && Number.isFinite(extent))) throw RangeError('Invalid reaction extent ' + r.id);
       for (const term of r.terms) if (!term.bulk) outside(term, term.i, term.n * extent);
     }
-    for (const life of Object.values(p.lives)) life.balance(b);
+    for (const life of Object.values(p.lives)) life.balance(b, p.sourceInterval);
     b.check('planet step');
     this.#verifyPools(before);
   }

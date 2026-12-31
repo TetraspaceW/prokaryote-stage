@@ -519,7 +519,8 @@ export class Life {
     const survivor = s.replacing ? left * s.replacing.old[i] : (left / s.pop) * s.mass[i];
     return survivor + Math.max(0, pop - left) * s.ex.q.body[i];
   }
-  balance(b) {
+  balance(b, h) {
+    const span = h * this.P.turnover / 60;
     const scale = this.P.volume(this.k) / this.P.squaresPerPopulation;
     for (const [s, row] of this.#accepted) {
       const { born, dead, pop, left, retired, intrinsic, minutes, exports } = row;
@@ -527,6 +528,11 @@ export class Life {
       // The large, nearly equal gross counts can each have rounded.
       // Compare to their scale, including for a tiny founding colony.
       const error = SUPPLY_ERROR * Math.max(s.pop, born, dead, pop);
+      // Cell-minutes divided by elapsed minutes is the mean census.
+      // Survivors lived through the interval. At most the founders and
+      // every birth could have been present, subject to available space.
+      const mean = minutes / span;
+      const most = Math.min(s.capacity ?? Infinity, s.pop + born);
       const possible = minutes * 60 * s.ex.q.limit;
       if (exports != null) {
         if (exports.length !== NF) throw RangeError('Invalid population ledger in ' + this.k);
@@ -538,6 +544,8 @@ export class Life {
         }
       }
       if (![born, dead, pop, left, retired, intrinsic, minutes].every(nonnegative) ||
+          !nonnegative(mean) || !nonnegative(most) || mean > most * (1 + SUPPLY_ERROR) ||
+          left > mean * (1 + SUPPLY_ERROR) || s.pop - dead > mean + error ||
           !nonnegative(possible) || born > possible * (1 + SUPPLY_ERROR) || pop > (s.capacity ?? Infinity) * (1 + SUPPLY_ERROR) ||
           left > pop || left > old || retired > dead + error || intrinsic > dead + error ||
           Math.abs(s.pop - pop + (born - dead)) > error || Math.abs(old - left - retired) > error)

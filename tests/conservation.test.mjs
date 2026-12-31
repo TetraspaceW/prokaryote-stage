@@ -284,7 +284,11 @@ test('a corrupt birth ledger cannot pass the material check by leaving bodies un
   p.world.life.set('open', { list:[s] });
   life.record(null, 0.5);
   const solution = life.opening();
+  const { minutes } = solution.rows[0].accepted;
+  assert.equal(minutes, 0.5 * p.turnover / 60);
+  assert.doesNotThrow(() => life.balance(p.bulk.balance, 0.5));
   for (const change of [
+    { minutes:minutes / 2 }, { minutes:minutes * 2 },
     { minutes:Infinity }, { born:1 }, { intrinsic:NaN }, { left:1.5 }, { exports:[1] },
     { born:1, dead:1, minutes:0, retired:1, left:0, pop:1, intrinsic:0 },
     { exports:Array.from({length:NF}, (_, i) => i === IX.o2 ? 1 : 0) },
@@ -293,7 +297,7 @@ test('a corrupt birth ledger cannot pass the material check by leaving bodies un
     const dirty = structuredClone(solution);
     Object.assign(dirty.rows[0].accepted, change);
     life.acceptOpening(dirty);
-    assert.throws(() => life.balance(p.bulk.balance), /population ledger/);
+    assert.throws(() => life.balance(p.bulk.balance, 0.5), /population ledger/);
     assert.equal(s.pop, 1);
   }
 });

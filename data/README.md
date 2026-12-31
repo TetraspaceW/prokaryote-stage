@@ -556,8 +556,19 @@ credit to the wrong water can pass the atom check but fail the second
 check. Both synchronous and worker proposals go through this
 [verification](../js/processes.js). A discrepancy beyond numerical
 tolerance rolls back the interval, including any earlier subdivisions.
-The checks establish consistency of the material accounting. The accuracy
-of the rates over time requires separate comparisons at shorter intervals.
+
+Population records use **cell-minutes** for the time lived by all cells
+together. Dividing by elapsed biological minutes gives the mean number
+of cells. This must include the surviving original cells and cannot
+exceed either habitat capacity or the initial population plus births.
+These bounds also apply to a worker's result.
+
+Balanced transfers and a valid mean population can still hide turnover.
+A full patch can replace many residents before its food supply falls
+to maintenance. The solver subdivides when the birth rate changes
+substantially, even if the final growth rate is zero. The
+[integration tests](../tests/integration.test.mjs) include a colony with
+one resident at both endpoints and five births in between.
 
 For audits, use `pool.amount(i)` for stored quantity per patch and
 `pool.holds(i)` for its local slope. At CO₂ pressure $p$, the atmosphere
