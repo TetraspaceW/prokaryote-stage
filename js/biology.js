@@ -304,7 +304,7 @@ export class Life {
     if (!this.#plan || !h) return false;
     const current = this.#concentrations(), one = 1 / (h * this.P.turnover);
     for (const row of this.#plan.rows) {
-      const { s, start, share, minimum, stockSlope, budget } = row;
+      const { s, start, share, minimum, budget } = row;
       if (start < this.oneCell) continue;
       const { q, scratch: opening } = s.ex;
       const growth = budget.rate - budget.starve;
@@ -325,21 +325,17 @@ export class Life {
       }
       const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, opening.rate) * q.copyATP);
       if (row.flexible) {
-        // Bound the error in births between the two rates. When supply
-        // already balances losses, only the surplus above maintenance
-        // can pay for a pulse at the opening rate. Don't extrapolate
-        // that finite meal over an entire geological step.
-        const { initialRate, initial, full } = row;
-        const drift = growth - (s.dying ?? 0) - (s.aggregation ?? 0) * start;
-        const steady = share >= 1 - tolerance && Math.abs(drift) <= tolerance * one;
-        const meal = steady && stockSlope ? stockSlope * (initial - minimum) : 1;
+        // The supply that maintains the last cells can also have
+        // paid for growth earlier in this step. The opening stock
+        // alone bounds neither the duration nor the size of a pulse.
+        const { initialRate, full } = row;
         const changed = Math.abs(initialRate - budget.rate);
         const prior = this.#accepted.get(s)?.born ?? 0;
         // Integrating a changing rate at its endpoint incurs a local
         // error of order dt². To resolve a feeding pulse to relative
         // accuracy ε over many steps, bound that local error by ε²
         // copies before the rate itself is resolved to ε.
-        if (changed > tolerance * Math.max(initialRate, budget.rate) && meal * changed >
+        if (changed > tolerance * Math.max(initialRate, budget.rate) && changed >
             tolerance * tolerance * Math.max(one, prior / full.seconds)) return true;
         if (row.loss > 0 && Math.abs(growth + row.loss) > tolerance * Math.max(one, row.loss)) return true;
         if (budget.starve && opening.supplyATP - budget.supplyATP > tolerance * scale) return true;

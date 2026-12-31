@@ -789,11 +789,9 @@ test('methane oxidation has one extent even when different pools run short', () 
   }
 });
 
-// The chemostat has a known steady state. At acetate concentration S,
-// a cell earns 2S ATP, spends 1 on upkeep and needs 1 per birth.
-// At density N it loses d + kN cells per cell per second. The feed
-// pays for N = 1/2 at S = (1 + d + k/2)/2, below both growth caps.
-function chemostat({ n, d, k, stock = 0, assay = 1 }) {
+// At acetate concentration S a cell earns 2S ATP, spends 1 on
+// upkeep and needs 1 per birth. At density N it loses d + kN per cell.
+function acetateColony(n, d = 0, k = 0, assay = 1) {
   const p = headlessPlanet(), life = p.lives.spring, w = life.pool;
   const c = new Float64Array(NF).fill(1), draw = c.slice();
   c[IX.ace] = assay;
@@ -805,6 +803,42 @@ function chemostat({ n, d, k, stock = 0, assay = 1 }) {
   const q = sum.exchange(1, 0.1, body, 1, 0, 1, { c, draw });
   const s = { pop:n, capacity:1, dying:d, aggregation:k, mass:body.map(v => n*v), ex:{ q,c } };
   p.world.life.set('spring', { list:[s] });
+  return { p, life, w };
+}
+
+test('a dwindling feed pays for births before the colony reaches maintenance', () => {
+  // The tracer fraction t runs from 0 to 1 in 1000 biological seconds.
+  // Uptake removes S/10 per second. Delivering S(t)/10 − 0.005/1000
+  // gives the exact solution S(t) = 0.5 + 0.005(1 − t).
+  // At capacity, births replace residents. Integrating the rate
+  // 0.01(1 − t) gives five births, even though the final rate is zero.
+  const { p, life, w } = acetateColony(1);
+  const h = 1000 / p.turnover;
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace] * p.turnover / 10;
+  w.c.fill(0);
+  w.c[IX.aa] = 1;
+  w.c[IX.ace] = 0.505 * w.depth / w.scale(IX.ace);
+  const feed = new Transfer('feed', w, new Pool('in', undefined, { endless:true }), 0, {
+    of:[IX.so4, IX.ace],
+    flux: i => {
+      if (i === IX.so4) return w.depth / h;
+      const t = w.amount(IX.so4) / w.depth;
+      return (100 * (0.5 + 0.005 * (1 - t)) - 0.005) * w.depth / h;
+    },
+  });
+  const system = new System([], [w], [life,feed]);
+  system.refine = p.bulk.refine;
+  system.step(h);
+  assert.equal(system.skipped, 0);
+  const { born, dead, pop } = life.opening().rows[0].accepted;
+  assert.ok(Math.abs(w.amount(IX.ace) / w.depth - 0.5) < 1e-6);
+  assert.ok(Math.abs(born / 5 - 1) < p.activityTolerance, 'births ' + born);
+  assert.ok(Math.abs(dead - born) < 1e-6 && Math.abs(pop - 1) < 1e-6);
+});
+
+// The feed pays for N = 1/2 at S = (1 + d + k/2)/2, below both growth caps.
+function chemostat({ n, d, k, stock = 0, assay = 1 }) {
+  const { p, life, w } = acetateColony(n, d, k, assay);
   const rate = d + k/2, food = (1 + rate)/2;
   w.c.fill(0);
   w.c[IX.aa] = 1;
