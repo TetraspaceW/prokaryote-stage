@@ -10,6 +10,7 @@ import { geology, ecology } from './geology.js';
 // size of the probe. This changes neither the water nor the ATP bill.
 const SUPPLY_ERROR = waterTolerance(1, 1);
 const PROBE = Math.sqrt(SUPPLY_ERROR);
+const nonnegative = v => v >= 0 && Number.isFinite(v);
 const { ocean } = geology;
 const { squareM3:M3_PER_SQUARE } = ecology;
 // Food released by dead cells, sampled by the local window.
@@ -29,10 +30,30 @@ function released(s, budget, i, seconds, change, retired) {
   return seconds * budget.chemistry[i] + retired * (parent - q.body[i]) - q.body[i] * change;
 }
 
+// An assay taken in hungry water is not an upper bound on what the
+// machinery can do. Offer enough of each input for all measured paths
+// and the maximum copy rate. The result is only a reference for finding
+// break-even. The solver still charges every import to the actual water.
+function replenished(assay) {
+  const { q } = assay;
+  if (assay.rich?.q !== q) {
+    const need = q.body.map(v => v * q.limit);
+    for (const path of q.paths) for (const [i, v] of path.flux) if (v < 0) need[i] -= v;
+    const c = need.map((v, i) => q.draw[i] > 0 ? v / q.draw[i] : 0);
+    const full = new CellBudget(q);
+    full.evaluate(assay.c, c);
+    assay.rich = { q, c, net: full.rate - full.starve, atp: full.atp };
+  }
+  return assay.rich;
+}
+
 // Each habitat has one plan for the water solver and one ledger of
 // accepted substeps. Only the latter can change the live population.
 export class Life {
   #accepted = new Map();
+  // Integrated net exchange per patch of water, in the same units as
+  // the transfers on the other side of the worker boundary.
+  moved = new Float64Array(NF);
   #available = new Float64Array(NF);
   #flux = new Float64Array(NF);
   #plan;
@@ -45,10 +66,11 @@ export class Life {
       pop: s.pop, capacity: s.capacity, dying: s.dying, aggregation: s.aggregation, accepted: this.#accepted.get(s),
     })) };
   }
-  matches({ rows }) {
-    const living = this.P.living(this.k);
-    return rows.length === living.length && living.every((s, i) =>
-      s.pop === rows[i].pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying &&
+  matches(result) {
+    const rows = result?.rows, living = this.P.living(this.k);
+    return rows?.length === living.length && living.every((s, i) =>
+      !!rows[i]?.accepted === !!(s.ex && s.mass && s.pop > 0) &&
+      s.pop === rows[i]?.pop && s.capacity === rows[i].capacity && s.dying === rows[i].dying &&
       s.aggregation === rows[i].aggregation);
   }
   acceptOpening({ water, rows }) {
@@ -63,15 +85,14 @@ export class Life {
     assay[slot].evaluate(assay.c, available);
     return assay[slot];
   }
-  #concentrations(ceiling) {
+  #concentrations() {
     const p = this.pool, available = this.#available;
     // A numerical trace smaller than one molecule in this entire
     // habitat cannot sustain an import. Leave the actual pools intact.
     const molecules = this.P.volume(this.k) * p.liquid * globalMol * AVOGADRO;
     for (let i = 0; i < NF; i++) {
       const c = p.amount(i) / p.wetDepth;
-      const amount = c * HOLDS[i] * molecules >= 1 ? c : 0;
-      available[i] = ceiling ? Math.min(amount, ceiling[i]) : amount;
+      available[i] = c * HOLDS[i] * molecules >= 1 ? c : 0;
     }
     return available;
   }
@@ -142,7 +163,23 @@ export class Life {
       const t = Math.min(duration, fill);
       const z = net * t;
       let gain;
-      if (trial && limit === Infinity && z > 1) {
+      // No feedback from a shortage can stabilize a population if
+      // even unlimited input leaves it unable to replace its losses.
+      if (trial && t && net < 0 && rate && s.dying && s.ex.q.draw && s.ex.q.release &&
+          replenished(s.ex).net >= s.dying) {
+        // A continuing, limited supply funds births throughout the
+        // interval. Using an exponential decline instead alternates
+        // between overshooting and undershooting the supported density.
+        // With losses d, an incumbent survives with exp(-dt).
+        // Births distributed over the interval survive on average with
+        // f=(1-exp(-dt))/(dt). Solve both equations for E, cell-time:
+        // N1 = N0 exp(-dt) + rate E f = N0 + (rate-d) E.
+        const loss = starve + (s.dying ?? 0), lost = -Math.expm1(-loss * t);
+        const kept = rate * (lost / (loss * t));
+        const per = initial / (kept - net);
+        gain = net * lost * per;
+        pop = (kept - net * Math.exp(-loss * t)) * per;
+      } else if (trial && limit === Infinity && z > 1) {
         // Extrapolate along the tangent at one e-fold for Newton trials.
         // refine() subdivides before accepting a step in this regime.
         pop = initial * Math.E * z;
@@ -183,29 +220,42 @@ export class Life {
       const { q, c } = s.ex, ex = this.#evaluate(s.ex, opening);
       // A patch can afford maintenance but lose some births to an ATP
       // shortfall. Only switch to the reference diet for a net loss.
-      const starve = ex.starve, loss = starve - ex.rate;
-      const recovery = loss > 0 && q.rate > q.starve;
-      let reference = recovery ? c : opening;
-      let threshold = 0;
-      if (recovery) ex.evaluate(c, c);
-      else if (starve && loss <= 0 && q.draw && q.release && q.upkeep) {
+      const initialRate = ex.rate, starve = ex.starve, loss = starve - initialRate;
+      // The same measured membrane can adjust to both falling and
+      // rising supply. Only a prescribed exchange keeps fixed ratios.
+      const flexible = !!(q.draw && q.release && !q.died);
+      const recovery = loss > 0 && (flexible ? replenished(s.ex).atp > q.upkeep : q.rate > q.starve);
+      const fixedRecovery = recovery && !flexible;
+      let reference = opening;
+      if (recovery) {
+        reference = flexible ? replenished(s.ex).c : c;
+        ex.evaluate(c, reference);
+      }
+      let threshold = 0, idleLoss = starve, margin = 0, light = 0;
+      if ((loss <= 0 || recovery) && flexible && q.upkeep && q.copyATP) {
         // A partly powered population still grows above maintenance.
         // If a fraction f of the diet runs, ATP = light + f (ATP - light).
         // Find f at break-even. Probe just above it when already there.
-        const light = q.paths.reduce((sum, p) => sum + p.sun, 0);
+        light = q.paths.reduce((sum, p) => sum + (p.flux.length ? p.sun : p.atp), 0);
         if (light < q.upkeep) {
           const scale = (1 + PROBE) * (q.upkeep - light) / (Math.max(q.upkeep, ex.atp) - light);
-          if (scale > 1) {
+          if (scale > 1 && !recovery) {
             reference = opening.map(value => value * scale);
             ex.evaluate(c, reference);
           }
-          if (ex.atp > q.upkeep) threshold = (q.upkeep - light) / (ex.atp - light);
+          if (ex.atp > q.upkeep) {
+            // Resolve occupancy on the deficit side. Surplus
+            // power remains available for building daughters.
+            threshold = (q.upkeep - light) / (ex.atp - light) * (1 - PROBE);
+            margin = (q.upkeep - light) * PROBE;
+            idleLoss = (q.upkeep - light) / q.copyATP;
+          }
         }
       }
       const fed = this.census(s, ex.rate, ex.starve, h, a, true);
-      const idle = ex.rate ? this.census(s, 0, starve, h, a, true) : fed;
+      const idle = ex.rate || idleLoss !== ex.starve ? this.census(s, 0, idleLoss, h, a, true) : fed;
       const inputs = [];
-      let minimum = recovery ? 1 : threshold, reserve = Infinity, initial = 1;
+      let minimum = fixedRecovery ? 1 : threshold, reserve = Infinity, initial = 1;
       for (let i = 0; i < NF; i++) {
         if (ex.net[i] >= 0 || !reference[i]) continue;
         // Recycled bodies can cover the entire demand inside the patch.
@@ -217,13 +267,13 @@ export class Life {
         const need = draw > 0 ? Math.min(reference[i], -ex.net[i] / draw) : reference[i];
         if (need > 0) {
           inputs.push({ i, need });
-          if (recovery) minimum = Math.min(minimum, opening[i] / need);
+          if (fixedRecovery) minimum = Math.min(minimum, opening[i] / need);
           if (threshold) {
             // How much of the interval can the opening stock above
             // maintenance fund, even with no further delivery?
             const surplus = opening[i] - minimum * need;
             const stock = surplus * this.pool.liquid * this.P.squaresPerPopulation * HOLDS[i];
-            reserve = Math.min(reserve, stock / cost);
+            reserve = Math.min(reserve, stock / (minimum * cost));
             initial = Math.min(initial, opening[i] / need);
           }
         }
@@ -231,61 +281,123 @@ export class Life {
       // Convert depletion into time spent feeding. The slope limit
       // ensures total feeding never exceeds the membrane's supply.
       const stockSlope = inputs.length && threshold && initial > minimum && reserve > 0
-        ? Math.min(reserve / (initial - minimum), minimum / (1 - minimum)) : 0;
+        ? Math.min(1, reserve) / (initial - minimum) : 0;
       // Interpolate to zero net growth between these two supplies.
-      if (recovery) minimum += (1 - minimum) * loss / (loss + q.rate - q.starve);
+      if (fixedRecovery) minimum += (1 - minimum) * loss / (loss + q.rate - q.starve);
       const old = a?.left ?? (s.replacing?.left ?? 1) * s.pop;
-      // A measured membrane permits reallocating activity. A prescribed
-      // exchange has to keep its original ratios.
-      const flexible = q.draw && q.release && !starve;
-      if (flexible) this.#plan.opening ??= opening.slice();
-      rows.push({ s, start, full: fed, idle, old, inputs, minimum, stockSlope, initial, flexible, budget: ex });
+      rows.push({
+        s, start, old, full: fed, idle, initialRate, loss, budget: ex,
+        inputs, minimum, stockSlope, initial, flexible, margin, light, recovery,
+      });
     }
   }
   refine(h, tolerance) {
     if (!this.#plan || !h) return false;
     const current = this.#concentrations(), one = 1 / (h * this.P.turnover);
-    for (const { s, share, minimum, stockSlope, budget } of this.#plan.rows) {
-      if ((this.#accepted.get(s)?.pop ?? s.pop) < this.oneCell) continue;
+    for (const row of this.#plan.rows) {
+      const { s, start, share, minimum, stockSlope, budget } = row;
+      if (start < this.oneCell) continue;
       const { q, scratch: opening } = s.ex;
       const growth = budget.rate - budget.starve;
       if (share && !s.aggregation && (s.capacity ?? Infinity) === Infinity && growth - (s.dying ?? 0) > one) return true;
-      if (!q.upkeep || growth < 0) continue;
-      if (!stockSlope && (minimum || share >= 1 - tolerance)) continue;
+      if (!q.upkeep && !row.flexible) continue;
+      if (row.recovery) {
+        const { loss, margin } = row;
+        // A meal arriving later cannot bring a dead population back.
+        // Resolve recovery if the opening deficit lies outside the
+        // maintenance interval and can deplete the opening population.
+        if (margin && share && loss > margin / q.copyATP && loss > tolerance * one) return true;
+        // A receding supply can still pay for part of the interval.
+        // Bound the missing cell-time relative to prior feeding.
+        const prior = this.#accepted.get(s)?.minutes;
+        if (minimum && prior && share < 1 - tolerance &&
+            (1 - share) * start > tolerance * prior * 60 * one) return true;
+        continue;
+      }
+      const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, opening.rate) * q.copyATP);
+      if (row.flexible) {
+        // Bound the error in births between the two rates. When supply
+        // already balances losses, only the surplus above maintenance
+        // can pay for a pulse at the opening rate. Don't extrapolate
+        // that finite meal over an entire geological step.
+        const { initialRate, initial, full } = row;
+        const drift = growth - (s.dying ?? 0) - (s.aggregation ?? 0) * start;
+        const steady = share >= 1 - tolerance && Math.abs(drift) <= tolerance * one;
+        const meal = steady && stockSlope ? stockSlope * (initial - minimum) : 1;
+        const changed = Math.abs(initialRate - budget.rate);
+        const prior = this.#accepted.get(s)?.born ?? 0;
+        // Integrating a changing rate at its endpoint incurs a local
+        // error of order dt². To resolve a feeding pulse to relative
+        // accuracy ε over many steps, bound that local error by ε²
+        // copies before the rate itself is resolved to ε.
+        if (changed > tolerance * Math.max(initialRate, budget.rate) && meal * changed >
+            tolerance * tolerance * Math.max(one, prior / full.seconds)) return true;
+        if (row.loss > 0 && Math.abs(growth + row.loss) > tolerance * Math.max(one, row.loss)) return true;
+        if (budget.starve && opening.supplyATP - budget.supplyATP > tolerance * scale) return true;
+        continue;
+      }
+      if (growth < 0 || minimum || share >= 1 - tolerance) continue;
       // A severe loss of energy can end a feeding pulse in mid-step.
       // Recheck the solved water in a separate budget. Scale the error
       // by the ATP for growth, with one copy as the short-step floor.
       const end = this.#evaluate(s.ex, current, 'end');
       // Losing surplus ATP cannot interrupt the planned births.
       // For a non-growing population still resolve the time to starvation.
-      if (!stockSlope && opening.rate && end.supplyATP >= q.upkeep + opening.rate * q.copyATP) continue;
-      // A theoretical copy limit can dwarf the actual energy supply.
-      // Compare with the rate the population could pay for at the start.
-      const scale = Math.max(q.upkeep, opening.supplyATP, Math.max(one, opening.rate) * q.copyATP);
-      // Resolve the transient before using the near-maintenance diet
-      // for an entire interval. A new supply can also restore births.
-      if (stockSlope && share < 1 - tolerance && opening.supplyATP > (1 + tolerance) * q.upkeep) return true;
-      const drop = opening.supplyATP - end.supplyATP;
-      if ((stockSlope ? Math.abs(drop) : drop) > tolerance * scale) return true;
+      if (opening.rate && end.supplyATP >= q.upkeep + opening.rate * q.copyATP) continue;
+      if (opening.supplyATP - end.supplyATP > tolerance * scale) return true;
     }
     return false;
   }
-  // Feeding is flat below maintenance and above full supply. If a
-  // correction jumps from one to the other, put just the limiting
-  // substrate halfway between them. The next trial sees the cost of
-  // feeding without forcing a tie with other returning substrates.
+  // If a correction jumps over the maintenance interval, try a
+  // point inside it. The next Jacobian sees how activity changes.
   predict(dx, offset) {
+    let changed = false;
     const w = this.pool;
-    for (const { minimum, limiting, share } of this.#plan.rows) {
-      if (share || !limiting || minimum === 1) continue;
-      const { i, need } = limiting;
-      const full = need * w.wetDepth / w.scale(i), start = w.level(i);
-      if (start + dx[offset + i] >= full) dx[offset + i] = (1 + minimum) * full / 2 - start;
+    for (const { minimum, limiting, share, margin, s, budget } of this.#plan.rows) {
+      if (!margin && (!limiting || minimum === 1 || (share && !minimum))) continue;
+      if (margin) {
+        const { ex } = s, upkeep = ex.q.upkeep;
+        let low = budget.atp - upkeep + margin;
+        if (low > 0) continue;
+        // The membrane can switch between energy sources. Interpolate
+        // all the pools together and ask the same cell where it breaks even.
+        const power = fraction => {
+          const food = this.#available;
+          for (let j = 0; j < NF; j++) {
+            const x = w.level(j);
+            const next = Math.max(x + fraction * dx[offset + j], 1e-3 * x);
+            food[j] = next * w.scale(j) / w.wetDepth;
+          }
+          return this.#evaluate(ex, food, 'probe').atp - upkeep + margin;
+        };
+        let high = power(1);
+        if (high < margin) continue;
+        let a = 0, b = 1;
+        for (let n = 0; n < 24; n++) {
+          const t = n % 2 ? (a + b) / 2 : a + (b - a) * (margin / 2 - low) / (high - low);
+          const y = power(t);
+          if (y <= 0) { a = t; low = y; }
+          else if (y >= margin) { b = t; high = y; }
+          else {
+            for (let j = 0; j < dx.length; j++) dx[j] *= t;
+            changed = true;
+            break;
+          }
+        }
+      } else {
+        const { i, need } = limiting;
+        const full = need * w.wetDepth / w.scale(i), start = w.level(i);
+        if (start <= full * minimum && start + dx[offset + i] >= full) {
+          dx[offset + i] = (1 + minimum) * full / 2 - start;
+          changed = true;
+        }
+      }
     }
+    return changed;
   }
   // A trace input for a side reaction must not throttle independent
   // pathways. Solve the same cellular allocation with the reduced supply.
-  // Keep the fed/idle mixture if even the new diet cannot pay upkeep.
+  // Share the available food between occupied and starving patches.
   #limitedDiet(row, available, trial, compound) {
     const { s, budget } = row;
     // Jacobian probes raise one input. More of a nonbinding input cannot
@@ -296,11 +408,11 @@ export class Life {
     if (!trial) {
       row.bound = 0;
       for (const { i } of diet.intake) {
-        if (available[i] < this.#plan.opening[i] && diet.net[i] === -diet.supply[i]) row.bound |= 1 << i;
+        if (diet.net[i] === -diet.supply[i]) row.bound |= 1 << i;
       }
       this.#limited |= row.bound;
     }
-    return diet.starve ? null : diet;
+    return diet;
   }
   // Probes can raise a limiting fraction or relax a binding import.
   unchanged(i) { return !(this.#limited & (1 << i)); }
@@ -315,22 +427,27 @@ export class Life {
       const { s, start, idle, old, inputs, minimum } = row;
       let budget = s.ex.scratch, fed = row.full;
       let share = 1, limiting;
-      for (const input of inputs) {
-        const { i, need } = input;
-        const f = w.amount(i) / w.wetDepth / need;
-        if (f < share) { share = f; limiting = input; }
-      }
-      // Only a shortage needs a fresh allocation. New supplies can expand
-      // the diet at the next forecast.
-      if (limiting && row.flexible) {
-        available ??= this.#concentrations(this.#plan.opening);
-        const diet = this.#limitedDiet(row, available, trial, compound);
-        if (diet) {
-          budget = diet;
-          fed = trial && diet === row.budget ? row.fed :
-            this.census(s, diet.rate, 0, this.#plan.h, this.#accepted.get(s), true);
-          share = 1;
-          limiting = undefined;
+      if (!row.flexible) {
+        for (const input of inputs) {
+          const { i, need } = input;
+          const f = w.amount(i) / w.wetDepth / need;
+          if (f < share) { share = f; limiting = input; }
+        }
+      } else {
+        // Use the proposed water on both sides of the balance.
+        available ??= this.#concentrations();
+        budget = this.#limitedDiet(row, available, trial, compound);
+        // A falling stock can pay for a brief meal. It cannot keep
+        // any patch at maintenance if even the better of the two
+        // endpoint diets leaves a deficit throughout this step.
+        const deficit = Math.max(0, Math.min(row.loss, budget.starve - budget.rate));
+        const loss = minimum ? Math.min(budget.starve, budget.rate) + deficit : budget.starve;
+        fed = trial && budget === row.budget ? row.fed :
+          this.census(s, budget.rate, loss, this.#plan.h, this.#accepted.get(s), true);
+        const power = budget.atp - s.ex.q.upkeep;
+        if (row.margin && power < 0) {
+          share = power >= -row.margin ? 1 + (1 - minimum) * power / row.margin :
+            Math.max(0, (budget.atp - row.light) / (s.ex.scratch.atp - row.light));
         }
       }
       // A finite meal pays for births and chemistry during the step.
@@ -339,10 +456,14 @@ export class Life {
       if (minimum) {
         supported = share <= minimum ? 0 : (share - minimum) / (1 - minimum);
         const depletion = Math.max(0, row.initial - Math.max(minimum, share));
-        share = supported + row.stockSlope * depletion * Math.min(1, share / minimum);
+        let slope = row.stockSlope;
+        // The same finite stock feeds a smaller population longer.
+        if (slope && fed.seconds < row.full.seconds)
+          slope = Math.min(slope * (row.full.seconds / fed.seconds), 1 / (row.initial - minimum));
+        share = supported + slope * depletion * Math.min(1, share / minimum);
         // Keep the accepted uptake even when the remaining supply
         // is indistinguishable from a water balance rounding error.
-        if (supported <= SUPPLY_ERROR * row.stockSlope) supported = 0;
+        if (supported <= SUPPLY_ERROR * slope) supported = 0;
       }
       const rest = 1 - share, seconds = share * fed.seconds;
       const live = supported * fed.pop + (1 - supported) * idle.pop;
@@ -362,13 +483,14 @@ export class Life {
     }
     if (!trial) this.#plan.evaluated = true;
     const per = this.#plan.h * this.P.squaresPerPopulation / w.depth;
-    for (let i = 0; i < NF; i++) if (total[i]) add(w, i, total[i] / (per * HOLDS[i]));
+    for (let i = 0; i < NF; i++) if (total[i] !== 0) add(w, i, total[i] / (per * HOLDS[i]));
   }
   record(into, h = 0, more = false) {
     if (!more) {
       this.#accepted.clear(); this.water = 0;
-      if (!this.P.carryReleases) { this.dead.fill(0); this.P.excreted[this.k].fill(0); }
+      this.moved.fill(0);
     }
+    if (h && into) for (let i = 0; i < NF; i++) this.moved[i] += h * into[i];
     if (h && this.#plan?.h !== h) this.forecast(h);
     if (h && !this.#plan.evaluated) this.flow(() => {}, false, undefined, h);
     if (h) for (const { s, fed, budget: ex, idle, share, pop, left, old, dead, expired } of this.#plan.rows) {
@@ -394,7 +516,23 @@ export class Life {
   }
   balance(b) {
     const scale = this.P.volume(this.k) / this.P.squaresPerPopulation;
-    for (const [s, { born, dead, pop, left }] of this.#accepted) {
+    for (const [s, row] of this.#accepted) {
+      const { born, dead, pop, left, retired, intrinsic, minutes, exports } = row;
+      const old = (s.replacing?.left ?? 1) * s.pop;
+      // The large, nearly equal gross counts can each have rounded.
+      // Compare to their scale, including for a tiny founding colony.
+      const error = SUPPLY_ERROR * Math.max(s.pop, born, dead, pop);
+      const possible = minutes * 60 * s.ex.q.limit;
+      if (exports != null) {
+        if (exports.length !== NF) throw RangeError('Invalid population ledger in ' + this.k);
+        for (let i = 0; i < NF; i++) if (!nonnegative(exports[i]) || (exports[i] && !MADE.includes(i)))
+          throw RangeError('Invalid population ledger in ' + this.k);
+      }
+      if (![born, dead, pop, left, retired, intrinsic, minutes].every(nonnegative) ||
+          !nonnegative(possible) || born > possible * (1 + SUPPLY_ERROR) || pop > (s.capacity ?? Infinity) * (1 + SUPPLY_ERROR) ||
+          left > pop || left > old || retired > dead + error || intrinsic > dead + error ||
+          Math.abs(s.pop - pop + (born - dead)) > error || Math.abs(old - left - retired) > error)
+        throw RangeError('Invalid population ledger in ' + this.k);
       if (!born && !dead) continue;
       for (let i = 0; i < NF; i++) b.add(i, (this.#mass(s,pop,left,i) - s.mass[i]) * scale);
     }

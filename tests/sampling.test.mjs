@@ -615,7 +615,7 @@ test('biological acetate exports make patch material only after commit, even wit
   const fresh = w.arrivals('open');
   assert.ok(fresh.well.some(v => v > 0));
   assert.ok(fresh.flake.every(v => v === 0));
-  life.record();
+  p.clearReleases();
   assert.equal(p.excreted.open[IX.ace], 0);
 });
 

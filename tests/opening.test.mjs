@@ -258,6 +258,22 @@ test('a stale solve cannot overwrite a changed population and a failed worker lo
   assert.equal(p.due, 1);
 });
 
+test('a rejected opening or background solve releases the waiter without spending time', async () => {
+  const p = new World('rejected', 'open').planet;
+  const stopped = () => Promise.reject(Error('worker stopped'));
+  await p.waitForOpening(stopped());
+  assert.equal(p.waiting, false);
+  assert.equal(p.opening, null);
+  p.solver = { solve: stopped };
+  p.step(0.5);
+  assert.ok(p.pendingStep);
+  await Promise.resolve();
+  assert.equal(p.pendingStep, null);
+  assert.equal(p.solver, null);
+  assert.equal(p.t, 0);
+  assert.equal(p.due, 0.5);
+});
+
 test('a cyanobacterium keeps swimming while a slow step stays in flight', () => {
   const w = new Game({ ...options, start: 'phototroph', seed: 'play8', webSeed }).world;
   const p = w.planet, start = w.t;

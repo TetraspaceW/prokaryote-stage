@@ -50,6 +50,11 @@ function checkpoint(p, samples) {
   };
 }
 
+function progress(time) {
+  const filled = Math.floor(20 * time / seconds);
+  return '[' + '#'.repeat(filled) + '-'.repeat(20 - filled) + ']';
+}
+
 const runs = [];
 for (const seed of SEEDS) {
   Math.random = Rng(seed + '/random');
@@ -61,6 +66,15 @@ for (const seed of SEEDS) {
   start ??= Object.fromEntries(BIOMES.map(b => [b.id, Object.fromEntries(MEMORY.map(i => [CHEM[i].id, w.land.chem[b.id][i]]))]));
   w.rewater();
   const t0 = performance.now(), rows = [];
+  // A single chemistry interval can take longer than a generation.
+  // Show the last committed sample while its successor is still solving.
+  let completed = 0, lastReport = t0;
+  if (!QUIET) P.bulk.onSubstep = h => {
+    const now = performance.now();
+    if (now - lastReport < 30000) return;
+    lastReport = now;
+    console.log(`${progress(completed)} ${seed} ${completed}/${seconds} Myr in ${Math.round((now - t0) / 1000)} s, trying ${h} Myr, ${P.bulk.substeps} substeps, ${P.bulk.rejects} rejected`);
+  };
   P.activityTolerance = +opt('activity-tolerance', P.activityTolerance);
   if (!(P.activityTolerance > 0 && P.activityTolerance <= 1)) throw Error('Use --activity-tolerance in (0, 1]');
   const kinds = (k, f, pop) => { const l = w.life.get(k); return l ? l.list.filter(s => s.pop > 0 && f(s)).reduce((a, s) => a + (pop ? s.pop : 1), 0) : 0; }; // species, or with pop their cells
@@ -88,6 +102,7 @@ for (const seed of SEEDS) {
   for (let gen = 1; gen <= GENS; gen++) {
     const duration = Math.min(GEN_S, seconds - P.t);
     for (let t = 0; t < duration; t += 0.5) {
+      completed = P.t;
       P.step(0.5, 0.5 / chemistryStepMyr);
       if (!P.bulk.order.every(pool => pool.c.every(Number.isFinite))) throw Error(seed + ' non-finite chemistry at t=' + P.t);
       if (P.bulk.skipped) throw Error(seed + ' failed to integrate chemistry at t=' + P.t);
@@ -98,8 +113,8 @@ for (const seed of SEEDS) {
     }
     if (duration === GEN_S) { w.ring = ringAt(gen); P.evolve([0.08, 0.53]); P.work(1e9); }
     if (!QUIET && (gen % 4 === 0 || gen === 1 || gen === GENS)) {
-      const filled = Math.floor(20 * P.t / seconds);
-      const bar = '[' + '#'.repeat(filled) + '-'.repeat(20 - filled) + ']';
+      const bar = progress(P.t);
+      lastReport = performance.now();
       const s = rows[rows.length - 1], top = ['shallows', 'open', 'ice', 'spring', 'soda', 'mud', 'smoker'];
       console.log(`${bar} ${seed} scale ${LIFE.scale} gen ${String(gen).padStart(2)}/${GENS}  air O2 ${s.air.o2.toPrecision(4)} CO2 ${s.air.co2.toFixed(3)} CH4 ${s.air.ch4.toFixed(3)}  Fe2 ${s.fe2.toPrecision(4)} rust ${(s.rust * 1e4).toFixed(2)}e-4 | O2 ` + top.map(k => k.slice(0, 5) + ' ' + s.b[k].o2.toFixed(3)).join(' ') + ` | oxy ${Object.values(s.oxy).reduce((a, b) => a + b)} aer ${Object.values(s.aer).reduce((a, b) => a + b)}`);
     }

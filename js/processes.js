@@ -458,8 +458,9 @@ class StockTransfer {
     }
   }
   flow() {}
+  amount(h) { return h ? Math.min(this.limit,this.maximum()) * h : 0; }
   record(_,h,more) {
-    this.moved[0] = (more ? this.moved[0] : 0) + Math.min(this.limit,this.maximum()) * h;
+    this.moved[0] = (more ? this.moved[0] : 0) + this.amount(h);
   }
 }
 
@@ -549,7 +550,7 @@ export function install(p,biology) {
     else if (d.type === 'biology') {
       const life = biology[d.rate.call](p,b.id);
       const methods = ['flow','record','balance','commit','forecast','refine','going','opening','matches','acceptOpening'];
-      if (life?.k !== b.id || life.pool !== pool || !Number.isFinite(life.water) ||
+      if (life?.k !== b.id || life.pool !== pool || life.moved?.length !== NF || !Number.isFinite(life.water) ||
         !methods.every(k => typeof life[k] === 'function'))
         throw TypeError('Invalid biology binding '+d.rate.call+' for '+b.id);
       p.flows.push(p.lives[b.id] = life);
@@ -609,6 +610,8 @@ export class PlanetSystem extends System {
     // population acts only in its own water. Preserve process order.
     this.screens = this.readers;
     this.balance = new AtomBalance(chem);
+    this.posted = new Float64Array(this.N);
+    this.throughput = new Float64Array(this.N);
     this.offGrid = operations.filter(t => t instanceof Transfer && t.b.endless);
     this.solid = operations.filter(t => t instanceof StockTransfer);
     this.accounts = p.inventory.stocks.map(a => {
@@ -616,6 +619,42 @@ export class PlanetSystem extends System {
       const units = i >= 0 && a.s.element ? chem[i].a[a.s.element] : 1;
       return { a, i, units };
     });
+  }
+
+  // The atom check alone cannot detect a credit to the wrong water.
+  // Reconstruct each pool's change from the actual receipts, including
+  // the other end of each transfer and every product of each reaction.
+  #verifyPools(before) {
+    const { posted, throughput, at, order } = this;
+    posted.fill(0);
+    throughput.fill(0);
+    const add = (pool, i, amount) => {
+      const r = at.get(pool) * NF + i;
+      posted[r] += amount;
+      throughput[r] += Math.abs(amount);
+    };
+    for (const op of this.procs) {
+      if (op instanceof StockTransfer) continue;
+      if (op instanceof Reaction) {
+        const extent = op.ran * op.units * op.depth;
+        for (const [i,n,pool] of op.channels) add(pool, i, n * extent / HOLDS[i]);
+      } else if (op instanceof Transfer) {
+        for (const i of op.compounds) {
+          add(op.a, i, op.moved[i]);
+          if (!op.b.endless) add(op.b, i, -op.share * op.moved[i]);
+        }
+      } else {
+        for (let i = 0; i < NF; i++) add(op.pool, i, op.moved[i]);
+      }
+    }
+    for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) {
+      const r = k * NF + i, p = order[k], start = p.level(i, before[k][i]), end = p.level(i);
+      const change = (end - start) * p.scale(i);
+      const error = tolerance(end, start) * p.scale(i) + 1e-10 * throughput[r];
+      if (!(Number.isFinite(error) && Math.abs(change - posted[r]) <= error))
+        throw RangeError('Unbalanced planet step in ' + p.id + ' ' + CHEM[i].id + ': ' +
+          change + ' vs ' + posted[r] + ' ± ' + error);
+    }
   }
 
   // Check the proposal before committing it, including worker results.
@@ -630,7 +669,7 @@ export class PlanetSystem extends System {
       const pool = this.order[k], area = shareOf(p,pool);
       for (let i = 0; i < NF; i++) {
         const start = pool.level(i, before[k][i]), end = pool.level(i);
-        if (!(end >= 0)) throw RangeError('Invalid inventory in ' + pool.id);
+        if (!(end >= 0 && Number.isFinite(end))) throw RangeError('Invalid inventory in ' + pool.id);
         const scale = area * HOLDS[i] * pool.scale(i);
         b.add(i, (end - start) * scale, tolerance(end,start) * scale);
       }
@@ -646,9 +685,14 @@ export class PlanetSystem extends System {
     }
     for (const t of this.offGrid) for (const i of t.compounds)
       outside(t.endpoints[i], i, -t.moved[i] * HOLDS[i] * shareOf(p,t.a));
-    for (const { definition:d, moved } of this.solid) {
-      outside(d.source, d.i, -moved[0] / globalMol);
-      outside(d.sink, d.i, moved[0] / globalMol);
+    for (const t of this.solid) {
+      // Both solid accounts could balance even for a reversed transfer.
+      // The rate and reservation are fixed across all accepted substeps.
+      const d = t.definition, moved = t.moved[0], expected = t.amount(p.sourceInterval);
+      if (!(moved >= 0 && Number.isFinite(expected) && Math.abs(moved - expected) <= 1e-10 * expected))
+        throw RangeError('Invalid stock transfer: ' + t.id);
+      outside(d.source, d.i, -moved / globalMol);
+      outside(d.sink, d.i, moved / globalMol);
     }
     for (const r of this.reactions) {
       const extent = r.ran * r.depth * r.area;
@@ -657,5 +701,6 @@ export class PlanetSystem extends System {
     }
     for (const life of Object.values(p.lives)) life.balance(b);
     b.check('planet step');
+    this.#verifyPools(before);
   }
 }

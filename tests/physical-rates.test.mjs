@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { System } from '../js/bulk.js';
+import { System, Transfer } from '../js/bulk.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, HOLDS, NF } from '../js/chem.js';
 import { GEO, NA, MIX } from '../js/climate.js';
@@ -290,36 +290,41 @@ test('UV photooxidation is bounded by the incident light and conserves iron', ()
 
 test('planetary rate dependencies reproduce the full chemistry Jacobian', () => {
   const p = planet(), system = p.bulk;
+  const { order, nl, N } = system;
+  // Keep the sparse dependencies but route transfers through flow()
+  // so both matrices are in the original inventory coordinates.
+  const raw = new System(order.slice(0,nl), order.slice(nl), system.procs.map(proc =>
+    proc instanceof Transfer ? { ...proc, flow:proc.flow.bind(proc) } : proc));
   // Probe every input of every pool independently. Forward only the
   // public flow callback, without any declared sparsity or batching.
-  const { order, nl, N } = system;
-  // Putting every pool in the core gives a dense reference matrix.
   const full = new System([], order, system.procs.map(proc => ({
     reads: order, flow: proc.flow.bind(proc),
   })));
   for (const level of [0, 0.03, 0.8]) {
     for (const pool of system.order) pool.c.fill(level);
     system.step(0);
-    full.H.set(system.H);
-    full.c0.set(system.c0);
-    for (const solver of [system, full]) {
+    for (const solver of [raw, full]) {
+      solver.H.set(system.H);
+      solver.c0.set(system.c0);
       solver.residual(0.25);
       solver.jacobian(0.25);
     }
-    assert.deepEqual(system.R, full.R);
+    assert.deepEqual(raw.R, full.R);
     const dense = new Float64Array(N * N);
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
       if (r < nl * NF && c < nl * NF && Math.floor(r / NF) !== Math.floor(c / NF)) continue;
-      dense[r * N + c] = system.J[system.jacobianIndex(r, c)];
+      dense[r * N + c] = raw.J[raw.jacobianIndex(r, c)];
     }
     assert.deepEqual(dense, full.J);
-    // A single-pool rejection needs every incoming flux, including
-    // reactions running elsewhere that route products to this pool.
+    // Compare each rejection screen with the complete transformed
+    // balance, including products routed here from other pools.
+    system.residual(0.25);
+    const rates = system.R.slice(), errors = system.F.slice();
     for (let k = 0; k < order.length; k++) {
       system.residual(0.25, k);
       const row = v => v.slice(k * NF, (k + 1) * NF);
-      assert.deepEqual(row(system.R), row(full.R));
-      assert.deepEqual(row(system.F), row(full.F));
+      assert.deepEqual(row(system.R), row(rates));
+      assert.deepEqual(row(system.F), row(errors));
     }
   }
 });

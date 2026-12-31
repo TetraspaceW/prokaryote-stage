@@ -77,7 +77,11 @@ function post(pool, i, delta) {
 
 // k, a rate for each compound: a number for every one, an array, or a function of the compound, read each time it runs, for rates
 // that change as the planet does. A compound with no rate does not move.
-const rateOf = (k, i) => (typeof k === 'function' ? k(i) : typeof k === 'number' ? k : k[i] || 0);
+function rateOf(k, i) {
+  const x = (typeof k === 'function' ? k(i) : typeof k === 'number' ? k : k[i]) ?? 0;
+  if (!(x >= 0 && Number.isFinite(x))) throw RangeError('Invalid transfer coefficient');
+  return x;
+}
 
 export class Transfer {
   // a, b: the pools. k: how fast a evens out with b, as a share of the gap each second, seen from a. o.share: how much of b's area a
@@ -112,10 +116,10 @@ export class Transfer {
       if (this.flux) m = this.flux(i) * h;
       else {
         const k = rateOf(this.k, i); if (!(k > 0)) continue;
-        const v = b.c[i], e = this.eq ? this.eq(i, v) : v, gap = e - a.c[i]; if (!gap) continue;
+        const v = b.c[i], e = this.eq ? this.eq(i, v) : v, gap = e - a.c[i]; if (gap === 0) continue;
         // as b's side moves too, how far a's equilibrium shifts for each unit a gains, so that the two even out exactly however long h is
         const s = b.endless ? 0 : slope(this.eq, i, v) * a.holds(i) * this.share / b.holds(i);
-        m = gap * (1 - Math.exp(-k * (1 + s) * h)) / (1 + s) * a.holds(i);
+        m = gap * -Math.expm1(-k * (1 + s) * h) / (1 + s) * a.holds(i);
       }
       if (!Number.isFinite(m)) throw RangeError('Invalid transfer ' + this.id);
       if (!m) continue;
@@ -140,7 +144,7 @@ export class Transfer {
       let m;
       if (this.flux) { m = this.flux(i); if (m < 0) m *= a.c0 && a.c0[i] > 0 ? Math.max(0, a.c[i]) / a.c0[i] : 0; }
       else { const k = rateOf(rates, i); if (!(k > 0)) continue; m = k * ((eq ? eq(i, b.c[i]) : b.c[i]) - a.c[i]) * a.holds(i); }
-      if (!m) continue;
+      if (m === 0) continue;
       add(a, i, m); add(b, i, -m * this.share);
     }
   }
@@ -208,6 +212,9 @@ export class Reaction {
   extent(h) {
     const p = this.pool;
     let x = this.rate(p.c, p);
+    // Invalid trial rates must reach the residual, even at a stock
+    // limit. Treating NaN as a zero rate can accept an unpaid product.
+    if (!(x >= 0 && Number.isFinite(x))) x = NaN;
     if (!h || this.constrained) x = Math.min(x,this.limit);
     if (!this.massAction) for (const [i] of this.substrates) {
       const v = Math.max(0, (this.route[i] || p).c[i]);
@@ -218,7 +225,7 @@ export class Reaction {
   }
   flow(add, trial, column, h) {
     const x = this.extent(h);
-    if (!x) return;
+    if (x === 0) return;
     for (const [i, n, pool] of this.channels) add(pool, i, n * x * this.depth / HOLDS[i]);
   }
   // Explicit substeps of the buffered carbon cycle. Limit the whole
@@ -266,17 +273,185 @@ function clear(row, outputs) {
   if (outputs.length === NF) row.fill(0);
   else for (let t = 0; t < outputs.length; t++) row[outputs[t]] = 0;
 }
-const ABS_TOL = 1e-14;
-export const tolerance = (value, initial) => 1e-10 * Math.max(Math.abs(value), initial) + ABS_TOL;
+const ABS_TOL = 1e-14, REL_TOL = 1e-10;
+export const tolerance = (value, initial) => REL_TOL * Math.max(Math.abs(value), initial) + ABS_TOL;
 // Trial concentrations must support the cubic concentration terms in
 // mineral rate laws. A divergent correction can overflow those terms
 // well before the concentration itself becomes infinite.
 const validTrial = v => Number.isFinite(v * v * v);
 const MAX_DEPTH = 40;
 const UNSETTLED = 1e5; // fallback ceiling in units of the residual tolerance
+// Linear mixing is stiff enough to lose the entire flux to rounding
+// when computed as k times a difference of nearly equal endpoints.
+// Eliminate a column at a time, with chemical and biological rates at
+// the current Newton trial. The solve remains simultaneous.
+class Mixing {
+  constructor(system) {
+    this.edges = [];
+    this.plan = [];
+    this.rates = [];
+    const { order, at, nl } = system;
+    const graph = order.map(() => new Map());
+    const link = (k,j) => {
+      if (!graph[k].has(j)) {
+        const rate = new Float64Array(NF);
+        this.rates.push(rate);
+        graph[k].set(j, { k:j, offset:j*NF, pool:order[j], rate, gap:new Float64Array(NF) });
+      }
+      return graph[k].get(j);
+    };
+    for (const f of system.flows) {
+      const p = f.proc;
+      if (!(p instanceof Transfer) || p.flux || p.eq || p.batch?.eq || p.flow !== Transfer.prototype.flow ||
+          (typeof p.k === 'function' && !p.batch) || p.a.storage || p.b.storage ||
+          !at.has(p.a) || !at.has(p.b) || p.a === p.b) continue;
+      const k = at.get(p.a), j = at.get(p.b);
+      if (k < nl && j < nl) throw Error('Direct interaction between leaf pools');
+      f.mix = true;
+      this.edges.push({ p, into:f.destinations.get(p.a).base, out:f.destinations.get(p.b).base,
+        forward:link(k,j), reverse:link(j,k), conductance:new Float64Array(NF) });
+    }
+    // Eliminate leaves before core rows. In a loop, eliminating a site
+    // connects every pair of remaining neighbours through it. Choose the
+    // lowest degree to keep this small. The graph is built only once.
+    const todo = new Set(graph.keys());
+    while (todo.size) {
+      let k;
+      for (const u of todo) {
+        if (k < nl && u >= nl) break;
+        if (k === undefined || graph[u].size < graph[k].size) k = u;
+      }
+      todo.delete(k);
+      const neighbours = [...graph[k].values()];
+      if (!neighbours.length) continue;
+      for (const e of neighbours) {
+        const j = e.k;
+        e.back = graph[j].get(k);
+        graph[j].delete(k);
+        e.via = [];
+        for (const other of neighbours) if (other !== e)
+          e.via.push({ other, route:link(j,other.k) });
+      }
+      this.plan.push({ k, neighbours, inverse:new Float64Array(NF), empty:new Uint8Array(NF) });
+    }
+  }
+
+  evaluate(system, h, only) {
+    const { c0, R, H } = system;
+    for (const row of this.rates) row.fill(0);
+    for (const { p, forward, reverse, conductance } of this.edges) {
+      p.batch?.refresh();
+      const coefficients = p.batch?.coefficients ?? p.k;
+      for (const i of p.compounds) {
+        const k = rateOf(coefficients,i), g = k * H[reverse.offset+i];
+        conductance[i] = g;
+        forward.rate[i] += k;
+        reverse.rate[i] += p.share * g / H[forward.offset+i];
+      }
+    }
+    // A = opening stock + h times all other local rates. The balance
+    // with neighbours b_j is a = (A + h Σ k_j b_j) / (1 + h Σ k_j).
+    // Substitute this expression in each neighbour's incoming rate.
+    for (const { k, neighbours, inverse, empty } of this.plan) {
+      if (only !== undefined && k !== only) continue;
+      for (let i = 0; i < NF; i++) {
+        const r = k * NF + i, other = R[r] / H[r];
+        let sum = 0, incoming = 0, net = 0;
+        for (const e of neighbours) {
+          const v = e.rate[i], b = e.pool.c[i];
+          sum += v;
+          incoming += v * b;
+          net += v * (b - c0[r]);
+        }
+        // If this trial predicts a negative stock, supply nothing to
+        // the remaining neighbours. Earlier substitutions stay in R.
+        // Leave the deficit in this row for Newton to resolve.
+        const dry = +(c0[r] + h * (other + incoming) < 0);
+        if (sum && dry !== empty[i]) system.h = undefined;
+        empty[i] = dry;
+        const weight = inverse[i] = 1 / (1 + h * sum);
+        R[r] = dry ? R[r] + H[r] * incoming : (R[r] + H[r] * net) * weight;
+        for (const e of neighbours) {
+          const t = e.offset + i, b = e.pool.c[i];
+          const d = e.gap[i] = dry ? b : weight * (b - c0[r] - h * other);
+          R[t] -= H[t] * e.back.rate[i] * d;
+          if (!dry) for (const {other,route} of e.via)
+            route.rate[i] += e.back.rate[i] * (h * other.rate[i] * weight);
+        }
+      }
+    }
+    if (only !== undefined) return;
+    // Recover each signed difference without subtracting the endpoints:
+    // b_j − a = weight × (b_j − A + h Σ k_l (b_j − b_l)).
+    for (let j = this.plan.length - 1; j >= 0; j--) {
+      const { neighbours, inverse, empty } = this.plan[j];
+      for (const e of neighbours) for (let i = 0; i < NF; i++) {
+        if (!empty[i]) for (const {other,route} of e.via)
+          e.gap[i] -= h * other.rate[i] * inverse[i] * route.gap[i];
+        e.back.gap[i] = -e.gap[i];
+      }
+    }
+    for (const { p, forward, into, out, conductance } of this.edges) for (const i of p.compounds) {
+      into[i] = conductance[i] * forward.gap[i];
+      out[i] = -p.share * into[i];
+    }
+  }
+
+  // Scaling a row by w can hide a substantial imbalance between other
+  // processes. Ask for a fresh correction if undoing that scaling puts
+  // the error above tolerance and the level can still move.
+  needsPolish({ F, order, c0 }) {
+    for (const { k, inverse, empty } of this.plan) for (let i = 0; i < NF; i++) {
+      if (empty[i] || inverse[i] === 1) continue;
+      const r = k * NF + i, q = order[k].c[i];
+      const rounding = Number.EPSILON * Math.max(q, c0[r]);
+      if (Math.abs(F[r]) > Math.max(rounding, inverse[i] * tolerance(q, c0[r]))) return true;
+    }
+    return false;
+  }
+
+  // Apply the same substitutions to the derivatives of the balance.
+  // The effective links depend only on the fixed transfer coefficients.
+  jacobian(system,h) {
+    const { J, N, nl, nc } = system, L = nl * NF;
+    for (const { k, neighbours, inverse, empty } of this.plan) for (let i = 0; i < NF; i++) {
+      const r = k*NF+i;
+      if (empty[i]) {
+        for (const e of neighbours) {
+          const t = e.offset+i;
+          J[system.jacobianIndex(r,t)] -= h * e.rate[i];
+          J[system.jacobianIndex(t,t)] += h * e.back.rate[i];
+        }
+        continue;
+      }
+      const width = r < L ? NF + nc : N;
+      const first = system.jacobianIndex(r, r < L ? k*NF : 0);
+      const w = inverse[i];
+      for (let j = 0; j < width; j++) {
+        const col = r >= L ? j : j < NF ? k*NF+j : L+j-NF;
+        const v = J[first+j];
+        if (v !== +(col === r)) for (const e of neighbours)
+          J[system.jacobianIndex(e.offset+i,col)] += h * e.back.rate[i] * w * (v - (col === r));
+        J[first+j] = v * w;
+      }
+      for (const e of neighbours) {
+        const t = e.offset+i, coeff = h * e.rate[i] * w;
+        J[system.jacobianIndex(r,r)] += coeff;
+        J[system.jacobianIndex(r,t)] -= coeff;
+        J[system.jacobianIndex(t,t)] += h * e.back.rate[i] * w;
+      }
+    }
+  }
+}
+
 export class System {
+  // Only accepted transfers change the balance available to the next
+  // substep. Newton's concentrations are also used by the rate laws.
+  #booked;
+
   constructor(leaves, core, procs) {
     const order = this.order = [...leaves, ...core], at = this.at = new Map(order.map((p, k) => [p, k])), N = this.N = order.length * NF;
+    if (at.size !== order.length) throw TypeError('Duplicate reservoir');
     this.populations = procs.filter(p => typeof p.forecast === 'function');
     this.reactions = procs.filter(p => p instanceof Reaction);
     this.nl = leaves.length; this.nc = core.length * NF; this.procs = procs;
@@ -321,6 +496,7 @@ export class System {
     });
     // Trials of an independent transfer can perturb all compounds in the
     // same pool together. Each output sees only its own concentration.
+    this.mixing = new Mixing(this);
     this.original = new Float64Array(NF);
     this.raised = new Float64Array(NF);
     this.readers = order.map(pool => this.flows.filter(f => f.proc.reads.includes(pool)));
@@ -360,13 +536,15 @@ export class System {
   // A backtracking trial may test just the pool that failed last. Its
   // error bounds the full residual from below and can only reject a trial.
   residual(h, only) {
+    if (only !== undefined && only >= this.nl && this.mixing.plan.length) only = undefined;
     const { order, R, F, c0, H } = this; R.fill(0);
     for (const f of only === undefined ? this.flows : this.screens[only]) {
+      if (f.mix) continue;
       if (f.channels && f.proc.flow === Reaction.prototype.flow) {
         const p = f.proc, x = p.extent(h);
         for (let i = 0; i < f.channels.length; i++) {
           const ch = f.channels[i];
-          ch.value = x ? ch.n * x * p.depth / ch.holds : 0;
+          ch.value = ch.n * x * p.depth / ch.holds;
           R[ch.row] += ch.value;
         }
         continue;
@@ -379,6 +557,7 @@ export class System {
         for (let t = 0; t < no; t++) { const i = outputs[t]; R[offset + i] += base[i]; }
       }
     }
+    this.mixing.evaluate(this,h,only);
     let worst = 0;
     const end = only === undefined ? order.length : only + 1;
     for (let k = only ?? 0; k < end; k++) {
@@ -406,7 +585,6 @@ export class System {
         const slope = Math.abs(J[this.jacobianIndex(r, r)]);
         if (!Number.isFinite(slope)) return false;
         if (error <= slope * Math.abs(pool.level(i)) * Number.EPSILON) continue;
-        if (!this.continuing) return false;
         // In a tightly coupled reaction, a single ulp of another
         // substrate can dominate the residual. Propagate the rounding
         // bound through this whole row, keeping the outer error test.
@@ -434,7 +612,7 @@ export class System {
       // columns of one process together also keeps its operands hot.
       for (const f of this.readers[k]) {
         const p = f.proc;
-        if (k === lagFeedingIn && p.forecast) continue;
+        if (f.mix || (k === lagFeedingIn && p.forecast)) continue;
         if (p.independent) {
           c.set(raised);
           for (let q = 0; q < f.rows.length; q++) clear(f.rows[q].trial, f.outputs);
@@ -457,7 +635,7 @@ export class System {
             const x = p.extent(h);
             for (let r = 0; r < f.channels.length; r++) {
               const ch = f.channels[r];
-              const dv = (x ? ch.n * x * p.depth / ch.holds : 0) - ch.value;
+              const dv = ch.n * x * p.depth / ch.holds - ch.value;
               if (dv) J[this.jacobianIndex(ch.row, col)] -= h * dv / d / H[ch.row];
             }
           } else {
@@ -472,6 +650,7 @@ export class System {
         }
       }
     }
+    this.mixing.jacobian(this,h);
   }
   // Is the stalled solve dominated by one leaf? Rapid gas exchange
   // can leave smaller residuals in the other pools. This comparison
@@ -492,8 +671,31 @@ export class System {
     }
     return leaf;
   }
+  // c0 is the beginning of a Newton substep. Keep a separate checkpoint
+  // for the whole interval so an unsuccessful sibling also undoes every
+  // accepted substep before it. Calls with more=true share this ledger.
+  checkpoint() {
+    this.before ??= this.order.map(() => new Float64Array(NF));
+    this.order.forEach((pool, k) => this.before[k].set(pool.c));
+    return this.before;
+  }
+  forgetPrediction() {
+    this.h = this.lastH = undefined;
+    this.increment.fill(0);
+    this.carry = Infinity;
+    this.trend = null;
+  }
+  discard() {
+    this.order.forEach((pool, k) => pool.c.set(this.before[k]));
+    this.forgetPrediction();
+    this.#booked = undefined;
+    for (const p of this.procs) p.record(null, 0, false);
+  }
   step(h, more = false, depth = 0) {
     if (depth) return this.solveStep(h, more, depth);
+    if (!(h >= 0 && Number.isFinite(h))) throw RangeError('Invalid step duration');
+    if (!more || !this.before) this.checkpoint();
+    this.skipped = 0;
     this.rejects = this.substeps = this.calm = 0;
     // A transient often lasts several whole steps. Try doubling the
     // last good size before spending time on larger steps again.
@@ -501,10 +703,18 @@ export class System {
     this.maxStep = 2 * this.carry;
     this.trend = null;
     this.continuing = false;
-    const out = this.solveStep(h, more, depth);
-    this.carry = this.maxStep < h ? this.maxStep : Infinity;
-    this.lastH = this.skipped ? undefined : h;
-    return out;
+    let committed = false;
+    try {
+      const out = this.solveStep(h, more, depth);
+      if (!this.skipped) {
+        this.carry = this.maxStep < h ? this.maxStep : Infinity;
+        this.lastH = h;
+        committed = true;
+      }
+      return out;
+    } finally {
+      if (!committed) this.discard();
+    }
   }
   #restore() {
     for (const p of this.order) p.c.set(p.c0);
@@ -516,6 +726,7 @@ export class System {
     this.calm = 0;
   }
   solveStep(h, more, depth) {
+    this.onSubstep?.(h);
     const { order, c0, H, F } = this;
     // In a stiff transient, use the last successful step size and test a
     // larger one periodically instead of rediscovering the limit each time.
@@ -528,8 +739,12 @@ export class System {
       const p = order[k];
       (p.c0 ??= new Float64Array(NF)).set(p.c);
       for (let i = 0; i < NF; i++) {
-        c0[k * NF + i] = p.level(i);
-        H[k * NF + i] = p.scale(i);
+        const q = p.level(i), scale = p.scale(i);
+        if (!(q >= 0 && Number.isFinite(q) && scale > 0 && Number.isFinite(scale)))
+          throw RangeError('Invalid reservoir ' + p.id + ' at slot ' + i);
+        const r = k * NF + i;
+        c0[r] = more && this.#booked ? this.#booked[r] : q;
+        H[r] = scale;
       }
     }
     for (const life of this.populations) life.forecast(h);
@@ -554,10 +769,18 @@ export class System {
       }
     }
     // Newton's method with one Jacobian for as long as it keeps closing in fast, from step to step, the bulk being nearly linear
-    let n = 0, was = Infinity, was2 = Infinity, e, valid = true, stalls = 0, stalled = false;
+    let n = 0, was = Infinity, was2 = Infinity, e, valid = true, stalls = 0, stalled = false, polished = false;
     for (; n < 16; n++) {
       e = this.residual(h);
-      if (e <= 1 || (n >= 2 && e <= UNSETTLED && this.atPrecision())) break;
+      if (e <= 1) {
+        // A trace exchange or a fast mixed row may need a fresh slope
+        // even after the scaled residual meets the usual tolerance.
+        if (!e || (polished && n >= 3)) break;
+        const trace = F.some((v, r) => Math.abs(v) > REL_TOL * Math.max(c0[r], Math.abs(h * this.R[r] / H[r])));
+        if (!trace && !this.mixing.needsPolish(this)) break;
+        polished = true;
+        if (n < 3) this.h = undefined;
+      } else if (n >= 2 && e <= UNSETTLED && this.atPrecision()) break;
       // Once a transient is underway a stalled local site can often
       // settle in two shorter steps. In a sustained stall, keep that
       // smaller limit across siblings. Deep failures still reach the
@@ -587,6 +810,9 @@ export class System {
       was2 = was; was = e;
       valid = this.correct(n >= 4);
       if (!valid) break;
+      // A predicted point can have a larger residual while still
+      // revealing a missing slope. Try that slope before declaring a stall.
+      if (this.h === undefined) { was = was2 = Infinity; stalls = 0; }
     }
     let settled = valid && n < 16 && !stalled;
     if (!settled) {
@@ -604,7 +830,10 @@ export class System {
       // hidden by cancellation against a replenishing flux. Only the
       // Jacobian uses this increment, never the acceptance test.
       this.continuing = !!(this.refine && this.substeps && this.rejects >= 16);
-      const rescue = h <= this.known;
+      // An early shortage can make known tiny. When subsequent steps
+      // keep stalling, try damped corrections at the larger size too.
+      // Otherwise even a brief shortage can pin a whole interval.
+      const rescue = h <= this.known || this.continuing;
       settled = rescue && (this.retry(h, FINE * ABS_TOL)
         || (this.ptc && this.stabilize(h))
         || (depth === 8 && this.continueStep(h))
@@ -626,6 +855,11 @@ export class System {
       this.#restore();
       return this.split(h, more, depth);
     }
+    if (!this.conserve(h)) {
+      this.#shorten(h);
+      this.#restore();
+      return this.split(h, more, depth);
+    }
     // A fast transient can have enormous trial rates while its implicit
     // endpoint spends almost nothing. Activate a stock bound only if the
     // converged rate needs it, then re-solve before recording any change.
@@ -637,12 +871,7 @@ export class System {
     if (retry) {
       this.#restore();
       this.h = undefined;
-      return this.step(h, more, depth);
-    }
-    if (!this.conserve(h)) {
-      this.#shorten(h);
-      this.#restore();
-      return this.split(h, more, depth);
+      return this.solveStep(h, more, depth);
     }
     if (this.continuing && h) {
       this.trend ??= new Float64Array(this.N);
@@ -653,39 +882,112 @@ export class System {
     // two rounded endpoints would include the solver error in the next
     // prediction and can erase small transfers into a large reservoir.
     if (!this.substeps) this.increment.fill(0);
-    for (let r = 0; r < this.N; r++) this.increment[r] += h * this.R[r] / H[r];
+    const booked = this.#booked ??= new Float64Array(this.N);
+    for (let r = 0; r < this.N; r++) {
+      const d = h * this.R[r] / H[r];
+      this.increment[r] += d;
+      booked[r] = Math.max(0, c0[r] + d);
+    }
     this.substeps++;
     // A pending sibling can be smaller than the raised limit. Keep the
     // increase until the recursion reaches a larger interval or it fails.
     // Raise it after every 8 substeps that settled since the last failure,
     // as often as a sustained stall that set a provisional limit needs.
     if (++this.calm % 8 === 0) this.maxStep *= 2;
-    for (const p of order) for (let i = 0; i < NF; i++) if (p.c[i] < 0) p.c[i] = 0; // what is left of rounding below nothing
     for (const { proc, destinations } of this.flows) proc.record(destinations.get(proc.a || proc.pool)?.base, h, more);
     return F;
   }
-  // An endpoint can be accepted beyond tolerance: near enough to the
-  // implicit one (UNSETTLED) after a stall, or where a single rounding of
-  // one input moves another pool's fluxes by more than its tolerance.
-  // record() books the fluxes of the accepted residual, so the pools
-  // would gain or lose the rest of it. Such an endpoint solves no pool:
-  // move every one to exactly the change those fluxes make, by at most
-  // its residual, unless rounding of its own level explains the residual
-  // (atPrecision): through its own steep flux the implicit level is the
-  // closer one. Split a step that would empty a pool instead.
+  // A fast exchange can move a measurable amount between two machine
+  // numbers. Interpolate the whole transfer only if those rates bracket
+  // the required flux. Both endpoints and record() use the same amount.
+  // Processes with a separate extent or population ledger keep that
+  // ledger authoritative. Their pools will follow its entries below.
+  #roundFlux(k, i, h) {
+    const { order, F, R, H, J } = this, pool = order[k], r = k * NF + i;
+    const slope = J[this.jacobianIndex(r, r)], value = pool.c[i];
+    // A transfer subtracts two rounded levels. Allow for one rounding
+    // of each input, but require the actual rates to straddle the root.
+    const spacing = 2 * Number.EPSILON;
+    if (!(Math.abs(F[r]) <= Math.abs(slope * pool.level(i)) * spacing)) return;
+    for (const f of this.readers[k]) {
+      if (f.mix || f.proc.forecast || f.proc instanceof Reaction) continue;
+      const dest = f.destinations.get(pool);
+      if (!dest || !f.outputs.includes(i)) continue;
+      for (const row of f.rows) clear(row.trial, f.outputs);
+      pool.c[i] = value - Math.sign(F[r] * slope) * value * spacing;
+      try { f.proc.flow(f.trial, true, i, h); }
+      finally { pool.c[i] = value; }
+      const gap = dest.trial[i] - dest.base[i];
+      const fraction = F[r] * H[r] / (h * gap);
+      if (!(fraction > 0 && fraction <= 1)) continue;
+      for (const { offset, base, trial } of f.rows) for (const j of f.outputs) {
+        const change = fraction * (trial[j] - base[j]);
+        base[j] += change;
+        R[offset + j] += change;
+        F[offset + j] -= h * change / H[offset + j];
+      }
+      return;
+    }
+  }
+  // Gross supply distinguishes subtraction noise between large flows
+  // from consuming a trace stock that was never there.
+  #income(k, i) {
+    const r = k * NF + i;
+    let income = 0;
+    for (const f of this.readers[k]) {
+      const v = f.channels && f.proc.flow === Reaction.prototype.flow
+        ? f.channels.find(ch => ch.row === r)?.value
+        : f.destinations.get(this.order[k])?.base[i];
+      if (v > 0) income += v;
+    }
+    return income;
+  }
+  // Even an absolutely converged trace concentration can overdraw a
+  // pool. Hold deliveries and fractional loss fixed to predict a funded
+  // endpoint q = (start + in) / (1 + out / q_trial). If a withdrawal
+  // remains unfunded try the empty pool. Re-evaluate all reactions and
+  // cells at the proposed levels. Only their final rates can be booked.
   conserve(h) {
-    const { order, F, R, c0, H, J } = this, last = order.length * NF;
-    const own = r => Math.abs(F[r]) <= Math.abs(J[this.jacobianIndex(r, r)] * order[Math.floor(r / NF)].level(r % NF)) * Number.EPSILON;
-    let loose = false;
-    for (let r = 0; r < last && !loose; r++)
-      loose = Math.abs(F[r]) > tolerance(order[Math.floor(r / NF)].level(r % NF), c0[r]) && !own(r);
-    if (!loose) return true;
-    for (let r = 0; r < last; r++) if (!own(r) && c0[r] + h * R[r] / H[r] < -tolerance(0, c0[r])) return false;
-    for (let r = 0; r < last; r++) {
-      if (!F[r] || own(r)) continue;
-      const pool = order[Math.floor(r / NF)], i = r % NF;
-      writeLevel(pool, i, Math.max(0, c0[r] + h * R[r] / H[r]));
-      F[r] = pool.level(i) - c0[r] - h * R[r] / H[r];
+    const { order, F, R, c0, H } = this;
+    for (let pass = 0; ; pass++) {
+      let changed = false;
+      for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) {
+        const r = k * NF + i, q = order[k].level(i);
+        if (Math.abs(F[r]) > tolerance(q, c0[r])) this.#roundFlux(k, i, h);
+      }
+      for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) {
+        const r = k * NF + i, net = h * R[r] / H[r], next = c0[r] + net;
+        if (next >= -REL_TOL * c0[r]) continue;
+        if (Math.abs(F[r]) > ABS_TOL) return false;
+        const input = h * this.#income(k,i) / H[r];
+        if (next >= -REL_TOL * input) continue;
+        const p = order[k], q = p.level(i);
+        if (!q) return false;
+        writeLevel(p, i, pass > 1 ? 0 : q * ((c0[r] + input) / (q + input - net)));
+        changed = true;
+      }
+      if (!changed) break;
+      if (pass >= this.N || this.residual(h) > UNSETTLED || this.refine?.(h)) return false;
+    }
+    for (let k = 0; k < order.length; k++) for (let i = 0; i < NF; i++) {
+      const p = order[k], r = k * NF + i, q = p.level(i);
+      if (F[r] === 0) continue;
+      const d = h * R[r] / H[r], next = c0[r] + d;
+      const error = Math.abs(F[r]);
+      if (!Number.isFinite(next) || !(error <= UNSETTLED * tolerance(q, c0[r]))) return false;
+      // A nearly exhausted donor can have a much more accurate kinetic
+      // concentration than the difference of its opening stock and loss.
+      // Check it against BOTH this transfer and the whole interval's net
+      // change. A large pulse which flows back out earns no error budget.
+      const slope = Math.abs(this.J[this.jacobianIndex(r, r)]);
+      const initial = this.before ? p.level(i, this.before[k][i]) : c0[r];
+      if (error <= REL_TOL * Math.min(Math.abs(d), Math.abs(q - initial), Math.max(q,c0[r]))
+          && (Math.abs(d) > q || slope * error > tolerance(q,c0[r]))) continue;
+      // When a stiff source and sink cancel to machine precision, the
+      // rate law may resolve a trace even when the booked net is zero.
+      if (!c0[r] && !next && q <= ABS_TOL && slope * Number.EPSILON >= 1) continue;
+      writeLevel(p, i, Math.max(0, next));
+      F[r] = p.level(i) - c0[r] - h * R[r] / H[r];
     }
     return true;
   }
@@ -696,7 +998,6 @@ export class System {
       if (this.skipped === skipped) this.step(h / 2, true, depth + 1);
     } else {
       this.skipped = (this.skipped || 0) + 1;
-      for (const q of this.procs) q.record(null, 0, more);
     }
     return this.F;
   }
@@ -724,7 +1025,10 @@ export class System {
     // This never changes the residual, acceptance test, or recorded flux.
     if (usePrediction) {
       this.predict?.(dx);
-      for (const life of this.populations) life.predict?.(dx, this.at.get(life.pool) * NF);
+      // Crossing a flat stretch changes the uptake slope even if
+      // the new point has a much smaller residual.
+      for (const life of this.populations)
+        if (life.predict?.(dx, this.at.get(life.pool) * NF)) this.h = undefined;
     }
     for (let k = 0; k < this.order.length; k++) {
       const p = this.order[k];
@@ -737,7 +1041,9 @@ export class System {
           this.#restore();
           return false;
         }
-        writeLevel(p, i, Math.max(v, 1e-3 * q));
+        // Preserve a positive Newton root even if it spends nearly
+        // all of a trace stock in one correction.
+        writeLevel(p, i, q <= ABS_TOL && v > 0 ? v : Math.max(v, 1e-3 * q));
       }
     }
     return true;

@@ -156,3 +156,125 @@ test('saving and loading preserves full air and deep inventories, including trac
   assert.equal(other.waterMol, p.waterMol);
   assert.deepEqual(other.inventory.mol, p.inventory.mol);
 });
+
+test('partial worker arrays cannot reuse a previous transfer or erase the swimming supply', () => {
+  const p = planet(), worker = planet(), h = 0.5;
+  assert.throws(() => p.acceptTrial(h, 1.5), /chemistry interval/);
+  worker.prepareStep(h);
+  assert.throws(() => p.acceptTrial(h, 1, worker.solution()), /worker proposal/);
+  worker.bulk.step(h);
+  p.dead.open[IX.glc] = 3;
+  p.excreted.open[IX.aa] = 4;
+  const before = snapshot(p);
+  for (const corrupt of [
+    q => { q.h /= 2; },
+    q => { q.end += h; },
+    q => { q.pools[0] = q.pools[0].subarray(1); },
+    q => { q.pools[0][0] = -1; },
+    q => { q.ran.pop(); },
+    q => { q.moved.find(row => row?.length === NF)[0] = NaN; },
+    q => { q.life[0].water = NaN; },
+  ]) {
+    const q = structuredClone(worker.solution());
+    corrupt(q);
+    assert.throws(() => p.acceptTrial(h, 1, q), /worker proposal/);
+    assert.deepEqual(snapshot(p), before);
+    assert.ok(p.burns.every(r => !r.ran) && p.flows.every(t => !t.moved || t.moved.every(x => x === 0)));
+    assert.equal(p.dead.open[IX.glc], 3);
+    assert.equal(p.excreted.open[IX.aa], 4);
+  }
+  assert.ok(p.acceptTrial(h, 1, worker.solution()));
+});
+
+test('a worker must replace every part of the preceding request', () => {
+  const p = planet(), worker = planet('oxic'), body = new Float64Array(NF);
+  const q = new ReactionSum().exchange(1, 0, body, 0);
+  p.world.life.set('open', { list:[{ pop:1, mass:body, ex:{ q, c:p.water.open.c } }] });
+  let request;
+  p.solver = { async solve(input) { request = structuredClone(input); return null; } };
+  p.requestStep([], 0.125);
+  const before = snapshot(worker);
+  worker.bulk.step = () => assert.fail('started an incomplete request');
+  for (const corrupt of [
+    x => { x.pools[0] = x.pools[0].subarray(1); },
+    x => { x.climate.T = x.climate.T.subarray(1); },
+    x => { delete x.climate.at.open.thaw; },
+    x => { delete x.inventory.crust['organic.aa']; },
+    x => { x.inventory.crust.pyrite = -1; },
+    x => { x.life[0] = x.life[1]; },
+    x => { x.life.find(([k]) => k === 'open')[1][0].mass = []; },
+    x => { x.life.find(([k]) => k === 'open')[1][0].ex.q.limit = NaN; },
+  ]) {
+    const input = structuredClone(request);
+    corrupt(input);
+    assert.throws(() => worker.solveStep(input), /Invalid worker/);
+    assert.deepEqual(snapshot(worker), before);
+  }
+  const { crust } = request.inventory;
+  crust['organic.aa'] = 42;
+  // A derived total copied last must not erase the stored components.
+  delete crust.organic;
+  crust.organic = 42;
+  worker.inventory.restoreSnapshot(request.inventory);
+  assert.equal(worker.crustMol['organic.aa'], 42);
+  assert.equal(worker.crustMol['organic.organic'], 0);
+});
+
+test('balanced subduction still has to match the reserved stock transfer', () => {
+  const p = planet('archean'), worker = planet('archean'), h = 0.125, before = snapshot(p);
+  worker.prepareStep(h);
+  worker.bulk.step(h);
+  const output = structuredClone(worker.solution());
+  const i = p.flows.findIndex(f => f.id === 'organic carbon subduction');
+  assert.ok(output.moved[i][0] > 0);
+  output.moved[i][0] *= 2;
+  assert.throws(() => p.acceptTrial(h, 1, output), /Invalid stock transfer/);
+  assert.deepEqual(snapshot(p), before);
+  assert.ok(p.acceptTrial(h, 1, worker.solution()));
+});
+
+test('a corrupt birth ledger cannot pass the material check by leaving bodies unchanged', () => {
+  const p = planet(), life = p.lives.open;
+  const sum = new ReactionSum(), body = new Float64Array(NF), c = life.pool.c.slice();
+  const q = sum.exchange(1, 0, body, 0);
+  const s = { pop:1, mass:body, ex:{ q, c } };
+  p.world.life.set('open', { list:[s] });
+  life.record(null, 0.5);
+  const solution = life.opening();
+  for (const change of [
+    { minutes:Infinity }, { born:1 }, { intrinsic:NaN }, { left:1.5 }, { exports:[1] },
+    { born:1, dead:1, minutes:0, retired:1, left:0, pop:1, intrinsic:0 },
+    { exports:Array.from({length:NF}, (_, i) => i === IX.o2 ? 1 : 0) },
+  ]) {
+    const dirty = structuredClone(solution);
+    Object.assign(dirty.rows[0].accepted, change);
+    life.acceptOpening(dirty);
+    assert.throws(() => life.balance(p.bulk.balance), /population ledger/);
+    assert.equal(s.pop, 1);
+  }
+});
+
+test('an invented internal exchange fails even if the planet keeps all its atoms', () => {
+  const p = planet(), worker = planet(), h = 0.5, before = snapshot(p);
+  worker.prepareStep(h);
+  worker.bulk.step(h);
+  const output = structuredClone(worker.solution());
+  const j = p.flows.findIndex(t => t instanceof Transfer && !t.b.endless);
+  const [solute] = p.flows[j].compounds;
+  output.moved[j][solute] += 1;
+  assert.throws(() => p.acceptTrial(h, 1, output), /Unbalanced planet step in/);
+  assert.deepEqual(snapshot(p), before);
+  assert.ok(p.acceptTrial(h, 1, worker.solution()));
+});
+
+test('a proposal must account for every active population exactly once', () => {
+  const p = planet(), life = p.lives.open, body = new Float64Array(NF);
+  const q = new ReactionSum().exchange(1, 0, body, 0);
+  p.world.life.set('open', { list:[{ pop:1, mass:body, ex:{ q, c:life.pool.c.slice() } }] });
+  life.record(null, 0.5);
+  const solution = life.opening();
+  assert.ok(life.matches(solution));
+  delete solution.rows[0].accepted;
+  assert.ok(!life.matches(solution));
+  assert.ok(!life.matches({ rows:[] }));
+});

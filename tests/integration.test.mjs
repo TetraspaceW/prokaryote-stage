@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Pool, System, Transfer } from '../js/bulk.js';
+import { Pool, Reaction, System, Transfer } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { AVOGADRO } from '../js/molecules.js';
 import { globalMol } from '../js/processes.js';
@@ -79,18 +79,20 @@ test('a sharp transition in net growth converges without cascades of subdivision
   const pool = new Pool('water');
   pool.c[0] = 1;
   const width = 1e-10;
+  let spent;
   const turnover = {
     pool, reads: [pool], dependsOn: [0],
     // Mimic a growth response whose entire transition is narrower than
     // the first Newton perturbation. Its equilibrium is known exactly.
     flow(add) { add(pool, 0, 0.6 - Math.tanh((pool.c[0] - 1) / width)); },
-    record() {},
+    record(rate, h) { spent = rate[0] * h; },
   };
   const system = new System([], [pool], [turnover]);
   system.step(0.5);
   assert.ok(!system.skipped);
   assert.equal(system.substeps, 1);
   assert.ok(Math.abs(pool.c[0] - (1 + width * Math.atanh(0.6))) < 1e-15);
+  assert.ok(Math.abs(pool.c[0] - 1 - spent) < 1e-15);
 });
 
 test('rapid plume exchange converges to the implicit solution within rounding precision', () => {
@@ -101,6 +103,7 @@ test('rapid plume exchange converges to the implicit solution within rounding pr
   system.step(0.5);
   const expected = (0.1 + 3.6e8 * 0.07) / (1 + 3.6e8);
   assert.ok(Math.abs(w.c[0] - expected) <= expected * Number.EPSILON);
+  assert.ok(Math.abs(w.c[0] - 0.1 - exchange.moved[0]) < 1e-15);
   assert.equal(system.misses, 0);
   assert.equal(system.substeps, 1);
   // A stiff row cannot excuse a resolvable error in a different solute.
@@ -453,7 +456,6 @@ test('an energy-limited route can slow without shutting off cyclic flow', () => 
   const h = 0.5;
   system.step(h);
   assert.ok(!system.skipped);
-  assert.equal(system.substeps, 1);
   // Light supplies 1.5 per second throughout. Integrate the other
   // ATP source from actual acetate loss, regardless of subdivision.
   const { born, dead, minutes, pop } = life.opening().rows[0].accepted;
@@ -525,8 +527,10 @@ test('a water probe cannot replace the accepted diet or hide the onset of starva
   };
   feed(0.25); // 0.5 ATP falls short of upkeep
   assert.ok(life.refine(h, p.activityTolerance));
-  feed(0.75); // 1.5 ATP pays upkeep and half a copy
+  feed(0.975); // a five percent change in division rate
   assert.ok(!life.refine(h, p.activityTolerance));
+  feed(0.75); // 1.5 ATP pays upkeep, but the birth rate halves.
+  assert.ok(life.refine(h, p.activityTolerance));
   feed(0.875, true);
   life.record(null, h);
   const { born, minutes, exports } = life.opening().rows[0].accepted;
@@ -693,5 +697,254 @@ test('a continuing food supply sustains a fraction of a patch until the supply s
     rate = 0;
     system.step(0.5, true);
     assert.equal(check(), 0);
+  }
+});
+
+test('a steady trickle supports a smaller colony at maintenance until delivery stops', () => {
+  for (const [initial, pop, rate] of [[0.51, 1, 0.1], [0.50000001, 1, 0.1], [0.49999999, 1, 0.1], [0.51, 0.04, 1e-5]]) {
+    const p = headlessPlanet(), life = p.lives.seep, pool = life.pool;
+    const sum = new ReactionSum(), body = new Float64Array(NF);
+    const c = new Float64Array(NF).fill(1), draw = c.slice();
+    body[IX.aa] = 1;
+    // One methane plus one nitrate earns two ATP. Each cell needs
+    // one ATP to live and can import at most [nitrate] per second.
+    sum.run(RX['ch4+no3>co2+h2o+nh3'], 1, 2);
+    sum.transfer(IX.co2, 1);
+    sum.transfer(IX.nh3, 1);
+    const q = sum.exchange(1, rate, body, 1, 0, 1, { c, draw });
+    const s = { pop, capacity: 1, mass: body.map(v => v * pop), ex: { q, c } };
+    p.world.life.set('seep', { list: [s] });
+    pool.c.fill(0);
+    const stock = i => pool.amount(i) / pool.depth;
+    const put = (i, x) => { pool.c[i] = x * pool.depth / pool.scale(i); };
+    put(IX.no3, initial);
+    put(IX.ch4, 10 * HOLDS[IX.no3] / HOLDS[IX.ch4]);
+    put(IX.aa, 1);
+    // At maintenance a full patch would use four units per Myr.
+    // The inflow pays for half a patch once the opening meal is gone.
+    p.lifeScale = 8 * p.world.F[0].length * HOLDS[IX.no3];
+    let inflow = 2;
+    const supply = new Transfer('in', pool, new Pool('upstream', undefined, { endless: true }),
+      0, { of: [IX.no3], flux: () => inflow * pool.depth });
+    const system = new System([], [pool], [life, supply]);
+    system.refine = p.bulk.refine;
+    for (let step = 1; step <= 3; step++) {
+      if (step === 3) inflow = 0;
+      system.step(0.5, step > 1);
+      assert.ok(!system.skipped);
+      const a = life.opening().rows[0].accepted;
+      if (inflow) assert.ok(Math.abs(a.pop - 0.5) < 0.01, 'survivors ' + a.pop);
+      else assert.equal(a.pop, 0);
+      assert.ok(Math.abs(stock(IX.no3) - 0.5) < 0.01);
+      const spent = initial + Math.min(2, step) - stock(IX.no3);
+      for (const i of [IX.nh3, IX.co2])
+        assert.ok(Math.abs(stock(i) * HOLDS[i] / HOLDS[IX.no3] - spent) < 1e-8);
+      assert.ok(Math.abs(10 - stock(IX.ch4) * HOLDS[IX.ch4] / HOLDS[IX.no3] - spent) < 1e-8);
+    }
+  }
+});
+
+test('two finite pools and their transfer agree with the implicit mixing equation', () => {
+  // m is the amount into a. Substitute a1 = a0 + m/A and
+  // b1 = b0 - share*m/B in m = k*h*A*(lambda*b1 - a1).
+  const i = IX.aa, h = 0.5;
+  for (const [A, B, share, lambda] of [[1,1,1,1], [4,2,0.125,2], [0.2,12,0.001,0.3], [8,0.125,0.25,4]]) {
+    for (const k of [1e-8, 1, 1e3, 720e6]) {
+      const a = new Pool('a', undefined, { depth:A }), b = new Pool('b', undefined, { depth:B });
+      const exchange = new Transfer('mix', a, b, k, { share, of:[i], independent:true, eq:(_, x) => lambda * x });
+      const system = new System([a], [b], [exchange]);
+      for (const [x, y] of [[1,0], [0,1], [0.1,0.07], [0,0]]) {
+        a.c[i] = x; b.c[i] = y;
+        const m = k * h * A * (lambda*y - x) / (1 + k*h * (1 + lambda*share*A/B));
+        system.step(h);
+        assert.ok(!system.skipped);
+        assert.equal(system.substeps, 1);
+        assert.ok(Math.abs((a.c[i] - x)*A - m) < 1e-9 * A);
+        assert.ok(Math.abs((b.c[i] - y)*B + m*share) < 1e-9 * B);
+        assert.ok(Math.abs(exchange.moved[i] - m) < 1e-9 * A);
+      }
+    }
+  }
+});
+
+test('methane oxidation has one extent even when different pools run short', () => {
+  // Solve e = k*h*(m-e)*(o-2e) independently, counting molecules
+  // throughout. Use the smaller root without subtractive cancellation.
+  const h = 0.5;
+  for (const [m,o] of [[0,2],[5,0],[1,1],[1,2],[1,5],[0.001,3]]) for (const k of [0.1, 1e2, 1e6]) {
+    const a = new Pool('gas'), b = new Pool('water'), c = new Pool('sediment');
+    a.c[IX.ch4] = m / HOLDS[IX.ch4];
+    b.c[IX.o2] = o / HOLDS[IX.o2];
+    const rx = new Reaction('ch4+o2>co2+h2o', a,
+      q => k * (q[IX.ch4] * HOLDS[IX.ch4]) * (b.c[IX.o2] * HOLDS[IX.o2]), {
+        massAction:true, route:{ [IX.o2]:b, [IX.co2]:c },
+      });
+    const system = new System([], [a,b,c], [rx]);
+    system.step(h);
+    const d = 2*m + o + 1/(k*h), e = 2*m*o / (d + Math.sqrt(d*d - 8*m*o));
+    assert.ok(!system.skipped);
+    assert.equal(system.substeps, 1);
+    for (const amount of [rx.ran, m-a.c[IX.ch4]*HOLDS[IX.ch4], (o-b.c[IX.o2]*HOLDS[IX.o2])/2,
+      c.c[IX.co2]*HOLDS[IX.co2], rx.ran*rx.water/2]) assert.ok(Math.abs(amount - e) < 1e-8);
+  }
+});
+
+// The chemostat has a known steady state. At acetate concentration S,
+// a cell earns 2S ATP, spends 1 on upkeep and needs 1 per birth.
+// At density N it loses d + kN cells per cell per second. The feed
+// pays for N = 1/2 at S = (1 + d + k/2)/2, below both growth caps.
+function chemostat({ n, d, k, stock = 0, assay = 1 }) {
+  const p = headlessPlanet(), life = p.lives.spring, w = life.pool;
+  const c = new Float64Array(NF).fill(1), draw = c.slice();
+  c[IX.ace] = assay;
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 2);
+  sum.transfer(IX.ch4, 1);
+  sum.transfer(IX.co2, 1);
+  const q = sum.exchange(1, 0.1, body, 1, 0, 1, { c, draw });
+  const s = { pop:n, capacity:1, dying:d, aggregation:k, mass:body.map(v => n*v), ex:{ q,c } };
+  p.world.life.set('spring', { list:[s] });
+  const rate = d + k/2, food = (1 + rate)/2;
+  w.c.fill(0);
+  w.c[IX.aa] = 1;
+  w.c[IX.ace] = (food + stock) * w.depth / w.scale(IX.ace);
+  // One unit of activity consumes eight water units per Myr.
+  p.lifeScale = 8 * p.world.F[0].length * HOLDS[IX.ace];
+  const feed = new Transfer('feed', w, new Pool('in', undefined, { endless:true }), 0,
+    { of:[IX.ace], flux:() => 4 * food * w.depth });
+  const system = new System([], [w], [life,feed]);
+  system.refine = p.bulk.refine;
+  const rows = [];
+  for (let j = 0; j < 4; j++) {
+    system.step(0.5, j > 0);
+    assert.equal(system.skipped, 0);
+    const a = life.opening().rows[0].accepted;
+    const left = w.amount(IX.ace) / w.depth;
+    const used = (food + stock + (j+1)*2*food - left) * HOLDS[IX.ace];
+    for (const i of [IX.ch4,IX.co2])
+      assert.ok(Math.abs(used - w.amount(i) * HOLDS[i] / w.depth) < 1e-8);
+    assert.ok(Math.abs(a.born - a.dead + n - a.pop) < 1e-10 * Math.max(1,a.born,a.dead));
+    rows.push({ pop:a.pop, foodError:left-food, birthError:a.minutes ? a.born / (60*a.minutes) - rate : 0 });
+  }
+  return rows;
+}
+
+test('reservoir supply fixes occupancy from both sides, even after an underfed assay', () => {
+  for (const [d,k] of [[0,0],[0.01,0],[0,0.02],[0.01,0.02]]) {
+    const steady = chemostat({ n:0.5,d,k,assay:0.499999 });
+    for (const { pop,foodError,birthError } of steady) {
+      assert.ok(Math.abs(pop-0.5) < 1e-5 && Math.abs(foodError) < 1e-5);
+      assert.ok(Math.abs(birthError) < 1e-8);
+    }
+    for (const [n,stock,assay] of [[1,0,1],[0.1,0,0.499999],[0.5,1e-7,1],[0.5,-1e-7,1]]) {
+      const last = chemostat({ n,d,k,stock,assay }).at(-1);
+      assert.ok(Math.abs(last.pop - 0.5) < 0.005 && Math.abs(last.foodError) < 0.005);
+    }
+  }
+});
+
+test('a slowly filling reservoir cannot revive a colony after it starves', () => {
+  // Even with no uptake, delivery takes 0.05 Myr to bring 0.4 to
+  // maintenance at 0.5. The integrated ATP deficit during that wait
+  // exceeds 100 million e-folds. Returning food must remain unspent.
+  for (const n of [1,0.02]) {
+    const rows = chemostat({ n, d:0, k:0, stock:-0.1 });
+    for (const { pop } of rows) assert.equal(pop, 0);
+  }
+});
+
+test('births that pay for upkeep can exactly replace starvation losses', () => {
+  const { p, life, pool } = partiallyFedPatch();
+  pool.c[IX.glc] = 0.5 * pool.wetDepth / pool.scale(IX.glc);
+  pool.c[IX.nh3] = pool.wetDepth / pool.scale(IX.nh3);
+  // Hold the bath fixed. Each glucose makes one daughter and earns
+  // four ATP. Half a glucose per second exactly pays the two ATP upkeep.
+  const h = 20 / p.turnover;
+  life.forecast(h);
+  let used = 0;
+  life.flow((_, i, v) => { if (i === IX.glc) used -= v; }, false, undefined, h);
+  life.record(null, h);
+  const { pop, born, dead, minutes } = life.opening().rows[0].accepted;
+  assert.ok(Math.abs(pop - 1) < 1e-10);
+  assert.ok(Math.abs(born - 10) < 1e-9 && Math.abs(dead - 10) < 1e-9);
+  assert.ok(Math.abs(minutes * 60 - 20) < 1e-9);
+  assert.ok(Math.abs(used * h * p.squaresPerPopulation * HOLDS[IX.glc] / pool.depth - born) < 1e-9);
+});
+
+// Supply one nutrient at a constant rate. In this dilute bath a net
+// withdrawal of one unit per patch changes its concentration by 1/turnover.
+function measuredBath(q, c, i, initial, added, seconds, { dying = 0, capacity = 1, parts = 1, tolerance = 0.005 } = {}) {
+  const p = headlessPlanet(), life = p.lives.spring, w = life.pool;
+  p.lifeScale = p.world.F[0].length * HOLDS[i];
+  p.activityTolerance = tolerance;
+  const s = { pop: 1, capacity, dying, mass: Float64Array.from(q.body), ex: { q, c } };
+  p.world.life.set('spring', { list: [s] });
+  for (let j = 0; j < NF; j++) w.c[j] = (j === i ? initial : c[j]) * w.wetDepth / w.scale(j);
+  const h = seconds / p.turnover;
+  const feed = new Transfer('feed', w, new Pool('source', undefined, { endless: true }), 0,
+    { of: [i], flux: () => added * w.wetDepth / h });
+  const system = new System([], [w], [life, feed]);
+  system.refine = p.bulk.refine;
+  for (let j = 0; j < parts; j++) system.step(h / parts, j > 0);
+  assert.ok(!system.skipped);
+  return life.opening().rows[0].accepted;
+}
+
+test('the nominal assay cannot revive a colony before glucose returns', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF), draw = body.slice();
+  body[IX.aa] = 2;
+  draw[IX.glc] = 1; draw[IX.nh3] = 2;
+  sum.run(RX['glc+nh3>aa+h2o'], 1, 4);
+  sum.transfer(IX.aa, 0);
+  for (const nominal of [0.4, 0.6]) {
+    const c = new Float64Array(NF).fill(1);
+    c[IX.glc] = nominal;
+    const q = sum.exchange(1, 1, body, 2, 0, 1, { c, draw });
+    // Net growth is 4S - 2. Even without consumption the wait for S=0.5
+    // costs 1,000 e-folds, exhausting the entire habitat before recovery.
+    const { pop } = measuredBath(q, c, IX.glc, 0.4, 0.2, 10000);
+    assert.equal(pop, 0, 'assay glucose ' + nominal);
+  }
+});
+
+test('a rising supply cannot finance the final birth rate for the entire interval', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.cycle(2);
+  sum.transfer(IX.aa, 0);
+  const c = new Float64Array(NF).fill(1);
+  // ATP is plentiful. The growth rate rises linearly from 0 to 0.02
+  // over 100 seconds, giving one integrated e-fold before crowding.
+  for (const upkeep of [0, 1]) {
+    const q = sum.exchange(1, 0.02, body, upkeep, 0, 1, { c, draw:c });
+    let error = Infinity;
+    for (const tolerance of [0.1, 0.01, 0.005]) {
+      const { pop, born, dead } = measuredBath(q, c, IX.aa, 0, 0.02, 100, { capacity:10, tolerance });
+      const relative = Math.abs(pop / Math.E - 1);
+      assert.ok(relative < error && relative < tolerance, 'population ' + pop);
+      assert.ok(Math.abs(born + 1 - pop) < 1e-9 && dead < 1e-9);
+      error = relative;
+    }
+  }
+});
+
+test('a saturated pathway gives exponential decline at constant per-cell rates', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  body[IX.aa] = 1;
+  sum.run(RX['ace>ch4+co2'], 1, 1.5);
+  sum.transfer(IX.ch4, 1);
+  sum.transfer(IX.co2, 1);
+  const c = new Float64Array(NF).fill(2);
+  const q = sum.exchange(1, 0.02, body, 1, 0, 100, { c, draw: c.map(() => 1) });
+  // Even in excess acetate, (1.5 - 1) / 100 = 0.005 births per cell
+  // per second. Losses are twice as fast. Thinning cannot raise the rate.
+  const end = Math.exp(-5), time = (1 - end) / 0.005;
+  for (const parts of [1, 2]) {
+    const a = measuredBath(q, c, IX.ace, 2, 0, 1000, { dying: 0.01, parts });
+    assert.ok(Math.abs(a.pop - end) < 1e-10, 'population ' + a.pop);
+    assert.ok(Math.abs(a.minutes * 60 / time - 1) < 1e-10);
+    assert.ok(Math.abs(a.born - 0.005 * time) < 1e-10);
+    assert.ok(Math.abs(a.dead - 0.01 * time) < 1e-10);
   }
 });

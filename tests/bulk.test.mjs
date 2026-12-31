@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IX } from '../js/chem.js';
+import { IX, HOLDS } from '../js/chem.js';
 import { Pool, Reaction, System, Transfer } from '../js/bulk.js';
 
 test('a saturating sink converges without splitting or skipping the step', () => {
@@ -349,13 +349,11 @@ test('an empty pool can balance a stiff sink against supply without exhausting t
   assert.ok(Math.abs(pool.c[0] * 1e60 - 1) < 1e-10);
 });
 
-test('a coupled residual can be smaller than one input ulp while exceeding its own', () => {
+test('a coupled residual can be below one input ulp even on the first attempt', () => {
   const water = new Pool('water'), air = new Pool('air');
   const system = new System([], [water, air], []);
   air.c[IX.o2] = 1;
   system.step(0);
-  system.rejects = 32;
-  system.continuing = true;
   const row = IX.aa, col = air.c.length + IX.o2;
   system.F[row] = 5e-14;
   assert.equal(system.atPrecision(), false);
@@ -363,6 +361,31 @@ test('a coupled residual can be smaller than one input ulp while exceeding its o
   assert.equal(system.atPrecision(), true);
   system.F[row] = 5e-13;
   assert.equal(system.atPrecision(), false);
+});
+
+test('a recovered core can take a damped step larger than a past failure', () => {
+  const pool = new Pool('sea'), steps = [];
+  pool.c[0] = 1;
+  const system = new System([], [pool], [{
+    pool, reads: [pool],
+    flow(add) {
+      const x = pool.c[0];
+      add(pool, 0, -10 * x * x / (0.01 + x * x));
+    },
+    record(into, h) { steps.push(h); },
+  }]);
+  // After a prolonged transient the solver can double its step again.
+  // A clipped Newton correction still oscillates across this sharp sink.
+  system.refine = () => false;
+  system.known = 1 / 16;
+  system.maxStep = 1 / 8;
+  system.rejects = 32;
+  system.substeps = 256;
+  system.calm = 0;
+  system.step(1 / 8, false, 3);
+  assert.deepEqual(steps, [1 / 8]);
+  const x = pool.c[0];
+  assert.ok(x > 0 && Math.abs(x - 1 + 1.25 * x * x / (0.01 + x * x)) < 1e-8);
 });
 
 test('a predicted substep is a guess only, and never carries into a new interval', () => {
@@ -468,4 +491,291 @@ test('a stalled planetary leaf can backtrack across a steep response before spli
   assert.ok(!system.skipped && spent > 0);
   assert.ok(Math.abs(pool.c[0] + spent - 1) < 1e-8);
   assert.ok(Math.abs(spent - 0.5 * sink(pool.c[0])) < 1e-8);
+});
+
+test('a failed second half rolls back the first half and the next step starts clean', () => {
+  for (const throws of [false, true]) {
+    const water = new Pool('water'), air = new Pool('air');
+    air.c[IX.ch4] = 1;
+    water.c[IX.o2] = 1;
+    const mix = new Transfer('gas', water, air, 1, { of:[IX.ch4] });
+    const burn = new Reaction('ch4+o2>co2+h2o', water, q => q[IX.ch4]*q[IX.o2]);
+    const system = new System([water], [air], [mix, burn]);
+    const before = [water.c.slice(), air.c.slice()];
+    let saw = false;
+    system.refine = h => {
+      if (!system.substeps) return h > 0.5;
+      saw = burn.ran > 0 && mix.moved[IX.ch4] > 0;
+      if (throws) throw Error('failed check');
+      return true;
+    };
+    if (throws) assert.throws(() => system.step(1), /failed check/);
+    else { system.step(1); assert.ok(system.skipped); }
+    assert.ok(saw);
+    assert.deepEqual([water.c, air.c], before);
+    assert.equal(burn.ran, 0);
+    assert.ok(mix.moved.every(x => x === 0) && system.increment.every(x => x === 0));
+    system.refine = null;
+    system.step(1);
+    assert.ok(!system.skipped && burn.ran > 0 && mix.moved[IX.ch4] > 0);
+  }
+});
+
+test('invalid inputs never masquerade as zero flux or a completed step', () => {
+  const a = new Pool('a'), b = new Pool('b');
+  a.c.fill(1);
+  const i = IX.ch4;
+  assert.throws(() => new System([a], [a], []), /Duplicate reservoir/);
+  for (const bad of [-1, NaN, Infinity]) {
+    const pool = new Pool('bad');
+    pool.c[i] = bad;
+    assert.throws(() => new System([], [pool], []).step(1), /Invalid reservoir/);
+    const shallow = new Pool('dry', undefined, { depth:bad });
+    assert.throws(() => new System([], [shallow], []).step(1), /Invalid reservoir/);
+  }
+  const invalid = new System([a], [b], [new Transfer('mix', a, b, { [i]:NaN }, { of:[i] })]);
+  for (const h of [-1, NaN, Infinity]) assert.throws(() => invalid.step(h), /duration/);
+  assert.throws(() => invalid.step(1), /coefficient/);
+  for (const bad of [NaN, Infinity]) {
+    const r = new Reaction('ch4+o2>co2+h2o', a, () => bad);
+    const t = new Transfer('flux', a, b, null, { of:[i], flux:() => bad });
+    for (const p of [r,t]) {
+      const system = new System([a], [b], [p]);
+      system.step(1);
+      assert.ok(system.skipped);
+      assert.equal(r.ran, 0);
+      assert.equal(t.moved[i], 0);
+      assert.ok(a.c.every(x => x === 1) && b.c.every(x => x === 0));
+    }
+  }
+});
+
+test('a below-tolerance transfer still moves a paid fraction of the inventory', () => {
+  const i = IX.o2;
+  for (const stock of [1, 1e-12, 1e-24, 1e-36]) {
+    const a = new Pool('water'), b = new Pool('air');
+    a.c[i] = stock;
+    const t = new Transfer('gas exchange', a, b, 2, { of:[i] });
+    const system = new System([a], [b], [t]);
+    system.step(0.5);
+    assert.ok(!system.skipped);
+    assert.ok(Math.abs(a.c[i] / stock - 2/3) < 1e-9);
+    assert.ok(Math.abs(b.c[i] / stock - 1/3) < 1e-9);
+    assert.ok(Math.abs(t.moved[i] / stock + 1/3) < 1e-9);
+  }
+  const water = new Pool('empty');
+  const unpaid = new System([], [water], [{
+    pool:water, reads:[water],
+    flow(add) { add(water, i, -1e-21); },
+    record() {},
+  }]);
+  unpaid.step(1);
+  assert.ok(unpaid.skipped);
+  assert.equal(water.c[i], 0);
+});
+
+test('a trace exchange also equilibrates beside a large, independent supply', () => {
+  const i = IX.o2, stock = 1e-31, a = new Pool('water'), b = new Pool('air');
+  a.c[i] = stock;
+  const large = new Transfer('source', a, new Pool('rock',undefined,{endless:true}), 0,
+    { of:[IX.ace], flux:() => 4 });
+  const tiny = new Transfer('exchange', a, b, 2, { of:[i] });
+  const system = new System([a], [b], [large,tiny]);
+  system.step(0.5);
+  assert.ok(!system.skipped);
+  assert.equal(a.c[IX.ace], 2);
+  assert.ok(Math.abs(a.c[i] / stock - 2/3) < 1e-9, String(a.c[i] / stock));
+  assert.ok(Math.abs(b.c[i] / stock - 1/3) < 1e-9);
+  assert.ok(Math.abs(tiny.moved[i] / stock + 1/3) < 1e-9);
+});
+
+test('one whole reaction is recalculated when a trace trial would overdraw its donor', () => {
+  const a = new Pool('water'), b = new Pool('air'), t = 0.5;
+  a.c[IX.ch4] = 1e-28;
+  a.c[IX.o2] = 1;
+  const r = new Reaction('ch4+o2>co2+h2o', a, c => 20 * c[IX.ch4] * HOLDS[IX.ch4],
+    { massAction:true, route:{ [IX.co2]:b } });
+  const system = new System([a], [b], [r]);
+  // Force a trial with the right absolute accuracy and the wrong budget.
+  const residual = system.residual.bind(system);
+  let shifted = false;
+  system.residual = h => {
+    if (!shifted) {
+      shifted = true;
+      a.c[IX.ch4] = 1e-20;
+    }
+    return residual(h);
+  };
+  system.step(t);
+  assert.ok(!system.skipped);
+  const extent = 1e-28 * HOLDS[IX.ch4] * 10 / 11;
+  assert.ok(Math.abs(r.ran / extent - 1) < 1e-8, String(r.ran / extent));
+  assert.ok(Math.abs(a.c[IX.ch4] / 1e-28 - 1/11) < 1e-8);
+  assert.ok(Math.abs(b.c[IX.co2] * HOLDS[IX.co2] / extent - 1) < 1e-8);
+});
+
+test('a small representable credit is posted even in a large reservoir', () => {
+  const p = new Pool('water'), i = IX.glc;
+  const t = new Transfer('deposition', p, new Pool('source',undefined,{endless:true}), 0,
+    { of:[i], flux:()=>1e-12 });
+  const system = new System([], [p], [t]);
+  p.c[i] = 1;
+  system.step(1);
+  assert.equal(p.c[i], 1 + t.moved[i]);
+});
+
+test('passive mixing and a competing reaction agree with the three-pool balance', () => {
+  const i = IX.ace, h = 0.5, share = 0.05, deep = 0.025;
+  for (const stock of [1, 1e-31]) for (const [k, m, d] of [
+    [0.05, 1e10, 1e5], [1e9, 0.2, 1e5], [1e9, 1e10, 1.5],
+  ]) for (const source of [0,1,2]) for (const reverse of [false,true]) {
+    const a = new Pool('vent'), b = new Pool('bottom'), c = new Pool('open');
+    const mix = reverse
+      ? new Transfer('vent', b,a,k*share, { of:[i], share:1/share })
+      : new Transfer('vent', a,b,k, { of:[i], share });
+    const up = new Transfer('mix', b,c,m, { of:[i], share:deep });
+    const sink = new Reaction('ace>ch4+co2', a, q => d * HOLDS[i] * q[i], { massAction:true });
+    const system = new System([a], [b,c], reverse ? [sink,up,mix] : [mix,up,sink]);
+    [a,b,c][source].c[i] = stock;
+    // Substitute the balances of the two outer pools into the middle one.
+    const f = h*k / (1+h*(k+d)), g = h*m / (1+h*m*deep);
+    const B = (b.c[i] + share*f*a.c[i] + g*c.c[i]) / (1 + share*(1+h*d)*f + g);
+    const A = a.c[i] / (1+h*(k+d)) + f*B;
+    const C = (c.c[i] + h*m*deep*B) / (1+h*m*deep);
+    system.step(h);
+    assert.ok(!system.skipped && system.substeps === 1);
+    for (const [actual,expected] of [[a.c[i],A], [b.c[i],B], [c.c[i],C], [sink.ran,h*d*HOLDS[i]*A]])
+      assert.ok(Math.abs(actual / expected - 1) < 1e-7, actual + ' vs ' + expected);
+    const moved = reverse ? -mix.moved[i] / share : mix.moved[i];
+    assert.ok(Math.abs(a.c[i] - a.c0[i] + sink.ran / HOLDS[i] - moved) < stock * 1e-9);
+    assert.ok(Math.abs(b.c[i] - b.c0[i] + share*moved - up.moved[i]) < stock * 1e-9);
+  }
+});
+
+test('closed loops and parallel routes conserve the individual signed transfers', () => {
+  const i = IX.ch4, h = 0.5;
+  for (const n of [2,3,4]) for (const k of [0.1, 1e9, 1e13]) for (const stock of [1,1e-31]) {
+    const water = Array.from({ length:n }, (_,j) => new Pool('pool' + j));
+    const loop = water.map((p,j) => new Transfer('link', p,water[(j+1)%n],k, { of:[i] }));
+    const system = new System([],water,loop);
+    water[0].c[i] = stock;
+    system.step(h);
+    assert.ok(!system.skipped && system.substeps === 1);
+    // The mean stays fixed. The two- and three-site rings each have
+    // one decay rate. On four sites the alternating mode decays faster.
+    for (let j = 0; j < n; j++) {
+      const alt = n === 4 ? (j%2 ? -0.25 : 0.25) : 0;
+      const expected = 1/n + (+(j === 0) - 1/n - alt)/(1 + (6-n)*h*k) + alt/(1+4*h*k);
+      const moved = loop[j].moved[i] - loop[(j+n-1)%n].moved[i];
+      assert.ok(Math.abs(water[j].c[i]/stock - expected) < 1e-9);
+      assert.ok(Math.abs(water[j].c0[i] + moved - water[j].c[i]) < stock * 1e-9);
+    }
+    assert.ok(Math.abs(loop.reduce((v,t) => v + t.moved[i],0)) < stock * 1e-9);
+  }
+});
+
+test('a dry row supplies nothing to its remaining neighbour during a trial', () => {
+  const a = new Pool('local'), b = new Pool('sea'), i = IX.ace;
+  const t = new Transfer('mix', a,b,1e6, { of:[i] });
+  const r = new Reaction('ace>ch4+co2', a, c => 2 * c[i] * HOLDS[i], { massAction:true });
+  const system = new System([a],[b],[t,r]);
+  system.step(0);
+  a.c[i] = 1;
+  system.residual(1);
+  assert.equal(system.R[i], -2);
+  assert.ok(system.R[b.c.length+i] === 0);
+  a.c[i] = 0;
+  system.step(1);
+  assert.ok(!system.skipped && !r.ran && !t.moved[i]);
+});
+
+test('a fast passive link cannot mask competing transfers at steady concentrations', () => {
+  const i = IX.ace, k = 2 ** 30, d = 2 ** -36, s = (1 + 3*k)*d;
+  const a = new Pool('a'), b = new Pool('b'), bath = new Pool('bath', undefined, { endless:true });
+  a.c[i] = b.c[i] = bath.c[i] = 1;
+  const pump = new Transfer('pump', a, b, 0, { of:[i], flux:() => s });
+  const mix = new Transfer('mix', a, b, k, { of:[i] });
+  const intoA = new Transfer('bath A', a, bath, k, { of:[i] });
+  const intoB = new Transfer('bath B', b, bath, k, { of:[i] });
+  const system = new System([a], [b], [pump, mix, intoA, intoB]);
+  // By symmetry A=1+d and B=1-d. The pump must fund d plus
+  // losses of 2kd to B and kd to the bath. All are binary fractions.
+  system.step(1);
+  assert.ok(!system.skipped && system.substeps === 1);
+  assert.equal(mix.moved[i], -2*k*d);
+  assert.equal(intoA.moved[i], -k*d);
+  assert.equal(intoB.moved[i], k*d);
+  assert.equal(a.c[i], 1+d);
+  assert.equal(b.c[i], 1-d);
+});
+
+test('a batched equilibrium can partition unequally between pools', () => {
+  const i = IX.ace, a = new Pool('a'), b = new Pool('b');
+  b.c[i] = 1;
+  const t = new Transfer('partition', a, b, 1, {
+    of:[i], batch:{ refresh() {}, coefficients:1, eq:(_,v) => 2*v },
+  });
+  const system = new System([a], [b], [t]);
+  system.step(1);
+  assert.ok(!system.skipped && system.substeps === 1);
+  // A = 2B - A and A+B = 1.
+  for (const x of [t.moved[i], a.c[i], b.c[i]]) assert.ok(Math.abs(x - 0.5) < 1e-10);
+});
+
+test('eliminating two neighbours gives the exact wet and dry trial Jacobians', () => {
+  const i = IX.ace;
+  for (const dry of [false, true]) {
+    const a = new Pool('a'), b = new Pool('b'), c = new Pool('c');
+    const loss = new Pool('loss', undefined, { endless:true });
+    const link = (x,y,k) => new Transfer('link', x, y, k, { of:[i] });
+    const system = new System([a], [b,c], [
+      link(a,b,1), link(a,c,2), link(b,c,0.5), link(a,loss,1), link(b,loss,dry ? 2 : 0),
+    ]);
+    system.step(0);
+    a.c[i] = b.c[i] = c.c[i] = 1;
+    system.residual(1);
+    system.jacobian(1);
+    // Zero opening stocks. Eliminating A gives F_A = (5a-b-2c)/4.
+    // The remaining link has rate 1. The other rates at B and C
+    // are u = -(a+b)/4 - lossB and v = -(a+c)/2.
+    // Wet B gives F_B = b-(u+c)/2, F_C = c-v+(c-u)/2.
+    // Dry B gives F_B = b-u-c, F_C = 2c-v.
+    const expected = [
+      [5/4, -1/4, -1/2],
+      dry ? [1/4, 13/4, -1] : [1/8, 9/8, -1/2],
+      dry ? [1/2, 0, 5/2] : [5/8, 1/8, 2],
+    ];
+    const rows = [i, i+a.c.length, i+2*a.c.length];
+    for (const [j,r] of rows.entries()) {
+      assert.equal(system.F[r], expected[j].reduce((x,y) => x+y, 0));
+      assert.deepEqual(rows.map(col => system.J[system.jacobianIndex(r,col)]), expected[j]);
+    }
+  }
+});
+
+test('a large round trip cannot hide a small unpaid change in either pool', () => {
+  const i = IX.ace, opening = 1 / 512;
+  for (const partial of [false, true]) {
+    const a = new Pool('shelf'), b = new Pool('sea');
+    a.c[i] = opening;
+    b.c[i] = 1;
+    let flux = 0.5;
+    const t = new Transfer('current', a, b, 0, { of:[i], flux:() => flux });
+    const system = new System([], [a,b], [t]);
+    system.step(1);
+    // Drain back to the initial stock, directly or in two parts.
+    // The guess is accurate enough for the pulse, but using that
+    // accuracy for the final balance would leave an unpaid debit.
+    const drain = (target, error) => {
+      flux = -(a.c[i] / target - 1) * a.c[i];
+      system.increment[i] = target + error - a.c[i];
+      system.increment[a.c.length + i] = -system.increment[i];
+      system.step(1, true);
+      assert.ok(!system.skipped);
+    };
+    if (partial) drain(a.c[i] / 4, 2 ** -40);
+    drain(opening, partial ? 0 : 2 ** -48);
+    assert.ok(Math.abs(a.c[i] - opening - t.moved[i]) <= Number.EPSILON);
+    assert.ok(Math.abs(b.c[i] - 1 + t.moved[i]) <= Number.EPSILON);
+  }
 });

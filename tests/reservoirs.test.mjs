@@ -184,6 +184,7 @@ test('metabolism and the stock returned on extinction use the same multiplier', 
   const s = { pop: 2, capacity: 2, dying: 0.1, ex: { live: true, q, c } };
   p.living = () => [s];
   const measure = scale => {
+    p.clearReleases();
     p.lifeScale = scale;
     s.pop = 2;
     s.mass = mass.map(n => n * s.pop);
@@ -320,7 +321,7 @@ test('short-lived copies return all fixed carbon to the water', () => {
   close(recycled, 1);
   life.commit(); // No new accepted steps, hence no more debris.
   close(life.dead[IX.glc] * HOLDS[IX.glc] * p.squaresPerFlux, recycled);
-  life.record(null, 0);
+  p.clearReleases();
   assert.equal(life.dead[IX.glc], 0);
 });
 

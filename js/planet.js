@@ -156,6 +156,26 @@ function moveBiomass(planet, s, squares, count = null, budget = null, seconds = 
   for (let i = 0; i < NF; i++) mass[i] += delta[i];
 }
 
+// TypedArray.set leaves the previous contents of a short row in place.
+// Check both directions of the worker boundary, including sparse arrays.
+function finiteRow(row, length, minimum = -Infinity) {
+  if (row?.length !== length) return false;
+  for (let i = 0; i < length; i++) if (!Number.isFinite(row[i]) || row[i] < minimum) return false;
+  return true;
+}
+
+function workerPopulation(s) {
+  const q = s?.ex?.q, left = s?.replacing?.left ?? 1;
+  return Number.isFinite(s?.pop) && s.pop >= 0 &&
+    (s.capacity == null || (typeof s.capacity === 'number' && s.capacity >= 0)) &&
+    [s.dying ?? 0, s.aggregation ?? 0].every(n => Number.isFinite(n) && n >= 0) &&
+    (s.mass == null || finiteRow(s.mass, NF, 0)) &&
+    (!s.replacing || (Number.isFinite(left) && left >= 0 && left <= 1 && finiteRow(s.replacing.old, NF, 0))) &&
+    (!s.ex || (finiteRow(s.ex.c, NF, 0) && finiteRow(q?.body, NF, 0) &&
+      [q.rate, q.limit, q.upkeep, q.copyATP, q.starve, q.died].every(n => Number.isFinite(n) && n >= 0) &&
+      finiteRow(q.draw ?? q.imports, NF, 0) && (!q.release || finiteRow(q.release, NF, 0))));
+}
+
 export class Planet {
   constructor(world, calls = biology) {
     this.lifeScale = LIFE.scale;
@@ -688,10 +708,13 @@ export class Planet {
     const initial = this.bulk.order.map(p => p.c.slice());
     this.bulk.step(h);
     if (this.bulk.skipped) throw Error('Incomplete opening chemistry');
-    return { ...this.solution(), h, seed: this.world.seed, modName, lifeScale: this.lifeScale, initial, inventory: structuredClone(this.inventory.mol) };
+    return { ...this.solution(), seed: this.world.seed, modName, lifeScale: this.lifeScale, initial, inventory: structuredClone(this.inventory.mol) };
   }
   solution() {
     return {
+      // The worker solves one whole request, possibly in many substeps.
+      // A shorter solve can balance perfectly and still be the wrong one.
+      h: this.bulk.lastH, end: this.t,
       pools: this.bulk.order.map(p => p.c),
       moved: this.flows.map(f => f.moved), ran: this.burns.map(r => r.ran),
       life: Object.values(this.lives).map(l => l.opening()),
@@ -701,17 +724,28 @@ export class Planet {
     const lives = Object.values(this.lives);
     // Changed water or populations must be solved afresh. Check everything
     // before writing to any pool or accepting any population change.
-    if (this.t !== 0 || result.lifeScale !== this.lifeScale || result.h !== this.openingStep() || this.world.seed !== result.seed || result.modName !== modName) return false;
+    if (this.t !== 0 || result.end !== result.h || result.lifeScale !== this.lifeScale ||
+        result.h !== this.openingStep() || this.world.seed !== result.seed || result.modName !== modName) return false;
     if (!result.inventory || Object.values(this.inventory.accounts).some(a =>
       result.inventory[a.id]?.[a.key] !== a.mol)) return false;
-    if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial[i][j]))) return false;
-    return lives.every((l, i) => l.matches(result.life[i]));
+    if (!this.bulk.order.every((p, i) => p.c.every((v, j) => v === result.initial?.[i]?.[j]))) return false;
+    return lives.every((l, i) => l.matches(result.life?.[i]));
   }
   #acceptSolution(result) {
+    const lives = Object.values(this.lives);
+    // Validate the entire proposal before installing even the first pool.
+    if (result.end !== this.t || result.h !== this.sourceInterval ||
+        result.pools?.length !== this.bulk.order.length ||
+        !this.bulk.order.every((_, i) => finiteRow(result.pools[i], NF, 0)) ||
+        result.moved?.length !== this.flows.length ||
+        !this.flows.every((f, i) => f.moved ? finiteRow(result.moved[i], f.moved.length) : result.moved[i] == null) ||
+        !finiteRow(result.ran, this.burns.length, 0) || result.life?.length !== lives.length ||
+        !lives.every((life, i) => Number.isFinite(result.life[i]?.water) && life.matches(result.life[i])))
+      throw RangeError('Invalid worker proposal');
     this.bulk.order.forEach((p, i) => p.c.set(result.pools[i]));
+    lives.forEach((l, i) => l.acceptOpening(result.life[i]));
     this.flows.forEach((f, i) => f.moved?.set(result.moved[i]));
     this.burns.forEach((r, i) => { r.ran = result.ran[i]; });
-    Object.values(this.lives).forEach((l, i) => l.acceptOpening(result.life[i]));
   }
   // A browser can spend several frames in a single implicit solve. Send
   // only the fixed inputs to that solve, never the local cells or genomes.
@@ -719,9 +753,8 @@ export class Planet {
   // saving or leaving the game mid-step cannot spend them twice.
   requestStep(phages, h) {
     const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
-    const pending = this.pendingStep = { species, phages, h };
     const { era, t0, T, p, at } = this.climate;
-    this.solver.solve({
+    const request = this.solver.solve({
       h, t: this.t, lifeScale: this.lifeScale,
       climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
       pools: this.bulk.order.map(pool => pool.c),
@@ -730,27 +763,53 @@ export class Planet {
         replacing: s.replacing && { old: s.replacing.old, left: s.replacing.left },
         ex: s.ex && { q: s.ex.q, c: s.ex.c },
       }))]),
-    }).then(result => {
+    });
+    const pending = this.pendingStep = { species, phages, h };
+    const finish = result => {
+      if (this.pendingStep !== pending) return;
       if (result) pending.result = result;
       else {
         this.solver = this.pendingStep = null;
         this.catchup = 0; // worker unavailable, repay the backlog in ordinary steps
       }
-    });
+    };
+    request.then(finish, () => finish(null));
+  }
+  #checkRequest(input) {
+    const { h, t, climate: c, pools, life } = input, keys = Object.keys(this.lives);
+    if (!(h > 0 && Number.isFinite(t) && Number.isFinite(t + h) && t + h > t) ||
+        !(input.lifeScale > 0 && Number.isFinite(input.lifeScale)) ||
+        !finiteRow(c?.T, this.climate.T.length) || !Number.isFinite(GEO[c.era]) ||
+        !Number.isFinite(c.t0) || !Number.isFinite(c.p) || c.p < 0 ||
+        pools?.length !== this.bulk.order.length || !this.bulk.order.every((_, i) => finiteRow(pools[i], NF, 0)) ||
+        life?.length !== keys.length)
+      throw RangeError('Invalid worker request');
+    for (const k in this.water) {
+      const at = c.at?.[k];
+      if (!(at?.liquid > 0 && at.liquid <= 1) ||
+          ![at.liquid, at.dT, at.dpH, at.air, at.light, at.ice, at.thaw].every(Number.isFinite))
+        throw RangeError('Invalid worker climate in ' + k);
+    }
+    for (const [i, k] of keys.entries()) {
+      const row = life[i];
+      if (row?.[0] !== k || !Array.isArray(row[1])) throw RangeError('Invalid worker roster in ' + k);
+      for (const s of row[1]) if (!workerPopulation(s)) throw RangeError('Invalid worker population in ' + k);
+    }
   }
   // Worker only. Keep the solver and its matrix storage across requests.
   solveStep(input) {
+    this.#checkRequest(input);
+    this.inventory.restoreSnapshot(input.inventory);
     const { h, climate: c } = input;
     // A rejected solve can be followed by a retry from the same start.
-    if (this.t !== input.t) this.bulk.h = undefined;
+    if (this.t !== input.t) this.bulk.forgetPrediction();
     this.t = input.t; this.lifeScale = input.lifeScale;
     // The snapshot already supplies the era, reservoirs and funded populations.
     this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
-    for (const k in c.at) {
+    for (const k in this.water) {
       Object.assign(this.climate.at[k], c.at[k]);
       this.water[k].liquid = c.at[k].liquid; // worker receives concentrations already partitioned
     }
-    for (const k in input.inventory) Object.assign(this.inventory.mol[k], input.inventory[k]);
     this.bulk.order.forEach((pool, i) => pool.c.set(input.pools[i]));
     for (const [k, list] of input.life) {
       this.world.life.set(k, { list });
@@ -767,7 +826,8 @@ export class Planet {
   }
   async waitForOpening(chemistry) {
     this.waiting = true;
-    this.opening = await chemistry;
+    try { this.opening = await chemistry; }
+    catch { this.opening = null; }
     this.catchup = 0;
     this.waiting = false;
   }
@@ -775,14 +835,15 @@ export class Planet {
   // populations or elapsed time. Rejected trials leave the same inputs for
   // the next solve. advanceSources prepares fresh rates and stock limits.
   acceptTrial(h, chemistrySteps, result) {
+    if (!(h > 0 && Number.isFinite(h) && Number.isSafeInteger(chemistrySteps) && chemistrySteps > 0))
+      throw RangeError('Invalid chemistry interval');
     // A rapid oxygen change also alters carbon turnover and the climate.
     // Give it the same time resolution even on the very first interval.
     const start = this.t, canRetry = h > RAPID_STEP;
     const oxygenBefore = this.air.c[O2];
     if (result?.incomplete) return false;
     // Both local and worker proposals must close against the live inputs.
-    this.backup ??= this.bulk.order.map(() => new Float64Array(NF));
-    this.bulk.order.forEach((p, i) => this.backup[i].set(p.c));
+    const before = this.bulk.checkpoint();
     try {
       this.advanceSources(h);
       if (result) this.#acceptSolution(result);
@@ -797,7 +858,7 @@ export class Planet {
         this.undoTrial(start);
         return false;
       }
-      this.inventory.settle(this.waterChange(), () => this.bulk.verify(this, this.backup));
+      this.inventory.settle(this.waterChange(), () => this.bulk.verify(this, before));
     } catch (error) {
       this.undoTrial(start);
       throw error;
@@ -807,9 +868,8 @@ export class Planet {
   undoTrial(start) {
     this.bulk.skipped = 0;
     this.t = start;
-    this.bulk.order.forEach((p, i) => p.c.set(this.backup[i]));
-    for (const life of Object.values(this.lives)) life.record(null, 0, false);
-    this.bulk.h = undefined;
+    this.bulk.discard();
+    this.forcing();
   }
   step(dt, chemistrySteps = 1, accepted) {
     this.due += dt;
@@ -859,6 +919,8 @@ export class Planet {
         throw Error('Incomplete chemistry at the smallest representable interval');
       return true;
     }
+    // A speculative solve must never clear the previous patch samples.
+    if (!this.carryReleases) this.clearReleases();
     for (const [v, pop] of phages) v.pop = pop;
     this.due -= h;
     this.stepLeft = remaining - h;
@@ -1026,6 +1088,12 @@ export class Planet {
   accountWater() { this.inventory.settleWater(this.waterChange()); }
   inView(k) { return this.world.share && k in this.world.share; }
   // Commit the same growth and mortality that the solver integrated in water.
+  clearReleases() {
+    for (const k in this.dead) {
+      this.dead[k].fill(0);
+      this.excreted[k].fill(0);
+    }
+  }
   births() {
     const kin = this.kin();
     for (const [k, l] of this.world.life) {

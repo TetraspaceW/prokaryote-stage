@@ -169,6 +169,16 @@ export class Inventories {
     for (const { s, values, key } of this.stocks)
       values[key] = s[era + 'Mol'] ?? volumes[s.initialMol] ?? s.initialMol ?? (era === 'oxic' ? s.modernMol : s.earlyMol);
   }
+  // A worker receives all spendable balances on each request. Copying
+  // aggregate readouts as well would reset components in property order.
+  restoreSnapshot(snapshot) {
+    for (const a of this.stocks) {
+      const value = snapshot?.[a.id]?.[a.key];
+      if (!amount(value) || value > (a.s.capacityMol ?? Infinity))
+        throw RangeError('Invalid worker inventory: ' + a.path);
+    }
+    for (const a of this.stocks) a.values[a.key] = snapshot[a.id][a.key];
+  }
   bind(path, process, coefficient, change) {
     const a = this.accounts[path];
     if (change) a.changes.push(change);
