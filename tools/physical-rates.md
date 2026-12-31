@@ -237,9 +237,9 @@ more than 25% of the larger endpoint, the planet retries at 125,000
 years. For an ordinary 0.5 Myr interval this gives four updates of the
 biosphere, atmosphere and climate. Use at least 10⁻⁶ of modern oxygen
 as the comparison scale so noise near zero cannot force retries. The
-test never clips oxygen. If a converged trial already crosses this bound
-and needs further refinement, the solver can return it for a shorter
-update before doing that work. During a sustained transition, the last
+test never clips oxygen. If a trial already crosses this bound and
+needs further refinement or stalls, the solver can discard it and
+request a shorter update. During a sustained transition, the last
 accepted oxygen slope can select another short update directly. The
 projection never sets a reservoir's contents.
 
@@ -247,7 +247,8 @@ Chemistry can still take smaller steps to balance the water. A newly
 funded colony starts on the 125,000-year schedule. A genome change
 starts with one shorter exposure to the inherited machinery. After
 that census the new diet can try the rest of the interval directly
-unless the last accepted oxygen trend calls for shorter updates.
+unless the observed change already exceeds the oxygen bound. A
+trend measured on the parental diet cannot predict the new diet.
 The same atmospheric change and budget checks still apply.
 Recovery from a failed solve is more gradual. Each successful short
 update doubles the next trial up to that same limit. Only accepted

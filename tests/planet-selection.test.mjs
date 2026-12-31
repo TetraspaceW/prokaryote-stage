@@ -82,6 +82,24 @@ function changingPopulation() {
   return { p, s, parent };
 }
 
+test('only the observed oxygen change carries across a change in metabolism', () => {
+  for (const fraction of [0.99, 0.5]) {
+    const { p } = changingPopulation();
+    p.air.c[IX.o2] = 0.01;
+    p.acceptTrial = h => {
+      p.air.c[IX.o2] *= fraction;
+      p.t += h;
+      return true;
+    };
+    p.due = 0.5;
+    assert.ok(p.advance(0));
+    assert.ok(p.stepLeft > 0.49);
+    // Extrapolating even the 1% loss across the remaining time
+    // would predict exhaustion under a diet that no longer applies.
+    assert.equal(p.adaptiveStep(p.stepLeft), fraction === 0.99 ? p.stepLeft : 0.125);
+  }
+});
+
 test('a new metabolism takes effect inside the planetary step, then the normal cadence resumes', t => {
   const { p, s, parent } = changingPopulation();
   const climate = t.mock.method(p, 'carbon');

@@ -948,7 +948,11 @@ export class Planet {
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
     this.births();
     this.carbon(h);
-    if (transition || !this.stepLeft) {
+    if (transition) {
+      // The first census still uses the parent. Its slope does not
+      // predict the new metabolism, so use only the observed change.
+      this.stepLimit = rapidChange(oxygenBefore, this.air.c[O2]) ? RAPID_STEP : undefined;
+    } else if (!this.stepLeft) {
       // Use the last accepted oxygen slope to choose the next step size.
       // Only the time grid changes. Never extrapolate the actual stock.
       const oxygen = this.air.c[O2];

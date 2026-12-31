@@ -885,9 +885,9 @@ export class System {
     // endpoint. An accuracy split leaves the next step limit alone.
     if (!settled || this.refine?.(h)) {
       // The caller may already need to shorten the entire update.
-      // Avoid refining a coarse solution it would discard. step()
-      // rolls back the trial, including every process receipt.
-      if (!depth && settled && this.rapid && this.retryInterval?.(h)) {
+      // Even a stalled trial can recommend a shorter interval. It
+      // cannot set any amount. step() discards all its receipts.
+      if (!depth && this.rapid && this.retryInterval?.(h)) {
         this.skipped++;
         return F;
       }

@@ -884,7 +884,8 @@ test('a short step from a previous community cannot pin a steady colony to that 
   assert.ok(Math.abs(w.amount(IX.ace) / w.depth - 0.5) < 1e-10);
 });
 
-test('a rejected atmosphere rolls back before refining the diet and charges the retry once', () => {
+for (const reason of ['diet refinement', 'a stalled correction'])
+test(`a rapid atmosphere rolls back before ${reason} and charges the retry once`, t => {
   const { p, life, w } = acetateColony(1);
   p.lifeScale = p.world.F[0].length * HOLDS[IX.ace];
   w.c.fill(0);
@@ -895,7 +896,15 @@ test('a rejected atmosphere rolls back before refining the diet and charges the 
   p.air.c[IX.o2] = 0.5;
   const system = new System([], [w, p.air], [life, feed, oxygen]);
   system.retryInterval = p.bulk.retryInterval;
-  system.refine = h => h === 0.5;
+  if (reason === 'a stalled correction') {
+    // The oxygen change is already visible, but the trial is not a
+    // solution. It may request a smaller step, never commit a flux.
+    const correct = system.correct.bind(system);
+    t.mock.method(system, 'correct', (...args) => {
+      correct(...args);
+      return false;
+    }, { times: 1 });
+  } else system.refine = h => h === 0.5;
   p.sourceInterval = 0.5;
   system.step(0.5);
   assert.equal(system.skipped, 1);
