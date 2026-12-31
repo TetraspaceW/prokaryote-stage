@@ -2,12 +2,16 @@
 
 ## Gameplay time
 
-Every 0.5 Myr update must finish within its swimming time. At the default
-1.5 seconds per Myr that gives 750 ms. Each history records wall time in
+The first 0.5 Myr update of a new world has a 7,500 ms loading allowance.
+Every later update must finish within its swimming time, 750 ms at the
+default 1.5 seconds per Myr. Each history records wall time in
 `stepMs`, including every retry, chemistry subdivision, assay refresh
-and any evolution due at the end of that interval. Setup, snapshots and
-writing the output file are outside the measurement. A headless run
-does not measure rendering or worker messaging in the browser.
+and any evolution due at the end of that interval. The allowance applies
+once per history, including when the chemistry uses shorter substeps.
+`openingMs` and `worstPlayMs` report the first and slowest subsequent
+intervals separately. `setupMs` measures world construction and settlement
+before the first update. Setup, snapshots and file output are outside
+both budgets. Headless timing excludes rendering and browser worker messages.
 
 One overrun fails the run. The ensemble's `passes` requires the chemistry
 targets and every step of every world on time. `runtime` lists slow and
