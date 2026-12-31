@@ -338,7 +338,10 @@ export class Life {
         if (changed > tolerance * Math.max(initialRate, budget.rate) && changed >
             tolerance * tolerance * Math.max(one, prior / full.seconds)) return true;
         if (row.loss > 0 && Math.abs(growth + row.loss) > tolerance * Math.max(one, row.loss)) return true;
-        if (budget.starve && opening.supplyATP - budget.supplyATP > tolerance * scale) return true;
+        // A second nutrient can hold reproduction constant while the
+        // energy pathway is slowing. Charging the slower endpoint rate
+        // for the entire step then leaves food for spurious later births.
+        if (opening.supplyATP - budget.supplyATP > tolerance * scale) return true;
         continue;
       }
       if (growth < 0 || minimum || share >= 1 - tolerance) continue;

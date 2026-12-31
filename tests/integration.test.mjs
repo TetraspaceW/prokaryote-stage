@@ -806,6 +806,27 @@ function acetateColony(n, d = 0, k = 0, assay = 1) {
   return { p, life, w };
 }
 
+test('energy turnover can slow while the birth rate is already at its limit', () => {
+  // At capacity, acetate uptake is proportional to concentration.
+  // Its lifetime is 10 seconds. The remaining 2 exp(-0.55) ATP/s
+  // still covers upkeep plus the entire 0.1/s division allowance.
+  const { p, life, w } = acetateColony(1);
+  p.lifeScale = p.world.F[0].length * HOLDS[IX.ace] * p.turnover / 10;
+  w.c.fill(0);
+  w.c[IX.aa] = 1;
+  w.c[IX.ace] = w.depth / w.scale(IX.ace);
+  const system = new System([], [w], [life]);
+  system.refine = p.bulk.refine;
+  system.step(5.5 / p.turnover);
+  assert.equal(system.skipped, 0);
+  const { born, dead, pop } = life.opening().rows[0].accepted;
+  assert.ok(Math.abs(born - 0.55) < 1e-8 && Math.abs(born - dead) < 1e-8 && pop === 1);
+  const end = w.amount(IX.ace) / w.depth;
+  assert.ok(Math.abs(end / Math.exp(-0.55) - 1) < p.activityTolerance, 'remaining acetate ' + end);
+  for (const i of [IX.ch4, IX.co2])
+    assert.ok(Math.abs(w.amount(i) / w.depth * HOLDS[i] - (1 - end) * HOLDS[IX.ace]) < 1e-8);
+});
+
 test('a dwindling feed pays for births before the colony reaches maintenance', () => {
   // The tracer fraction t runs from 0 to 1 in 1000 biological seconds.
   // Uptake removes S/10 per second. Delivering S(t)/10 − 0.005/1000
