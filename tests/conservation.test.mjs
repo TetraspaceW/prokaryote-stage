@@ -101,6 +101,48 @@ test('a worker clone must retain balanced metabolic paths, including solvent', (
   assert.throws(() => new CellBudget(q), /Unbalanced cell pathway/);
 });
 
+test('a worker cannot split one input into two terms that balance but overwrite the same bound', () => {
+  const sum = new ReactionSum();
+  sum.run(RX['glc+o2>co2+h2o'], 1, 4);
+  sum.cycle(1);
+  const q = structuredClone(sum.exchange(1, 0, new Float64Array(NF), 0));
+  const c = new Float64Array(NF).fill(1), available = c.slice();
+  available[IX.glc] = 0.75;
+  const b = new CellBudget(q);
+  const terms = q.paths[0].flux, glucose = terms.find(([i]) => i === IX.glc);
+  glucose[1] /= 2;
+  terms.push([...glucose]);
+  assert.throws(() => new CellBudget(q), /cell pathway/);
+  // The already checked budget owns its inputs, even after a clone changes.
+  b.evaluate(c, available);
+  assert.equal(b.net[IX.glc], -0.75);
+  assert.equal(b.net[IX.co2], 4.5);
+  assert.equal(b.atp, 4);
+  assert.equal(CellBudget.read(b.q), b.q);
+  assert.throws(() => { b.q = q; }, TypeError);
+  assert.throws(() => { b.q.imports[IX.glc] = 5; }, TypeError);
+  for (const patch of [{key:'glc>ch4+co2'}, {extent:2}, {atp:NaN}, {sun:-1}]) {
+    const bad = structuredClone(b.q);
+    Object.assign(bad.paths[0],patch);
+    assert.throws(() => new CellBudget(bad), /cell pathway/);
+  }
+  const fake = structuredClone(b.q);
+  fake.paths[1].atp++;
+  assert.throws(() => new CellBudget(fake), /cell pathway/);
+});
+
+test('cell exchange rates and all inventory slots must be finite and funded', () => {
+  const sum = new ReactionSum(), body = new Float64Array(NF);
+  const draw = new Float64Array(NF), c = draw.slice();
+  draw[IX.h2] = -1;
+  assert.throws(() => sum.exchange(1, 0, body, 0, 0, 0, { c, draw }), /Invalid cell exchange/);
+  const sparse = Array.from(body);
+  delete sparse[IX.aa];
+  assert.throws(() => sum.exchange(1, 0, sparse, 0), /Invalid cell exchange/);
+  sum.run(RX['glc+o2>co2+h2o'], Number.MAX_VALUE);
+  assert.throws(() => sum.exchange(1, 0, body, 0), /Invalid cell pathway/);
+});
+
 const snapshot = p => structuredClone([p.t, p.bulk.order.map(pool => pool.c), p.inventory.mol,
   p.everyone().map(s => [s.pop, s.mass])]);
 
@@ -204,10 +246,11 @@ test('a worker must replace every part of the preceding request', () => {
     x => { x.life[0] = x.life[1]; },
     x => { x.life.find(([k]) => k === 'open')[1][0].mass = []; },
     x => { x.life.find(([k]) => k === 'open')[1][0].ex.q.limit = NaN; },
+    x => { x.life.find(([k]) => k === 'open')[1][0].ex.q.paths = null; },
   ]) {
     const input = structuredClone(request);
     corrupt(input);
-    assert.throws(() => worker.solveStep(input), /Invalid worker/);
+    assert.throws(() => worker.solveStep(input), /Invalid worker|Invalid cell/);
     assert.deepEqual(snapshot(worker), before);
   }
   const { crust } = request.inventory;
@@ -245,6 +288,7 @@ test('a corrupt birth ledger cannot pass the material check by leaving bodies un
     { minutes:Infinity }, { born:1 }, { intrinsic:NaN }, { left:1.5 }, { exports:[1] },
     { born:1, dead:1, minutes:0, retired:1, left:0, pop:1, intrinsic:0 },
     { exports:Array.from({length:NF}, (_, i) => i === IX.o2 ? 1 : 0) },
+    { exports:Array.from({length:NF}, (_, i) => i === IX.glc ? 1 : 0) },
   ]) {
     const dirty = structuredClone(solution);
     Object.assign(dirty.rows[0].accepted, change);

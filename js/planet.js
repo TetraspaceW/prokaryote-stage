@@ -171,9 +171,8 @@ function workerPopulation(s) {
     [s.dying ?? 0, s.aggregation ?? 0].every(n => Number.isFinite(n) && n >= 0) &&
     (s.mass == null || finiteRow(s.mass, NF, 0)) &&
     (!s.replacing || (Number.isFinite(left) && left >= 0 && left <= 1 && finiteRow(s.replacing.old, NF, 0))) &&
-    (!s.ex || (finiteRow(s.ex.c, NF, 0) && finiteRow(q?.body, NF, 0) &&
-      [q.rate, q.limit, q.upkeep, q.copyATP, q.starve, q.died].every(n => Number.isFinite(n) && n >= 0) &&
-      finiteRow(q.draw ?? q.imports, NF, 0) && (!q.release || finiteRow(q.release, NF, 0))));
+    (!s.ex || (finiteRow(s.ex.c, NF, 0) && finiteRow(q, NF) && Number.isFinite(q.water) &&
+      [q.rate, q.starve].every(n => Number.isFinite(n) && n >= 0)));
 }
 
 export class Planet {
@@ -793,7 +792,10 @@ export class Planet {
     for (const [i, k] of keys.entries()) {
       const row = life[i];
       if (row?.[0] !== k || !Array.isArray(row[1])) throw RangeError('Invalid worker roster in ' + k);
-      for (const s of row[1]) if (!workerPopulation(s)) throw RangeError('Invalid worker population in ' + k);
+      for (const s of row[1]) {
+        if (!workerPopulation(s)) throw RangeError('Invalid worker population in ' + k);
+        if (s.ex) s.ex.q = CellBudget.read(s.ex.q);
+      }
     }
   }
   // Worker only. Keep the solver and its matrix storage across requests.

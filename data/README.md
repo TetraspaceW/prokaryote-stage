@@ -140,6 +140,30 @@ flow and refinement, record accepted changes, account for atoms in
 factories in the main thread and worker. An unknown call fails on
 installation. JSON cannot load JavaScript or supply a function body.
 
+The built-in population callback records a [cell budget](../js/flux.js)
+as a list of measured reactions. Each entry names a registered equation
+and gives its extent, ATP and light use. Cyclic light use has no material
+equation. When a worker receives a copy, it rebuilds the ingredients from
+the equation and checks every coefficient, including solvent water.
+For example, two half-glucose inputs would still balance atoms, but each
+would address the same glucose constraint. The worker rejects that list.
+A change in water can limit an entire reaction without changing its recipe.
+
+The population returns the net material from metabolism and changes in
+body composition. For cell-time $T$, a per-cell metabolic rate vector
+$v$, old and new body compositions $b_0$ and $b_1$, a count $R$ of
+retired parents and population change $\Delta N$, the return is
+
+$$
+T v + R (b_0 - b_1) - \Delta N\, b_1.
+$$
+
+At steady abundance with an unchanged body, metabolism still contributes
+$T v$. This form avoids subtracting two large, almost equal birth and
+death totals. The swimming game samples positive outward transfers
+separately. Each sample is bounded by production and measured efflux
+over the recorded cell-time.
+
 ## Selection and reproducibility
 
 Names use letters, digits, underscores and hyphens. Objects merge recursively,
@@ -520,10 +544,20 @@ keeps the Fe and the C and O pass into untracked rock. To retain the
 entire mineral for later weathering, give it a stock with
 `"molecule": "siderite"`.
 
-The planet checks the proposed changes to pools, living bodies and finite
-stocks against these boundary flows, element by element, before advancing.
-A discrepancy beyond numerical tolerance rejects the step. Both the
-browser worker and synchronous simulations use this check.
+The [bulk solver](../js/bulk.js) proposes concentrations for rate laws.
+After accepting a substep it carries forward the opening amount plus the
+signed transfers. This distinction matters when a pulse flows back out.
+An error small relative to the peak can exceed the entire remaining stock.
+
+Before advancing the clock, the planet checks both the total atoms across
+pools, cells, finite stocks and boundaries, and the change of **each
+compound in each finite pool** against the receipts for that pool. A
+credit to the wrong water can pass the atom check but fail the second
+check. Both synchronous and worker proposals go through this
+[verification](../js/processes.js). A discrepancy beyond numerical
+tolerance rolls back the interval, including any earlier subdivisions.
+The checks establish consistency of the material accounting. The accuracy
+of the rates over time requires separate comparisons at shorter intervals.
 
 For audits, use `pool.amount(i)` for stored quantity per patch and
 `pool.holds(i)` for its local slope. At CO₂ pressure $p$, the atmosphere

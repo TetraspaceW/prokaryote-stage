@@ -2,22 +2,46 @@
 // Variables are maintenance ATP, daughters and one extent per reaction. A
 // reaction can slow down, but its inputs, outputs, water and ATP must all
 // move together. The zero allocation is always feasible.
-import { AtomBalance, IX, NF, RX } from './chem.js';
+import { IX, NF, RX, isEquation } from './chem.js';
 
 // Keep only complete reaction extents. A subnormal rate could round
 // each stoichiometric coefficient differently and lose an element.
 const MIN_NORMAL = Number.MIN_VALUE / Number.EPSILON;
-function path(row, span) {
-  const { rx } = row, extent = row.extent / span, flux = [];
+function path(key, extent, atp, sun) {
+  const rx = key === null ? null : RX[key], flux = [];
+  // Only cyclic photophosphorylation has no material equation.
+  if (!(extent >= MIN_NORMAL && Number.isFinite(extent) && Number.isFinite(atp) &&
+        sun >= 0 && Number.isFinite(sun)) ||
+      !(key === null ? atp === extent && sun === 0 : isEquation(rx) && rx.key === key))
+    throw TypeError('Invalid cell pathway');
   let water = 0;
   if (rx) {
     for (const [side, sign] of [[rx.re, -1], [rx.pr, 1]]) for (const [i, n] of side) {
       const amount = sign * n * extent;
+      if (!Number.isFinite(amount)) throw RangeError('Invalid cell pathway');
       if (i === IX.h2o) water += amount;
       else flux.push(Object.freeze([i, amount]));
     }
   }
-  return Object.freeze({ extent, water, flux: Object.freeze(flux), atp: row.earned / span, sun: row.sun / span });
+  return Object.freeze({ key, extent, water, flux: Object.freeze(flux), atp, sun });
+}
+
+// All assay inputs are owned by the budget. The only fields still to be
+// filled by the first evaluation are results, never chemical coefficients.
+const checked = new WeakSet();
+const nonnegative = x => Number.isFinite(x) && x >= 0;
+function inputs(q) {
+  if (![q.limit, q.upkeep, q.copyATP, q.died].every(nonnegative) ||
+      (q.draw == null) === (q.imports == null) || !q.body)
+    throw TypeError('Invalid cell exchange');
+  for (const key of ['body', 'draw', 'imports', 'release']) if (q[key] != null) {
+    const amounts = Array.from(q[key]);
+    if (amounts.length !== NF || !amounts.every(nonnegative)) throw TypeError('Invalid cell exchange');
+    q[key] = Object.freeze(amounts);
+  }
+  if (q.limit && !q.body.some(v => v > 0)) throw TypeError('Invalid cell exchange');
+  checked.add(q);
+  return q;
 }
 
 // Only balanced reactions can add to the net chemical change. Include solvent
@@ -66,24 +90,21 @@ export class ReactionSum {
     row.extent += extent;
   }
   exchange(span, rate, body, upkeep, died = 0, copyATP = 0, transport) {
-    if (!(span > 0 && Number.isFinite(span) && rate >= 0 && Number.isFinite(rate)) ||
-        !(upkeep >= 0 && Number.isFinite(upkeep)) || !(copyATP >= 0 && Number.isFinite(copyATP)) ||
-        body.length !== NF || !body.every(v => Number.isFinite(v) && v >= 0) || (rate && !body.some(v => v > 0))) throw Error('Invalid cell exchange');
-    const paths = Object.freeze(this.#rows.filter(r => r.extent / span >= MIN_NORMAL).map(r => path(r, span)));
-    const release = this.#boundary && Object.freeze(Array.from(this.#boundary, v => Math.max(0, v / span)));
-    if (release && !release.every(Number.isFinite)) throw RangeError('Non-finite membrane transfer');
+    if (!(span > 0 && Number.isFinite(span) && nonnegative(rate) && body?.length === NF))
+      throw TypeError('Invalid cell exchange');
+    const paths = Object.freeze(this.#rows.filter(r => r.extent / span >= MIN_NORMAL)
+      .map(r => path(r.rx?.key ?? null, r.extent / span, r.earned / span, r.sun / span)));
+    const release = this.#boundary?.map(v => Math.max(0, v / span));
     let imports;
     if (!transport) {
       imports = Array(NF).fill(0);
       for (const path of paths) for (const [i, n] of path.flux) imports[i] -= n;
       for (let i = 0; i < NF; i++) imports[i] = Math.max(0, imports[i] + rate * body[i]);
-      Object.freeze(imports);
     }
-    const q = Object.assign(Array(NF).fill(0), {
-      release, limit: died ? 0 : rate, body: Object.freeze(Array.from(body)), upkeep, copyATP, died, paths,
-      draw: transport && Object.freeze(Array.from(transport.draw)),
-      imports,
-    });
+    const q = inputs(Object.assign(Array(NF).fill(0), {
+      release, limit: died ? 0 : rate, body, upkeep, copyATP, died, paths,
+      draw: transport?.draw, imports,
+    }));
     // The nominal assay and every planetary trial use exactly the same
     // allocation. A supplied exchange without transport specifies its own
     // import rates at the reference concentration.
@@ -92,21 +113,6 @@ export class ReactionSum {
     for (let i = 0; i < NF; i++) q[i] = budget.net[i];
     return Object.freeze(Object.assign(q, { rate: budget.rate, water: budget.water, starve: budget.starve }));
   }
-}
-
-// A worker clone loses its identity. Check each independent path again.
-const checkedPaths = new WeakSet(), balance = new AtomBalance();
-function checkPath(path) {
-  if (checkedPaths.has(path)) return;
-  balance.clear(path.extent);
-  for (const [i,n] of path.flux) {
-    if (!Number.isInteger(i) || i < 0 || i >= NF) throw TypeError('Invalid solute in cell pathway');
-    balance.add(i,n);
-  }
-  balance.add(IX.h2o,path.water);
-  balance.check('cell pathway');
-  if (Object.isFrozen(path) && Object.isFrozen(path.flux) && path.flux.every(Object.isFrozen))
-    checkedPaths.add(path);
 }
 
 // Cancel opposing roundoff only. A trace input on its own remains
@@ -119,13 +125,31 @@ function subtract(u, v) {
 // Scratch for one immutable assay, in amounts per cell per gameplay
 // second. Each evaluation can change supply without touching any stock.
 export class CellBudget {
-  constructor(q) {
-    this.q = q;
+  // Structured cloning loses the assay's identity and immutability.
+  // Rebuild from a registered equation and one extent. A repeated input
+  // can balance atoms but would set a bound twice and be charged twice.
+  static read(q) {
+    if (checked.has(q)) return q;
+    if (!Array.isArray(q?.paths)) throw TypeError('Invalid cell pathways');
+    const paths = Array.from(q.paths, p => {
+      const clean = path(p.key, p.extent, p.atp, p.sun);
+      if (clean.water !== p.water || clean.flux.length !== p.flux?.length ||
+          !clean.flux.every(([i,v], j) => p.flux[j]?.[0] === i && p.flux[j][1] === v))
+        throw TypeError('Unbalanced cell pathway');
+      return clean;
+    });
+    const copy = Object.assign(Array.from(q), q, { paths: Object.freeze(paths) });
+    return Object.freeze(inputs(copy));
+  }
+
+  #q;
+  get q() { return this.#q; }
+  constructor(assay) {
+    const q = this.#q = CellBudget.read(assay);
     this.net = new Float64Array(NF);
     this.chemistry = new Float64Array(NF);
     this.supply = new Float64Array(NF);
     this.rate = this.water = this.starve = this.atp = this.supplyATP = 0;
-    for (const path of q.paths) checkPath(path);
     if (q.died) { this.starve = 1 / q.died; return; }
 
     const n = this.n = 2 + q.paths.length, row = () => new Float64Array(n + 1);

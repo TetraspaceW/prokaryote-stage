@@ -30,6 +30,15 @@ function released(s, budget, i, seconds, change, retired) {
   return seconds * budget.chemistry[i] + retired * (parent - q.body[i]) - q.body[i] * change;
 }
 
+// Food clouds sample positive live efflux. Even if all cell-time was
+// spent feeding, secretion cannot exceed either total production or
+// the measured outward transfer across the membrane.
+function potentialRelease(q, i) {
+  let made = 0;
+  for (const p of q.paths) for (const [j,v] of p.flux) if (i === j && v > 0) made += v;
+  return Math.min(made, q.release?.[i] ?? Infinity);
+}
+
 // An assay taken in hungry water is not an upper bound on what the
 // machinery can do. Offer enough of each input for all measured paths
 // and the maximum copy rate. The result is only a reference for finding
@@ -525,8 +534,12 @@ export class Life {
       const possible = minutes * 60 * s.ex.q.limit;
       if (exports != null) {
         if (exports.length !== NF) throw RangeError('Invalid population ledger in ' + this.k);
-        for (let i = 0; i < NF; i++) if (!nonnegative(exports[i]) || (exports[i] && !MADE.includes(i)))
-          throw RangeError('Invalid population ledger in ' + this.k);
+        for (let i = 0; i < NF; i++) if (exports[i] !== 0) {
+          const max = potentialRelease(s.ex.q, i) * (60 * minutes);
+          if (!MADE.includes(i) || !nonnegative(exports[i]) || !nonnegative(max) ||
+              exports[i] > max * (1 + SUPPLY_ERROR))
+            throw RangeError('Invalid population ledger in ' + this.k);
+        }
       }
       if (![born, dead, pop, left, retired, intrinsic, minutes].every(nonnegative) ||
           !nonnegative(possible) || born > possible * (1 + SUPPLY_ERROR) || pop > (s.capacity ?? Infinity) * (1 + SUPPLY_ERROR) ||
