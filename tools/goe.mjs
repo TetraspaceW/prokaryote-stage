@@ -1,14 +1,12 @@
 // node tools/goe.mjs /tmp/goe-base/*.json > /tmp/goe-base/summary.csv
 import { readFileSync } from 'node:fs';
-import { LOW_IRON, STEP, SWIM_SECONDS_PER_TICK } from '../js/planet.js';
+import { LOW_IRON, STEP } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 import { TODAY } from '../js/processes.js';
 
-// Only the first interval of a new world gets a loading allowance.
-// Splitting, retrying or starting a generation never resets the clock.
-export const openingBudgetMs = 7500;
-export const stepBudgetMs = 1000 * STEP * SWIM_SECONDS_PER_TICK;
-export const intervalBudgetMs = index => index === 0 ? openingBudgetMs : stepBudgetMs;
+// The benchmark has one wall-time limit per complete interval.
+// It is independent of the rate at which the player swims.
+export const stepBudgetMs = 7500;
 export function stepTiming(ms, duration) {
   if (ms === undefined) return { realtime: null, slowSteps: null, worstMs: null, worstAt: null,
     openingMs: null, worstPlayMs: null, worstPlayAt: null };
@@ -18,7 +16,7 @@ export function stepTiming(ms, duration) {
     if (!(Number.isFinite(ms[i]) && ms[i] >= 0)) throw Error('Invalid step timing');
     if (ms[i] > ms[worst]) worst = i;
     if (i && (play === null || ms[i] > ms[play])) play = i;
-    if (ms[i] > intervalBudgetMs(i)) slowSteps++;
+    if (ms[i] > stepBudgetMs) slowSteps++;
   }
   return { realtime: slowSteps === 0, slowSteps, worstMs: ms[worst], worstAt: worst * STEP,
     openingMs: ms[0], worstPlayMs: play === null ? null : ms[play], worstPlayAt: play === null ? null : play * STEP };

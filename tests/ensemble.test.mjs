@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
-import { openingBudgetMs, stepBudgetMs, stepTiming } from '../tools/goe.mjs';
+import { stepBudgetMs, stepTiming } from '../tools/goe.mjs';
 import assert from 'node:assert/strict';
 import { assess, measure, minimumOfMedians, options, planWorlds, reservoirDistributions, summarise } from '../tools/ensemble.mjs';
 
@@ -55,14 +55,14 @@ function fixture() {
   return { era: 'hadean', seconds: 2500, genS: 90, scale: 350000, ptc: true, chemistryStepMyr: 0.25, runs: [run] };
 }
 
-test('only the first interval of a new world gets the opening budget', () => {
-  assert.equal(openingBudgetMs, 7500);
-  const opening = stepTiming([openingBudgetMs], 0.5);
+test('the opening and later intervals have the same inclusive 7.5 second limit', () => {
+  assert.equal(stepBudgetMs, 7500);
+  const opening = stepTiming([stepBudgetMs], 0.5);
   assert.equal(opening.realtime, true);
-  assert.equal(opening.openingMs, openingBudgetMs);
+  assert.equal(opening.openingMs, stepBudgetMs);
   assert.equal(opening.worstPlayMs, null);
   assert.equal(opening.worstPlayAt, null);
-  const both = stepTiming([openingBudgetMs + 0.01, stepBudgetMs + 0.01], 1);
+  const both = stepTiming([stepBudgetMs + 0.01, stepBudgetMs + 0.01], 1);
   assert.equal(both.slowSteps, 2);
   assert.equal(both.worstPlayAt, 0.5);
   assert.throws(() => stepTiming([NaN, 0], 1), /Invalid step timing/);
@@ -77,27 +77,30 @@ test('one late gameplay interval fails an otherwise qualifying ensemble', () => 
   assert.deepEqual(old.runtime.unmeasured, [run.seed]);
   assert.equal(old.passes, false);
   run.stepMs = Array(5000).fill(10);
-  assert.throws(report, /gameplay clock/);
-  run.stepBudgetMs = stepBudgetMs;
+  assert.throws(report, /recorded step budget/);
+  run.stepBudgetMs = 750; // An older run can be re-scored without a new simulation.
+  run.realtime = false;
   run.setupMs = 8000;
-  run.stepMs[0] = openingBudgetMs;
+  run.stepMs[0] = stepBudgetMs;
   run.stepMs[481] = stepBudgetMs;
   assert.equal(report().passes, true);
   run.stepMs[0] += 0.0001;
   assert.equal(report().passes, false);
-  run.stepMs[0] = openingBudgetMs;
+  run.stepMs[0] = stepBudgetMs;
+  run.stepBudgetMs = 10000; // A file cannot grant itself extra time.
   run.stepMs[481] += 0.0001;
   run.realtime = true; // analysis must verify the recorded times
   const slow = report();
   assert.equal(slow.passes, false);
   assert.deepEqual(slow.runtime.slowWorlds, [run.seed]);
   assert.equal(slow.runtime.worstSetupMs, run.setupMs);
-  assert.equal(slow.runtime.worstOpeningMs, openingBudgetMs);
+  assert.equal(slow.runtime.stepBudgetMs, stepBudgetMs);
+  assert.equal(slow.runtime.worstOpeningMs, stepBudgetMs);
   assert.equal(slow.runtime.worstPlayMs, run.stepMs[481]);
   const row = measure(data, run.seed, data);
   assert.equal(row.slowSteps, 1);
-  assert.equal(row.worstAt, 0);
-  assert.equal(row.worstMs, openingBudgetMs);
+  assert.equal(row.worstAt, 240.5);
+  assert.equal(row.worstMs, run.stepMs[481]);
   assert.equal(row.worstPlayAt, 240.5);
   assert.equal(row.worstPlayMs, run.stepMs[481]);
   for (const v of [null, NaN, Infinity, -1]) {

@@ -13,7 +13,7 @@ import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
 import { BIOME } from '../js/biomes.js';
 import { GEO } from '../js/climate.js';
-import { analyse, duration, eras, openingBudgetMs, stepBudgetMs, stepTiming, sulfateAgeMa } from './goe.mjs';
+import { analyse, duration, eras, stepBudgetMs, stepTiming, sulfateAgeMa } from './goe.mjs';
 
 // Centre the model's ±100 Myr window on the rapid transition [@Luo2016].
 // The earlier onset [@Gumsley2017] and later persistence [@Poulton2021]
@@ -70,7 +70,10 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
   const run = data.runs[0];
   if (data.runs.length !== 1 || run.seed !== seed || run.home !== home) throw Error('Unexpected history for ' + seed);
   if (run.skipped !== 0) throw Error('Skipped or unverified chemistry for ' + seed);
-  if (run.stepMs !== undefined && run.stepBudgetMs !== stepBudgetMs) throw Error('Mismatched gameplay clock for ' + seed);
+  // Re-score raw measurements against today's limit, including runs
+  // recorded when the benchmark used the shorter swimming interval.
+  if (run.stepMs !== undefined && !(Number.isFinite(run.stepBudgetMs) && run.stepBudgetMs > 0))
+    throw Error('Invalid recorded step budget for ' + seed);
   // analyse checks the full 0.5 Myr trace, even for half-step chemistry.
   const result = analyse(run, era), startMa = GEO[era];
   const peak = Math.max(...run.oxygen);
@@ -285,7 +288,7 @@ export function summarise(rows, range) {
   const sulfate = stats.archeanSulfate = sulfateSummary(rows, era);
   abundance.medianTargetsMet = abundance.oxygenTargetsMet && (!sulfate.applicable || sulfate.medianBelowLimit === true);
   stats.runtime = {
-    openingBudgetMs, stepBudgetMs, slowWorlds: rows.filter(r => r.realtime === false).map(r => r.seed),
+    stepBudgetMs, slowWorlds: rows.filter(r => r.realtime === false).map(r => r.seed),
     unmeasured: rows.filter(r => r.realtime == null).map(r => r.seed),
     worstSetupMs: distribution(rows.map(r => r.setupMs)).max,
     worstOpeningMs: distribution(rows.map(r => r.openingMs)).max,

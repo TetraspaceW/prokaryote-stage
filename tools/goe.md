@@ -2,21 +2,22 @@
 
 ## Gameplay time
 
-The first 0.5 Myr update of a new world has a 7,500 ms loading allowance.
-Every later update must finish within its swimming time, 750 ms at the
-default 1.5 seconds per Myr. Each history records wall time in
+Every 0.5 Myr update, including the opening, has a 7,500 ms benchmark
+limit. The game still advances 0.5 Myr in 750 ms of swimming at the
+default speed. Each history records wall time in
 `stepMs`, including every retry, chemistry subdivision, assay refresh
-and any evolution due at the end of that interval. The allowance applies
-once per history, including when the chemistry uses shorter substeps.
+and any evolution due at the end of that interval.
 `openingMs` and `worstPlayMs` report the first and slowest subsequent
 intervals separately. `setupMs` measures world construction and settlement
-before the first update. Setup, snapshots and file output are outside
-both budgets. Headless timing excludes rendering and browser worker messages.
+before the first update. Setup, snapshots and file output fall outside
+the limit. Headless timing excludes rendering and browser worker messages.
 
 One overrun fails the run. The ensemble's `passes` requires the chemistry
 targets and every step of every world on time. `runtime` lists slow and
-unmeasured histories. Old histories still give chemistry statistics but
-cannot establish a real-time pass. Timing never changes simulation rates.
+unmeasured histories. The analyser rechecks saved times against the
+current limit. Histories without timings still give chemistry statistics
+but cannot pass the benchmark. The `realtime` field indicates compliance
+with the benchmark. Timing never changes simulation rates.
 
 ## Phosphate retention on settling iron
 

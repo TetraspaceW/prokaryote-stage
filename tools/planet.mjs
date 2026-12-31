@@ -12,7 +12,7 @@ import { GEO } from '../js/climate.js';
 import { globalMol, OCEAN } from '../js/processes.js';
 import { LAYERS } from '../js/hydrology.js';
 import { Rng } from '../js/util.js';
-import { intervalBudgetMs, openingBudgetMs, sulfateAgeMa, stepBudgetMs, stepTiming } from './goe.mjs';
+import { sulfateAgeMa, stepBudgetMs, stepTiming } from './goe.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const out = args[0] && !args[0].startsWith('--') ? args[0] : null;
@@ -120,9 +120,8 @@ for (const seed of SEEDS) {
         w.ring = ringAt(gen); P.evolve([0.08, 0.53]); P.work(Infinity);
         stepMs[stepMs.length - 1] += performance.now() - at;
       }
-      const budget = intervalBudgetMs(stepMs.length - 1);
-      if (!QUIET && stepMs.at(-1) > budget)
-        console.log(`${progress(P.t)} ${seed} slow step at ${completed} Myr, ${stepMs.at(-1)} ms exceeds ${budget} ms`);
+      if (!QUIET && stepMs.at(-1) > stepBudgetMs)
+        console.log(`${progress(P.t)} ${seed} slow step at ${completed} Myr, ${stepMs.at(-1)} ms exceeds ${stepBudgetMs} ms`);
     }
     if (!QUIET && (gen % 4 === 0 || gen === 1 || gen === GENS)) {
       const bar = progress(P.t);
@@ -133,10 +132,10 @@ for (const seed of SEEDS) {
   }
   const timing = stepTiming(stepMs, seconds);
   const play = timing.worstPlayMs === null ? '' :
-    `, slowest later step ${timing.worstPlayMs.toFixed(2)}/${stepBudgetMs} ms at ${timing.worstPlayAt} Myr`;
-  console.log(`${seed} ${((performance.now() - t0) / 1000).toFixed(1)} s, setup ${setupMs.toFixed(2)} ms, opening ${timing.openingMs.toFixed(2)}/${openingBudgetMs} ms${play}, ${timing.slowSteps}/${stepMs.length} late`);
+    `, slowest later step ${timing.worstPlayMs.toFixed(2)} ms at ${timing.worstPlayAt} Myr`;
+  console.log(`${seed} ${((performance.now() - t0) / 1000).toFixed(1)} s, setup ${setupMs.toFixed(2)} ms, opening ${timing.openingMs.toFixed(2)} ms${play}, ${timing.slowSteps}/${stepMs.length} over ${stepBudgetMs} ms`);
   const skipped = P.bulk.skipped || 0;
   runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, checkpoints, skipped,
-    setupMs, stepMs, openingBudgetMs, stepBudgetMs, ...timing });
+    setupMs, stepMs, stepBudgetMs, ...timing });
 }
 if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, biologyMultiplier, turnover, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start, runs }));
