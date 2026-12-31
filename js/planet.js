@@ -883,7 +883,8 @@ export class Planet {
     // The worker can pause between substeps while the window keeps swimming.
     const remaining = this.stepLeft || STEP;
     if (this.waiting || this.due < remaining) return;
-    if (this.t === 0 && this.settling) {
+    const opening = this.t === 0;
+    if (opening && this.settling) {
       this.work(3);
       if (this.settling) return;
     }
@@ -892,7 +893,7 @@ export class Planet {
       // A division may land just before the next frame's assay budget.
       for (const s of this.everyone()) if (s.replacing && !s.ex) this.freshen(s);
     }
-    let h = pending?.h ?? (this.t === 0 ? this.openingStep() : this.adaptiveStep(remaining));
+    let h = pending?.h ?? (opening ? this.openingStep() : this.adaptiveStep(remaining));
     const phages = pending?.phages ?? [];
     if (pending) {
       if (!pending.result) return;
@@ -947,7 +948,7 @@ export class Planet {
     accepted?.(h);
     // The initial nutrient pulse resolves deep mixing before the first
     // regular interval. Later substeps and retries do not cause refits.
-    if (this.stepLeft && this.firstInterval) for (const s of this.everyone()) this.freshen(s);
+    if (this.stepLeft && opening) for (const s of this.everyone()) this.freshen(s);
     if (this.stepLeft) return true;
     // One opportunity per completed planetary interval. A smaller
     // chemistry step, rejected trial or worker retry cannot create strains.

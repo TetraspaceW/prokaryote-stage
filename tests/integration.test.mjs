@@ -21,6 +21,26 @@ test('the inherited oxygen pulse gets short updates only during the first interv
   assert.equal(p.adaptiveStep(0.5), 0.5);
 });
 
+test('only the first committed opening pulse reassesses the whole community', () => {
+  const p = headlessPlanet('oxic'), accepted = [], assays = [];
+  const cell = {};
+  p.everyone = () => [cell];
+  p.freshen = s => { assert.equal(s, cell); assays.push(p.t); };
+  // The first attempt is rejected. Its replacement and the remaining
+  // oxygen updates still share one ordinary planetary interval.
+  let retry = true;
+  p.acceptTrial = h => {
+    if (retry) { retry = false; return false; }
+    p.t += h;
+    accepted.push(p.t);
+    return true;
+  };
+  p.step(0.5);
+  assert.equal(p.t, 0.5);
+  assert.ok(accepted.length > 2);
+  assert.deepEqual(assays, [accepted[0]]);
+});
+
 test('a requested split rolls back all pools and records only accepted time', () => {
   const a = new Pool('source'), b = new Pool('destination');
   a.c.fill(1);
