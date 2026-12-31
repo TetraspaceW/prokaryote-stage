@@ -13,7 +13,7 @@ import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
 import { BIOME } from '../js/biomes.js';
 import { GEO } from '../js/climate.js';
-import { analyse, duration, eras, sulfateAgeMa } from './goe.mjs';
+import { analyse, duration, eras, stepBudgetMs, stepTiming, sulfateAgeMa } from './goe.mjs';
 
 // Centre the model's ±100 Myr window on the rapid transition [@Luo2016].
 // The earlier onset [@Gumsley2017] and later persistence [@Poulton2021]
@@ -70,12 +70,14 @@ export function measure(data, seed, { scale, chemistryStepMyr, era = 'hadean', h
   const run = data.runs[0];
   if (data.runs.length !== 1 || run.seed !== seed || run.home !== home) throw Error('Unexpected history for ' + seed);
   if (run.skipped !== 0) throw Error('Skipped or unverified chemistry for ' + seed);
+  if (run.stepMs !== undefined && run.stepBudgetMs !== stepBudgetMs) throw Error('Mismatched gameplay clock for ' + seed);
   // analyse checks the full 0.5 Myr trace, even for half-step chemistry.
   const result = analyse(run, era), startMa = GEO[era];
   const peak = Math.max(...run.oxygen);
   const latePAL = run.oxygen.slice(lateStart(era)).map(x => x / TODAY);
   const { fractionInBand, ...excursions } = persistence(latePAL);
   const common = {
+    ...stepTiming(run.stepMs, data.seconds),
     ...result, ...excursions, era, midpointMa: result.midpointMa ?? null, scale, chemistryStepMyr,
     everInBand: run.oxygen.some(x => inBand(x / TODAY)),
     peakMa: startMa - run.oxygen.indexOf(peak) / 2,
@@ -282,6 +284,12 @@ export function summarise(rows, range) {
   }
   const sulfate = stats.archeanSulfate = sulfateSummary(rows, era);
   abundance.medianTargetsMet = abundance.oxygenTargetsMet && (!sulfate.applicable || sulfate.medianBelowLimit === true);
+  stats.runtime = {
+    stepBudgetMs, slowWorlds: rows.filter(r => r.realtime === false).map(r => r.seed),
+    unmeasured: rows.filter(r => r.realtime == null).map(r => r.seed),
+    worstMs: distribution(rows.map(r => r.worstMs)).max,
+  };
+  stats.passes = abundance.medianTargetsMet && rows.every(r => r.realtime === true);
   return stats;
 }
 

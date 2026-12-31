@@ -11,7 +11,7 @@ import { infects, stepViruses, settleViruses, disperseViruses, furnishViruses, c
 import { Land, CHUNK, BIOME } from './biomes.js';
 import { ecology } from './geology.js';
 import { GEO } from './climate.js';
-import { Planet, CLUMPS, CLUMPED, KIN_FEW } from './planet.js';
+import { Planet, CLUMPS, CLUMPED, KIN_FEW, SWIM_SECONDS_PER_TICK } from './planet.js';
 import { WATERS } from './hydrology.js';
 import { bodyColor } from './pigment.js';
 
@@ -22,9 +22,6 @@ function producerWater(at, needsLipids = false) {
 }
 
 export const W = 320, H = 210, GS = 2.5, GX = 128, GY = 84;
-// Only the swimming window bridges these clocks. Planet and the headless
-// histories always integrate the same physical fluxes per million years.
-const SWIM_SECONDS_PER_TICK = ecology.swimSecondsPerMyr * GEO.myr;
 const SLIDE = 20, REACH = 120; // the window moves in steps of this; chimneys count from this far outside it
 const HX = Math.ceil(W / 8), HY = Math.ceil(H / 8), NONE = []; // neighbour grid, 8 um squares
 const RX10 = W / 10 + 4, RY10 = H / 10 + 4; // rock grid, 10 um squares, two spare on each side

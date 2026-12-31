@@ -7,12 +7,12 @@ import { writeFileSync } from 'node:fs';
 import { World, swimmers } from '../js/world.js';
 import { BIOMES } from '../js/biomes.js';
 import { CHEM, IX, HOLDS } from '../js/chem.js';
-import { MEMORY, IRON, AIR_BUF, BURN, LIFE } from '../js/planet.js';
+import { MEMORY, IRON, AIR_BUF, BURN, LIFE, STEP } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 import { globalMol, OCEAN } from '../js/processes.js';
 import { LAYERS } from '../js/hydrology.js';
 import { Rng } from '../js/util.js';
-import { sulfateAgeMa } from './goe.mjs';
+import { sulfateAgeMa, stepBudgetMs, stepTiming } from './goe.mjs';
 
 const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const out = args[0] && !args[0].startsWith('--') ? args[0] : null;
@@ -96,22 +96,32 @@ for (const seed of SEEDS) {
     P.work(Infinity);
   }
   rows.push(snap(1));
-  const checkpoints = {};
+  const checkpoints = {}, stepMs = [];
   checkpoint(P, checkpoints);
   const oxygen = args.includes('--trace-o2') ? [P.air.c[IX.o2]] : undefined;
   for (let gen = 1; gen <= GENS; gen++) {
     const duration = Math.min(GEN_S, seconds - P.t);
-    for (let t = 0; t < duration; t += 0.5) {
+    for (let t = 0; t < duration; t += STEP) {
       completed = P.t;
-      P.step(0.5, 0.5 / chemistryStepMyr);
+      const before = performance.now();
+      P.step(STEP, STEP / chemistryStepMyr);
       if (!P.bulk.order.every(pool => pool.c.every(Number.isFinite))) throw Error(seed + ' non-finite chemistry at t=' + P.t);
-      if (P.bulk.skipped) throw Error(seed + ' failed to integrate chemistry at t=' + P.t);
+      if (P.bulk.skipped || P.t !== completed + STEP) throw Error(seed + ' failed to integrate chemistry at t=' + P.t);
       P.work(Infinity);
+      stepMs.push(performance.now() - before);
       checkpoint(P, checkpoints);
       oxygen?.push(P.air.c[IX.o2]);
-      if ((t + 0.5) % 30 === 0 || P.t === seconds) rows.push(snap(gen + (t + 0.5) / GEN_S));
+      if ((t + STEP) % 30 === 0 || P.t === seconds) rows.push(snap(gen + (t + STEP) / GEN_S));
+      // Charge evolution to its closing interval, after the pre-mutation
+      // snapshot. Keep CLI sampling and serialization out of the clock.
+      if (t + STEP === GEN_S) {
+        const at = performance.now();
+        w.ring = ringAt(gen); P.evolve([0.08, 0.53]); P.work(Infinity);
+        stepMs[stepMs.length - 1] += performance.now() - at;
+      }
+      if (!QUIET && stepMs.at(-1) > stepBudgetMs)
+        console.log(`${progress(P.t)} ${seed} slow step at ${completed} Myr, ${stepMs.at(-1)} ms exceeds ${stepBudgetMs} ms`);
     }
-    if (duration === GEN_S) { w.ring = ringAt(gen); P.evolve([0.08, 0.53]); P.work(1e9); }
     if (!QUIET && (gen % 4 === 0 || gen === 1 || gen === GENS)) {
       const bar = progress(P.t);
       lastReport = performance.now();
@@ -119,8 +129,10 @@ for (const seed of SEEDS) {
       console.log(`${bar} ${seed} scale ${LIFE.scale} gen ${String(gen).padStart(2)}/${GENS}  air O2 ${s.air.o2.toPrecision(4)} CO2 ${s.air.co2.toFixed(3)} CH4 ${s.air.ch4.toFixed(3)}  Fe2 ${s.fe2.toPrecision(4)} rust ${(s.rust * 1e4).toFixed(2)}e-4 | O2 ` + top.map(k => k.slice(0, 5) + ' ' + s.b[k].o2.toFixed(3)).join(' ') + ` | oxy ${Object.values(s.oxy).reduce((a, b) => a + b)} aer ${Object.values(s.aer).reduce((a, b) => a + b)}`);
     }
   }
-  console.log(`${seed}: ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  const timing = stepTiming(stepMs, seconds);
+  console.log(`${seed}: ${((performance.now() - t0) / 1000).toFixed(1)} s, ${timing.slowSteps}/${stepMs.length} over ${stepBudgetMs} ms, worst ${timing.worstMs} ms at ${timing.worstAt} Myr`);
   const skipped = P.bulk.skipped || 0;
-  runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, checkpoints, skipped });
+  runs.push({ seed, activityTolerance: P.activityTolerance, home: HOME, cover: P.cover, rows, oxygen, checkpoints, skipped,
+    stepMs, stepBudgetMs, ...timing });
 }
 if (out) writeFileSync(out, JSON.stringify({ ...(modName ? { modName, geologyId } : {}), scale: LIFE.scale, biologyMultiplier, turnover, era: ERA, seconds, gens: GENS, genS: GEN_S, chemistryStepMyr, ptc, start, runs }));

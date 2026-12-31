@@ -1,5 +1,19 @@
 # Planetary transport and biological calibration
 
+## Gameplay time
+
+Every 0.5 Myr update must finish within its swimming time. At the default
+1.5 seconds per Myr that gives 750 ms. Each history records wall time in
+`stepMs`, including every retry, chemistry subdivision, assay refresh
+and any evolution due at the end of that interval. Setup, snapshots and
+writing the output file are outside the measurement. A headless run
+does not measure rendering or worker messaging in the browser.
+
+One overrun fails the run. The ensemble's `passes` requires the chemistry
+targets and every step of every world on time. `runtime` lists slow and
+unmeasured histories. Old histories still give chemistry statistics but
+cannot establish a real-time pass. Timing never changes simulation rates.
+
 ## Phosphate retention on settling iron
 
 This historical run used 14 biomes and the strict endpoint detector.

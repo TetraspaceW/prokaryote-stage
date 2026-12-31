@@ -2,6 +2,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { LIFE } from '../js/planet.js';
 import { TODAY } from '../js/processes.js';
+import { stepBudgetMs } from '../tools/goe.mjs';
 import assert from 'node:assert/strict';
 import { assess, measure, minimumOfMedians, options, planWorlds, reservoirDistributions, summarise } from '../tools/ensemble.mjs';
 
@@ -53,6 +54,36 @@ function fixture() {
   };
   return { era: 'hadean', seconds: 2500, genS: 90, scale: 350000, ptc: true, chemistryStepMyr: 0.25, runs: [run] };
 }
+
+test('one late gameplay interval fails an otherwise qualifying ensemble', () => {
+  const data = fixture(), run = data.runs[0];
+  run.oxygen.fill(0.04 * TODAY, 2 * (4200 - 2285));
+  const report = () => assess([measure(data, run.seed, data)], [run.oxygen.slice(2 * (4200 - 2220))]);
+  const old = report();
+  assert.equal(old.abundance.medianTargetsMet, true);
+  assert.deepEqual(old.runtime.unmeasured, [run.seed]);
+  assert.equal(old.passes, false);
+  run.stepMs = Array(5000).fill(10);
+  assert.throws(report, /gameplay clock/);
+  run.stepBudgetMs = stepBudgetMs;
+  run.stepMs[481] = stepBudgetMs;
+  assert.equal(report().passes, true);
+  run.stepMs[481] += 0.0001;
+  run.realtime = true; // analysis must verify the recorded times
+  const slow = report();
+  assert.equal(slow.passes, false);
+  assert.deepEqual(slow.runtime.slowWorlds, [run.seed]);
+  const row = measure(data, run.seed, data);
+  assert.equal(row.slowSteps, 1);
+  assert.equal(row.worstAt, 240.5);
+  assert.equal(row.worstMs, run.stepMs[481]);
+  for (const v of [null, NaN, Infinity, -1]) {
+    run.stepMs[481] = v;
+    assert.throws(report, /Invalid step timing/);
+  }
+  run.stepMs.pop();
+  assert.throws(report, /Incomplete step timings/);
+});
 
 test('the 2.5 Ga sulfate limit uses the strict ensemble median independently of oxygen timing and persistence', () => {
   const report = (values, dip = false) => {

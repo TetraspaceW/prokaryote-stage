@@ -60,7 +60,8 @@ export { OCEAN, RENEWAL, KX, oxygenLoss, AIR_BUF, BURN, shade, burnsMethane, ABI
 const { ocean, reservoirs } = geology;
 export const DEPTH = reservoirs.site.depth;
 const SETTLE = 12;
-const STEP = 0.5; // ordinary planetary interval, Myr
+export const STEP = 0.5; // ordinary planetary interval, Myr
+export const SWIM_SECONDS_PER_TICK = ecology.swimSecondsPerMyr * GEO.myr;
 const ASSAY_GROUPS = 10; // spread one sweep over ten accepted intervals
 // Resolve a change of metabolism within about one deep-ocean exchange.
 // Binary subdivisions keep the end of the interval on the evolution clock.

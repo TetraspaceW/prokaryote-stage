@@ -1,8 +1,23 @@
 // node tools/goe.mjs /tmp/goe-base/*.json > /tmp/goe-base/summary.csv
 import { readFileSync } from 'node:fs';
-import { LOW_IRON } from '../js/planet.js';
+import { LOW_IRON, STEP, SWIM_SECONDS_PER_TICK } from '../js/planet.js';
 import { GEO } from '../js/climate.js';
 import { TODAY } from '../js/processes.js';
+
+// Internal retries, worker requests and shorter chemistry steps must all
+// fit in one ordinary gameplay interval. Never average a stall away.
+export const stepBudgetMs = 1000 * STEP * SWIM_SECONDS_PER_TICK;
+export function stepTiming(ms, duration) {
+  if (ms === undefined) return { realtime: null, slowSteps: null, worstMs: null, worstAt: null };
+  if (!Array.isArray(ms) || !ms.length || ms.length * STEP !== duration) throw Error('Incomplete step timings');
+  let slowSteps = 0, worst = 0;
+  for (let i = 0; i < ms.length; i++) {
+    if (!(Number.isFinite(ms[i]) && ms[i] >= 0)) throw Error('Invalid step timing');
+    if (ms[i] > ms[worst]) worst = i;
+    if (ms[i] > stepBudgetMs) slowSteps++;
+  }
+  return { realtime: slowSteps === 0, slowSteps, worstMs: ms[worst], worstAt: worst * STEP };
+}
 
 // Keep the last n observations in order. At least 90% of them are >= low
 // and at least 90% are <= high. At the start use only the available past.
