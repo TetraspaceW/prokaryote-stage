@@ -235,11 +235,41 @@ export class CellBudget {
     return cost;
   }
 
+  // One assay, many trial waters. Only the right hand side changes,
+  // so the same sequence of leaving rows implies the same objectives,
+  // entering variables and final basis. Check every ratio and Bland tie
+  // before reusing a pivot. Keep the original order of floating-point
+  // operations, including the division for the test and reciprocal for
+  // the update. If a different nutrient binds, rebuild from scratch.
+  #pivots;
+  #replay() {
+    const { rows, initial, n } = this;
+    for (let i = 0; i < rows.length; i++) rows[i][n] = initial[i][n];
+    for (const { r, divisor, column } of this.#pivots) {
+      const value = rows[r][n], limit = value / divisor;
+      if (!Number.isFinite(limit)) return false;
+      const amount = value * (1 / divisor);
+      rows[r][n] = amount;
+      for (const { i, x, prior } of column) {
+        const bound = rows[i][n];
+        if (x > 0 && i < this.m) {
+          const t = bound / x;
+          if (t < limit || (t === limit && prior)) return false;
+        }
+        rows[i][n] = subtract(bound, x * amount);
+      }
+    }
+    return true;
+  }
+
   // Small primal simplex dictionary. Each row stores a bound minus
   // multiples of the free variables. Swap the entering variable with
   // the first bound it reaches. Break ties by variable ID (Bland).
   #solve() {
-    const { n, m, rows, ids, values } = this;
+    const { n, m, rows, ids } = this;
+    // Many assays only run once. Remember columns from the second solve.
+    const plan = this.#pivots === undefined ? null : [];
+    this.#pivots = null;
     for (let i = 0; i < rows.length; i++) rows[i].set(this.initial[i]);
     for (let i = 0; i < ids.length; i++) ids[i] = i;
     const first = rows[m], second = rows[m + 1], third = rows[m + 2];
@@ -258,17 +288,19 @@ export class CellBudget {
       }
       if (r < 0) throw Error('Unbounded cellular flux');
       const pivot = rows[r], factor = 1 / pivot[j];
+      const column = plan && [];
+      if (plan) plan.push({ r, divisor: pivot[j], column });
       pivot[j] = 1;
       for (let k = 0; k <= n; k++) pivot[k] *= factor;
       for (let i = 0; i < rows.length; i++) if (i !== r && rows[i][j]) {
         const a = rows[i], x = a[j];
+        if (column) column.push({ i, x, prior: ids[n + i] < ids[n + r] });
         a[j] = 0;
         for (let k = 0; k <= n; k++) a[k] = subtract(a[k], x * pivot[k]);
       }
       const id = ids[j]; ids[j] = ids[n + r]; ids[n + r] = id;
     }
-    values.fill(0);
-    for (let i = 0; i < m; i++) values[ids[n + i]] = rows[i][n];
+    this.#pivots = plan;
   }
 
   evaluate(was, available) {
@@ -289,7 +321,9 @@ export class CellBudget {
     // These bounds already include the cost of each daughter. A block
     // that enters only by uptake limits growth just like any other input.
     for (const { index, i } of this.intake) this.initial[index][n] = supply[i];
-    this.#solve();
+    if (!this.#pivots || !this.#replay()) this.#solve();
+    values.fill(0);
+    for (let i = 0; i < this.m; i++) values[this.ids[n + i]] = this.rows[i][n];
     const rate = this.rate = values[1];
     let water = 0, atp = 0;
     chemistry.fill(0);

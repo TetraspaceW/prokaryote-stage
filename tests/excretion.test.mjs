@@ -184,12 +184,15 @@ test('successive trial waters agree exactly with fresh allocations across limiti
   const b = new CellBudget(structuredClone(q));
   for (const ammonia of [1, 0.3, 0.01, 0]) {
     for (const [glc, o2, nuc] of [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 0, 1], [1, 1e-24, 1],
-      [1e-24, 1e-24, 1], [0, 0, 0], [1, 1, 0], [0.75, 0.5, 1], [0.75, 0.5, 1 + 1e-7], [6, 1, 1]]) {
+      [1e-24, 1e-24, 1], [0, 0, 0], [1, 1, 0], [0.75, 0.5, 1], [0.75, 0.5, 1 + Number.EPSILON],
+      [0.75, 0.5, 1 - Number.EPSILON], [0.75, 0.5, 1 + 1e-7], [6, 1, 1]]) {
       const here = c.slice();
       here[IX.glc] = glc; here[IX.o2] = o2; here[IX.nuc] = nuc; here[IX.nh3] = ammonia;
       const state = a => {
         a.evaluate(c, here);
-        return [a.rate, a.atp, a.water, a.starve, a.supplyATP, ...a.chemistry, ...a.net];
+        // Two allocations can agree on growth while choosing different
+        // pathways or leaving different room for the next import.
+        return [a.rate, a.atp, a.water, a.starve, a.supplyATP, a.chemistry, a.net, a.ids, a.values];
       };
       assert.deepEqual(state(b), state(new CellBudget(q)));
     }
