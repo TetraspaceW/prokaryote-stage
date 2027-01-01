@@ -154,22 +154,23 @@ test('a bare reaction centre catches light but usually needs an antenna to cover
 });
 
 test('a working light-driven acetate producer earns ATP alongside its byproducts', () => {
+  // A reaction centre runs only for what its products are wanted for, here acetate for a glucose-making complex.
   const g = genome('co2+h2o+n2>ace+no3');
-  g.items.push(antenna());
+  g.items.push(antenna(), ...enzymeGenome('ace>glc', { source: 'atp' }).items);
   const ph = express(g), [e] = ph.enz, c = newCell({ g, ph }, 0, 0, () => 0.5);
   c.st.fill(0);
   c.st[IX.n2] = c.st[IX.co2] = ph.cap / 2;
   const at = { T: 25, pH: 8, light: SUN };
   const t0 = c.atp, dt = 0.02;
-  let fixed = 0, paid = 0, cycled = 0;
+  let fixed = 0, paid = 0, cycled = 0, other = 0;
   const reactions = {
-    run(rx, extent, gain) { fixed += extent; paid += extent * gain; },
+    run(rx, extent, gain) { if (rx !== e.rx) { other += extent * gain; return; } fixed += extent; paid += extent * gain; },
     cycle(atp) { cycled += atp; },
   };
   live(c, { ...at, conc: () => 0, avail: () => 0, give() {} }, dt, { growth: 0, reactions });
   const caughtMJ = caught(SUN, CORE * e.rate + ph.ants[0].ant) * dt;
   assert.ok(fixed > 0 && paid > 0 && cycled > 0);
-  assert.ok(Math.abs(c.atp - t0 + ph.keepUp * dt - paid - cycled) < 1e-10);
+  assert.ok(Math.abs(c.atp - t0 + ph.keepUp * dt - paid - cycled - other) < 1e-10);
   assert.ok(fixed * e.E + (paid + cycled) / ATP_PER_MJ <= caughtMJ + 1e-10);
   assert.ok(paid + cycled <= cyclicATP(e, dt * e.rate / e.rx.norm, 0) + 1e-10);
 });

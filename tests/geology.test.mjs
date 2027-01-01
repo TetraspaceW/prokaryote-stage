@@ -349,7 +349,6 @@ test('mod expressions reject hidden cycles, ambiguous names and invalid environm
   invalid({ecology:{sunlitFounders:{archean:{others:-1}}}});
   invalid({ecology:{sunlitFounders:{oxic:{plankton:0.5}}}});
   invalid({ecology:{sunlitFounders:{hadean:{producers:null}}}});
-  invalid({ecology:{reserveFraction:1}});
   invalid({ecology:{phageLoss:'0'}});
   invalid({processes:{ferrousWeathering:{rate:{fraction:'1'}}}});
 });

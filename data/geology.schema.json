@@ -90,7 +90,7 @@
     },
     "ecology": {
       "type":"object","additionalProperties":false,
-      "required":["biologyMultiplier","squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","antennaGain","photoATPPerPair","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","reserveFraction","phageLoss"],
+      "required":["biologyMultiplier","squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","antennaGain","photoATPPerPair","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","phageLoss"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},
         "sunlitFounders":{
@@ -121,7 +121,6 @@
         "plankton":{"type":"array","items":{"$ref":"#/$defs/text"},"uniqueItems":true},
         "maintenance":{"$ref":"#/$defs/number"},
         "maintenancePerMass":{"$ref":"#/$defs/number"},
-        "reserveFraction":{"type":"number","minimum":0,"exclusiveMaximum":1},
         "phageLoss":{"$ref":"#/$defs/expression"}
       }
     },

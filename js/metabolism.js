@@ -41,7 +41,6 @@ function because(k, g, ph, at) {
   if (k === 'protection') return 'Short of ATP for shielding';
   if (k === 'oxygen') return 'Oxygen inhibition';
   if (k === 'want') return 'Nothing uses what it makes';
-  if (k === '+products') return 'Enough products for now';
   if (k[0] === '+') return `Enough ${symbol(+k.slice(1))}`;
   if (k[0] === '-') return `Short of ${symbol(+k.slice(1))}`;
   let t = 0, a = 0; for (const j of g.enz) { const { p } = ph.enz[j]; t += (at.T - p.T) / p.Tw; a += (at.pH - p.pH) / p.pHw; }

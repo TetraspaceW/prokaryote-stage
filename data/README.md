@@ -260,7 +260,7 @@ methane warming while keeping methane chemistry.
   `plankton` count replaces `producers`. Each count is a nonnegative
   integer. Dark habitats and later arrivals use their ordinary rules.
   `maintenance` and `maintenancePerMass` set ATP costs. `substrateHalf`
-  and `reserveFraction` are fractions of cell storage. `phageLoss` is a
+  is a fraction of cell storage. `phageLoss` is a
   positive multiplier on the decay rate from `phageHalfLife` in cell seconds.
   It reads local `fit`, `light`, `silt` and `uvReach`, the share of the UV
   above that gets into the water there, and the shared `uv` with the

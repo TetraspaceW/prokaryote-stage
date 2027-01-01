@@ -37,12 +37,12 @@ export { byLight, payment } from './parts.js';
 // Keep the genome's nominal yield for the catalogue. The pond assay,
 // swimming cell and selection forecast use the same price in this water.
 export function enzymeAt(e, T = e.p.T) {
-  const { p, rx, rate, i, storage, wanted } = e;
+  const { p, rx, rate, i } = e;
   const E = energyOf(p, T, e.E);
   const light = E > 0 && byLight(p);
   if (e.E === E && e.light === light) return e;
   const cyclic = light && photoATP(rx) > 0;
-  return { p, rx, i, rate, storage, wanted, E, light, cyclic,
+  return { p, rx, i, rate, E, light, cyclic,
     atp: light ? photoATP(rx) : Math.max(0, -E) * ATP_PER_MJ, price: Math.max(0, E) * ATP_PER_MJ };
 }
 // Cyclic electron flow can supply ATP in anoxygenic phototrophs [@Klamt2008].
@@ -208,6 +208,24 @@ export function pack(g, sh, extraItems = []) {
   return { rim: rimL, bodies, lobes };
 }
 
+// Users before makers, so each complex hears in the same step what its products are wanted for. In a loop, where a
+// maker also uses what its users make, the first complex in the genome goes first and takes the previous step's requests.
+function requestOrder(ph) {
+  const n = ph.enz.length, done = new Uint8Array(n), order = [];
+  const waits = j => ph.enz[j].rx.prL.some(([i]) => {
+    const u = ph.users[i];
+    for (let k = 0; k < u.length; k += 2) if (u[k] !== j && !done[u[k]]) return true;
+    return false;
+  });
+  while (order.length < n) {
+    let next = 0;
+    while (next < n && (done[next] || waits(next))) next++;
+    if (next === n) next = done.indexOf(0);
+    done[next] = 1; order.push(next);
+  }
+  return order;
+}
+
 export function express(g) {
   const sh = shape(g), { r, l } = sh;
   const V = Math.PI * r * r * l + 4 / 3 * Math.PI * r ** 3, SA = TAU * r * l + 4 * Math.PI * r * r;
@@ -249,9 +267,13 @@ export function express(g) {
     // Copying comes first on every store it draws from, as on the ATP store: complexes leave it the part below RESERVE.
     e.kept = e.rx.reL.map(([i]) => BLOCKS.has(i) ? RESERVE * ph.caps[i] : 0);
     e.outputs = e.rx.prL.flat();
-    e.storage = e.rx.prL.map(([i]) => i).filter(keep);
-    e.wanted = e.storage.length > 0;
+    // The first of its products that copying or a complex uses, for the readout
+    e.product = e.rx.prL.find(([i]) => use.has(i))?.[0] ?? -1;
   }
+  // Who uses and who makes each compound, as flat [complex, count] pairs, so requests can pass from users to makers (live)
+  ph.users = Array.from({ length: NF }, () => []); ph.makers = Array.from({ length: NF }, () => []);
+  ph.enz.forEach((e, j) => { for (const [i, n] of e.rx.reL) ph.users[i].push(j, n); for (const [i, n] of e.rx.prL) ph.makers[i].push(j, n); });
+  ph.order = requestOrder(ph);
   ph.use = [...use]; ph.makes = [...makes];
   // External products matter too. The surrounding concentration
   // determines how much can diffuse back out through the membrane.
@@ -383,16 +405,8 @@ export function newCell(sp, x, y, rng = Math.random) {
   return new Cell(sp, x, y, rng);
 }
 
-const { substrateHalf, reserveFraction } = ecology;
+const { substrateHalf } = ecology;
 const fed = (v, cap) => v / (v + substrateHalf * cap);
-// Supply any useful product that still has room. Excess co-products return to the water.
-// With no useful product, run for energy alone and never spend ATP on the reaction.
-function outputDemand(e, st, caps, buy, throttle) {
-  if (!e.wanted) return buy ? 0 : throttle;
-  let room = 0;
-  for (const i of e.storage) room = Math.max(room, 1 - st[i] / caps[i]);
-  return clamp(room / (1 - reserveFraction));
-}
 // The share of the ATP store a cell needs before it grows
 export const COPY_INTACT = 0.12;
 export const GROWS = 0.3;
@@ -402,8 +416,9 @@ export const MIN_COPY_SECONDS = ecology.copySeconds;
 // building blocks it has no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !e.light;
-// Even with a full ATP store, complexes that earn ATP keep running at this share of their rate.
-const IDLE = 0.04;
+// ATP is one more product: a complex whose reaction runs downhill also runs for it (live's throttle). A reaction centre
+// earns as much from cyclic flow (cyclicATP) as from its products, so it runs only for what they are wanted for.
+const earns = e => e.E < 0;
 // What one complex can do here, before the cell's stores decide how much of it to use. The swimming cell (live) and a
 // settled population (settledExchange) share these rules. like: heat and pH (fit). push: what pays an uphill reaction,
 // the light share or the spare ATP. risk: oxygen exposure (oxygenExposure). Rate at full substrate, per rx.norm.
@@ -419,16 +434,60 @@ const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
-// want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
-function watch(c, e, j, q, demand, short, ext, cycle, price, a, dt) {
+// want: whether anything uses what it makes. '-i': enough of reactant i. '+i': enough of product i for what uses it.
+// wanted: which of these the share of its rate that it is asked for (demand) counts against.
+function watch(c, e, j, q, demand, wanted, short, ext, cycle, price, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
-  if (e.wanted) q[e.storage.length === 1 ? '+' + e.storage[0] : '+products'] = demand;
-  else q[buys(e) ? 'want' : 'atp'] = demand;
+  q[wanted] = demand;
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle - ext * price) / dt }, r = run.enz[j];
-  if (!r || ('want' in r) !== ('want' in q)) run.enz[j] = now; else for (const k in now) r[k] += (now[k] - r[k]) * a;
+  if (!r) { run.enz[j] = now; return; }
+  // A limit that no longer applies eases off rather than vanishing, so the reason shown does not flicker.
+  for (const k in r) if (!(k in now)) r[k] += (1 - r[k]) * a;
+  for (const k in now) r[k] = k in r ? r[k] + (now[k] - r[k]) * a : now[k];
+}
+
+// Scratch for one step of one cell: each complex's heat-and-pH fit (LIKE), top rate (RATE), what it can do at the levels
+// in its stores now (TOP) and with full stores and ATP to spare (FULL), per second, the product it is asked for (BY), and
+// the least saturation among the inputs it can only take up (SAT, at ARG, then SAT2 without that one).
+let LIKE = new Float64Array(16), RATE = LIKE.slice(), TOP = LIKE.slice(), FULL = LIKE.slice(), SAT = LIKE.slice(), SAT2 = LIKE.slice();
+let BY = new Int32Array(16), ARG = BY.slice();
+const DRAW = new Float64Array(NF);
+// What each complex is asked to make, per second (asks), and how much of that goes to what its products are used for
+// (flows, the rest refilling their stores). Each product must feed what uses it (what copying draws, and what its users
+// run at) and keep its store at the level its users need to run as fast as their own products are used (fed), above the
+// part complexes leave for copying. A user held back by an input the cell can only take up needs no more than that
+// input lets it use. Makers of one compound share what it needs by what each can do now. A complex that earns ATP by
+// running also runs for that (throttle), and its users must feed it. Nothing else fills a store.
+function requests(c, ph, enzymes, asks, flows, throttle, dt, copying) {
+  DRAW.fill(0);
+  if (copying) for (const b of BUILD) DRAW[b.i] = Math.min(ph.cost[b.k] * copying / MIN_COPY_SECONDS, (ph.cost[b.k] - c[b.g]) / dt) / b.per;
+  for (const j of ph.order) {
+    let ask = 0, flow = 0, by = ph.enz[j].product;
+    const out = ph.enz[j].outputs;
+    for (let r = 0; r < out.length; r += 2) {
+      const i = out[r], users = ph.users[i], makers = ph.makers[i];
+      let use = DRAW[i], asked = 0;
+      for (let u = 0; u < users.length; u += 2) {
+        const k = users[u], power = earns(enzymes[k]) ? throttle : 0;
+        // A user asks for what it is asked to make, as far as the inputs it can only take up allow, however low this
+        // store is now: that is how a store its users have drained gets filled again.
+        use += Math.max(Math.min(asks[k], RATE[k] / enzymes[k].rx.norm * SAT[k]), power * TOP[k]) * users[u + 1];
+        if (FULL[k] > 0) asked = Math.max(asked, Math.min(Math.max(flows[k] / FULL[k], power),
+          RATE[k] / enzymes[k].rx.norm / FULL[k] * (ARG[k] === i ? SAT2[k] : SAT[k])));
+      }
+      let all = 0;
+      for (let k = 0; k < makers.length; k += 2) all += TOP[makers[k]] * makers[k + 1];
+      const share = all > 0 ? TOP[j] / all : 1 / out[r + 1];
+      flow = Math.max(flow, use * share);
+      const level = (BLOCKS.has(i) ? RESERVE * ph.caps[i] : 0) + (asked < 1 ? substrateHalf * ph.cap * asked / (1 - asked) : Infinity);
+      const gap = use * dt + Math.min(level, ph.caps[i]) - c.st[i];
+      if (gap / dt * share > ask) { ask = gap / dt * share; by = i; }
+    }
+    asks[j] = ask; flows[j] = flow; BY[j] = by;
+  }
 }
 
 // Only the loose store competes for electrons. Use the same encounter
@@ -513,22 +572,43 @@ export function live(c, env, dt, o = {}) {
   if (trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   const risk = oxygenExposure(st[IX.o2] - ph.M[IX.o2], ph.cap);
   let atp = atp0;
-  const pool = habitat.pool, throttle = env.throttles === false ? 1 : 1 - Math.pow(atpFull, 5) * (1 - IDLE);
-  for (let j = 0; j < ph.enz.length; j++) {
+  // Energy metabolism runs for ATP as far as the store is short of full.
+  const pool = habitat.pool, throttle = 1 - Math.pow(atpFull, 5), n = ph.enz.length;
+  if (TOP.length < n) {
+    LIKE = new Float64Array(2 * n); RATE = LIKE.slice(); TOP = LIKE.slice(); FULL = LIKE.slice(); SAT = LIKE.slice(); SAT2 = LIKE.slice();
+    BY = new Int32Array(2 * n); ARG = BY.slice();
+  }
+  for (let j = 0; j < n; j++) {
+    const e = habitat.enzymes[j], { inputs } = ph.enz[j];
+    const like = LIKE[j] = pond ? env.likes[j] : fit(e.p, env.T, env.pH);
+    const k = RATE[j] = enzymeRate(e, like, pushOf(e, pool, spare), risk);
+    let sat = 1, least = 1, next = 1, at = -1;
+    for (let r = 0; r < inputs.length; r += 2) {
+      const f = fed(st[inputs[r]], ph.cap);
+      sat = Math.min(sat, f);
+      if (ph.makers[inputs[r]].length) continue;
+      if (f < least) { next = least; least = f; at = inputs[r]; } else next = Math.min(next, f);
+    }
+    TOP[j] = k * sat / e.rx.norm; SAT[j] = least; SAT2[j] = next; ARG[j] = at;
+    FULL[j] = (buys(e) ? enzymeRate(e, like, 1, risk) : k) / e.rx.norm;
+  }
+  if (c.asks?.length !== 2 * n) c.asks = new Float64Array(2 * n);
+  const asks = c.asks.subarray(0, n), flows = c.asks.subarray(n);
+  const copying = !c.load && c.atp > ph.atpCap * GROWS && c.intact > COPY_INTACT ? o.growth ?? 1 : 0;
+  requests(c, ph, habitat.enzymes, asks, flows, throttle, dt, copying);
+  for (let j = 0; j < n; j++) {
     const e = habitat.enzymes[j], rx = e.rx;
     const { inputs, outputs, kept } = ph.enz[j];
-    const buy = buys(e), like = pond ? env.likes[j] : fit(e.p, env.T, env.pH);
-    const push = pushOf(e, pool, spare);
+    const buy = buys(e), like = LIKE[j], k = RATE[j];
     const shield = rx.oxygenCost * risk;
-    const k = enzymeRate(e, like, push, risk);
     let sat = 1, lim = Infinity;
     for (let r = 0; r < inputs.length; r += 2) {
       const v = st[inputs[r]];
       sat = Math.min(sat, fed(v, ph.cap));
       lim = Math.min(lim, Math.max(0, v - kept[r >> 1]) / inputs[r + 1]);
     }
-    const demand = outputDemand(e, st, ph.caps, buy, throttle);
-    const want = k * sat * demand / rx.norm * dt;
+    const top = k * sat / rx.norm, power = earns(e) ? throttle * top : 0;
+    const want = Math.min(top, Math.max(asks[j], power)) * dt, demand = top > 0 ? want / (top * dt) : 0;
     let ext = Math.min(want, lim * 0.9);
     const price = enzymePrice(e, risk);
     if (price > 0) ext = Math.min(ext, Math.max(0, atp - RESERVE * ph.atpCap) / price);
@@ -538,10 +618,11 @@ export function live(c, env, dt, o = {}) {
       reactions?.cycle(cycle);
     }
     if (trace) {
-      const limits = { like, push };
+      const limits = { like, push: pushOf(e, pool, spare) };
       if (rx.oxygenSensitive) limits.oxygen = 1 - risk;
       if (rx.oxygenCost) limits.protection = price > 0 && want > 0 ? Math.min(1, ext / want) : 1;
-      watch(c, e, j, limits, demand, want > 0 ? ext / want : 1, ext, cycle, price, ease, dt);
+      const wanted = power > 0 && power >= asks[j] ? 'atp' : BY[j] >= 0 ? '+' + BY[j] : 'want';
+      watch(c, e, j, limits, demand, wanted, want > 0 ? ext / want : 1, ext, cycle, price, ease, dt);
     }
     if (ext <= 0) continue;
     reactions?.run(rx, ext, buy ? -e.price : e.atp, j, shield, idleYield(e));
@@ -601,8 +682,7 @@ export function pond(ph, at, v, dt, assay = false) {
     const { loose, k } = ph.channels[i], q = HOLDS[i] * squares;
     return { i, loose, k, q, back: Math.exp(-waterRate(ph, i, v) * dt / q), concentration: at.c[i], c: at.c[i] };
   });
-  return { habitat, likes, pond: channels, uptake: uptakeFraction(dt),
-    throttles: habitat.enzymes.some(e => !e.wanted && !buys(e)) };
+  return { habitat, likes, pond: channels, uptake: uptakeFraction(dt) };
 }
 // What a genome would do in its water: the same physiology, run for a while, swimming about as wild cells do and running
 // down the water around it as it feeds. at supplies T, pH, light and concentrations c (World.expect or World.around).
@@ -661,12 +741,12 @@ export function exchange(g, at, recipe) {
 export const newbornStores = ph => RESOURCES.map((_, i) =>
   ph.channels[i].loose || !ph.caps[i] || !BLOCKS.has(i) ? 0 : GROWS * ph.caps[i]);
 // A settled population: every store holds steady, so what the cells take in or make equals what they use, give off
-// or build into daughters. The rules that keep stores filled (saturation, room for products, the reserves copying
-// keeps, the ATP throttle) then only decide how full the stores sit. What is left is each complex's top rate here, by the swimming
-// cell's own rules (enzymeRate, enzymePrice), and the budget of uptake, ATP and daughters that CellBudget solves on
-// every chemistry trial. The water enters only there, through uptake, the saturation of loose inputs and the room it
-// leaves for leaking products, so a plan depends on the machinery and on the light, heat, acidity and oxygen that set
-// its top rates.
+// or build into daughters. Each complex makes only what copying, its users and the cell's ATP ask of it (requests), so
+// the levels in held stores move nothing in or out. What is left is each complex's top rate here, by the swimming cell's
+// own rules (enzymeRate, enzymePrice), and the budget of uptake, ATP and daughters that CellBudget solves on every
+// chemistry trial, making as little as that budget allows. The water enters only there, through uptake and the
+// saturation of loose inputs, so a plan depends on the machinery and on the light, heat, acidity and oxygen that set its
+// top rates.
 // feeding: { stock, draw, graze } for particulate food (feedingExchange).
 export function settledExchange(ph, at, recipe, feeding) {
   const { body, copyATP } = recipe ?? biomass(ph);
@@ -679,26 +759,14 @@ export function settledExchange(ph, at, recipe, feeding) {
   const likes = habitat.enzymes.map(e => fit(e.p, at.T, at.pH));
   const loose = ph.channels.map(ch => +ch.loose);
   const draw = feeding?.draw ?? Float64Array.from(RESOURCES, (_, i) => drawRate(ph, i, v));
-  // A loose store holds the water's level plus what the cell pushes out through it, so its makers run flat out while
-  // that is below three quarters of the store (outputDemand); CellBudget caps them by the water on each trial.
-  // [compound, store volume per store, micro-store share]
-  const forced = habitat.enzymes.flatMap(e => {
-    const stores = e.wanted ? e.storage.filter(i => loose[i] && ph.caps[i] > 0).map(i => [i, ph.cap / ph.caps[i], ph.M[i] / ph.caps[i]]) : [];
-    return stores.length ? [{ key: e.rx.key, stores }] : [];
-  });
-  const idle = habitat.enzymes.filter(e => !e.wanted && !buys(e)).map(e => e.rx.key);
-  // A held store gives off only what overflows from those makers (live).
-  const sealed = loose.map(l => +!l);
   // An enzyme works no faster than a full store of its held inputs allows (live's fed).
   const held = habitat.enzymes.map(e => e.rx.reL.reduce((f, [i]) => loose[i] ? f : Math.min(f, fed(ph.caps[i], ph.cap)), 1));
-  // A daughter takes half of each store. The ATP store sits nearly full, since its routes idle only once it is (live's
-  // throttle), so each newborn costs a full store. Of the rest, a newborn counts only what copying must leave.
+  // A daughter takes half of each store, and a newborn counts only what copying must leave. Copying leaves a share of
+  // the ATP store (GROWS); energy metabolism fills the rest whenever it has energy to spare (live's throttle), so the
+  // budget adds up to that much more ATP per newborn once growth is paid for (store).
   const carried = newbornStores(ph), newborn = body.map((n, i) => n + carried[i]);
-  const charge = copyATP + ph.atpCap;
-  // A complex works on a loose input at the level inside, near the water's (live's fed), so idling and
-  // flat-out running slow where the water holds little of it.
-  const half = RESOURCES.map((_, i) => loose[i] && ph.caps[i] > 0 ? substrateHalf * ph.caps[i] / ph.cap : 0);
-  const transport = { draw, c, free: true, loose, half, sealed, forced, room: 1 / (1 - reserveFraction), idle, share: IDLE, graze: feeding?.graze };
+  const charge = copyATP + GROWS * ph.atpCap;
+  const transport = { draw, c, free: true, loose, graze: feeding?.graze, store: (1 - GROWS) * ph.atpCap };
   // Free oxygen inside: the water's, plus what the cell makes itself and
   // must push out through the same membrane and surrounding water.
   let inside = Math.max(0, c[IX.o2]), q;

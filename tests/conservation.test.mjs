@@ -102,20 +102,19 @@ test('a worker clone must retain balanced metabolic paths, including solvent', (
 });
 
 test('a binding store reads its exchange net of what the cell catches and spends catching', () => {
-  // A grazer that makes protein from nitrate and catches nucleotide flakes. Growth uses up the protein its path
-  // leaves after paying for digestion, so the sealed protein store binds; the flakes it eats still leave the water.
+  // A grazer that makes protein from nitrate and catches nucleotide flakes. Its membrane takes in too few nucleotides,
+  // so it catches the rest, paying for digestion in protein, and the flakes it eats still leave the water.
   const sum = new ReactionSum();
   sum.run(RX['glc+no3>aa+co2+h2o'], 0.0827, 46.5, 0);
   sum.run(RX['co2+h2o+nh3>glc+no2'], 0.178, -18.8, 1);
   const body = new Float64Array(NF), c = new Float64Array(NF).fill(1e-5), draw = new Float64Array(NF).fill(3.5);
   body[IX.glc] = 1.79; body[IX.aa] = 13.3; body[IX.fa] = 0.361; body[IX.nuc] = 2.5;
   c[IX.co2] = 22.1; c[IX.nh3] = 1.1; c[IX.glc] = 5.07e-5; c[IX.aa] = 5.26e-4; c[IX.no3] = 3.15e-3; c[IX.fa] = 1.24e-5; c[IX.nuc] = 8.38e-5;
-  draw[IX.glc] = draw[IX.aa] = draw[IX.fa] = draw[IX.nuc] = 0.939; draw[IX.no3] = 1.34;
+  draw[IX.glc] = draw[IX.aa] = draw[IX.fa] = 0.939; draw[IX.no3] = 1.34; draw[IX.nuc] = 0.05;
   const held = [IX.glc, IX.aa, IX.no3, IX.fa, IX.nuc];
   const loose = Array.from({ length: NF }, (_, i) => +!held.includes(i));
-  const q = sum.exchange(1, 0.0222, body, 0.0393, 0, 59.9, {
-    draw, c, free: true, loose, half: loose.map(l => 0.07 * l), sealed: loose.map(l => 1 - l),
-    forced: [], idle: [], share: 0.04, room: 4,
+  const q = sum.exchange(1, 0.0222, body, 1e-4, 0, 59.9, {
+    draw, c, free: true, loose,
     graze: [{ i: IX.nuc, rate: 0.399, stock: c[IX.nuc], meal: 0.622, atp: 1.6, aa: 0.8 }],
   });
   const budget = new CellBudget(q);

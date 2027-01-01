@@ -123,7 +123,8 @@ test('ATP from filling a retained store cannot continue when copying stalls', ()
   }
 });
 
-test('a glucose-making vent colony cannot turn its internal stores into food for other cells', () => {
+// Food leaves a cell only as the waste of a complex that earns ATP by making it, run for the ATP when its store is full.
+test('a glucose-making vent colony gives off no food it spends ATP to make', () => {
   const k = 'alkaline', w = new World('g3yfbb', k), p = w.planet;
   p.begin('hadean');
   const pool = p.water[k], before = pool.c.slice(), l = w.settlers(k, p.near[k]);
@@ -131,9 +132,11 @@ test('a glucose-making vent colony cannot turn its internal stores into food for
   const species = l.list.filter(s => s.ph.makes.includes(IX.glc));
   assert.ok(species.length > 0);
   assert.ok(species.some(s => s.pop > 0 && s.ex.q.rate > 0 && s.ex.q[IX.ch4] > 0));
+  const waste = (s, i) => s.ex.q.paths.some(t => t.atp > 0 && t.flux.some(([j, v]) => j === i && v > 0));
+  assert.ok(species.every(s => !waste(s, IX.glc)));
   for (const i of [IX.glc, IX.aa, IX.fa]) {
-    for (const s of species) assert.ok(s.ex.q[i] <= 0);
-    assert.ok(pool.c[i] <= before[i]);
+    for (const s of species) if (!waste(s, i)) assert.ok(s.ex.q[i] <= 0);
+    if (!l.list.some(s => waste(s, i))) assert.ok(pool.c[i] <= before[i]);
   }
   for (const s of l.list) {
     const { c, q } = s.ex, b = new CellBudget(structuredClone(q));
@@ -154,20 +157,21 @@ test('a glucose-making vent colony cannot turn its internal stores into food for
   }
 });
 
-test('an acetogen with no sustained outlet cannot finance copies from startup ATP', () => {
+test('an acetogen that builds from its own acetate gives off the rest and grows as its swimming cells do', () => {
+  // Acetogenesis runs for ATP, not only for the acetate the cell builds with, so the rest overflows its store.
   const c = new Float64Array(NF);
   for (const name of ['co2', 'h2', 'nh3', 'pho', 'fe3', 'fa']) c[IX[name]] = 0.5;
   const at = { c, T: 45, pH: 8.8, light: 0 };
   const { g, ph } = newSpecies(Rng('founderh2'), at, 0, {}, candidate => exchange(candidate, at).rate, true);
+  assert.ok(ph.enz.some(e => e.rx.key === 'co2+h2>ace+h2o') && ph.users[IX.ace].length);
   const q = exchange(g, at);
-  assert.equal(q.rate, 0);
+  assert.ok(q.rate > 0 && q[IX.ace] > 0);
   const cell = newCell({ g, ph }, 0, 0, () => 0.5);
   cell.st.fill(0);
   const env = pond(ph, at, cruise(ph, at), 0.25), work = cruiseCost(ph, at);
-  for (let t = 0; t < 1000 && cell.hp > 0 && cell.grow < 1; t += 0.25) {
-    live(cell, env, 0.25, { work });
-  }
-  assert.ok(cell.hp <= 0);
+  let t = 0;
+  for (; t < 1000 && cell.hp > 0 && cell.grow < 1; t += 0.25) live(cell, env, 0.25, { work });
+  assert.ok(cell.grow >= 1 && Math.abs(t * q.rate - 1) < 0.25, t + ' s against ' + 1 / q.rate);
 });
 
 test('successive trial waters agree exactly with fresh allocations across limiting nutrients and ties', () => {

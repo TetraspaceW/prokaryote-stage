@@ -18,15 +18,15 @@ function close(a, b, tol = 1e-11) {
 
 const start = STARTS.find(s => s.id === 'acetogen');
 
-// Reproduce the starter's stores at the vent, optionally with an enzyme that consumes acetate.
-function atVent(part, T, { fullATP = false, useAcetate = false, fullAcetate = false } = {}) {
+// Reproduce the starter's stores at the vent, optionally with an enzyme that makes glucose from acetate, for an empty store.
+function atVent(part, T, { fullATP = false, useAcetate = false } = {}) {
   const g = { items: start.put.map(([, s]) => ({ p: part, s })), wall: start.wall, extra: 0 };
   if (useAcetate) g.items.push({ p: { ...part, rx: 'ace>glc', source: 'atp' }, s: 0.37 });
   const ph = express(g), c = newCell({ g, ph }, 0, 0);
   const env = { ...BIOME.alkaline, T, pH: 8.8, conc: i => BIOME.alkaline.c[i], avail: () => Infinity, give() {} };
   c.st[IX.co2] = 14;
   c.st[IX.h2] = 11;
-  if (fullAcetate) c.st[IX.ace] = ph.caps[IX.ace];
+  if (useAcetate) c.st[IX.glc] = 0;
   c.atp = fullATP ? ph.atpCap : 12;
   live(c, env, 1 / 40, { trace: true });
   const [row] = processes(ph, T);
@@ -46,48 +46,49 @@ test('vent heat slows the starting Wood–Ljungdahl complexes without charging A
   assert.ok(atVent(hot, 66) > 0);
 });
 
-test('a full ATP store slows acetate production only when no other enzyme needs it', () => {
+test('a full ATP store stops acetogenesis, unless something uses the acetate', () => {
   const part = start.parts[0];
-  assert.ok(atVent(part, 66, { fullATP: true }) < atVent(part, 66));
-  const supplied = atVent(part, 66, { useAcetate: true });
-  assert.ok(supplied > 0);
-  close(atVent(part, 66, { useAcetate: true, fullATP: true }), supplied);
-  assert.ok(atVent(part, 66, { useAcetate: true, fullAcetate: true }) < supplied);
+  assert.equal(atVent(part, 66, { fullATP: true }), 0);
+  assert.ok(atVent(part, 66) > 0);
+  assert.ok(atVent(part, 66, { useAcetate: true, fullATP: true }) > 0);
 });
 
 // Read the first enzyme before its consumers have had a turn to draw down their stores.
-function production(rx, consumers, full = [], atp = 1) {
+function production(rx, consumers, full = [], atp = 1, empty = []) {
   const g = enzymeGenome(rx);
   for (const key of consumers) g.items.push(...enzymeGenome(key).items);
   const ph = express(g), c = newCell({ g, ph }, 0, 0);
   const env = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} };
   c.atp = atp * ph.atpCap;
-  for (const [i] of RX[rx].reL) c.st[i] = ph.cap / 2;
+  // Stock what the reaction and its consumers take in, but not what it makes.
+  for (const key of [rx, ...consumers]) for (const [i] of RX[key].reL) if (!RX[rx].prL.some(([j]) => j === i)) c.st[i] = ph.cap / 2;
   for (const i of full) c.st[i] = ph.caps[i];
+  for (const i of empty) c.st[i] = 0;
   live(c, env, 1 / 40, { trace: true });
   return reading(c, processes(ph, env.T).find(row => row.enz.includes(0)), env);
 }
 
-test('nitrite supply follows downstream use and remaining storage room', () => {
+test('nitrite supply follows what uses it, and the ATP store', () => {
   const rx = 'nh3+o2>h2o+no2', consumers = ['no2+o2>no3'];
-  const needed = production(rx, consumers), unused = production(rx, []);
+  // An ATP store a tenth short runs energy metabolism at part of its rate, faster for what uses its product.
+  const needed = production(rx, consumers, [], 0.9), unused = production(rx, [], [], 0.9);
   assert.ok(needed.made > unused.made && unused.made > 0);
   assert.equal(unused.text, 'Enough ATP for now');
-  close(needed.made, production(rx, consumers, [], 0.5).made);
-  const full = production(rx, consumers, [IX.no2]);
-  assert.equal(full.made, 0);
-  assert.match(full.text, /Enough HNO₂/);
+  // A store that holds more than its user needs asks for nothing, so the maker runs only for ATP.
+  const full = production(rx, consumers, [IX.no2], 0.9);
+  assert.equal(full.text, 'Enough ATP for now');
+  close(full.made, unused.made, 1e-3);
+  // With a full ATP store and nothing to feed, it rests.
+  assert.equal(production(rx, [], [], 1).made, 0);
 });
 
-test('a full product store leaves a reaction running for its other useful product', () => {
-  const rx = 'fe2+h2o+no3>fe3+no2', consumers = ['no2+o2>no3', 'fe3+h2>fe2+h2o'];
-  const empty = production(rx, consumers);
-  assert.ok(empty.made > 0);
-  for (const i of [IX.fe3, IX.no2]) close(production(rx, consumers, [i]).made, empty.made);
-  const full = production(rx, consumers, [IX.fe3, IX.no2]);
-  assert.equal(full.made, 0);
-  assert.equal(full.text, 'Enough products for now');
-  assert.equal(production(rx, consumers.slice(0, 1), [IX.no2]).made, 0);
+test('a reaction with two wanted products runs for whichever is short', () => {
+  const rx = 'fe2+h2o+no3>fe3+no2', consumers = ['no2+o2>no3', 'fe3+h2>fe2+h2o'], both = [IX.fe3, IX.no2];
+  const idle = production(rx, consumers, both, 0.9);
+  assert.ok(idle.made > 0);
+  assert.equal(idle.text, 'Enough ATP for now');
+  for (const short of [[IX.fe3], [IX.no2]]) assert.ok(production(rx, consumers, both.filter(i => !short.includes(i)), 0.9, short).made > idle.made);
+  assert.equal(production(rx, consumers, both, 1).made, 0);
 });
 
 test('temperature cannot reverse the ATP balance of a reaction', () => {

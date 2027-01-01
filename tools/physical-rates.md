@@ -96,38 +96,52 @@ this heat, acidity, light and oxygen, what it earns or costs in ATP,
 and how a full store of its inputs limits it. Stores then drop out
 except for three things they decide:
 
+- Each complex makes only what is asked of it. Copying asks for
+  building blocks, and each complex asks the makers of its inputs
+  for enough to feed it and to keep their level where it can run as
+  fast as it is asked (substrate saturation). So nitrogenase stops
+  once the water holds enough ammonia for what uses it, as ammonium
+  shuts it off in real cells. A complex that earns ATP also runs for
+  that, faster the emptier the ATP store, and stops when the store is
+  full and nothing needs its products, as a high energy charge shuts
+  down catabolism in real cells. A store that its users have drained
+  asks its makers for what the users are asked to make, so a chain
+  refills from the end that is short.
 - A compound that leaks out (a gas, or one the cell does not keep)
   sits inside at the water's level plus what the cell pushes out
-  through it. Its makers run flat out while that is below three
-  quarters of the store and stop when it is full, as ammonium shuts
-  off nitrogenase. A complex works on a leaking input at the level
-  inside, so it idles or runs flat out more slowly in water that holds
-  little of it, and its users need the water to supply it (substrate
-  saturation, as tangent limits on uptake).
-- A kept store holds what the cell uses. It overflows only from makers
-  running flat out for a leaking product.
+  through it, so holding it where its users need it costs what leaks.
+  A complex works on a leaking input at the level inside, so it idles
+  more slowly in water that holds little of it, and its users need
+  the water to supply it (substrate saturation, as tangent limits on
+  uptake).
+- A kept store holds what the cell uses. Whatever its makers make
+  beyond that, such as a coproduct nothing uses or the waste of
+  energy metabolism, overflows.
 - Copying comes first on every store it draws from. It can spend ATP
   and each building block down to 30% of the store, while complexes
   only use what is above 35%.
-- A daughter takes half of every store. The ATP store sits nearly full,
-  so each copy costs a full store of ATP. Of the other stores a newborn
-  counts only the 30% reserve that copying leaves. The rest of what a
-  daughter takes returns to the water when it dies, so the
+- A daughter takes half of every store. Of the ATP store a newborn
+  counts the 30% copying leaves, and then as much more, up to a full
+  store, as the cell has energy to spare once it has grown: a cell
+  that growth keeps short of ATP divides with its store near 30%, one
+  that is not divides with it nearly full. Of the other stores a
+  newborn counts only the 30% reserve that copying leaves. The rest of
+  what a daughter takes returns to the water when it dies, so the
   population's books leave it in the water.
 
-ATP routes the cell does not need still idle at 4% of their rate, as a
-swimming cell's do with a full ATP store. [Agreement
-tests](../tests/agreement.test.mjs) run swimming cells for 24,000
-seconds in fixed water and compare their long-run average with the
-plan, counting the stores each daughter takes as the plan does.
-Founders and random mutants agree on growth to within a few per cent
-at the median (0.9–2.3 from the 10th to the 90th percentile) and on
-exchange to within 2% at the median (28% at the 90th percentile). The
-worst are nitrogen-fixing phototrophs. A swimming cell's nitrogenase
-slows as it drains its own glucose store, which a plan without store
-levels does not see, so the plan grows them two to four times too
-fast. Cells close to break-even can also differ more, because a few per
-cent more uptake there can multiply growth.
+[Agreement tests](../tests/agreement.test.mjs) run swimming cells for
+24,000 seconds in fixed water and compare their long-run average with
+the plan, counting the stores each daughter takes as the plan does.
+Founders and random mutants agree on growth to within about 10% at the
+median (0.8–1.2 from the 10th to the 90th percentile), and growing
+cells on exchange to within about 20% at the median. The rest of the
+exchange gap is ATP: a swimming cell runs every ATP-earning complex by
+the same share of its rate, while the plan uses the ones that need the
+least running. Exchange is compared only for cells that copy within the
+last 4,000 seconds or barely grow: a slower cell spends that whole
+window in one phase of its cycle. Cells close to break-even can also
+differ more, because a few per cent more uptake there can multiply
+growth.
 
 The [cell budget](../js/flux.js) solves the plan again on every
 chemistry trial, as a linear programme over how far each reaction runs.
