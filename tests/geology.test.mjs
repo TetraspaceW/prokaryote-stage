@@ -7,7 +7,8 @@ import { expression } from '../js/expression.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, CHEM, RX, NF, formula } from '../js/chem.js';
 import { Reaction } from '../js/bulk.js';
-import { Climate } from '../js/climate.js';
+import { Climate, GEO, LIT_MA, brightness } from '../js/climate.js';
+import { BIOME } from '../js/habitats.js';
 
 test('geological history evaluates the configured curves at absolute ages', () => {
   const history = { land: '0.25 + ageMa / 10000', luminosity: '1 - ageMa / 20000' };
@@ -279,6 +280,25 @@ test('the starting climate balances in each era and gases warm the same bands th
     assert.ok(c.Tm > Tm && c.ice < ice);
     assert.ok(c.at.open.dT > 0 && c.at.smoker.dT < c.at.open.dT);
   }
+});
+
+test('the Sun lights each habitat as it shone then, as fully as the tables say only at 1.7 Ga', () => {
+  assert.equal(brightness(LIT_MA), 1);
+  const c = new Climate('hadean', 0), start = c.sun;
+  assert.equal(start, luminosity(GEO.hadean) / luminosity(LIT_MA));
+  assert.ok(start > 0.8 && start < 0.85);
+  c.settle(500, c.p, c.m);
+  assert.ok(c.sun > start && c.sun === brightness(GEO.hadean - 500));
+  assert.ok(Object.values(c.at).every(at => at.sun === c.sun));
+  const again = new Climate('archean');
+  again.load(c.save(), 500); // a save made later in the era wakes up under the Sun of then, not of the era's start
+  assert.equal(again.sun, c.sun);
+  // What cells see, in a habitat and at a spot in it, scales with the Sun; ice still takes its own share
+  const p = planet('hadean'), b = BIOME.shallows, at = p.climate.at.shallows, { x, y } = p.near.shallows;
+  assert.ok(Math.abs(p.land.now(b).light - b.light * at.light * p.climate.sun) < 1e-12);
+  const dim = p.land.waterAt(x, y, null).light;
+  p.climate.sun = 1; p.climate.feel();
+  assert.ok(Math.abs(dim / p.land.waterAt(x, y, null).light - brightness(GEO.hadean)) < 1e-12);
 });
 
 test('a complete older geology file retains its original lit founders', () => {

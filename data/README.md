@@ -823,6 +823,10 @@ and climate rates.
 
 * History uses `ageMa` in millions of years before present. The default
   `land` curve has a 2400 Ma midpoint and 20 Myr smoothing time.
+  `luminosity` is the Sun's brightness relative to today. It warms the
+  climate and also scales the light that reaches life. The habitat `light`
+  values are the light at 1.7 Ga, so habitats get `luminosity(ageMa) /
+  luminosity(1700)` of them.
   `incidentUV` is a nonnegative expression for incoming ultraviolet light
   relative to today. It defaults to `"1"` independently of total luminosity.
 * A `flux` may specify positive `weights` by habitat ID beside `sites`.
@@ -875,7 +879,8 @@ and climate rates.
 * Atmospheric `o2` stores the combined O₂ and O₃ inventory in O₂ equivalents.
   The [oxygen–ozone balance](../tools/physical-rates.md#oxygen-ozone-and-shared-uv)
   gives all habitats the same `uv` below the ozone layer. Multiply by
-  `sunlight` for local illumination. Use `incidentUV` above the layer.
+  `sunlight` for local illumination. It covers depth and ice but not the
+  Sun's brightness, since incident UV is set apart from luminosity. Use `incidentUV` above the layer.
   For oxygen-dependent gas oxidation, `uv / modernUV * oxygenAvailability`
   gives the rate relative to modern air at the same gas concentration.
   The default `oxygenAvailability` is `freeOxygen / freeToday`, so doubling

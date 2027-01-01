@@ -39,7 +39,7 @@ function mixWater(o, b, q, chem, w, x, y) {
   const c = o.c;
   o.T += w * (q ? Math.max(-1.8,b.T + q.dT) : b.T);
   o.pH += w * (q ? b.pH + q.dpH : b.pH);
-  o.light += w * b.light * (q ? q.light : 1);
+  o.light += w * b.light * (q ? q.light * q.sun : 1);
   o.silt += w * b.silt;
   for (let i = 0; i < NF; i++) c[i] += w * chem[i];
   if (b.brine && q?.ice) {
@@ -113,7 +113,7 @@ export class Land {
     this.chem = Object.fromEntries(BIOMES.map(b => [b.id, b.start.slice()])); // the water of each biome as life has made it
     this.from = Object.fromEntries(BIOMES.map(b => [b.id, b.start])); // and as it was when the game began: the Archean's, or today's for a lineage from after the planet changed
     this.hood = []; this.W = new Float64Array(9); this.D = new Float64Array(9); this.out = { T: 0, pH: 0, light: 0, silt: 0, c: new Float64Array(NF) };
-    this.clim = null; // habitat warmth, pH and light relative to the common reference climate
+    this.clim = null; // habitat warmth, pH and light relative to the common reference climate, and the Sun's brightness
     this.spots = new Map(); // waterAt: what stays the same about the spots asked after
     // Number the regions so that the nearest one of the wanted kind is 0,0: lineages start where they can live
     this.roster = BIOMES;
@@ -201,7 +201,7 @@ export class Land {
     return top;
   }
   // A biome with its water, warmth, pH and light as they are now. Water under ice stays liquid, at -1.8 °C.
-  now(b) { const k = this.clim && this.clim[b.id]; return k ? { ...b, c: this.chem[b.id], T: Math.max(-1.8, b.T + k.dT), pH: b.pH + k.dpH, light: b.light * k.light } : { ...b, c: this.chem[b.id] }; }
+  now(b) { const k = this.clim && this.clim[b.id]; return k ? { ...b, c: this.chem[b.id], T: Math.max(-1.8, b.T + k.dT), pH: b.pH + k.dpH, light: b.light * k.light * k.sun } : { ...b, c: this.chem[b.id] }; }
   regionAt(x, y) { const k = this.blend(x, y); return this.hood[k]; }
   share(s, x, y) { this.blend(x, y); const k = this.hood.indexOf(s); return k < 0 ? 0 : this.W[k]; }
   // The resting state of the water, as life has left it. vents: chimneys near enough to matter. The answer is reused by the next call.

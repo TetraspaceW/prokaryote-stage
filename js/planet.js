@@ -756,10 +756,10 @@ export class Planet {
   // saving or leaving the game mid-step cannot spend them twice.
   requestStep(phages, h) {
     const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
-    const { era, t0, T, p, at } = this.climate;
+    const { era, t0, T, p, at, sun } = this.climate;
     const request = this.solver.solve({
       h, t: this.t, lifeScale: this.lifeScale,
-      climate: { era, t0, T, p, at }, inventory: this.inventory.mol,
+      climate: { era, t0, T, p, at, sun }, inventory: this.inventory.mol,
       pools: this.bulk.order.map(pool => pool.c),
       life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
         pop: s.pop, mass: s.mass, capacity: s.capacity, dying: s.dying, aggregation: s.aggregation,
@@ -783,14 +783,14 @@ export class Planet {
     if (!(h > 0 && Number.isFinite(t) && Number.isFinite(t + h) && t + h > t) ||
         !(input.lifeScale > 0 && Number.isFinite(input.lifeScale)) ||
         !finiteRow(c?.T, this.climate.T.length) || !Number.isFinite(GEO[c.era]) ||
-        !Number.isFinite(c.t0) || !Number.isFinite(c.p) || c.p < 0 ||
+        !Number.isFinite(c.t0) || !Number.isFinite(c.p) || c.p < 0 || !(c.sun > 0 && Number.isFinite(c.sun)) ||
         pools?.length !== this.bulk.order.length || !this.bulk.order.every((_, i) => finiteRow(pools[i], NF, 0)) ||
         life?.length !== keys.length)
       throw RangeError('Invalid worker request');
     for (const k in this.water) {
       const at = c.at?.[k];
       if (!(at?.liquid > 0 && at.liquid <= 1) ||
-          ![at.liquid, at.dT, at.dpH, at.air, at.light, at.ice, at.thaw].every(Number.isFinite))
+          ![at.liquid, at.dT, at.dpH, at.air, at.light, at.sun, at.ice, at.thaw].every(Number.isFinite))
         throw RangeError('Invalid worker climate in ' + k);
     }
     for (const [i, k] of keys.entries()) {
@@ -811,7 +811,7 @@ export class Planet {
     if (this.t !== input.t) this.bulk.forgetPrediction();
     this.t = input.t; this.lifeScale = input.lifeScale;
     // The snapshot already supplies the era, reservoirs and funded populations.
-    this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p;
+    this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p; this.climate.sun = c.sun;
     for (const k in this.water) {
       Object.assign(this.climate.at[k], c.at[k]);
       this.water[k].liquid = c.at[k].liquid; // worker receives concentrations already partitioned
@@ -1196,7 +1196,7 @@ export class Planet {
     this.oxicStart = !!d.oxic;
     for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
-    this.climate.load(d.climate); this.ground();
+    this.climate.load(d.climate, d.t); this.ground();
     this.savedLiquid = d.liquid ?? {};
     for (const [k,at] of Object.entries(this.climate.at)) at.thaw = d.thaw?.[k] ?? 0;
     for (const pool of this.core) if (d.pools?.[pool.id]) pool.c.set(d.pools[pool.id]);

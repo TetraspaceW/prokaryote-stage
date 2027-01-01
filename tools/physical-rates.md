@@ -37,6 +37,13 @@ grows logarithmically. Methane and nitrous oxide warming saturate. The
 coefficients are approximations. Each era starts at 10 °C by default,
 so changing the warming terms also changes the opening CO₂ inventory.
 
+The same solar luminosity curve sets how much light reaches life. The
+habitat tables give light as it was at 1.7 Ga, where the calibration runs
+end. Earlier, each habitat receives that light times the Sun's brightness
+relative to 1.7 Ga: 84% at 4.2 Ga, 92% at 2.8 Ga and 96% at 2.2 Ga. Ice
+shading applies on top. The `sunlight` variable in process rates keeps
+only depth and ice shading, because incident UV is set separately.
+
 All eras share one reference climate. The temperature solver starts on
 the warm branch at 288 K with present solar luminosity, $p_0 = 280$ ppm
 CO₂ and zero CH₄ and N₂O. With the default table it settles at a global
@@ -966,7 +973,8 @@ The remaining 98.65% of the ocean is divided into three habitats.
 Depth boundaries follow [modern light zones](https://oceanexplorer.noaa.gov/ocean-fact/light-distributed/)
 in a column of mean ocean depth. The model treats twilight as too dim
 for photosynthesis. The reference light fractions and temperatures
-are scenario assumptions for the early Earth.
+are scenario assumptions for the early Earth. Reference light is the
+light at 1.7 Ga, dimmed earlier by the fainter Sun.
 
 | Habitat | Depth (m) | Volume (m³) | Reference light | Reference temperature |
 |---|---:|---:|---:|---:|

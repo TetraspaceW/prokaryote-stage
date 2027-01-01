@@ -2,7 +2,8 @@
 //   Temperature: a latitudinal energy balance model (Budyko, Sellers, North): bands from the equator to the pole, each warmed by
 //   the Sun, cooled by infrared, and sharing heat with its neighbours by diffusion; ice reflects sunlight, so a planet that cools
 //   far enough can freeze over and stay frozen until it warms well past where it froze. The Sun shone fainter in the past
-//   [@Gough1981]. The climate table sets cooling, greenhouse forcing, ice cover and the reach of climate into each habitat.
+//   [@Gough1981], and so lit the water less: the habitat tables give light as it was at 1.7 Ga. The climate table sets cooling,
+//   greenhouse forcing, ice cover and the reach of climate into each habitat.
 //   Carbon: volcanoes breathe out CO2; rain weathers silicate rock, faster the warmer and wetter it is and the more CO2 there is,
 //   and the rivers carry it to the sea, where it settles as limestone; seawater reacting with the hot rock of the sea floor takes
 //   up a little more. So the planet keeps its own temperature [@Walker1981]. Too cold and CO2 builds up, too warm
@@ -20,6 +21,9 @@ import { HOLDS, IX } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // Myr per planetary second and start ages in Myr
 export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
+// Habitat light in the tables is as it was at 1.7 Ga, where the calibration runs end, so the Sun then counts as full sun
+export const LIT_MA = 1700;
+export const brightness = ageMa => luminosity(ageMa) / luminosity(LIT_MA); // the Sun's light, of what it was at LIT_MA
 const { solarFlux:S0, startK:START, iceK:TICE, habitats:FEEL } = model;
 export const P0 = model.referenceCO2;
 const SIGMA = 5.670374419e-8; // Blackbody limit [@NISTStefanBoltzmann].
@@ -114,10 +118,10 @@ export const climateReference = Object.freeze({
 const { acidityShift } = model;
 
 export class Climate {
-  constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, air: 1 }])); this.reset(era, t); }
+  constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, sun: 1, air: 1 }])); this.reset(era, t); }
   reset(era, t) {
     const r = opening(era);
-    this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.n = 0; this.T = r.T.slice();
+    this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.n = 0; this.T = r.T.slice(); this.sun = brightness(GEO[era]);
     this.feel();
   }
   ago(t) { return GEO[this.era] - (t - this.t0) * GEO.myr; } // millions of years ago
@@ -126,7 +130,7 @@ export class Climate {
   get dpH() { return acidityShift(Math.sqrt(this.p / P0)); }
   get edge() { for (let i = 0; i < N; i++) if (this.T[i] < TICE) return i ? Math.asin(i / N) * 180 / Math.PI : 0; return 90; } // latitude the ice reaches down to
   // The climate at planet time t, with p of CO2, m of methane and n of nitrous oxide in the air (shares of it)
-  settle(t, p, m, n = 0) { this.p = p; this.m = m; this.n = n; settle(this.T, luminosity(this.ago(t)), p, m, 400, n); this.feel(); }
+  settle(t, p, m, n = 0) { const age = this.ago(t); this.p = p; this.m = m; this.n = n; this.sun = brightness(age); settle(this.T, luminosity(age), p, m, 400, n); this.feel(); }
   // A tenfold rise in dissolved carbon lowers pH by one at fixed alkalinity.
   // In the buffered ocean that takes a hundredfold rise in CO₂ pressure.
   // A habitat can depart from equilibrium, e.g. photosynthesis raises mat pH.
@@ -140,11 +144,12 @@ export class Climate {
       o.liquid = f.liquid ? f.liquid({ice:o.ice, celsius:b.T + o.dT}) : 1;
       if (!(o.liquid > 0 && o.liquid <= 1)) throw RangeError('Invalid liquid fraction in ' + b.id);
       o.dpH = f.pH && f.pH * (this.carbon ? acidityShift(this.carbon(b.id)) : this.dpH);
-      o.light = 1 - (1 - model.iceLight) * ice;
+      o.light = 1 - (1 - model.iceLight) * ice; // what ice lets through
+      o.sun = this.sun; // how bright the Sun is, of full sun. Only what lives there sees it: UV is reckoned apart (processes.js)
       o.air = 1 - (1 - model.iceAir) * ice;
     }
   }
   // Ice exposure and weathering must see the same bands across a reload.
   save() { return { era: this.era, t0: this.t0, T: Array.from(this.T) }; }
-  load(d) { this.reset(d.era, d.t0); this.T.set(d.T); this.feel(); }
+  load(d, t = d.t0) { this.reset(d.era, d.t0); this.T.set(d.T); this.sun = brightness(this.ago(t)); this.feel(); } // t: the planet's time now
 }

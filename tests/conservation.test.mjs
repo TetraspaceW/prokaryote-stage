@@ -241,6 +241,8 @@ test('a worker must replace every part of the preceding request', () => {
     x => { x.pools[0] = x.pools[0].subarray(1); },
     x => { x.climate.T = x.climate.T.subarray(1); },
     x => { delete x.climate.at.open.thaw; },
+    x => { delete x.climate.sun; },
+    x => { delete x.climate.at.open.sun; },
     x => { delete x.inventory.crust['organic.aa']; },
     x => { x.inventory.crust.pyrite = -1; },
     x => { x.life[0] = x.life[1]; },
