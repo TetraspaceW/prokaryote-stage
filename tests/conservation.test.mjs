@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Pool, Reaction, System, Transfer } from '../js/bulk.js';
 import { CellBudget, ReactionSum } from '../js/cell.js';
 import { HOLDS, IX, NF, RX } from '../js/chem.js';
-import { MIX, NA } from '../js/climate.js';
+import { MIX, NA, shares } from '../js/climate.js';
 import { definitions } from '../js/geology.js';
 import { globalMol, PlanetSystem } from '../js/processes.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
@@ -222,7 +222,8 @@ test('saving and loading preserves full air and deep inventories, including trac
   other.load(JSON.parse(JSON.stringify(p.save())));
   assert.deepEqual(other.air.c, p.air.c);
   assert.deepEqual(other.sea.c, p.sea.c);
-  assert.equal(other.climate.p, p.air.c[IX.co2] * MIX(IX.co2));
+  assert.deepEqual(other.climate.gases, shares(p.air.c));
+  assert.equal(other.climate.gases.co2, p.air.c[IX.co2] * MIX(IX.co2));
   assert.equal(other.waterMol, p.waterMol);
   assert.deepEqual(other.inventory.mol, p.inventory.mol);
 });

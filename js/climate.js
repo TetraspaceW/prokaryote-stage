@@ -14,10 +14,10 @@
 // [@Moody2024]. Great Oxygenation began around 2.43 billion years ago [@Gumsley2017].
 // By default each era starts at 10 °C, with ice on the polar seas and
 // enough CO₂ to compensate for the faint Sun. This sets initial conditions only.
-import { climateModel as model, luminosity, uvReach } from './geology.js';
+import { climateModel as model, geology, luminosity, uvReach } from './geology.js';
 import { clamp } from './util.js';
 import { BIOMES, sunlit } from './habitats.js';
-import { HOLDS, IX } from './chem.js';
+import { CHEM, GASES, HOLDS, IX, NF } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // Myr per planetary second and start ages in Myr
 export { luminosity }; // the Sun's brightness, of today's [@Gough1981]
@@ -34,11 +34,11 @@ const N = 18, shape = Float64Array.from({length:N}, (_,i) => (3 * ((i + 0.5) / N
 const SUNX = shape.map(x => 1 - 0.482 * x);
 const bare = shape.map(x => model.albedo + model.polarContrast * x);
 export const iceOf = T => clamp(0.5 + (TICE - T) / model.iceWidthK);
-function absorbed(i,T,p) {
+function absorbed(i,T,co2) {
   const surface = bare[i] + (model.iceAlbedo - bare[i]) * iceOf(T);
   // Multiple reflection between a partly scattering atmosphere and the
   // surface, reduced at mean solar cosine 2/3 [@Pierrehumbert2010].
-  return (1 - surface) / (1 + model.scattering * p * (1 - surface));
+  return (1 - surface) / (1 + model.scattering * co2 * (1 - surface));
 }
 
 // Factor the implicit diffusion matrix once. Only the energy balance on
@@ -49,12 +49,13 @@ const diag = new Float64Array(N), rhs = new Float64Array(N);
 for (let i = 0; i < N; i++)
   diag[i] = 1 / (1 + edge[i] + edge[i+1] - (i ? edge[i] ** 2 * diag[i-1] : 0));
 
-function settle(T, L, p, m, most = 400, n = 0) {
-  const Q = S0 * L / 4, warming = model.warming(p, m, n);
+// air: every gas's share of the air, by molecule id (shares)
+function settle(T, L, air, most = 400) {
+  const Q = S0 * L / 4, warming = model.warming(air);
   for (let it = 0; it < most; it++) {
     for (let i = 0; i < N; i++) {
       const cooling = Math.min(model.cooling(T[i]) - warming, SIGMA * T[i] ** 4);
-      const balance = Q * SUNX[i] * absorbed(i,T[i],p) - cooling;
+      const balance = Q * SUNX[i] * absorbed(i,T[i],air.co2) - cooling;
       rhs[i] = (T[i] + step * balance + (i ? edge[i] * rhs[i-1] : 0)) * diag[i];
     }
     let moved = 0, next = 0;
@@ -79,38 +80,55 @@ export const NA = model.airMol; const SEA = model.carbonateMol;
 // What share of the air one unit of a compound's concentration is, the same for every compound by the molecule (HOLDS): today's
 // oxygen, 0.15 of concentration, is 21% of the air.
 export const MIX = i => HOLDS[i] * 0.21 / 0.15 / 4;
+// Every gas in air concentrations c as its share of the air, by molecule id. Greenhouse terms read these.
+export const shares = c => Object.fromEntries(GASES.map(i => [CHEM[i].id, c[i] * MIX(i)]));
+const none = shares(new Float64Array(NF));
 // Equilibrium dissolved carbon, expressed in air concentration units.
 // Each actual water inventory responds to finite exchange with its neighbours.
 const B = SEA / NA / Math.sqrt(P0 * MIX(IX.co2));
 export const dissolvedCarbon = c => B * Math.sqrt(Math.max(0,c));
 // Mol a year of compound i, as concentration of the air per planetary second
 export const perSecond = (i, mol) => mol * GEO.myr * 1e6 / (NA * MIX(i));
-// Era methane background before biological activity [@Kasting2005].
-export const BACKGROUND = model.methane;
+// The gases a start fixes, in air concentration units by molecule id. The climate table gives the era's
+// methane background before biological activity [@Kasting2005] and may give CO₂, both as shares of the air.
+// The air reservoir's own starting amounts take precedence over both. The planet supplies the other gases
+// from its starting water, and a start without CO₂ finds the pressure that gives startK.
+export function startingAir(era) {
+  const air = { ch4: model.methane[era] / MIX(IX.ch4) };
+  if (Object.hasOwn(model.initialCO2, era)) air.co2 = model.initialCO2[era] / MIX(IX.co2);
+  const r = geology.reservoirs.air;
+  for (const [id, x] of Object.entries({ ...r.initial, ...r[era] })) if (GASES.includes(IX[id])) air[id] = x;
+  return air;
+}
 
-// A scenario may specify atmospheric CO₂ directly. Otherwise find the
-// pressure that produces the requested mean temperature at the era's Sun.
-const openings = {};
-function opening(era) {
-  if (openings[era]) return openings[era];
-  const L = luminosity(GEO[era]), m = BACKGROUND[era];
-  const bands = (p, limit) => settle(new Float64Array(N).fill(START), L, p, m, limit);
-  let p = model.initialCO2[era];
-  if (p === undefined) {
+// The starting bands at the era's Sun with the other gases held, as shares of the air. If open,
+// find the CO₂ pressure that produces the requested mean temperature. Only the gases that some
+// greenhouse term reads can change the answer, so remember it by those.
+const openings = new Map();
+function opening(era, held, open) {
+  const key = [era, open ? 'open' : held.co2, ...model.reads.filter(id => id !== 'co2').map(id => held[id])].join();
+  let r = openings.get(key);
+  if (r) return r;
+  const L = luminosity(GEO[era]);
+  const bands = (co2, limit) => settle(new Float64Array(N).fill(START), L, { ...held, co2 }, limit);
+  let co2 = held.co2;
+  if (open) {
     let lo = Math.log(1e-4), hi = Math.log(3);
     for (let k = 0; k < 50; k++) {
       const c = (lo + hi) / 2;
       if (mean(bands(Math.exp(c))) > START) hi = c;
       else lo = c;
     }
-    p = Math.exp((lo + hi) / 2);
+    co2 = Math.exp((lo + hi) / 2);
   }
-  return (openings[era] = { p, m, T: bands(p,4000) });
+  if (openings.size >= 64) openings.clear();
+  openings.set(key, r = { co2, T: bands(co2,4000) });
+  return r;
 }
 
 // Evaluate the same reference Earth once for all scenarios. Full sunlight,
 // reference CO₂ and no other greenhouse gases. 288 K seeds the warm branch.
-const bands0 = settle(new Float64Array(N).fill(288), 1, P0, 0, 4000);
+const bands0 = settle(new Float64Array(N).fill(288), 1, { ...none, co2: P0 }, 4000);
 const temperature0 = mean(bands0);
 export const climateReference = Object.freeze({
   pressure0: P0, temperature0, deep0: deep(temperature0), free0: 1 - iced(bands0) || 1,
@@ -119,18 +137,25 @@ const { acidityShift } = model;
 
 export class Climate {
   constructor(era = 'archean', t = 0) { this.at = Object.fromEntries(BIOMES.map(b => [b.id, { dT: 0, dpH: 0, light: 1, sun: 1, air: 1 }])); this.reset(era, t); }
-  reset(era, t) {
-    const r = opening(era);
-    this.era = era; this.t0 = t; this.p = r.p; this.m = r.m; this.n = 0; this.T = r.T.slice(); this.sun = brightness(GEO[era]);
+  // Start the era at planet time t. air: the gases the start fixes, in air concentration units by molecule
+  // id (startingAir). Others start at none, except CO₂, which is found for startK. Afterwards gases holds
+  // every gas's share of the air. Returns whether the starting bands differ from the last start's.
+  reset(era, t, air = startingAir(era)) {
+    const x = new Float64Array(NF);
+    for (const [id, v] of Object.entries(air)) x[IX[id]] = v;
+    const held = shares(x), r = opening(era, held, !Object.hasOwn(air, 'co2')), changed = r !== this.start;
+    this.start = r;
+    this.era = era; this.t0 = t; this.gases = { ...held, co2: r.co2 }; this.T = r.T.slice(); this.sun = brightness(GEO[era]);
     this.feel();
+    return changed;
   }
   ago(t) { return GEO[this.era] - (t - this.t0) * GEO.myr; } // millions of years ago
   get Tm() { return mean(this.T); }
   get ice() { return iced(this.T); } // the share of the surface under ice
-  get dpH() { return acidityShift(Math.sqrt(this.p / P0)); }
+  get dpH() { return acidityShift(Math.sqrt(this.gases.co2 / P0)); }
   get edge() { for (let i = 0; i < N; i++) if (this.T[i] < TICE) return i ? Math.asin(i / N) * 180 / Math.PI : 0; return 90; } // latitude the ice reaches down to
-  // The climate at planet time t, with p of CO2, m of methane and n of nitrous oxide in the air (shares of it)
-  settle(t, p, m, n = 0) { const age = this.ago(t); this.p = p; this.m = m; this.n = n; this.sun = brightness(age); settle(this.T, luminosity(age), p, m, 400, n); this.feel(); }
+  // The climate at planet time t, with every gas's share of the air, by molecule id (shares)
+  settle(t, gases) { const age = this.ago(t); this.gases = gases; this.sun = brightness(age); settle(this.T, luminosity(age), gases); this.feel(); }
   // A tenfold rise in dissolved carbon lowers pH by one at fixed alkalinity.
   // In the buffered ocean that takes a hundredfold rise in CO₂ pressure.
   // A habitat can depart from equilibrium, e.g. photosynthesis raises mat pH.

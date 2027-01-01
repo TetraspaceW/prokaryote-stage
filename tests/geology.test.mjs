@@ -7,7 +7,7 @@ import { expression } from '../js/expression.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, CHEM, RX, NF, formula } from '../js/chem.js';
 import { Reaction } from '../js/bulk.js';
-import { Climate, GEO, LIT_MA, brightness } from '../js/climate.js';
+import { Climate, GEO, LIT_MA, MIX, brightness, startingAir } from '../js/climate.js';
 import { BIOME, sunlit } from '../js/habitats.js';
 import { decay } from '../js/virus.js';
 
@@ -275,12 +275,44 @@ test('hydrology rejects invalid geometry, circulation, exposure and expressions 
 test('the starting climate balances in each era and gases warm the same bands that control ice', () => {
   for (const era of ['hadean','archean','oxic']) {
     const c = new Climate(era);
-    const { p, m, Tm, ice } = c;
+    const { gases, Tm, ice } = c;
     assert.ok(Math.abs(Tm - geology.climate.startK) < 0.1);
-    c.settle(0,p,m,1e-5);
+    c.settle(0,{ ...gases, n2o:1e-5 });
     assert.ok(c.Tm > Tm && c.ice < ice);
     assert.ok(c.at.open.dT > 0 && c.at.smoker.dT < c.at.open.dT);
   }
+});
+
+test('greenhouse terms read every gas in the air by molecule id, and nothing else', () => {
+  const gases = CHEM.filter(c => c.gas).map(c => c.id);
+  assert.deepEqual(compile(geology).climateModel.reads, ['co2','ch4','n2o']);
+  const { climateModel } = compile(patch(geology,{climate:{greenhouse:{
+    ammonia:'5 * sqrt(nh3 / (nh3 + 1e-5))', collisions:'100 * h2 * n2',
+  }}}));
+  assert.deepEqual(climateModel.reads, gases.filter(id => ['co2','nh3','ch4','n2','h2','n2o'].includes(id)));
+  const air = Object.fromEntries(gases.map(id => [id, 0]));
+  air.co2 = geology.climate.referenceCO2; air.n2 = 0.8;
+  const base = climateModel.warming(air);
+  assert.ok(Math.abs(climateModel.warming({ ...air, nh3:1e-5 }) - base - 5 * Math.SQRT1_2) < 1e-12);
+  assert.ok(Math.abs(climateModel.warming({ ...air, h2:1e-3 }) - base - 0.08) < 1e-12);
+  assert.throws(() => compile(patch(geology,{climate:{greenhouse:{haze:'c2h6'}}})),/Invalid geology/);
+});
+
+test('a start holds the gases it is given, finds CO₂ for startK unless given and remembers the answer', () => {
+  const { startK, methane } = geology.climate;
+  assert.deepEqual(startingAir('archean'), { ch4: methane.archean / MIX(IX.ch4) });
+  assert.deepEqual(startingAir('oxic'), { ch4: methane.oxic / MIX(IX.ch4), o2: geology.reservoirs.air.oxic.o2 });
+  const c = new Climate('archean'), { co2 } = c.gases;
+  assert.equal(c.gases.ch4, methane.archean);
+  assert.equal(c.reset('archean', 0), false); // the same start
+  // Nitrous oxide warms the start, so less CO₂ gives the same temperature
+  assert.ok(c.reset('archean', 0, { ...startingAir('archean'), n2o:1e-6 }));
+  assert.ok(Math.abs(c.Tm - startK) < 0.1 && c.gases.co2 < 0.9 * co2);
+  assert.equal(c.gases.n2o, 1e-6 * MIX(IX.n2o));
+  // Given CO₂ is held, whatever the temperature
+  c.reset('archean', 0, { ...startingAir('archean'), co2:0.02 });
+  assert.equal(c.gases.co2, 0.02 * MIX(IX.co2));
+  assert.ok(c.gases.co2 > co2 && c.Tm > startK + 1);
 });
 
 test('the Sun lights each habitat as it shone then, as fully as the tables say only at 1.7 Ga', () => {
@@ -288,7 +320,7 @@ test('the Sun lights each habitat as it shone then, as fully as the tables say o
   const c = new Climate('hadean', 0), start = c.sun;
   assert.equal(start, luminosity(GEO.hadean) / luminosity(LIT_MA));
   assert.ok(start > 0.8 && start < 0.85);
-  c.settle(500, c.p, c.m);
+  c.settle(500, c.gases);
   assert.ok(c.sun > start && c.sun === brightness(GEO.hadean - 500));
   assert.ok(Object.values(c.at).every(at => at.sun === c.sun));
   const again = new Climate('archean');
