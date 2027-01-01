@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compile, definitions, geology, land, luminosity, patch } from '../js/geology.js';
+import { compile, definitions, geology, land, luminosity, patch, uvReach } from '../js/geology.js';
 import { compileHabitats } from '../js/habitats.js';
 import { expression } from '../js/expression.js';
 import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { IX, CHEM, RX, NF, formula } from '../js/chem.js';
 import { Reaction } from '../js/bulk.js';
-import { Climate } from '../js/climate.js';
+import { Climate, GEO, LIT_MA, brightness } from '../js/climate.js';
+import { BIOME, sunlit } from '../js/habitats.js';
+import { decay } from '../js/virus.js';
 
 test('geological history evaluates the configured curves at absolute ages', () => {
   const history = { land: '0.25 + ageMa / 10000', luminosity: '1 - ageMa / 20000' };
@@ -279,6 +281,43 @@ test('the starting climate balances in each era and gases warm the same bands th
     assert.ok(c.Tm > Tm && c.ice < ice);
     assert.ok(c.at.open.dT > 0 && c.at.smoker.dT < c.at.open.dT);
   }
+});
+
+test('the Sun lights each habitat as it shone then, as fully as the tables say only at 1.7 Ga', () => {
+  assert.equal(brightness(LIT_MA), 1);
+  const c = new Climate('hadean', 0), start = c.sun;
+  assert.equal(start, luminosity(GEO.hadean) / luminosity(LIT_MA));
+  assert.ok(start > 0.8 && start < 0.85);
+  c.settle(500, c.p, c.m);
+  assert.ok(c.sun > start && c.sun === brightness(GEO.hadean - 500));
+  assert.ok(Object.values(c.at).every(at => at.sun === c.sun));
+  const again = new Climate('archean');
+  again.load(c.save(), 500); // a save made later in the era wakes up under the Sun of then, not of the era's start
+  assert.equal(again.sun, c.sun);
+  // What cells see, in a habitat and at a spot in it, scales with the Sun; ice still takes its own share
+  const p = planet('hadean'), b = BIOME.shallows, at = p.climate.at.shallows, { x, y } = p.near.shallows;
+  assert.ok(Math.abs(p.land.now(b).light - b.light * at.light * p.climate.sun) < 1e-12);
+  const dim = p.land.waterAt(x, y, null).light;
+  p.climate.sun = 1; p.climate.feel();
+  assert.ok(Math.abs(dim / p.land.waterAt(x, y, null).light - brightness(GEO.hadean)) < 1e-12);
+});
+
+test('UV gets into water as the cube of its sunlight, for iron and viruses alike, whatever the Sun', () => {
+  assert.equal(uvReach(0.5), 0.125);
+  assert.equal(uvReach(1), 1);
+  const old = structuredClone(geology);
+  delete old.photochemistry.reach;
+  assert.equal(compile(old).uvReach(0.5), 0.5); // older files let it in as sunlight does
+  assert.throws(() => compile(patch(geology,{photochemistry:{reach:'2 * sunlight'}})),/Invalid geology/);
+  assert.match(geology.processes.photoIron.rate.perStep, /\buvReach \* uv\b/);
+  // What a virus sees: the faint Sun dims the light but not the UV that reaches it
+  const c = new Climate('hadean'), b = BIOME.open;
+  assert.ok(c.sun < 0.85 && Math.abs(c.reach(b.light * c.sun) - uvReach(sunlit(b.light))) < 1e-15);
+  const p = { T:20, Tw:1, pH:7, pHw:1 }, { modernUV } = geology.constants, dark = decay(p, 20, 7, 0, 0, 0, 1);
+  assert.equal(decay(p, 20, 7, 0.85, 0, 0, 1), dark); // by default light alone no longer breaks viruses up
+  // 25 times as fast in full sun under today's ozone, as measured, and as the ozone thins, faster still
+  assert.ok(Math.abs(decay(p, 20, 7, 0, 0, 1, modernUV) / dark - 25) < 1e-12);
+  assert.ok(Math.abs(decay(p, 20, 7, 0, 0, 1, 1) / dark - (1 + 24 / modernUV)) < 1e-9);
 });
 
 test('a complete older geology file retains its original lit founders', () => {

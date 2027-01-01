@@ -17,10 +17,11 @@
     "incidentUV": "1"
   },
   "photochemistry": {
-    "$comment": "Column in Dobson units [@NASADobson]. The engine partitions oxygen between O₂ and O₃ before evaluating these rules. Ozone is relative to the modern column, freeOxygen in units of the modern total O₂ inventory.",
+    "$comment": "Column in Dobson units [@NASADobson]. The engine partitions oxygen between O₂ and O₃ before evaluating these rules. Ozone is relative to the modern column, freeOxygen in units of the modern total O₂ inventory. reach is the share of that UV which gets into a habitat's water, from its sunlight (depth and ice, not the Sun's brightness). In the south east Pacific UV-B at 305 nm fades with depth 3.1 to 5.3 times as fast as visible light, and UV-A at 340 nm 1.4 to 2.7 times [@Tedetti2007, table 1]. The cube falls between them.",
     "modernDU": 300,
     "uv": "incidentUV * exp(log(modernUV) * ozone)",
-    "oxygenAvailability": "freeOxygen / freeToday"
+    "oxygenAvailability": "freeOxygen / freeToday",
+    "reach": "sunlight ^ 3"
   },
   "climate": {
     "$comment": "Latitude bands [@North1975]. Simple reference slopes and saturation scales are model choices. Gas scales informed by [@Myhre1998, @Byrne2014, @Byrne2015].",
@@ -70,7 +71,7 @@
       "oxic": {"producers": 2, "plankton": 8, "others": 6}
     },
     "phageDispersal": 0.1, "phageHalfLife": 200, "phageMutation": 0.04, "wallHalfNm": 32,
-    "phageLoss": "1 + 6 * (1 - fit) + 24 * light + 8 * silt"
+    "phageLoss": "1 + 6 * (1 - fit) + 24 * uvReach * uv / modernUV + 8 * silt"
   },
   "ocean": {
     "$comment": "Modern volume and area [@NOAAVolume, @NOAAArea]. Assume a 50 m mixed layer. Vent fluid throughput [@Baker1996].",
@@ -645,9 +646,9 @@
       "rate": {"type": "extent", "perStep": "log(2) * yearsRate(26 / 24 / 365.25) / openOxygen * o2 * h2s"}
     },
     "photoIron": {
-      "$comment": "Use the UV oxidation capacity of siderite [@Kim2013] as an upper bound for dissolved Fe(II) photochemistry.",
+      "$comment": "Use the UV oxidation capacity of siderite [@Kim2013] as an upper bound for dissolved Fe(II) photochemistry, with the UV that gets into each habitat's water.",
       "sites": ["@biomes"], "reaction": "fe2+h2o>fe3+h2", "massAction": true, "route": {"h2o": "water.h2o"},
-      "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * sunlight * uv * min(1, fe2 / 0.4) / 2"}
+      "rate": {"type": "extent", "perStep": "ironRate(1e13) * airDepth * uvReach * uv * min(1, fe2 / 0.4) / 2"}
     },
     "acetateSynthesis": {
       "$comment": "Vent acetate concentration [@Lang2010] used as a yield ceiling per kg of fluid.",

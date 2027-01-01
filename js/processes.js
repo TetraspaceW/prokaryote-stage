@@ -9,7 +9,7 @@ import { HYDROLOGY, INLAND_M3, OCEAN, RAIN_AREA, VENT_FLOW, WATERS } from './hyd
 import { AVOGADRO } from './molecules.js';
 import { solvent } from './reservoirs.js';
 import { destination } from './geology-model.js';
-import { geology, skyLaws, definitions, plan, chem } from './geology.js';
+import { geology, skyLaws, definitions, plan, chem, uvReach } from './geology.js';
 
 const { ocean, constants } = geology;
 const { fe2: FE2, o2: O2, h2s: H2S, co2: CO2, pho: PHO } = IX;
@@ -190,6 +190,7 @@ function readers(p, pool) {
     airOxygen: () => p.air.c[O2], oxygenEquilibrium: () => p.even(O2),
     incidentUV: () => p.k.incidentUV, uv: q => sky(q).uv, oxygenAvailability: q => sky(q).oxygenAvailability,
     sunlight: () => b ? sunlit(b.light * c.at[b.id].light) : 0,
+    uvReach: () => b ? uvReach(sunlit(b.light * c.at[b.id].light)) : 0, // the share of the UV above that gets into the water
     dic: concentration(CO2),
     sulfideIons: atPH(pH, x => ions(H2S, x)), carbonateFraction: atPH(pH, carbonate),
     phosphateFraction: atPH(pH, x => phosphate(x,gamma)),
