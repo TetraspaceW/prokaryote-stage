@@ -48,7 +48,7 @@ test('alternative hydrogen acceptors support distinct, self-feeding vent lineage
   }
 });
 
-test('an immigrant that dies in the heat cannot displace a vent founder', () => {
+test('a colonist that dies in the heat cannot displace a vent founder', () => {
   const w = new World('vent dispersal', 'open'), p = w.planet;
   const source = fermenter(w, 'open');
   w.life.set('open', biota({ list: [source] }));

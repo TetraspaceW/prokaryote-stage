@@ -484,7 +484,7 @@ export class Planet {
     if (!(budget.rate > 0 && Number.isFinite(budget.rate))) return;
     const mol = this.volume(k) * globalMol / n;
     // Limit the cell-time available for assembly even for an arbitrarily
-    // slow producer. An immigrant gets at most the gap between arrivals.
+    // slow producer. A newcomer gets at most the gap between arrivals.
     let seconds = want * Math.min(1 / budget.rate, elapsed * this.turnover);
     for (let i = 0; i < NF; i++) if (budget.net[i] < 0)
       seconds = Math.min(seconds, available[i] * HOLDS[i] * wet / -budget.net[i]);
@@ -621,7 +621,7 @@ export class Planet {
       if (biome.did.size) w.learn(biome);
       for (const s of biome.list) this.lose(s);
       biome.list.length = 0;
-      w.immigrate(id, biome, visible);
+      w.newcomer(id, biome, visible);
       yield;
     }
   }
@@ -1150,7 +1150,7 @@ export class Planet {
       if (visible) continue; // World.evolve already handled local survivors
       l.list = l.list.filter(s => s.pop >= this.lives[k].oneCell || this.lose(s));
       w.catchUp(l);
-      if (!l.list.length) w.immigrate(k, l, false);
+      if (!l.list.length) w.newcomer(k, l, false);
       drift(w.rng, l, k);
       const here = this.living(k), all = here.reduce((a, s) => a + s.pop, 0);
       if (split) for (const s of here) if (!s.replacing && s.pop >= Math.max(2, split[0] * all) && w.rng() < s.pop / all / split[1]) { // the player's kind too, which stays the player's

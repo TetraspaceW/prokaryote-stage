@@ -226,11 +226,11 @@ This comparison changes the whole biosphere at once.
 
 Seeds 01–03 in each era ran under five conditions. Each had a
 normal control, one run without virus encounters, one without
-immigration into occupied habitats, one without splitting, and one
+colonisation of occupied habitats, one without splitting, and one
 without splitting or resident mutations. Empty habitats could be
 recolonised in all five.
 
-* Blocking immigration into occupied habitats lowered the mean count
+* Blocking colonisation of occupied habitats lowered the mean count
   of local populations in all nine pairs. The median loss was 74.
   Mean occupancy changed by less than one habitat in every pair.
 * Suppressing virus encounters reduced the share of occupied habitats
@@ -354,7 +354,7 @@ Initial communities differ by era. In sunlit plankton habitats,
 `ecology.sunlitFounders` offers eight producer lineages and six general
 candidates at 2.2 Ga, and one producer and seven general candidates in
 each older start. Local water, competition and infection determine which
-lineages establish. Later immigration uses the same rules in every era.
+lineages establish. Later colonisation uses the same rules in every era.
 
 The runs used Node 26.15.0, the unmodified geology, home `shallows`,
 seeds `hadean-01` through `hadean-21` and 0.5 Myr chemistry steps.
@@ -655,7 +655,7 @@ There is no guarantee that a candidate survives or produces oxygen.
 The initial diversity is a scenario for an established biosphere.
 It contributes to oxygen persistence in the youngest start, so that
 start tests the geochemistry only in combination with the opening ecology.
-Immigration and evolution use the same rules across starts.
+Colonisation and evolution use the same rules across starts.
 
 If life is present and the atmosphere has at least a trace of oxygen
 or a plankton habitat is populated, the first biological update comes
@@ -866,7 +866,7 @@ additional gene. Both changes affect evolution. Only the bulk biology
 multiplier was fitted numerically. The final comparison combines these
 changes and cannot isolate any one of them.
 
-We also tested immigration. Previously one surviving population could
+We also tested colonisation. Previously one surviving population could
 keep a mostly empty habitat closed to new arrivals. Connected marine
 habitats now have a chance to receive an existing species when feeding
 space opens up. Colonists, their biomass and associated phages leave

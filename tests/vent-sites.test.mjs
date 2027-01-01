@@ -34,7 +34,7 @@ test('vent residents compete for wetted rock without changing the volume of the 
   assert.ok(Math.abs(s.capacity * feedingSquares(s.ex.ph) - sites) < 1e-9);
   assert.equal(p.squaresPerPopulation, before);
   w.rng = () => 0.8;
-  w.immigrate = () => true;
+  w.newcomer = () => true;
   assert.ok(w.disperse(k, w.life.get(k), sites * 0.9, sites));
   assert.ok(!w.disperse(k, w.life.get(k), sites * 0.7, sites));
 });

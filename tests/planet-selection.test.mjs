@@ -314,7 +314,7 @@ test('repeated mutation contests use the same learned growth and mortality weigh
   assert.equal(w.worth(l, at, s)(s.g), score);
 });
 
-test('an extinct biome admits a funded immigrant instead of evolving dead genomes', () => {
+test('an extinct biome admits a funded colonist instead of evolving dead genomes', () => {
   const { w, l, p } = setup();
   const former = [...l.list];
   for (const s of former) p.lose(s);

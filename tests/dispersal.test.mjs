@@ -16,8 +16,8 @@ function setup(source = 'open', target = 'shallows') {
   const resident = { pop: 1, name: 'resident', home: { k: target } };
   habitat.list.push(resident);
   w.life.set(target, habitat);
-  w.newKind = () => assert.fail('immigration into occupied water needs a donor');
-  w.rng = Object.assign(() => 0, Rng('immigrant'));
+  w.newKind = () => assert.fail('colonising occupied water needs a donor');
+  w.rng = Object.assign(() => 0, Rng('colonist'));
   return { w, p, a, habitat, resident, source, target };
 }
 

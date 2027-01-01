@@ -288,7 +288,7 @@ test('settlement, newly visible water and edge traffic draw the same local sampl
   assert.deepEqual([a.pop, b.pop, l.strains[0].pop], [64, 192, 640]);
 });
 
-test('immigration, wells and flakes share the cell sampling fraction without scaling planetary debris', () => {
+test('colonists, wells and flakes share the cell sampling fraction without scaling planetary debris', () => {
   const w = new World('sampling', 'open'), l = biota();
   w.share = { open: 1 };
   w.sites = { open: w.planet.near.open };
@@ -302,7 +302,7 @@ test('immigration, wells and flakes share the cell sampling fraction without sca
   w.planet.freshen = () => {};
   let arrivals = 0;
   w.addCell = () => arrivals++;
-  w.immigrate('open', l, true);
+  w.newcomer('open', l, true);
   assert.ok(arrivals > 0 && arrivals < s.pop);
   assert.equal(arrivals, Math.round(w.localCount(s)));
   const sample = w.clumps(0, 0);

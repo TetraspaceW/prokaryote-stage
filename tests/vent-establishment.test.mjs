@@ -25,7 +25,7 @@ for (const k of ['alkaline', 'smoker']) {
   test(k + ' founders use minerals when intact bodies are absent, conserving every element', () => {
     const { w, p, habitat, pool } = emptyVent(k);
     const before = pool.c.slice(), solvent = p.waterMol;
-    const s = w.immigrate(k, habitat, false);
+    const s = w.newcomer(k, habitat, false);
     assert.ok(s.pop > 0 && pool.c[IX.h2] < before[IX.h2] && pool.c[IX.co2] < before[IX.co2]);
     assert.ok(pool.c[IX.ch4] > 0 && p.waterMol !== solvent);
     const delta = {};
@@ -52,7 +52,7 @@ test('a producer cannot establish without the phosphorus to build a cell', () =>
   const { w, p, habitat, pool } = emptyVent('smoker');
   pool.c[IX.pho] = 0;
   const before = pool.c.slice(), water = p.waterMol;
-  const s = w.immigrate('smoker', habitat, false);
+  const s = w.newcomer('smoker', habitat, false);
   assert.equal(s.pop, 0);
   assert.ok(s.mass.every(n => n === 0));
   assert.deepEqual(pool.c, before);

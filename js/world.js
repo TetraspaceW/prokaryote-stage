@@ -750,7 +750,7 @@ export class World {
   // of a dispersing cell reaching vacant water is its unoccupied fraction.
   disperse(k, l, free, sites = this.F[0].length) {
     if (free < KINDS * MAX_FOUNDERS || this.rng() >= free / sites) return false;
-    return this.immigrate(k, l, !!this.share?.[k]);
+    return this.newcomer(k, l, !!this.share?.[k]);
   }
   // Dispersal into empty patches. Sample established populations by
   // total abundance, screening for growth in the destination water.
@@ -763,7 +763,7 @@ export class World {
     const sources = p.everyone().filter(s => !s.kin && s.home.k !== k && s.mass && s.pop >= 2 &&
       s.ex?.active && !s.replacing && p.volume(s.home.k) &&
       (!residents || (WATERS[s.home.k].exchangesPerYear && !residents.some(r => r.name === s.name))) &&
-      // Steady-state appraisal can predict growth for an immigrant that
+      // Steady-state appraisal can predict growth for a colonist that
       // dies from the heat before copying. Check survival before moving it.
       (BIOME[k].vent ? exchange(s.ex.active, at).rate > 0 : Number.isFinite(appraise(s.ex.active, food).t)));
     if (!sources.length) return null;
@@ -782,7 +782,9 @@ export class World {
     }
     return b;
   }
-  immigrate(k, l, visible) {
+  // Settle one new species in a biome: a colony carried from another
+  // biome or, in empty water, a new local founder.
+  newcomer(k, l, visible) {
     const site = visible ? this.sites[k] : this.planet.near[k];
     // Only an empty habitat can fall back to a new local founder.
     let s = this.colonise(k, site, l.list.length ? l.list : null);
@@ -960,7 +962,7 @@ export class World {
       for (const s of gone) this.planet.lose(s);
       first.push(...gone.map(s => item(s, 'went extinct')));
       for (const s of l.list) { const own = this.cells.filter(c => c.sp === s), at = own.length ? this.felt(own) : this.expect(s.home.x, s.home.y), how = this.mutate(s, at, ring, this.worth(l, at, s), clamp(Math.round(s.pop), 1, 14)); if (how) news.push(item(s, how)); }
-      if (!l.list.length) { const s = this.immigrate(k, l, true); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
+      if (!l.list.length) { const s = this.newcomer(k, l, true); news.push(item(s, 'drifted into the empty ' + BIOME[k].name.toLowerCase())); }
     }
     const all = this.cells.length; // the player's kind splits as any does, and the half without the player goes its own way
     for (const s of this.species) if (n[s.id] >= Math.max(2, SPLIT_MIN * all) && r() < n[s.id] / all / SPLIT_ODDS) { const d = this.speciate(s); first.push(item(d, 'split off from ' + s.name + (d.home.k !== s.home.k ? ' in the ' + BIOME[d.home.k].name.toLowerCase() : ''))); }

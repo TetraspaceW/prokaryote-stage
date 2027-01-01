@@ -449,7 +449,7 @@ Both projections use the same cell budgets because no food has moved.
 Return excess bodies and pay for any increase in the standing population.
 Only the actual assembly and disassembly exchanges affect the water.
 Neither projection advances planetary time or runs geological reactions.
-Nutrient mixing and immigration can change this initial balance. Ensemble
+Nutrient mixing and colonisation can change this initial balance. Ensemble
 runs initialise each habitat this way at time zero, keeping migration on
 its ordinary schedule.
 
@@ -517,11 +517,11 @@ probabilities and representation of a photosystem by a game part are
 hypotheses. They give no age or oxygen trigger for the innovation.
 
 At settlement checks (every 12 Myr) and between generations, an empty
-biome can receive an immigrant. If there is no viable donor, a new
+biome can receive a colonist. If there is no viable donor, a new
 founder draws its body materials from the biome. A snapshot taken just
 after settlement may count a lineage that dies in the next chemistry step.
 
-At the same checks, an occupied marine biome can receive immigrants
+At the same checks, an occupied marine biome can receive colonists
 while residents survive, including within the swimming window. Both
 habitats must exchange water with the ocean. Plankton drift even in
 dense populations. For attached cells, when the unused fraction

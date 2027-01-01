@@ -64,7 +64,7 @@ test('mineral-fed founders and later arrivals pay for their first cells in a foo
     if (entry === 'arrival') {
       p.t = 12;
       w.newKind = () => s; // Test the same phenotype by both entry routes.
-      w.immigrate(k, l, false);
+      w.newcomer(k, l, false);
     } else {
       l.list.push(s);
       p.foundCommunity(k, l);
@@ -127,7 +127,7 @@ test('resuming before the first census preserves the settled population and chem
 
 test('regular assay work rotates through stable residents and measures new machinery immediately', () => {
   const p = new World('assay-rotation', 'shallows').planet;
-  p.next = Infinity; // Keep immigration out of the fixed roster.
+  p.next = Infinity; // Keep newcomers out of the fixed roster.
   const residents = Array.from({ length: 100 }, (_, id) => ({ id, g: {} }));
   p.everyone = () => residents;
   const seen = new Set();

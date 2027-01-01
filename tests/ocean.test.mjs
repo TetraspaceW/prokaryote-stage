@@ -108,7 +108,7 @@ test('a sparse deep lineage survives settlement and evolution between sampled wi
   w.life.set(k,l);
   p.near = { [k]:p.near[k] };
   w.disperse = () => false;
-  w.immigrate = () => assert.fail('still inhabited');
+  w.newcomer = () => assert.fail('still inhabited');
   assert.ok(s.pop > p.lives[k].oneCell);
   assert.ok(p.settle().next().done);
   p.evolve();
