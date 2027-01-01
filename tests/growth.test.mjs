@@ -70,6 +70,9 @@ test('copy time follows trace building blocks down to zero', () => {
 
 test('acetate feeds membrane growth only through a fatty acid complex', () => {
   const g = acetogen(), at = anaerobicWater();
+  // Acetate kept for membranes stops being made once its store is full, so
+  // the cell powers itself with methanogenesis (as vent founders do).
+  g.items.push({ ...g.items[0], p: { ...g.items[0].p, rx: 'co2+h2>ch4+h2o' } });
   at.c[IX.fa] = 0;
   const env = { ...at, conc: i => at.c[i], avail: i => at.c[i], give() {} };
   const run = () => {

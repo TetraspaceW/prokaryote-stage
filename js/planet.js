@@ -62,7 +62,6 @@ export const DEPTH = reservoirs.site.depth;
 const SETTLE = 12;
 export const STEP = 0.5; // ordinary planetary interval, Myr
 export const SWIM_SECONDS_PER_TICK = ecology.swimSecondsPerMyr * GEO.myr;
-const ASSAY_GROUPS = 10; // spread one sweep over ten accepted intervals
 // Resolve a change of metabolism within about one deep-ocean exchange.
 // Binary subdivisions keep the end of the interval on the evolution clock.
 const TRANSITION_STEP = STEP / 2 ** clamp(Math.ceil(Math.log2(STEP / (DEEP_DEPTH * RENEWAL))), 1, 12);
@@ -376,19 +375,18 @@ export class Planet {
     this.stepLimit = TRANSITION_STEP;
     s.ex = null;
   }
-  // Work out again what a species does to its water, if it has changed or its water has. Returns whether it did.
+  // Work out again what a species does to its water, once each step (or when its genome changes). Returns whether it did.
+  // The plan depends on its genome and the conditions at its home: heat, acidity, light and the oxygen it must guard
+  // against. Food enters only through uptake, which every chemistry trial recomputes.
   freshen(s) {
-    const at = this.world.expect(s.home.x, s.home.y), e = s.ex;
-    // Temperature, pH and light come from the home site. Measure substrates
-    // in the same water the solver will debit, including aggregated food.
+    const e = s.ex, at = this.world.expect(s.home.x, s.home.y);
+    // Measure the same water the solver will debit, including aggregated food.
     const home = this.water[s.home.k];
     for (let i = 0; i < NF; i++) at.c[i] = home.amount(i) / home.wetDepth;
-    // An assay made without a substrate cannot run that pathway when
-    // the substrate returns. Even the initial phosphate concentration is
-    // below the old absolute cutoff. Ignore only numerical noise and
-    // solutes that affect neither uptake, inhibition nor efflux.
-    if (e?.at && e.g === s.g && e.at.T === at.T && e.at.pH === at.pH && e.at.light === at.light &&
-        e.ph.assayInputs.every(i => Math.abs(at.c[i] - e.c[i]) < 1e-12 + 0.2 * e.c[i])) return false;
+    // A settled plan depends only on the machinery, the water and the light, heat and acidity, so it is
+    // only rebuilt when one of them has changed.
+    if (e?.at && e.g === s.g && e.recipe === s.replacing?.recipe && e.at.T === at.T && e.at.pH === at.pH &&
+        e.at.light === at.light && e.c.every((v, i) => v === at.c[i])) return false;
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
     // Changing the water reprices reactions, but the machinery being
@@ -401,7 +399,7 @@ export class Planet {
       r.recipe = r.body ? { body: r.body, copyATP: r.copyATP } : biomass(ph, express(s.g));
     }
     const q = feedingExchange(ph, at, r?.recipe);
-    s.ex = { g: s.g, active, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new WeakMap() };
+    s.ex = { g: s.g, active, recipe: r?.recipe, c: Float64Array.from(at.c), at: { T: at.T, pH: at.pH, light: at.light }, ph, q, meets: new WeakMap() };
     if (!s.mass) this.found(s);
     return true;
   }
@@ -637,15 +635,9 @@ export class Planet {
       if (performance.now() >= end) return;
     }
     const l = this.everyone();
-    // Refit a rotating share of the measured pathways. Refitting every
-    // lineage together at a nutrient minimum holds the whole community
-    // at low production even after nutrients return. Each chemistry
-    // substep checks the measured pathways against its opening water.
-    const group = Math.round(this.t / STEP) % ASSAY_GROUPS;
     for (let n = 0; n < l.length && performance.now() < end; n++) {
       this.turn = (this.turn + 1) % l.length;
-      const s = l[this.turn];
-      if (!this.t || !s.ex || s.g !== s.ex.g || this.turn % ASSAY_GROUPS === group) this.freshen(s);
+      this.freshen(l[this.turn]);
     }
   }
 

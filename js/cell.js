@@ -400,6 +400,17 @@ export const MIN_COPY_SECONDS = ecology.copySeconds;
 // building blocks it has no energy to build with.
 const RESERVE = 0.35, EASY = 0.5;
 const buys = e => e.E > 0 && !e.light;
+// Even with a full ATP store, complexes that earn ATP keep running at this share of their rate.
+const IDLE = 0.04;
+// What one complex can do here, before the cell's stores decide how much of it to use. The swimming cell (live) and a
+// settled population (settledExchange) share these rules. like: heat and pH (fit). push: what pays an uphill reaction,
+// the light share or the spare ATP. risk: oxygen exposure (oxygenExposure). Rate at full substrate, per rx.norm.
+export const pushOf = (e, pool, spare) => e.E <= 0 ? 1 : buys(e) ? spare : pool;
+export const enzymeRate = (e, like, push, risk) => e.rate * like * push * (e.rx.oxygenSensitive ? 1 - risk : 1);
+// ATP each reaction costs, or earns if negative, including shielding from oxygen.
+export const enzymePrice = (e, risk) => (buys(e) ? e.price : -e.atp) + e.rx.oxygenCost * risk;
+// Heat or acid past what its complexes can take unfolds a cell: hit points lost per second.
+const unfolding = intact => intact < 0.16 ? (0.16 - intact) * 55 : 0;
 // What came into each store and what left it in one step, for the player's cell: a store can fill and empty at once, as when what it
 // takes in is used as fast as it arrives, and its level then shows nothing of either
 const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
@@ -499,14 +510,14 @@ export function live(c, env, dt, o = {}) {
   if (trace && (!c.run || c.run.ph !== ph)) c.run = { ph, enz: [], keep: ph.keepUp, swim: 0, copy: 0 };
   const risk = oxygenExposure(st[IX.o2] - ph.M[IX.o2], ph.cap);
   let atp = atp0;
-  const pool = habitat.pool, throttle = env.throttles === false ? 1 : 1 - Math.pow(atpFull, 5) * 0.96;
+  const pool = habitat.pool, throttle = env.throttles === false ? 1 : 1 - Math.pow(atpFull, 5) * (1 - IDLE);
   for (let j = 0; j < ph.enz.length; j++) {
     const e = habitat.enzymes[j], rx = e.rx;
     const { inputs, outputs, glucose } = ph.enz[j];
     const buy = buys(e), like = pond ? env.likes[j] : fit(e.p, env.T, env.pH);
-    const push = e.E <= 0 ? 1 : buy ? spare : pool;
+    const push = pushOf(e, pool, spare);
     const shield = rx.oxygenCost * risk;
-    const k = e.rate * like * push * (rx.oxygenSensitive ? 1 - risk : 1);
+    const k = enzymeRate(e, like, push, risk);
     let sat = 1, lim = Infinity;
     for (let r = 0; r < inputs.length; r += 2) {
       const v = st[inputs[r]];
@@ -517,7 +528,7 @@ export function live(c, env, dt, o = {}) {
     const thrift = e.wanted && glucose && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
     const want = k * sat * (demand * thrift) / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
-    const price = (buy ? e.price : -e.atp) + shield;
+    const price = enzymePrice(e, risk);
     if (price > 0) ext = Math.min(ext, Math.max(0, atp - RESERVE * ph.atpCap) / price);
     const cycle = cyclicATP(e, k * dt / rx.norm, ext);
     if (cycle) {
@@ -567,7 +578,7 @@ export function live(c, env, dt, o = {}) {
   }
   let hurt = 0;
   if (c.atp <= 0) { c.atp = 0; hurt += 2; c.why = 'starved of energy'; }
-  if (c.intact < 0.16) { hurt += (0.16 - c.intact) * 55; c.why = 'denatured by the water'; }
+  if (unfolding(c.intact)) { hurt += unfolding(c.intact); c.why = 'denatured by the water'; }
   if (hurt) c.hp -= hurt * dt;
   else if (c.hp < ph.hpMax && atpFull > 0.25) { c.hp = Math.min(ph.hpMax, c.hp + 1.6 * dt); c.atp -= mend = 0.25 * dt; }
   if (trace) {
@@ -642,63 +653,70 @@ export function biomass(ph, target = ph) {
 // material into births. The uptake budget and recurring ATP supply decide
 // whether these reactions can build a complete cell.
 export function exchange(g, at, recipe) {
-  return exchangePhenotype(express(g), at, recipe);
+  return settledExchange(express(g), at, recipe);
 }
 
-// Use the same physiology for the planet, the forecast and a swimmer.
-// A measured cell starts with no food, so the newborn stores cannot
-// support a recurring reaction. Only membrane crossings count as export.
-export function exchangePhenotype(ph, at, recipe, feeding) {
-  const dt = 0.25, v = cruise(ph, at), work = cruiseCost(ph, at);
-  const env = pond(ph, at, v, dt, true);
-  const cell = newCell({ ph }, 0, 0, () => 0);
-  cell.st.fill(0);
-  const draw = feeding?.draw ?? Float64Array.from(RESOURCES, (_, i) => drawRate(ph, i, v));
+// A settled population: every store holds steady, so what the cells take in or make equals what they use, give off
+// or build into daughters. The rules that keep stores filled (saturation, room for products, thrift, the ATP
+// throttle) then only decide how full the stores sit. What is left is each complex's top rate here, by the swimming
+// cell's own rules (enzymeRate, enzymePrice), and the budget of uptake, ATP and daughters that CellBudget solves on
+// every chemistry trial. Food enters only through uptake, so richer or poorer water needs no new plan. Heat, acidity,
+// light and oxygen set the top rates. feeding: { stock, draw, graze } for particulate food (feedingExchange).
+export function settledExchange(ph, at, recipe, feeding) {
   const { body, copyATP } = recipe ?? biomass(ph);
-  const limit = env.habitat.intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
-  const upkeep = ph.keepUp + work;
-  const run = { work, reactions: null };
-  let start = 30, end = 70, whole = false, spent = 0;
-  const forage = feeding?.forage, caught = forage && new Float64Array(NF);
-  const finish = () => {
-    const span = end - start, c = feeding?.stock ?? at.c;
-    // Only meals actually taken in this measurement window contribute
-    // to recurring clearance. Depletion reduces uptake in CellBudget.
-    const clearance = caught ? draw.map((v,i) => c[i] ? Math.max(0, v + caught[i] / span / c[i]) : v) : draw;
-    return run.reactions.exchange(span, limit, body, upkeep + spent / span, 0, copyATP, { draw:clearance, c });
-  };
-  for (let t = 0; t < end; t += dt) {
-    if (cell.grow >= 1) {
-      // If possible measure a complete cycle between two divisions.
-      // Halving the stores is never secretion.
-      if (whole) { end = t; break; }
-      for (let i = 0; i < NF; i++) cell.st[i] *= 0.5;
-      cell.atp *= 0.5;
-      unlaid(cell);
-      if (t >= 5 && end === 70) { start = t; end = 120; whole = true; }
-    }
-    if (t === start) {
-      run.reactions = new ReactionSum();
-      caught?.fill(0);
-      spent = 0;
-    }
-    if (forage) {
-      const bill = forage(cell, dt, caught, run.reactions);
-      run.work = work + bill / dt;
-      spent += bill;
-    }
-    live(cell, env, dt, run);
-    if (cell.hp <= 0) return new ReactionSum().exchange(1, 0, body, 0, t + dt);
-    if (t + dt === 70 && end === 70 && upkeep > 0 && cell.atp > ph.atpCap * 0.7 && env.throttles) {
-      const q = finish();
-      if (!q.starve) return q;
-      // Full stores can temporarily suppress respiration. If that
-      // predicts starvation, let two stores' worth of upkeep pass
-      // before sampling again. Bound the wait for low-upkeep mods.
-      start = end + dt * Math.min(4096, Math.ceil(2 * ph.atpCap / (upkeep * dt)));
-      end = start + 40;
-      run.reactions = null;
+  const habitat = adaptation(ph, at), v = cruise(ph, at);
+  // Water that unfolds its complexes kills a cell as fast as it kills a swimmer.
+  const unfold = unfolding(habitat.intact);
+  if (unfold) return new ReactionSum().exchange(1, 0, body, 0, ph.hpMax / unfold);
+  const c = feeding?.stock ?? at.c, upkeep = ph.keepUp + cruiseCost(ph, at);
+  const limit = habitat.intact > COPY_INTACT ? 1 / MIN_COPY_SECONDS : 0;
+  const likes = habitat.enzymes.map(e => fit(e.p, at.T, at.pH));
+  const loose = ph.channels.map(ch => +ch.loose);
+  const draw = feeding?.draw ?? Float64Array.from(RESOURCES, (_, i) => drawRate(ph, i, v));
+  // Copying leaves a reserve in some held stores (BUILD keep), so a newborn has at least that much in them.
+  const floor = RESOURCES.map((_, i) => loose[i] || !ph.caps[i] ? 0 : Math.min(1, (BUILD.find(b => b.i === i)?.keep ?? 0) * ph.cap / ph.caps[i]));
+  // A loose store stays near the water's level, so it has room (outputDemand) only in water that holds less.
+  const room = i => loose[i] && c[i] * ph.cap < ph.caps[i] * reserveFraction;
+  const forced = habitat.enzymes.filter(e => e.wanted && e.storage.some(room)).map(e => e.rx.key);
+  const idle = habitat.enzymes.filter(e => !e.wanted && !buys(e)).map(e => e.rx.key);
+  // A held store overflows only when something keeps making it once it is full: a maker that idles, leaks, or fills
+  // another store as well (outputDemand). A store with no such maker is sealed: what it takes in, the cell uses.
+  const makes = (e, i) => e.rx.prL.some(([k]) => k === i);
+  const full = k => loose[k] && !room(k);
+  const sealed = loose.map((l, i) => +(!l && habitat.enzymes.every(e => !makes(e, i) || (e.wanted && e.storage.every(k => k === i || full(k))))));
+  // An enzyme works no faster than a full store of its held inputs allows (live's fed).
+  const held = habitat.enzymes.map(e => e.rx.reL.reduce((f, [i]) => loose[i] ? f : Math.min(f, fed(ph.caps[i], ph.cap)), 1));
+  // A daughter takes half of each store, so a growing population also fills every newborn's stores to where they sit.
+  // The ATP store sits nearly full, since its routes idle only once it is (live's throttle). A store filled from the
+  // water sits where uptake, slowed as it fills, matches use, so whatever limits growth sits at copying's reserve.
+  // A store the cell fills itself is topped up in bursts after each division, and the ATP those bursts earn mostly
+  // overflows a full ATP store: count only its reserve, so that newborns are not a sink that pays for growth.
+  const kept = ph.channels.flatMap((_, i) => !loose[i] && ph.caps[i] > 0 && (ph.use.includes(i) || ph.makes.includes(i)) ? [i] : []);
+  const fill = Float64Array.from(floor), charge = copyATP + ph.atpCap;
+  const sensitive = ph.enz.some(e => e.rx.oxygenSensitive || e.rx.oxygenCost);
+  // Free oxygen inside: the water's, plus what the cell makes itself and
+  // must push out through the same membrane and surrounding water.
+  let inside = Math.max(0, c[IX.o2]), q, last = -1;
+  for (let pass = 0; pass < 6; pass++) {
+    const risk = oxygenExposure(inside * ph.cap, ph.cap), sum = new ReactionSum();
+    habitat.enzymes.forEach((e, j) => {
+      const most = enzymeRate(e, likes[j], pushOf(e, habitat.pool, 1), risk) / e.rx.norm, extent = most * held[j];
+      if (extent > 0) sum.run(e.rx, extent, buys(e) ? -e.price : e.atp, j, e.rx.oxygenCost * risk, idleYield(e));
+      // Cyclic flow is not limited by the stores, so it can also use what they leave of the complex (live).
+      if (most > extent) sum.cycle((most - extent) * idleYield(e));
+    });
+    const transport = { draw, c, free: true, loose, sealed, forced, idle, share: IDLE, graze: feeding?.graze };
+    q = sum.exchange(1, limit, body.map((n, i) => n + fill[i] * ph.caps[i]), upkeep, 0, charge, transport);
+    const next = Math.max(0, c[IX.o2]) + (draw[IX.o2] > 0 ? Math.max(0, q[IX.o2]) / draw[IX.o2] : 0);
+    if ((!sensitive || Math.abs(next - inside) <= 1e-3 * next) && Math.abs(q.rate - last) <= 1e-3 * q.rate) break;
+    inside = next;
+    last = q.rate;
+    const r = q.rate;
+    for (const i of kept) {
+      const supply = draw[i] * c[i], uptake = -q[i];
+      const f = supply > 0 && uptake >= 0 ? (supply - uptake + r * fill[i] * ph.caps[i]) / (supply + r * ph.caps[i]) : 0;
+      fill[i] = Math.min(1, Math.max(floor[i], f));
     }
   }
-  return finish();
+  return q;
 }

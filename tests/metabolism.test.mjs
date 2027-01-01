@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CellBudget, ReactionSum, exchange, exchangePhenotype, express, newCell, live, payment, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
+import { CellBudget, ReactionSum, biomass, exchange, settledExchange, express, newCell, live, payment, cruise, drawRate, MIN_COPY_SECONDS } from '../js/cell.js';
 import { System } from '../js/bulk.js';
 import { CHEM, IX, NF, RX, HOLDS, QUANTUM, REACTIONS, energyAt, ownEnergyAt } from '../js/chem.js';
 import { BIOME } from '../js/biomes.js';
@@ -650,16 +650,18 @@ test('a fermenter can earn ATP without constructing a genome or reporting a birt
   const at = richWater(), { c } = at;
   const ph = express(g), all = { ...ph, use: Array.from({ length: NF }, (_, i) => i) };
   const fed = exchange(g, at);
-  // Following every solute in the pond gives the same assay as following
+  // Following every solute in the pond gives the same plan as following
   // only those used for growth or involved in a reaction.
-  assert.deepEqual(exchangePhenotype(all, at), fed);
+  assert.deepEqual(settledExchange(all, at), fed);
   close(fed.rate, 1 / MIN_COPY_SECONDS);
   c[IX.nuc] = 0;
   const blocked = exchange(g, at);
-  assert.deepEqual(exchangePhenotype(all, at), blocked);
+  assert.deepEqual(settledExchange(all, at), blocked);
   assert.ok(blocked[IX.ch4] > 0);
   assert.equal(blocked.rate, 0);
-  assert.deepEqual(blocked.body, fed.body);
+  // Each newborn is the same structure, with whatever its stores hold in this water.
+  const { body } = biomass(ph);
+  for (let i = 0; i < NF; i++) assert.ok(fed.body[i] >= body[i] && blocked.body[i] >= body[i]);
   for (const i of [IX.o2, IX.co2, IX.ch4, IX.n2o]) assert.equal(fed.body[i], 0);
   c[IX.nuc] = 1;
   c[IX.glc] = 0;

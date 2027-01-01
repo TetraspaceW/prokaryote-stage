@@ -80,26 +80,46 @@ swimming game and population model use this rule together.
 
 ## What one cell can do
 
-The [pond assay](../js/cell.js) runs the same uptake, enzymes, maintenance
-and copying as a swimming cell. It holds temperature, pH, light and
-swimming effort steady. The cell starts with empty food stores so that
-newborn reserves cannot sustain a lineage. Water next to the membrane
-can still run short as the cell feeds.
+A population out of sight is a [settled plan](../js/cell.js) of its
+swimming cell: every store holds steady, so what the cells take in or
+make equals what they use, give off or build into daughters. The plan
+uses the swimming cell's own rules for each complex: its top rate in
+this heat, acidity, light and oxygen, what it earns or costs in ATP,
+and how a full store of its inputs limits it. Stores then drop out
+except for three things they decide:
 
-The assay samples a full division cycle when possible. Otherwise it
-counts 40 seconds of activity after 30 seconds of settling. If a full
-ATP store has suppressed respiration enough to predict starvation,
-it gives the cell time to spend the reserve and samples again.
+- A compound that leaks out (a gas, or one the cell does not keep)
+  sits near the water's level. Its makers run flat out while the water
+  holds less, and its users need the water to supply it
+  (substrate saturation, as tangent limits on uptake).
+- A kept store the cell fills itself never overflows unless a maker
+  keeps running once it is full. Otherwise it can only hold what the
+  cell uses.
+- A daughter takes half of every store. Each copy therefore also fills
+  a newborn's stores. The ATP store sits nearly full. A store filled
+  from the water sits where uptake, slowed as it fills, matches use, so
+  whatever limits growth sits at copying's reserve. A store the cell
+  fills itself counts only its reserve: it is topped up in bursts
+  after each division, and the ATP those bursts earn mostly overflows
+  the full ATP store.
 
-The [cell budget](../js/flux.js) adds up how far each reaction ran
-and applies its chemical equation once. It records what actually left
-the cell separately. A store that filled up, or passed to a daughter,
-cannot feed a neighbour. Each measured release sets an upper limit.
+ATP routes the cell does not need still idle at 4% of their rate, as a
+swimming cell's do with a full ATP store. [Agreement
+tests](../tests/agreement.test.mjs) run swimming cells for 24,000
+seconds in fixed water and compare their long-run average with the
+plan. Founders and evolved species agree on growth to within about
+20% at the median and exchange to within 5–10%. Cells close to
+break-even can differ more, because a few per cent more uptake there
+can multiply growth.
+
+The [cell budget](../js/flux.js) solves the plan again on every
+chemistry trial, as a linear programme over how far each reaction runs.
 The cell pays for maintenance first, then makes as many complete copies
-as its food and energy allow. Among equally productive choices it seeks
-the measured releases. This lets a cell in poorer water keep some of
-its fuel for growth. Each reaction can slow independently. Its inputs,
-outputs, water and energy change together.
+as its food and energy allow, then runs the makers of leaking products
+and idles its ATP routes on what is left. Each reaction can slow
+independently. Its inputs, outputs, water and energy change together,
+so food enters only through uptake and richer or poorer water needs no
+new plan.
 
 ## How a habitat shares food
 
@@ -453,15 +473,11 @@ Nutrient mixing and colonisation can change this initial balance. Ensemble
 runs initialise each habitat this way at time zero, keeping migration on
 its ordinary schedule.
 
-The game and ensemble runner spread metabolic measurements across
-ten groups. With a stable community each group checks its water once
-per 5 Myr. New or changed machinery is assessed as soon as possible.
-Within a group the cell gets a new measurement if the temperature, pH
-or light at its home changed, or if a relevant solute changed by at
-least 20% plus a 10⁻¹² concentration allowance for numerical noise.
-Reassessing every species together at a nutrient minimum can suppress
-the whole community for the next measurement cycle, even if nutrients
-return earlier. Solver retries no longer trigger these measurements.
+A settled plan costs about as much as one solver substep (about
+0.3 ms), so the game and ensemble runner refit every species to each
+new water. A plan is only rebuilt when its machinery, its home water,
+or the temperature, pH or light there has changed. Solver retries and
+subdivided substeps do not trigger refits.
 Each substep checks uptake and ATP against the opening water. The
 [feeding fraction](#how-a-habitat-shares-food) responds to each trial
 concentration as the water balance settles.

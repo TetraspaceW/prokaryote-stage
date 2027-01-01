@@ -5,7 +5,7 @@ import { CLUMPS } from '../js/planet.js';
 import { express, newCell, AA, GROWS } from '../js/cell.js';
 import { makePart, AGENTS } from '../js/parts.js';
 import { appraise } from '../js/species.js';
-import { SEARCH, MIN_FLAKE, catchRate, LINGER } from '../js/digestion.js';
+import { SEARCH, MIN_FLAKE, grazes, LINGER } from '../js/digestion.js';
 import { enzymeGenome } from './fixtures/cells.mjs';
 
 function pond(k) {
@@ -58,12 +58,11 @@ test('a shared scrap is counted once, charges both costs, and has finite handlin
   const alone = w.felt([cell]), shared = w.felt([cell, { ...cell }]);
   assert.equal(shared.flakes[0].density, alone.flakes[0].density / 2);
   const { cost } = AGENTS.nuclease, ph = express(add);
-  const meal = catchRate(ph, alone, 10, alone.c);
-  const shots = meal.work / cost.atp;
-  assert.ok(shots > 0 && shots < 1 / LINGER);
-  assert.ok(Math.abs(shots * cost.aa - meal.aa) < 1e-12);
-  assert.ok(meal.supply[i] > 0 && meal.supply[i] < shots * w.flakes[0].m);
-  assert.equal(catchRate(ph, alone, 0, alone.c), undefined);
+  const [meal] = grazes(ph, alone, 10);
+  assert.ok(meal.i === i && meal.rate > 0 && meal.rate < 1 / LINGER);
+  assert.ok(meal.atp === cost.atp && meal.aa === cost.aa);
+  assert.ok(meal.meal > 0 && meal.meal < w.flakes[0].m);
+  assert.deepEqual(grazes(ph, alone, 0), []);
   w.F[i].fill(1);
   const plenty = w.felt([cell]);
   assert.equal(appraise(add, plenty).t, appraise(add, { ...plenty, flakes: [] }).t);
@@ -78,7 +77,9 @@ test('the background forecast partitions a single bulk inventory before comparin
   const free = { ...at, bulk: false, c: at.c.slice() };
   for (const i of Object.values(FLAKE)) free.c[i] *= 1 - (1 - 1 / CLUMPS) / 2;
   const l = biota(), score = w.worth(l, at, null)(g);
-  assert.equal(score, w.worth(l, free, null)(g));
+  // The same products in a different order: equal to rounding.
+  const split = w.worth(l, free, null)(g);
+  assert.ok(Math.abs(score - split) <= 1e-12 * Math.abs(split));
   assert.ok(score < w.worth(l, { ...at, bulk: false }, null)(g));
   assert.deepEqual(at, before);
 });
@@ -91,10 +92,10 @@ test('a tether captures a private share of the dose, leaving the rest to transpo
   const at = w.felt([cell]);
   // At this dilution, recapture from the shared water is negligible.
   at.flakes[0].volume = 1e30;
-  const free = catchRate(express(add), at, 10, at.c);
-  const held = catchRate(ph, at, 10, at.c);
-  assert.ok(free.supply[i] < 1e-20);
-  assert.ok(held.supply[i] > 0);
-  assert.equal(free.work, held.work);
+  const [free] = grazes(express(add), at, 10), [held] = grazes(ph, at, 10);
+  assert.ok(free.rate * free.meal < 1e-20);
+  assert.ok(held.meal > 0 && held.i === i);
+  assert.equal(free.rate, held.rate);
+  assert.equal(free.atp, held.atp);
   assert.equal(free.aa, held.aa);
 });

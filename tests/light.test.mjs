@@ -137,14 +137,17 @@ test('a bare reaction centre catches light but usually needs an antenna to cover
         assert.equal(margin > 0, light > 0 && items.length === 2);
         if (light && items === g.items) assert.ok(margin > -ph.keepUp);
         // Only the water splitter has its substrates here. The live
-        // cell, assay and forecast can use different fractions of its
-        // light for chemistry. The rest can power cyclic ATP once.
+        // cell can use different fractions of its light for chemistry.
+        // The rest can power cyclic ATP once.
         const [e] = ph.enz, cap = e ? share(ph, light, at) * e.rate / e.rx.norm : 0;
         const expected = x => e ? x * e.atp + cyclicATP(e, cap, x) - ph.keepUp : -ph.keepUp;
         const splits = e && !e.rx.reL.length;
         assert.ok(Math.abs(margin - expected(active)) < 1e-10);
-        assert.ok(Math.abs(appraise(cell, at).atp - expected(splits ? cap : 0)) < 1e-10);
-        assert.ok(Math.abs(b.supplyATP - ph.keepUp - expected(splits ? b.chemistry[IX.o2] : 0)) < 1e-10);
+        // Without substrates, only cyclic flow or the water splitter can
+        // make ATP. The splitter can spend its light either way.
+        assert.ok(Math.abs(appraise(cell, at).atp - (b.supplyATP - ph.keepUp)) < 1e-10);
+        if (splits) assert.ok(b.supplyATP - ph.keepUp >= expected(cap) - 1e-10);
+        else assert.ok(Math.abs(b.supplyATP - ph.keepUp - expected(0)) < 1e-10);
       }
     }
   }

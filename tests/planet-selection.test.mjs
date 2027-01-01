@@ -25,15 +25,11 @@ test('a returning trace substrate can restart an inactive metabolic pathway', ()
   at.c[IX.glc] = 0;
   measure();
   assert.equal(s.ex.q.rate, 0);
-  at.c[IX.glc] = 1e-14;
-  at.c[IX.fe2] = 0; // unrelated to fermentation or cell construction
-  assert.equal(measure(), false);
+  assert.equal(measure(), false); // unchanged water needs no new plan
   at.c[IX.glc] = 0.007;
   assert.equal(measure(), true);
   assert.ok(s.ex.q.rate > 0);
   assert.ok(s.ex.q[IX.glc] < 0);
-  at.c[IX.glc] *= 1.1;
-  assert.equal(measure(), false);
   at.c[IX.glc] = 0;
   assert.equal(measure(), true);
   assert.equal(s.ex.q.rate, 0);
@@ -574,10 +570,10 @@ test('subdividing a chemistry interval does not force a community-wide reassessm
   }
   assert.equal(p.t, 90.5);
   assert.equal(checks.mock.callCount(), 0);
-  // The next regular group is still due, just as after an undivided step.
+  // Regular work then refits everyone, just as after an undivided step.
   p.next = Infinity;
   p.work(Infinity);
-  assert.ok(checks.mock.callCount() > 0 && checks.mock.callCount() < p.everyone().length);
+  assert.equal(checks.mock.callCount(), p.everyone().length);
 });
 
 test('plankton growth and survival have no extra phosphorus or space ceiling', () => {

@@ -58,8 +58,9 @@ test('a colonist that dies in the heat cannot displace a vent founder', () => {
   const before = source.mass.slice();
   const { T, pH, light } = BIOME.alkaline;
   const hot = { ...richWater(), T, pH, light };
-  assert.ok(Number.isFinite(appraise(source.g, hot).t));
+  // Its settled plan and its forecast agree that the heat unfolds it.
   assert.ok(exchange(source.g, hot).died);
+  assert.equal(appraise(source.g, hot).t, Infinity);
   w.expect = () => hot;
   assert.equal(w.colonise('alkaline', p.near.alkaline), null);
   assert.deepEqual(source.mass, before);

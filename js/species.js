@@ -1,66 +1,18 @@
 // Wild species: designed by rough natural selection, and redesigned a little every generation.
 import { clamp, speciesName } from './util.js';
-import { IX, RESOURCES, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, isNeutral } from './chem.js';
-import { catchRate, feedingExchange, FLAKE, flakeEnzyme } from './digestion.js';
+import { IX, RX, REACTIONS, BOUGHT, ATP_PER_MJ, energyAt, isNeutral } from './chem.js';
+import { feedingExchange, FLAKE, flakeEnzyme } from './digestion.js';
 import { lit } from './biomes.js';
 import { offensive, makePart, WALLS, TYPES, centre, energyOf, enzymeName } from './parts.js';
-import { express, fit, comfort, AA, GLC, ACE, BUILD, timeFor, byLight, drive, drawRate, cruise, cruiseCost, share, cyclicATP, enzymeAt, oxygenExposure } from './cell.js';
+import { express, fit, comfort, AA, GLC, ACE, BUILD, byLight, drawRate, cruise, share, CellBudget } from './cell.js';
 
-// Rough steady state of a genome in some water: energy first, then building blocks. It feeds as fast as its
-// transporters and the water allow. Like wild cells, it swims and runs complexes paid with ATP on spare energy only.
-// t: seconds to copy itself, or Infinity if a required input is unavailable.
+// A genome's settled population in some water (feedingExchange): t, seconds to copy itself, or Infinity if it
+// cannot; atp, the ATP it could make beyond upkeep; fit, how well its parts suit the water.
 export function appraise(g, at) {
-  const ph = express(g), drawn = v => RESOURCES.map((c, i) => at.c[i] * drawRate(ph, i, v) * (c.gas ? 0.6 : 1));
-  // A producer can feed downstream pathways before any food has accumulated.
-  const stage = e => e.rx.key === 'co2+h2>ace+h2o' ? 0 : e.rx.prL.some(([i]) => i === GLC) ? 1 : 2;
-  const priced = ph.enz.map(e => enzymeAt(e, at.T));
-  const order = priced.slice().sort((a, b) => stage(a) - stage(b));
-  const buys = e => e.E > 0 && !e.light, pool = share(ph, at.light, at, null, priced);
-  // The same temperature and pH apply to every swimming and ATP pace.
-  const base = order.map(e => e.rate * fit(e.p, at.T, at.pH) / e.rx.norm);
-  const suitability = comfort(ph, at.T, at.pH);
-  // For the quick forecast assume loose oxygen equilibrates with the pond.
-  // The full selection assay uses the actual intracellular store.
-  const risk = oxygenExposure(at.c[IX.o2] * ph.cap, ph.cap);
-  // The steady state drawing water at swimming speed v, paying work for it, with the complexes paid with ATP at pace f of their best
-  const run = (drew, f, work, aa = 0) => {
-    const supply = drew.slice();
-    let atp = -ph.keepUp - work;
-    for (let j = 0; j < order.length; j++) {
-      const e = order[j], rx = e.rx, buy = buys(e);
-      let k = base[j] * (rx.oxygenSensitive ? 1 - risk : 1);
-      if (e.E > 0) k *= buy ? (e.wanted ? f : 0) : pool;
-      const capacity = k;
-      // Hold back the same share of internally made glucose as imported glucose.
-      for (const [i, n] of rx.reL) k = Math.min(k, supply[i] / n * (i === GLC ? 0.65 : 0.9));
-      for (const [i, n] of rx.reL) supply[i] -= k * n;
-      for (const [i, n] of rx.prL) supply[i] += k * n;
-      atp += k * ((buy ? -e.price : e.atp) - rx.oxygenCost * risk) + cyclicATP(e, capacity, k);
-    }
-    // Pay from imports and synthesis before reserving material for a copy.
-    supply[AA] -= aa;
-    if (aa > 0 && supply[AA] < 0) return;
-    let t = timeFor(ph.costATP, atp);
-    for (const b of BUILD) t = Math.max(t, timeFor(ph.cost[b.k], supply[b.i] * b.per));
-    return { atp, t, ph, fit: suitability };
-  };
-  // Motors and complexes paid with ATP both run on what the cell has left once it has grown (live), so a cell swims only if that
-  // pays, and its paid complexes settle where what they make and the ATP it builds with run out together. Judged flat out
-  // regardless, either once sank any cell that could not afford it. Of every such way to live, the one that copies it soonest.
-  const ways = ph.F ? [[cruise(ph, at), cruiseCost(ph, at)], [0, 0]] : [[cruise(ph, at), 0]];
-  const paces = order.some(e => buys(e) && e.wanted) ? [0, 1, 2, 3, 4, 5, 6, 7, 8].map(k => k / 8) : [0];
-  let best = null;
-  const consider = r => {
-    if (r && (!best || r.t < best.t || (r.t === best.t && r.atp > best.atp))) best = r;
-  };
-  for (const [v, work] of ways) {
-    const drew = drawn(v), food = catchRate(ph, at, v, drew);
-    for (const f of paces) {
-      consider(run(drew, f, work));
-      if (food) consider(run(food.supply, f, work + food.work, food.aa));
-    }
-  }
-  return best;
+  const ph = express(g), q = feedingExchange(ph, at), budget = new CellBudget(q);
+  if (!q.died) budget.evaluate(q.draw && at.c, at.c);
+  const atp = q.died ? -ph.keepUp : budget.supplyATP - q.upkeep;
+  return { t: budget.rate > 0 ? 1 / budget.rate : Infinity, atp, ph, fit: comfort(ph, at.T, at.pH) };
 }
 
 const spot = (rng, p) => (TYPES[p.type].cat === 'internal' ? { p, x: rng.range(-0.3, 0.3), y: rng.range(-0.3, 0.3) } : { p, s: p.type === 'movement' ? 0.5 + rng.range(-0.14, 0.14) : rng() });

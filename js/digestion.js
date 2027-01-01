@@ -1,7 +1,7 @@
 // Fresh nutrients released into water are available to everybody. A cell
 // with the right enzyme can also open a flake. Only a tether gives it a
 // private share. The forecast below reads the food supply, never spends it.
-import { AA, GLC, FA, NUC, GROWS, cruise, drawRate, exchangePhenotype, fit } from './cell.js';
+import { AA, GLC, FA, NUC, GROWS, cruise, drawRate, settledExchange, fit } from './cell.js';
 import { HOLDS } from './chem.js';
 import { AGENTS } from './parts.js';
 
@@ -43,42 +43,28 @@ export function particleDiet(at, { locked, grid, mass, stock }) {
   return { ...at, c, flakes, bulk:false };
 }
 
-// The pond measures what can enter the cell. The solver sees the
-// unsplit inventory and a clearance rate against that same inventory.
-// Consequently a catch displaces other uses, including further sinking.
+// What a settled population exchanges with its water (settledExchange), catching flakes as it needs their food.
+// The solver sees the unsplit inventory at.particles and catch rates in proportion to that same inventory, so a
+// catch displaces other uses, including further sinking. Flakes seen nearby (at.flakes) give fixed catch rates.
 export function feedingExchange(ph, at, recipe) {
-  if (!at.particles) return exchangePhenotype(ph, at, recipe);
-  const food = particleDiet(at, at.particles), speed = cruise(ph, at);
-  const draw = Float64Array.from(at.c, (_, i) => drawRate(ph, i, speed) * (1 - (at.particles.locked[i] || 0)));
-  const ordinary = exchangePhenotype(ph, food, recipe, { stock:at.c, draw });
-  const choices = meals(ph, food, speed);
-  if (!choices.length) return ordinary;
-  // Average over many swimmers. A complete protein catch can pay its
-  // own enzyme bill, but a full cell stops chasing that kind of flake.
-  const forage = (cell, dt, caught, reactions) => {
-    let busy = 0, bill = 0;
-    for (const m of choices) {
-      m.wanted = appetite(cell, m.k, m.i === AA ? m.meal : 0);
-      if (m.wanted) busy += m.encounters * LINGER;
-    }
-    for (const { i, meal, encounters, wanted, cost } of choices) if (wanted) {
-      const shots = dt * encounters / (1 + busy);
-      const amount = Math.min(shots * meal, ph.caps[i] - cell.st[i]);
-      const protein = shots * cost.aa;
-      cell.st[i] += amount;
-      cell.st[AA] -= protein;
-      bill += shots * cost.atp;
-      // Digested nutrients enter the store directly. Expended enzymes
-      // return to the water as protein, so only net uptake is available.
-      caught[i] += amount;
-      caught[AA] -= protein;
-      reactions?.transfer(i,-amount);
-      reactions?.transfer(AA,protein);
-    }
-    return bill;
-  };
-  const grazing = exchangePhenotype(ph, food, recipe, { stock:at.c, draw, forage });
-  return grazing.rate - grazing.starve > ordinary.rate - ordinary.starve ? grazing : ordinary;
+  const speed = cruise(ph, at), food = at.particles ? particleDiet(at, at.particles) : at, feeding = {};
+  if (at.particles) {
+    feeding.stock = at.c;
+    feeding.draw = Float64Array.from(at.c, (_, i) => drawRate(ph, i, speed) * (1 - (at.particles.locked[i] || 0)));
+  }
+  const graze = grazes(ph, food, speed, at.particles && at.c);
+  if (graze.length) feeding.graze = graze;
+  return settledExchange(ph, food, recipe, feeding);
+}
+
+// How often a grazer at speed can catch each kind of flake it digests (rate, per second), what one catch brings in
+// (meal) and what firing at it costs (atp, aa). Handling one flake prevents searching for another. stock: the water
+// the flakes' inventory was counted in, which scales the catch rate as the solver depletes it.
+export function grazes(ph, at, speed, stock) {
+  const choices = meals(ph, at, speed);
+  const busy = choices.reduce((b, m) => b + m.encounters * LINGER, 0);
+  return choices.map(({ i, meal, encounters, cost }) => ({ i, meal, rate: encounters / (1 + busy),
+    stock: stock ? stock[i] : 0, atp: cost.atp, aa: cost.aa }));
 }
 
 // Sample a lineage's search area once per evolutionary assessment. A
@@ -116,17 +102,3 @@ function meals(ph, at, speed) {
   return choices;
 }
 
-export function catchRate(ph, at, speed, drew) {
-  const choices = meals(ph, at, speed);
-  if (!choices.length) return;
-  const supply = new Float64Array(drew.length);
-  let work = 0, busy = 0, aa = 0;
-  for (const { i, cost, meal, encounters } of choices) {
-    supply[i] += encounters * meal;
-    busy += encounters * LINGER;
-    work += encounters * cost.atp;
-    aa += encounters * cost.aa;
-  }
-  for (let i = 0; i < supply.length; i++) supply[i] = drew[i] + supply[i] / (1 + busy);
-  return { supply, work: work / (1 + busy), aa: aa / (1 + busy) };
-}

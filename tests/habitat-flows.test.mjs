@@ -92,7 +92,9 @@ test('a particle feeder pays for secretion and draws its catch from the same fin
   const i = IX.glc, separated = particleDiet(at,at.particles);
   const sugar = separated.flakes.find(f => f.k==='sugar');
   close(separated.c[i]+sugar.mass*sugar.density*at.particles.stock*at.particles.grid**2/HOLDS[i],at.c[i]);
-  assert.ok(q.upkeep>noCatch.upkeep);
+  const paid = new CellBudget(q);
+  paid.evaluate(at.c,at.c);
+  assert.ok(paid.catching>0 && !noCatch.graze);
   assert.ok(q.starve===0 && free.starve>0 && q.rate>0);
   assert.ok(q[i]<0 && q[IX.o2]<0 && q[IX.co2]>0);
   const budget = new CellBudget(q), depleted = at.c.slice();

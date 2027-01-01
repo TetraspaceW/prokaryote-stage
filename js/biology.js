@@ -446,7 +446,7 @@ export class Life {
       }
       const probe = s.ex.probe;
       for (const { i } of budget.intake) {
-        if (probe.net[i] !== -probe.supply[i] || !(probe.net[i] < 0)) continue;
+        if (!(probe.bound & (1 << i)) || !(probe.net[i] < 0)) continue;
         if ((a < b) !== (next[i] > now[i])) continue;
         next[i] = sample[i];
         dx[offset+i] = (next[i] - now[i]) * w.wetDepth / w.scale(i);
@@ -462,10 +462,7 @@ export class Life {
     const { s } = row;
     const diet = this.#evaluate(s.ex, available, trial ? 'probe' : 'end');
     if (!trial) {
-      row.bound = 0;
-      for (const { i } of diet.intake) {
-        if (diet.net[i] === -diet.supply[i]) row.bound |= 1 << i;
-      }
+      row.bound = diet.bound;
       this.#limited |= row.bound;
     }
     return diet;
