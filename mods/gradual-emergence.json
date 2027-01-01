@@ -1,0 +1,6 @@
+{
+  "history": {
+    "$comment": "Comparison scenario with the same volcanic end members and uniform emergence over Earth's history.",
+    "land": "0.2 + 0.5 * min(1, max(0, 1 - ageMa / 4200))"
+  }
+}

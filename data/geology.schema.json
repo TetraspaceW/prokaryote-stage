@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prokaryotic Stage geology model",
+  "type": "object", "additionalProperties": false,
+  "required": ["habitatDefaults","habitats","photochemistry","history","climate","ecology","kinetics","groups","ocean","hydrology","reservoirs","constants","processes"],
+  "properties": {
+    "$schema": {"type":"string"},
+    "habitatDefaults": {
+      "type":"object","additionalProperties":false,"required":["water","earlyScale","nitriteFraction"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "water":{"$ref":"#/$defs/composition"},"earlyScale":{"$ref":"#/$defs/composition"},
+        "nitriteFraction":{"$ref":"#/$defs/fraction"}
+      }
+    },
+    "habitats": {
+      "type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+      "additionalProperties":{
+        "type":"object","additionalProperties":false,"required":["name","T","pH","light","water","rocks"],
+        "properties":{
+          "$comment":{"type":"string"},
+          "name":{"$ref":"#/$defs/text"},"T":{"type":"number","exclusiveMinimum":-273.15},"pH":{"type":"number"},
+          "light":{"$ref":"#/$defs/fraction"},"silt":{"$ref":"#/$defs/fraction"},
+          "water":{"$ref":"#/$defs/composition"},"early":{"$ref":"#/$defs/composition"},
+          "earlyScale":{"$ref":"#/$defs/composition"},"nitriteFraction":{"$ref":"#/$defs/fraction"},
+          "rockPlumes":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/text"}},
+          "outletHeat":{"$ref":"#/$defs/number"},"brine":{"$ref":"#/$defs/fraction"},
+          "strata":{"type":"object","required":["above","below"],"additionalProperties":false,
+            "properties":{"above":{"$ref":"#/$defs/list"},"below":{"$ref":"#/$defs/list"}}},
+          "rocks":{"type":"array","minItems":4,"maxItems":4,"prefixItems":[
+            {"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},{"$ref":"#/$defs/number"},
+            {"type":"array","minItems":1,"items":{"type":"string","pattern":"^[a-z]+$"}}
+          ]},
+          "vent":{"type":"object","additionalProperties":false,"required":["k","p","T","pH"],
+            "properties":{"enrichment":{"$ref":"#/$defs/composition"},"k":{"enum":["alk","acid"]},"p":{"$ref":"#/$defs/fraction"},"T":{"type":"number"},"pH":{"type":"number"}}}
+        }
+      }
+    },
+    "photochemistry": {
+      "type":"object","additionalProperties":false,"required":["modernDU","uv","oxygenAvailability"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},"modernDU":{"$ref":"#/$defs/positive"},
+        "uv":{"$ref":"#/$defs/expression"},"oxygenAvailability":{"$ref":"#/$defs/expression"},
+        "reach":{"$ref":"#/$defs/expression"}
+      }
+    },
+    "history": {
+      "type":"object", "additionalProperties":false, "required":["land","luminosity"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "land":{"$ref":"#/$defs/expression"},"luminosity":{"$ref":"#/$defs/expression"},"incidentUV":{"$ref":"#/$defs/expression"}
+      }
+    },
+    "climate": {
+      "type":"object","additionalProperties":false,
+      "required":["solarFlux","diffusion","startK","iceK","iceWidthK","referenceCO2","airMol","carbonateMol","iceAlbedo","iceLight","iceAir","albedo","polarContrast","scattering","initialCO2","methane","acidityShift","cooling","greenhouse","deep","habitats"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "solarFlux":{"$ref":"#/$defs/positive"},
+        "diffusion":{"$ref":"#/$defs/positive"},
+        "startK":{"$ref":"#/$defs/positive"},
+        "iceK":{"$ref":"#/$defs/positive"},
+        "iceWidthK":{"$ref":"#/$defs/positive"},
+        "referenceCO2":{"$ref":"#/$defs/positive"},
+        "airMol":{"$ref":"#/$defs/positive"},
+        "carbonateMol":{"$ref":"#/$defs/positive"},
+        "iceAlbedo":{"$ref":"#/$defs/fraction"},
+        "iceLight":{"$ref":"#/$defs/fraction"},
+        "iceAir":{"$ref":"#/$defs/fraction"},
+        "albedo":{"$ref":"#/$defs/fraction"},
+        "polarContrast":{"$ref":"#/$defs/fraction"},
+        "scattering":{"$ref":"#/$defs/fraction"},
+        "initialCO2":{
+          "type":"object","additionalProperties":false,
+          "properties":{"hadean":{"$ref":"#/$defs/positive"},"archean":{"$ref":"#/$defs/positive"},"oxic":{"$ref":"#/$defs/positive"}}
+        },
+        "methane":{
+          "type":"object","additionalProperties":false,"required":["hadean","archean","oxic"],
+          "properties":{"hadean":{"$ref":"#/$defs/fraction"},"archean":{"$ref":"#/$defs/fraction"},"oxic":{"$ref":"#/$defs/fraction"}}
+        },
+        "acidityShift":{"$ref":"#/$defs/expression"},
+        "cooling":{"$ref":"#/$defs/expression"},
+        "greenhouse":{
+          "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
+          "additionalProperties":{"$ref":"#/$defs/value"}
+        },
+        "deep":{"$ref":"#/$defs/expression"},
+        "habitats":{"type":"object","additionalProperties":{"$ref":"#/$defs/climateHabitat"}}
+      }
+    },
+    "ecology": {
+      "type":"object","additionalProperties":false,
+      "required":["biologyMultiplier","squareM3","bodyUnitMol","doublingHours","copySeconds","substrateHalf","antennaGain","photoATPPerPair","phageHalfLife","wallHalfNm","sticking","phageDispersal","phageMutation","plankton","maintenance","maintenancePerMass","phageLoss"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "sunlitFounders":{
+          "type":"object","required":["hadean","archean","oxic"],
+          "propertyNames":{"enum":["$comment","hadean","archean","oxic"]},
+          "properties":{"$comment":{"$ref":"#/$defs/text"}},
+          "additionalProperties":{
+            "type":"object","required":["producers","plankton","others"],
+            "propertyNames":{"enum":["producers","plankton","others"]},
+            "additionalProperties":{"type":"integer","minimum":0}
+          }
+        },
+        "biologyMultiplier":{"$ref":"#/$defs/positive"},
+        "squareM3":{"$ref":"#/$defs/positive"},
+        "bodyUnitMol":{"$ref":"#/$defs/positive"},
+        "doublingHours":{"$ref":"#/$defs/positive"},
+        "swimSecondsPerMyr":{"$ref":"#/$defs/positive"},
+        "copySeconds":{"$ref":"#/$defs/positive"},
+        "substrateHalf":{"$ref":"#/$defs/positive"},
+        "antennaGain":{"$ref":"#/$defs/positive"},
+        "photoATPPerPair":{"$ref":"#/$defs/number"},
+        "cyclicGain":{"$ref":"#/$defs/number"},
+        "phageHalfLife":{"$ref":"#/$defs/positive"},
+        "wallHalfNm":{"$ref":"#/$defs/positive"},
+        "sticking":{"$ref":"#/$defs/fraction"},
+        "phageDispersal":{"$ref":"#/$defs/fraction"},
+        "phageMutation":{"$ref":"#/$defs/fraction"},
+        "plankton":{"type":"array","items":{"$ref":"#/$defs/text"},"uniqueItems":true},
+        "maintenance":{"$ref":"#/$defs/number"},
+        "maintenancePerMass":{"$ref":"#/$defs/number"},
+        "phageLoss":{"$ref":"#/$defs/expression"}
+      }
+    },
+    "kinetics": {
+      "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
+      "additionalProperties":{"$ref":"#/$defs/value"}
+    },
+    "groups": {"type":"object","additionalProperties":{"$ref":"#/$defs/list"}},
+    "ocean": {
+      "type":"object","additionalProperties":false,
+      "required":["m3","area","mixedMetres","deepPH","upwellingMetresYear","ventKgYear","referenceOxygen","gasMetresDay","ferrousStart","sulfateStart"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "m3":{"$ref":"#/$defs/positive"}, "area":{"$ref":"#/$defs/positive"}, "mixedMetres":{"$ref":"#/$defs/positive"},
+        "deepPH":{"$ref":"#/$defs/positive"}, "upwellingMetresYear":{"$ref":"#/$defs/positive"}, "ventKgYear":{"$ref":"#/$defs/positive"}, "gasMetresDay":{"$ref":"#/$defs/positive"},
+        "referenceOxygen":{"$ref":"#/$defs/positive"},
+        "ferrousStart":{"$ref":"#/$defs/number"}, "sulfateStart":{"$ref":"#/$defs/number"}
+      }
+    },
+    "hydrology": {
+      "type":"object","additionalProperties":false,"required":["variables","renewalYears","habitats","column"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "variables":{
+          "type":"object","propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_]*$"},
+          "additionalProperties":{"$ref":"#/$defs/value"}
+        },
+        "renewalYears":{"$ref":"#/$defs/positiveValue"},
+        "column":{"type":"array","minItems":1,"items":{
+          "type":"object","additionalProperties":false,"required":["id","bottomMetres"],
+          "properties":{"id":{"$ref":"#/$defs/id"},"bottomMetres":{"$ref":"#/$defs/positiveValue"},"$comment":{"type":"string"}}
+        }},
+        "habitats":{
+          "type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+          "additionalProperties":{"$ref":"#/$defs/habitat"}
+        }
+      }
+    },
+    "constants": {
+      "type":"object",
+      "required":["settlingMetresDay","hydrogenMolM3","pyriteConstant","sideritePK","vivianitePK","rustPartitionPerUM","erosionPgYear","modernErosionPgYear","ozoneHalfPAL","modernUV"],
+      "properties":{
+        "$comment":{"type":"string"},
+        "settlingMetresDay":{"$ref":"#/$defs/positive"},
+        "hydrogenMolM3":{"$ref":"#/$defs/positive"},
+        "pyriteConstant":{"$ref":"#/$defs/positive"},
+        "sideritePK":{"$ref":"#/$defs/positive"},
+        "vivianitePK":{"$ref":"#/$defs/positive"},
+        "rustPartitionPerUM":{"$ref":"#/$defs/positive"},
+        "ozoneHalfPAL":{"$ref":"#/$defs/positive"},
+        "modernUV":{"type":"number","exclusiveMinimum":0,"maximum":1},
+        "modernErosionPgYear":{"$ref":"#/$defs/positive"}
+      },
+      "additionalProperties":{"$ref":"#/$defs/number"}
+    },
+    "reservoirs": {
+      "type":"object","required":["site","air","sea","water"],
+      "propertyNames":{"$ref":"#/$defs/id"},
+      "additionalProperties":{"$ref":"#/$defs/reservoir"}
+    },
+    "processes": {
+      "type":"object", "propertyNames":{"pattern":"^[a-zA-Z][a-zA-Z0-9_-]*$"},
+      "additionalProperties":{"$ref":"#/$defs/process"}
+    }
+  },
+  "$defs": {
+    "fraction":{"type":"number","minimum":0,"maximum":1},
+    "climateHabitat":{
+      "type":"object","additionalProperties":false,"required":["heat","pH"],
+      "oneOf":[{"required":["deep"]},{"required":["latitude"]}],
+      "properties":{
+        "latitude":{"type":"number","minimum":0,"maximum":90},"deep":{"const":true},"underIce":{"type":"boolean"},
+        "liquid":{"$ref":"#/$defs/value"},
+        "heat":{"$ref":"#/$defs/fraction"},"pH":{"$ref":"#/$defs/fraction"}
+      }
+    },
+    "element":{"type":"string","pattern":"^[A-Z][a-z]?$"},
+    "text":{"type":"string","minLength":1},
+    "expression":{"type":"string","minLength":1,"maxLength":1024},
+    "value":{"oneOf":[{"type":"number"},{"$ref":"#/$defs/expression"}]},
+    "number":{"type":"number","minimum":0},
+    "positive":{"type":"number","exclusiveMinimum":0},
+    "list":{"type":"array","items":{"$ref":"#/$defs/text"},"minItems":1,"uniqueItems":true},
+    "id":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9_-]*$"},
+    "pool":{"type":"string","pattern":"^[a-zA-Z][a-zA-Z0-9_-]*([.][a-zA-Z][a-zA-Z0-9_-]*)?$"},
+    "positiveValue":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},
+    "nonnegativeValue":{"oneOf":[{"$ref":"#/$defs/number"},{"$ref":"#/$defs/expression"}]},
+    "habitat":{
+      "type":"object","additionalProperties":false,"required":["area","marine","exchangesPerYear","sky","exposure"],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "area":{"$ref":"#/$defs/positiveValue"},"marine":{"type":"boolean"},
+        "exchangesPerYear":{"$ref":"#/$defs/nonnegativeValue"},
+        "sky":{"type":"boolean"},"exposure":{"$ref":"#/$defs/nonnegativeValue"}
+      }
+    },
+    "composition":{"type":"object","additionalProperties":{"$ref":"#/$defs/number"}},
+    "stock":{
+      "type":"object","additionalProperties":false,
+      "anyOf":[{"required":["element"]},{"required":["molecule"]}],
+      "oneOf":[
+        {"required":["initialMol"],"not":{"anyOf":[{"required":["earlyMol"]},{"required":["modernMol"]}]}},
+        {"required":["earlyMol","modernMol"],"not":{"required":["initialMol"]}}
+      ],
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "element":{"$ref":"#/$defs/element"},"molecule":{"$ref":"#/$defs/id"},
+        "components":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+          "additionalProperties":{"type":"array","items":{"$ref":"#/$defs/id"},"uniqueItems":true}},
+        "archeanMol":{"$ref":"#/$defs/number"},"oxicMol":{"$ref":"#/$defs/number"},
+        "earlyMol":{"$ref":"#/$defs/number"},"modernMol":{"$ref":"#/$defs/number"},
+        "initialMol":{"oneOf":[{"$ref":"#/$defs/number"},{"enum":["oceanMoles","waterMoles"]}]},
+        "capacityMol":{"$ref":"#/$defs/positive"}
+      }
+    },
+    "stocks":{"type":"object","propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"$ref":"#/$defs/stock"}},
+    "reservoir":{
+      "type":"object","required":["type"],"unevaluatedProperties":false,
+      "properties":{"$comment":{"$ref":"#/$defs/text"}},
+      "oneOf":[
+        {"properties":{"type":{"const":"biomes"},"depth":{"const":1},"clumps":{"$ref":"#/$defs/list"},"capacity":{"type":"number","minimum":1}},"required":["depth","clumps","capacity"]},
+        {"properties":{
+          "type":{"const":"pool"},"depth":{"oneOf":[{"enum":["column","airDepth"]},{"$ref":"#/$defs/positive"}]},
+          "initialFrom":{"$ref":"#/$defs/id"},
+          "pH":{"oneOf":[{"const":"deepPH"},{"$ref":"#/$defs/number"}]},
+          "initial":{"$ref":"#/$defs/composition"},"archean":{"$ref":"#/$defs/composition"},"oxic":{"$ref":"#/$defs/composition"},
+          "capacity":{"type":"object","additionalProperties":{"$ref":"#/$defs/positive"}}
+        },"required":["depth"]},
+        {"properties":{"type":{"const":"inventory"},"stocks":{"$ref":"#/$defs/stocks"}},"required":["stocks"]},
+        {"properties":{"type":{"const":"boundary"},"escape":{"type":"boolean"},"stocks":{"$ref":"#/$defs/stocks"}}}
+      ]
+    },
+    "process":{
+      "type":"object","additionalProperties":false,"required":["rate"],
+      "oneOf":[
+        {"required":["from","to"]},
+        {"required":["reaction","sites"]},
+        {"required":["reactions","sites"]},
+        {"required":["sites"],"properties":{"rate":{"properties":{"type":{"const":"biology"}}}}}
+      ],
+      "dependentSchemas":{"reactions":{
+        "properties":{"rate":{"properties":{"type":{"const":"firstOrder"}}}},
+        "not":{"anyOf":[{"required":["basis"]},{"required":["reaction"]},{"required":["from"]},{"required":["to"]}]}
+      }},
+      "properties":{
+        "$comment":{"$ref":"#/$defs/text"},
+        "name":{"$ref":"#/$defs/text"}, "from":{"$ref":"#/$defs/pool"}, "to":{"$ref":"#/$defs/pool"},
+        "sites":{"$ref":"#/$defs/list"}, "compound":{"$ref":"#/$defs/text"},
+        "compounds":{"oneOf":[{"$ref":"#/$defs/list"},{"enum":["all","gases","nonGases","clumps"]}]},
+        "phase":{"enum":["particles","dissolved"]},
+        "weights":{"type":"object","additionalProperties":{"$ref":"#/$defs/positive"}},
+        "exclude":{"$ref":"#/$defs/list"}, "batch":{"$ref":"#/$defs/text"},
+        "reaction":{"$ref":"#/$defs/text"}, "massAction":{"type":"boolean"}, "report":{"const":"rust"},
+        "reactions":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"$ref":"#/$defs/text"}},
+        "componentReactions":{"type":"object","minProperties":1,"propertyNames":{"$ref":"#/$defs/id"},
+          "additionalProperties":{"type":"object","required":["reaction"],"additionalProperties":false,
+            "properties":{"reaction":{"$ref":"#/$defs/text"},"route":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}}}}},
+        "basis":{"$ref":"#/$defs/text"},
+        "route":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},
+        "predict":{"const":"vivianite"}, "rate":{"$ref":"#/$defs/rate"}
+      }
+    },
+    "channel":{
+      "type":"object","required":["equilibrium","perStep"],"additionalProperties":false,
+      "properties":{"equilibrium":{"enum":["equal","solubility","carbonate"]},"perStep":{"$ref":"#/$defs/value"}}
+    },
+    "rate":{
+      "type":"object","required":["type"],"unevaluatedProperties":false,
+      "oneOf":[
+        {"properties":{"type":{"const":"flux"},"molYear":{"oneOf":[{"$ref":"#/$defs/number"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/expression"},"inputs":{"type":"object","additionalProperties":{"$ref":"#/$defs/pool"}},"override":{"const":"volc"}},"required":["molYear"]},
+        {"properties":{"type":{"const":"exchange"},"equilibrium":{"enum":["equal","solubility","carbonate"]},"perStep":{"$ref":"#/$defs/value"},"overrides":{"type":"object","additionalProperties":{"$ref":"#/$defs/channel"}}},"required":["equilibrium","perStep"]},
+        {"properties":{"type":{"const":"firstOrder"},"lifetimeYears":{"oneOf":[{"$ref":"#/$defs/positive"},{"$ref":"#/$defs/expression"}]},"factor":{"$ref":"#/$defs/value"},"override":{"const":"ch4"}},"required":["lifetimeYears"]},
+        {"properties":{"type":{"enum":["extent","firstOrder"]},"perStep":{"$ref":"#/$defs/value"}},"required":["perStep"]},
+        {"properties":{"type":{"const":"stockMonod"},"molYear":{"$ref":"#/$defs/number"},"halfSaturation":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","halfSaturation","driver","reference"]},
+        {"properties":{"type":{"const":"stockRetention"},"fraction":{"$ref":"#/$defs/expression"},"molYear":{"$ref":"#/$defs/number"},"driver":{"const":"o2"},"reference":{"$ref":"#/$defs/positive"}},"required":["molYear","driver","reference","fraction"]},
+        {"properties":{"type":{"const":"flux"},"unretained":{"$ref":"#/$defs/text"}},"required":["unretained"]},
+        {"properties":{"type":{"const":"stockPower"},"molYear":{"$ref":"#/$defs/number"},"order":{"$ref":"#/$defs/positive"},"driver":{"$ref":"#/$defs/text"},"reference":{"$ref":"#/$defs/positive"},"floor":{"$ref":"#/$defs/positive","maximum":1}},"required":["molYear","order","driver","reference","floor"]},
+        {"properties":{"type":{"const":"yield"},"kgYear":{"oneOf":[{"$ref":"#/$defs/number"},{"const":"ventFlow"}]},"molKg":{"$ref":"#/$defs/number"},"factor":{"$ref":"#/$defs/value"},"product":{"$ref":"#/$defs/text"}},"required":["kgYear","molKg","factor","product"]},
+        {"properties":{"type":{"const":"climateFlux"},"molYear":{"$ref":"#/$defs/value"}},"required":["molYear"]},
+        {"properties":{"type":{"const":"biology"},"call":{"$ref":"#/$defs/id"}},"required":["call"]}
+      ]
+    }
+  }
+}

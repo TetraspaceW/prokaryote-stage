@@ -10,8 +10,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="fonts" rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
 <link rel="stylesheet" href="css/style.css">
+<template id="modules">
 <link rel="modulepreload" href="js/main.js">
 <link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/data.js">
+<link rel="modulepreload" href="js/molecules.js">
 <link rel="modulepreload" href="js/chem.js">
 <link rel="modulepreload" href="js/copy.js">
 <link rel="modulepreload" href="js/biomes.js">
@@ -29,8 +32,10 @@
 <link rel="modulepreload" href="js/editor.js">
 <link rel="modulepreload" href="js/sound.js">
 <link rel="modulepreload" href="js/virus.js">
+</template>
 </head>
 <body>
+<canvas id="water" aria-hidden="true"></canvas>
 <canvas id="scene" aria-label="The current environment, seen through a microscope"></canvas>
 
 <div id="hud" hidden>
@@ -46,7 +51,7 @@
   <div id="topright">
     <div class="card" id="mapcard"><canvas id="map" width="256" height="168"></canvas><span id="zone"></span></div>
     <div class="row" id="sys">
-      <button id="bSpeed" title="Time (F)">1×</button><button id="bPause" title="Pause (P)">Pause</button><button id="bHelp" title="Guide (H)">Guide</button>
+      <button id="bPause" title="Pause (P)">Pause</button><button id="bHelp" title="Guide (H)">Guide</button>
     </div>
   </div>
   <section id="metab" class="card" aria-label="Metabolism">
@@ -59,7 +64,7 @@
     <div class="card" id="vitals">
       <div class="vital"><span>ATP</span><i><b id="bAtp"></b></i><em id="vAtp"></em></div>
       <div class="vital"><span>Membrane</span><i><b id="bHp"></b></i><em id="vHp"></em></div>
-      <div class="vital big"><span>Copied</span><i><b id="bAa"></b><b id="bGlc"></b><b id="bFa"></b><b id="bNuc"></b></i><em id="vGrow"></em></div>
+      <div class="vital big"><span>Copied</span><i><b id="bAa"></b><b id="bGlc"></b><b id="bFa"></b><b id="bNuc"></b></i><em id="vGrow"></em><em id="vNeed"></em></div>
     </div>
     <div id="acts"><button id="aDivide" class="go">Divide<kbd>R</kbd></button><button id="aSecrete">Secrete<kbd>Space</kbd></button><button id="aSwap">Swap agent<kbd>Tab</kbd></button><button id="aAttach">Attach<kbd>E</kbd></button><button id="aEngulf">Engulf<kbd>Q</kbd></button></div>
   </div>
@@ -84,10 +89,21 @@
       <label for="inSeed">World seed<input id="inSeed" maxlength="20" autocomplete="off" spellcheck="false"></label>
       <button id="bStart" class="go">New game</button><button id="bResume" hidden>Resume</button><button id="bHelp2">Guide</button>
     </div>
+    <p id="saveNotice" role="status" hidden></p>
   </div>
 </section>
 
-<div id="modal" hidden><div id="sheet" role="dialog" aria-modal="true" tabindex="-1"></div></div>
-<script type="module" src="js/main.js"></script>
+<dialog id="modal" aria-labelledby="sheetTitle"><div id="sheet" tabindex="-1"></div></dialog>
+<script type="module">
+  import './js/startup.js';
+  document.head.append(document.getElementById('modules').content);
+  import('./js/main.js').catch(error => {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'alert');
+    message.textContent = 'Could not start the simulation. ' + error.message;
+    document.getElementById('begin').replaceChildren(message);
+    console.error(error);
+  });
+</script>
 </body>
 </html>
