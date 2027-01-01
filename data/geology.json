@@ -71,7 +71,7 @@
       "oxic": {"producers": 2, "plankton": 8, "others": 6}
     },
     "phageDispersal": 0.1, "phageHalfLife": 200, "phageMutation": 0.04, "wallHalfNm": 32,
-    "phageLoss": "1 + 6 * (1 - fit) + 24 * uvReach + 8 * silt"
+    "phageLoss": "1 + 6 * (1 - fit) + 24 * uvReach * uv / modernUV + 8 * silt"
   },
   "ocean": {
     "$comment": "Modern volume and area [@NOAAVolume, @NOAAArea]. Assume a 50 m mixed layer. Vent fluid throughput [@Baker1996].",

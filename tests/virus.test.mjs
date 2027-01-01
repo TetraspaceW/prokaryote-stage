@@ -4,7 +4,8 @@ import { Game } from '../js/game.js';
 import { AA, NUC, COPY_ATP, express, live, newCell } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Rng } from '../js/util.js';
-import { NUC_UNITS } from '../js/chem.js';
+import { IX, NUC_UNITS } from '../js/chem.js';
+import { TODAY } from '../js/processes.js';
 import { bodyLeft, clearInfection, costOf, release, replicate, stepViruses } from '../js/virus.js';
 import { webSeed } from './fixtures/cells.mjs';
 
@@ -19,8 +20,9 @@ function spring() {
   const strain = { p, k: 'spring', pop: 0 };
   const { x, y } = w.planet.near.spring;
   w.focus(x, y);
+  // Dark water, so that loose particles last: under the ozone-free sky sunlight would break them up within moments
   Object.assign(w, { solids: [], solidsNear: () => [], T: () => at.T, pH: () => at.pH,
-    light: () => 0.76, silt: () => 0, flow: () => [0, -1] });
+    light: () => 0, silt: () => 0, flow: () => [0, -1] });
   game.lastBirth = [x, y];
   const cell = (dx = 0) => newCell(game.sp, x + dx, y, r);
   const host = w.player = cell();
@@ -40,6 +42,19 @@ test('plume water carries free virions out intact and leaves docked virions alon
   stepViruses(w, 0.02);
   assert.deepEqual(w.virions, [docked]);
   assert.equal(debris.mock.callCount(), 0);
+});
+
+test('sunlight breaks a loose particle up at once under an ozone-free sky, and ozone lets it last', t => {
+  t.mock.method(Math, 'random', () => 0.5);
+  for (const [o2, left] of [[0, 0], [TODAY, 1]]) {
+    const { w, v } = spring();
+    w.light = () => 0.76; // as bright as a hot spring
+    w.planet.air.c[IX.o2] = o2; // no oxygen, or today's, with its ozone
+    v.y += 5; // well away from the host
+    w.virions.push(v);
+    stepViruses(w, 0.02);
+    assert.equal(w.virions.length, left);
+  }
 });
 
 test('a particle pressed against a cell gets one chance until they separate', t => {

@@ -263,7 +263,8 @@ methane warming while keeping methane chemistry.
   and `reserveFraction` are fractions of cell storage. `phageLoss` is a
   positive multiplier on the decay rate from `phageHalfLife` in cell seconds.
   It reads local `fit`, `light`, `silt` and `uvReach`, the share of the UV
-  above that gets into the water there.
+  above that gets into the water there, and the shared `uv` with the
+  constant `modernUV`, so `uv / modernUV` is the UV relative to today.
   `antennaGain` compares the light caught by one antenna unit with the
   light caught by a bare reaction centre per unit of rate. All centres
   share the same light. `photoATPPerPair` is the ATP made per net electron

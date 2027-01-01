@@ -447,7 +447,7 @@ test('phages in a non-replacing host cohort run out of hosts after a finite outb
   v.pop = 1;
   l.strains = [v];
   const site = p.near.open, at = w.climate(site.x, site.y);
-  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt, p.climate.reach(at.light)) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt, p.climate.reach(at.light), p.sky().uv) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
   const beta = fade / 200;
   for (const s of l.list) {
     const rx = new ReactionSum();
@@ -664,7 +664,7 @@ test('a host can reach phage equilibrium when growth resumes inside the chemistr
     const v = l.strains[0], at = w.climate(p.near.mud.x, p.near.mud.y);
     l.list = [s];
     l.strains = [v];
-    const fade = decay(v.p, at.T, at.pH, at.light, BIOME.mud.silt, p.climate.reach(at.light)) / LASTS
+    const fade = decay(v.p, at.T, at.pH, at.light, BIOME.mud.silt, p.climate.reach(at.light), p.sky().uv) / LASTS
       + WATERS.mud.exchangesPerYear * 1e6 / p.turnover;
     const threshold = 200, h = 0.5;
     const sum = new ReactionSum();
@@ -700,7 +700,7 @@ test('the strain that persists at lower host density wins in either order', () =
     s.ex.q = sum.exchange(1, 0.1, s.ex.q.body, 0);
     s.ex.meets = new Map();
     for (const [virus, threshold] of [[winner, 40], [other, 80]]) {
-      const fade = decay(virus.p, at.T, at.pH, at.light, BIOME.open.silt, p.climate.reach(at.light)) / LASTS +
+      const fade = decay(virus.p, at.T, at.pH, at.light, BIOME.open.silt, p.climate.reach(at.light), p.sky().uv) / LASTS +
         WATERS.open.exchangesPerYear * 1e6 / p.turnover;
       s.ex.meets.set(virus, { beta: fade / threshold, b: 2 });
     }
@@ -723,7 +723,7 @@ test('phage-limited hosts keep turning over while an uninfected lineage grows', 
   const other = l.list[1], v = l.strains[0];
   l.strains = [v];
   const site = p.near.open, at = w.climate(site.x, site.y);
-  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt, p.climate.reach(at.light)) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
+  const fade = decay(v.p, at.T, at.pH, at.light, BIOME.open.silt, p.climate.reach(at.light), p.sky().uv) / LASTS + WATERS.open.exchangesPerYear * 1e6 / p.turnover;
   const sum = new ReactionSum();
   sum.run(RX['ace>ch4+co2'], 1, 10);
   const equilibrium = 60;
@@ -797,7 +797,7 @@ test('plume exchange washes out free viruses on the water renewal timescale', ()
   const { w, p, l } = setup('alkaline');
   const v = l.strains[0], site = p.near.alkaline;
   const at = w.climate(site.x, site.y, null);
-  const decayRate = decay(v.p, at.T, at.pH, at.light, BIOME.alkaline.silt, p.climate.reach(at.light)) / LASTS;
+  const decayRate = decay(v.p, at.T, at.pH, at.light, BIOME.alkaline.silt, p.climate.reach(at.light), p.sky().uv) / LASTS;
   const h = 1e-6 / WATERS.alkaline.exchangesPerYear;
   l.list.length = 0;
   const start = v.pop;

@@ -614,9 +614,14 @@ reaction or transfer. Ozone has no separate save slot.
   visible light, and UV-A at 340 nm 1.4 to 2.7 times
   ([Tedetti et al. 2007](https://doi.org/10.1029/2007GL029823), table 1).
   The cube falls between them. `photochemistry.reach` sets it.
-* Loose viruses break up 24 × $r$ faster than in the dark, so 25 times as
-  fast in full sun. That rate describes sunlit water under today's ozone,
-  so it does not read $U$. Ozone does not yet protect them.
+* Loose viruses break up $24\,r\,U/\text{modernUV}$ times faster than in
+  the dark. The rate describes sunlit surface water under today's ozone,
+  25 times as fast in full sun, so a thinner ozone layer speeds it up. In
+  full sun it is about 24,000 times the dark rate without oxygen, 2,300
+  times at 1% PAL and 55 times at 13% PAL. Before oxygenation, loose
+  viruses last only in dim water: their half-life is about 3 cell seconds
+  in mats and 100 in mud and the lower sunlit ocean, against 200 in the
+  dark. They survive as infections, in the dark habitats, and by drifting in.
 * Without oxygen, UV can still break down H₂S. The net reaction
   $8\,\mathrm{H_2S}\rightarrow 8\,\mathrm{H_2}+\mathrm{S_8}$ represents
   [photolysis, hydrogen abstraction and sulfur polymerization](https://doi.org/10.1088/0004-637X/769/1/6).

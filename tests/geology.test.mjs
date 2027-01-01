@@ -313,9 +313,11 @@ test('UV gets into water as the cube of its sunlight, for iron and viruses alike
   // What a virus sees: the faint Sun dims the light but not the UV that reaches it
   const c = new Climate('hadean'), b = BIOME.open;
   assert.ok(c.sun < 0.85 && Math.abs(c.reach(b.light * c.sun) - uvReach(sunlit(b.light))) < 1e-15);
-  const p = { T:20, Tw:1, pH:7, pHw:1 }, dark = decay(p, 20, 7, 0, 0, 0);
-  assert.equal(decay(p, 20, 7, 0.85, 0, 0), dark); // by default light alone no longer breaks viruses up
-  assert.ok(Math.abs(decay(p, 20, 7, 0, 0, 1) / dark - 25) < 1e-12);
+  const p = { T:20, Tw:1, pH:7, pHw:1 }, { modernUV } = geology.constants, dark = decay(p, 20, 7, 0, 0, 0, 1);
+  assert.equal(decay(p, 20, 7, 0.85, 0, 0, 1), dark); // by default light alone no longer breaks viruses up
+  // 25 times as fast in full sun under today's ozone, as measured, and as the ozone thins, faster still
+  assert.ok(Math.abs(decay(p, 20, 7, 0, 0, 1, modernUV) / dark - 25) < 1e-12);
+  assert.ok(Math.abs(decay(p, 20, 7, 0, 0, 1, 1) / dark - (1 + 24 / modernUV)) < 1e-9);
 });
 
 test('a complete older geology file retains its original lit founders', () => {
