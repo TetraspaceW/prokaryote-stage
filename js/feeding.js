@@ -1,6 +1,6 @@
 // What the swimming cell still has to find. Stores count units of food,
 // while the copy bar counts the body each molecule can build.
-import { BUILD, COPY_INTACT, copyBill, drawRate, GROWS, MIN_COPY_SECONDS } from './cell.js';
+import { BUILD, COPY_INTACT, copyBill, drawRate, GROWS, kept, MIN_COPY_SECONDS } from './cell.js';
 import { CHEM, IX } from './chem.js';
 import { AGENTS } from './parts.js';
 import { clamp, TAU } from './util.js';
@@ -11,7 +11,7 @@ const copyRate = (ph, b) => ph.cost[b.k] / (b.per * MIN_COPY_SECONDS);
 export function missing(c, b) {
   const ph = c.sp.ph;
   const left = ph.cost[b.k] - c[b.g];
-  return left > 0 ? Math.max(0, copyBill(b, ph.cap, left) - c.st[b.i]) : 0;
+  return left > 0 ? Math.max(0, copyBill(b, kept(ph, b), left) - c.st[b.i]) : 0;
 }
 
 // A gradient matters if swimming up it would supply an appreciable part of

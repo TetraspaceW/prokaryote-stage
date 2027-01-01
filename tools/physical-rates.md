@@ -106,9 +106,12 @@ except for three things they decide:
   saturation, as tangent limits on uptake).
 - A kept store holds what the cell uses. It overflows only from makers
   running flat out for a leaking product.
+- Copying comes first on every store it draws from. It can spend ATP
+  and each building block down to 30% of the store, while complexes
+  only use what is above 35%.
 - A daughter takes half of every store. The ATP store sits nearly full,
   so each copy costs a full store of ATP. Of the other stores a newborn
-  counts only the reserve that copying leaves. The rest of what a
+  counts only the 30% reserve that copying leaves. The rest of what a
   daughter takes returns to the water when it dies, so the
   population's books leave it in the water.
 

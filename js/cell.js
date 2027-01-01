@@ -14,10 +14,10 @@ export const BLOCKS = new Set([AA, GLC, FA, NUC]);
 // Each block, with what it is called in ph.cost, the share of the body copied so far (on the cell), how much body one unit of it lays down
 // (chem.js), and how much of a full store the cell keeps back for its complexes to work on
 export const BUILD = [
-  { i: AA, k: 'aa', g: 'gAA', per: 1, keep: 0.06 },
-  { i: GLC, k: 'glc', g: 'gGlc', per: 1, keep: 0.1 },
-  { i: FA, k: 'fa', g: 'gFa', per: GLC_PER_FA, keep: 0 },
-  { i: NUC, k: 'nuc', g: 'gNuc', per: NUC_UNITS, keep: 0 },
+  { i: AA, k: 'aa', g: 'gAA', per: 1 },
+  { i: GLC, k: 'glc', g: 'gGlc', per: 1 },
+  { i: FA, k: 'fa', g: 'gFa', per: GLC_PER_FA },
+  { i: NUC, k: 'nuc', g: 'gNuc', per: NUC_UNITS },
 ];
 // An absent supply only blocks copying if the cell still needs that component.
 export const timeFor = (cost, supply) => cost <= 0 ? 0 : supply > 0 ? cost / supply : Infinity;
@@ -245,8 +245,9 @@ export function express(g) {
   const keep = i => use.has(i) || ph.M[i] > 0;
   for (const e of ph.enz) {
     // Flat index/count pairs are traversed on every cell tick.
-    e.glucose = e.rx.reL.some(([i]) => i === GLC);
     e.inputs = e.rx.reL.flat();
+    // Copying comes first on every store it draws from, as on the ATP store: complexes leave it the part below RESERVE.
+    e.kept = e.rx.reL.map(([i]) => BLOCKS.has(i) ? RESERVE * ph.caps[i] : 0);
     e.outputs = e.rx.prL.flat();
     e.storage = e.rx.prL.map(([i]) => i).filter(keep);
     e.wanted = e.storage.length > 0;
@@ -419,12 +420,11 @@ const CAME = new Float64Array(NF), WENT = new Float64Array(NF);
 // For the player's cell: how hard each enzyme runs, and everything that can hold it back as a factor from 0 to 1,
 // smoothed enough to read. like: heat and pH. push: the light, or the spare ATP, that pays for it. atp: use for more ATP.
 // want: whether anything uses what a complex paid with ATP makes. '-i': enough of reactant i. '+i': room for product i.
-function watch(c, e, j, q, demand, short, thrift, ext, cycle, price, a, dt) {
+function watch(c, e, j, q, demand, short, ext, cycle, price, a, dt) {
   const { st, run } = c, { ph } = run, rx = e.rx;
   let least = 0;
   rx.reL.forEach(([i, n], k) => { q['-' + i] = fed(st[i], ph.cap); if (st[i] / n < st[rx.reL[least][0]] / rx.reL[least][1]) least = k; });
   if (short < 1 && rx.reL.length) q['-' + rx.reL[least][0]] *= short;
-  if (thrift < 1) q['-' + GLC] *= thrift;
   if (e.wanted) q[e.storage.length === 1 ? '+' + e.storage[0] : '+products'] = demand;
   else q[buys(e) ? 'want' : 'atp'] = demand;
   const now = { ...q, f: ext / dt * rx.norm / e.rate, made: (cycle - ext * price) / dt }, r = run.enz[j];
@@ -446,20 +446,22 @@ function adaptation(ph, env) {
   return { enzymes, comfort: cw ? cf / cw : 1, intact: cw ? ci / cw : 1, pool: share(ph, env.light, env, null, enzymes) };
 }
 
+// Copying draws each building block down to the same share of its store as it does ATP (GROWS).
+export const kept = (ph, b) => GROWS * ph.caps[b.i];
 // Stock required to finish one component without spending the reserve.
 // Swimming, its HUD and the fast pond assay use the same units.
-export const copyBill = (b, cap, left) => cap * b.keep + left / b.per;
+export const copyBill = (b, reserve, left) => reserve + left / b.per;
 
 // Keep a funded copy funded. Its stock is the remaining bill plus any
 // surplus. Subtracting thousands of rounded instalments independently
 // from stock and bill can strand a complete set of ingredients.
-function copyBlock(st, b, cap, target, done, rate, trace) {
-  const before = st[b.i], reserve = cap * b.keep, need = target - done;
+function copyBlock(st, b, reserve, target, done, rate, trace) {
+  const before = st[b.i], need = target - done;
   if (before <= reserve || need <= 0 || rate <= 0) return 0;
-  const surplus = before - copyBill(b, cap, need);
+  const surplus = before - copyBill(b, reserve, need);
   let k = Math.min(target * rate, need);
   if (surplus >= 0) {
-    const bill = copyBill(b, cap, target - (done + k));
+    const bill = copyBill(b, reserve, target - (done + k));
     // The full bill was funded. If only the reserve remains in the
     // store's units, this payment has bought the last block.
     if (bill === reserve) k = need;
@@ -514,7 +516,7 @@ export function live(c, env, dt, o = {}) {
   const pool = habitat.pool, throttle = env.throttles === false ? 1 : 1 - Math.pow(atpFull, 5) * (1 - IDLE);
   for (let j = 0; j < ph.enz.length; j++) {
     const e = habitat.enzymes[j], rx = e.rx;
-    const { inputs, outputs, glucose } = ph.enz[j];
+    const { inputs, outputs, kept } = ph.enz[j];
     const buy = buys(e), like = pond ? env.likes[j] : fit(e.p, env.T, env.pH);
     const push = pushOf(e, pool, spare);
     const shield = rx.oxygenCost * risk;
@@ -523,11 +525,10 @@ export function live(c, env, dt, o = {}) {
     for (let r = 0; r < inputs.length; r += 2) {
       const v = st[inputs[r]];
       sat = Math.min(sat, fed(v, ph.cap));
-      lim = Math.min(lim, v / inputs[r + 1]);
+      lim = Math.min(lim, Math.max(0, v - kept[r >> 1]) / inputs[r + 1]);
     }
     const demand = outputDemand(e, st, ph.caps, buy, throttle);
-    const thrift = e.wanted && glucose && st[GLC] < 0.12 * ph.cap ? 0.4 : 1;
-    const want = k * sat * (demand * thrift) / rx.norm * dt;
+    const want = k * sat * demand / rx.norm * dt;
     let ext = Math.min(want, lim * 0.9);
     const price = enzymePrice(e, risk);
     if (price > 0) ext = Math.min(ext, Math.max(0, atp - RESERVE * ph.atpCap) / price);
@@ -540,7 +541,7 @@ export function live(c, env, dt, o = {}) {
       const limits = { like, push };
       if (rx.oxygenSensitive) limits.oxygen = 1 - risk;
       if (rx.oxygenCost) limits.protection = price > 0 && want > 0 ? Math.min(1, ext / want) : 1;
-      watch(c, e, j, limits, demand, want > 0 ? ext / want : 1, thrift, ext, cycle, price, ease, dt);
+      watch(c, e, j, limits, demand, want > 0 ? ext / want : 1, ext, cycle, price, ease, dt);
     }
     if (ext <= 0) continue;
     reactions?.run(rx, ext, buy ? -e.price : e.atp, j, shield, idleYield(e));
@@ -569,11 +570,8 @@ export function live(c, env, dt, o = {}) {
     if (trace) for (let i = 0; i < NF; i++) { const d = was[i] - st[i]; if (d > 0) WENT[i] += d; else CAME[i] -= d; }
   } else if (c.atp > ph.atpCap * GROWS && c.intact > COPY_INTACT) {
     const rate = dt / MIN_COPY_SECONDS * (o.growth ?? 1);
-    const { cost, cap } = ph;
-    const aa = copyBlock(st, BUILD[0], cap, cost.aa, c.gAA, rate, trace);
-    const glc = copyBlock(st, BUILD[1], cap, cost.glc, c.gGlc, rate, trace);
-    const fa = copyBlock(st, BUILD[2], cap, cost.fa, c.gFa, rate, trace);
-    const nuc = copyBlock(st, BUILD[3], cap, cost.nuc, c.gNuc, rate, trace);
+    const { cost } = ph, block = (k, done) => copyBlock(st, BUILD[k], kept(ph, BUILD[k]), cost[BUILD[k].k], done, rate, trace);
+    const aa = block(0, c.gAA), glc = block(1, c.gGlc), fa = block(2, c.gFa), nuc = block(3, c.gNuc);
     c.gAA += aa; c.gGlc += glc; c.gFa += fa; c.gNuc += nuc;
     c.atp -= copy = COPY_ATP * (aa + glc + fa + nuc);
   }
@@ -658,13 +656,13 @@ export function exchange(g, at, recipe) {
 }
 
 // What a settled population's newborn holds in its stores besides its body: the reserve that copying leaves in held
-// stores (BUILD keep). Whatever else a daughter takes of its mother's stores returns to the water when it dies, so the
+// stores (kept). Whatever else a daughter takes of its mother's stores returns to the water when it dies, so the
 // population's books leave it in the water.
 export const newbornStores = ph => RESOURCES.map((_, i) =>
-  ph.channels[i].loose || !ph.caps[i] ? 0 : (BUILD.find(b => b.i === i)?.keep ?? 0) * ph.cap);
+  ph.channels[i].loose || !ph.caps[i] || !BLOCKS.has(i) ? 0 : GROWS * ph.caps[i]);
 // A settled population: every store holds steady, so what the cells take in or make equals what they use, give off
-// or build into daughters. The rules that keep stores filled (saturation, room for products, thrift, the ATP
-// throttle) then only decide how full the stores sit. What is left is each complex's top rate here, by the swimming
+// or build into daughters. The rules that keep stores filled (saturation, room for products, the reserves copying
+// keeps, the ATP throttle) then only decide how full the stores sit. What is left is each complex's top rate here, by the swimming
 // cell's own rules (enzymeRate, enzymePrice), and the budget of uptake, ATP and daughters that CellBudget solves on
 // every chemistry trial. The water enters only there, through uptake, the saturation of loose inputs and the room it
 // leaves for leaking products, so a plan depends on the machinery and on the light, heat, acidity and oxygen that set

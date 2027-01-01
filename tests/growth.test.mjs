@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF, RX } from '../js/chem.js';
 import { STARTS, WALLS, makePart } from '../js/parts.js';
-import { biomass, contents, express, forecast, live, newCell, timeFor, BUILD, MIN_COPY_SECONDS } from '../js/cell.js';
+import { biomass, contents, express, forecast, kept, live, newCell, timeFor, BUILD, MIN_COPY_SECONDS } from '../js/cell.js';
 import { appraise, newSpecies, mutate } from '../js/species.js';
 import { traits, TRAITS } from '../js/selection.js';
 import { Rng } from '../js/util.js';
@@ -140,14 +140,14 @@ test('founders can still be chosen when all copy times are infinite', () => {
 test('copying from a trace store spends its last unit exactly', () => {
   const g = acetogen(), sp = { g, ph: express(g) };
   const env = { ...anaerobicWater(), conc: () => 0, avail: () => 0, give() {} };
-  const blocks = BUILD.filter(b => !b.keep && sp.ph.cost[b.k] > 0);
+  const blocks = BUILD.filter(b => sp.ph.cost[b.k] > 0);
   for (let n = 1; n <= 64; n++) {
     const cell = newCell(sp, 0, 0, () => 0.5), amount = n / 1e5;
-    for (const b of blocks) cell.st[b.i] = amount;
+    for (const b of blocks) cell.st[b.i] = kept(sp.ph, b) + amount;
     live(cell, env, 0.1);
     for (const b of blocks) {
-      assert.equal(cell[b.g], amount * b.per);
-      assert.equal(cell.st[b.i], 0);
+      assert.equal(cell[b.g], (kept(sp.ph, b) + amount - kept(sp.ph, b)) * b.per);
+      assert.equal(cell.st[b.i], kept(sp.ph, b));
     }
   }
 });
@@ -157,7 +157,11 @@ test('one complete supply buys one daughter at every timestep, and a shortfall s
   const empty = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} };
   for (const dt of [0.25, 0.2, 1 / 40, 1 / 60]) for (const fraction of [1, 0.9996]) {
     const c = newCell({ g, ph }, 0, 0);
-    for (const b of BUILD) c.st[b.i] = ph.cap * b.keep + ph.cost[b.k] / b.per * fraction;
+    // Lay down beforehand whatever of a component its store cannot hold above the reserve copying keeps.
+    for (const b of BUILD) {
+      c[b.g] = Math.max(0, ph.cost[b.k] - (ph.caps[b.i] - kept(ph, b)) * b.per);
+      c.st[b.i] = kept(ph, b) + (ph.cost[b.k] - c[b.g]) / b.per * fraction;
+    }
     const before = contents(c);
     for (let j = 0; j < Math.ceil(MIN_COPY_SECONDS / dt) + 2; j++) {
       c.atp = ph.atpCap; // supply energy alone
@@ -166,7 +170,7 @@ test('one complete supply buys one daughter at every timestep, and a shortfall s
     assert.equal(c.canDivide, fraction === 1);
     const after = contents(c);
     for (const b of BUILD) {
-      assert.equal(c.st[b.i], ph.cap * b.keep);
+      assert.equal(c.st[b.i], kept(ph, b));
       assert.ok(Math.abs(after[b.i] - before[b.i]) < 1e-11);
     }
   }

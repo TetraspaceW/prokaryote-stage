@@ -55,7 +55,7 @@ test('opposite nitrogen reactions cannot bank ATP from different enzyme optima i
   g.items[0].p.T = 4;
   g.items[1].p.T = 46;
   const ph = express(g), c = newCell({ g, ph }, 0, 0, () => 0.5);
-  c.st.fill(ph.cap / 3);
+  c.st.fill(ph.cap / 2);
   const prices = [];
   live(c, { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0, give() {} }, 0.01,
     { reactions: { run(r, extent, gain) { assert.ok(extent > 0); prices.push(gain); } } });

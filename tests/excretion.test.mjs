@@ -15,7 +15,7 @@ test('the cell reports signed membrane transfer, including overflow, separately 
   const c = newCell({ g, ph }, 0, 0, () => 0.5);
   c.st.fill(0);
   c.st[IX.aa] = ph.caps[IX.aa] + 3;
-  c.st[IX.glc] = 1;
+  c.st[IX.glc] = ph.enz[0].kept[0] + 1; // one unit above what the cell keeps for copying
   const env = { T: 25, pH: 8, light: 0, conc: () => 0, avail: () => 0 };
   const crossing = new Float64Array(NF), reactions = new ReactionSum();
   env.give = (i, amount) => { crossing[i] += amount; };

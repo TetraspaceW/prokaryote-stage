@@ -23,7 +23,8 @@ test('the starting photosynthesizer pays for membrane growth from its own sugar'
   const cell = newCell(sp, 0, 0, Rng('membrane'));
   cell.st.fill(0);
   const env = { ...at, conc: i => c[i], avail: i => c[i], give() {} };
-  for (let i = 0; i < 300; i++) live(cell, env, 1 / 30);
+  // Its sugar has to rise past the reserve copying keeps before the lipid enzyme can use it.
+  for (let i = 0; i < 1800; i++) live(cell, env, 1 / 30);
   assert.ok(cell.gFa > 0);
 });
 
