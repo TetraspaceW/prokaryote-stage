@@ -101,6 +101,35 @@ test('a worker clone must retain balanced metabolic paths, including solvent', (
   assert.throws(() => new CellBudget(q), /Unbalanced cell pathway/);
 });
 
+test('a binding store reads its exchange net of what the cell catches and spends catching', () => {
+  // A grazer that makes protein from nitrate and catches nucleotide flakes. Growth uses up the protein its path
+  // leaves after paying for digestion, so the sealed protein store binds; the flakes it eats still leave the water.
+  const sum = new ReactionSum();
+  sum.run(RX['glc+no3>aa+co2+h2o'], 0.0827, 46.5, 0);
+  sum.run(RX['co2+h2o+nh3>glc+no2'], 0.178, -18.8, 1);
+  const body = new Float64Array(NF), c = new Float64Array(NF).fill(1e-5), draw = new Float64Array(NF).fill(3.5);
+  body[IX.glc] = 1.79; body[IX.aa] = 13.3; body[IX.fa] = 0.361; body[IX.nuc] = 2.5;
+  c[IX.co2] = 22.1; c[IX.nh3] = 1.1; c[IX.glc] = 5.07e-5; c[IX.aa] = 5.26e-4; c[IX.no3] = 3.15e-3; c[IX.fa] = 1.24e-5; c[IX.nuc] = 8.38e-5;
+  draw[IX.glc] = draw[IX.aa] = draw[IX.fa] = draw[IX.nuc] = 0.939; draw[IX.no3] = 1.34;
+  const held = [IX.glc, IX.aa, IX.no3, IX.fa, IX.nuc];
+  const loose = Array.from({ length: NF }, (_, i) => +!held.includes(i));
+  const q = sum.exchange(1, 0.0222, body, 0.0393, 0, 59.9, {
+    draw, c, free: true, loose, half: loose.map(l => 0.07 * l), sealed: loose.map(l => 1 - l),
+    forced: [], idle: [], share: 0.04, room: 4,
+    graze: [{ i: IX.nuc, rate: 0.399, stock: c[IX.nuc], meal: 0.622, atp: 1.6, aa: 0.8 }],
+  });
+  const budget = new CellBudget(q);
+  budget.evaluate(c, c);
+  assert.ok(budget.rate > 0 && budget.catching > 0);
+  const chemistry = new Float64Array(NF);
+  q.paths.forEach((p, k) => { for (const [i, v] of p.flux) chemistry[i] += budget.values[k + 2] / p.extent * v; });
+  for (let i = 0; i < NF; i++) {
+    const made = budget.net[i] + budget.rate * body[i];
+    assert.ok(Math.abs(made - chemistry[i]) <= 1e-9 * (Math.abs(chemistry[i]) + budget.rate * body[i]) + 1e-30, 'compound ' + i);
+  }
+  assert.ok(budget.net[IX.nuc] < 0);
+});
+
 test('a worker cannot split one input into two terms that balance but overwrite the same bound', () => {
   const sum = new ReactionSum();
   sum.run(RX['glc+o2>co2+h2o'], 1, 4);

@@ -156,6 +156,12 @@ function potential(paths) {
   return made;
 }
 
+// A binding row read two ways agrees to roundoff. Keep the reading nearer zero, so a flow that cancels neither draws
+// a last molecule from an empty pool nor seeds it. Rows that disagree by more keep the bound.
+function nearer(net, bound, scale) {
+  return Math.abs(net - bound) <= 1e-9 * scale && Math.abs(net) < Math.abs(bound) ? net : bound;
+}
+
 // Cancel opposing roundoff only. A trace input on its own remains
 // limiting, however small its concentration.
 function subtract(u, v) {
@@ -264,6 +270,9 @@ export class CellBudget {
       // A catch replaces uptake of its food. The enzyme spent on it is
       // protein the cell must first take up or make.
       graze.forEach((g, k) => { if (g.i === i) t[catches + k] += g.meal; if (i === IX.aa) t[catches + k] -= g.aa; });
+      // Catches bring food in and send enzyme out without crossing the membrane. A binding row gives the exchange
+      // with the water once they are taken off.
+      const caught = graze.flatMap((g, k) => t[catches + k] ? [[catches + k, t[catches + k]]] : []);
       if (t.some(v => v < 0)) {
         const use = row();
         let top = 0;
@@ -277,7 +286,6 @@ export class CellBudget {
             bounds.push(t.map((v, j) => slope * use[j] - v));
           }
         } else {
-          const caught = graze.flatMap((g, k) => t[catches + k] ? [[catches + k, t[catches + k]]] : []);
           this.intake.push({ index: bounds.length, i, offset: 0, caught });
           bounds.push(t.map(v => -v));
         }
@@ -291,7 +299,7 @@ export class CellBudget {
           const made = q.paths[j].flux.reduce((s, [k, v]) => k === i && v > 0 ? s + v : s, 0) / q.paths[j].extent;
           if (made) { t[pushed + m] -= made; spill.push([pushed + m, made]); }
         });
-        this.outlets.push({ index: bounds.length, i, spill });
+        this.outlets.push({ index: bounds.length, i, spill, caught });
         t[n] = q.free ? 0 : q.release[i];
         bounds.push(t);
       }
@@ -401,6 +409,14 @@ export class CellBudget {
     this.#pivots = plan;
   }
 
+  // The size of the terms a row adds up, to tell roundoff from a real difference.
+  #size(index) {
+    const row = this.initial[index];
+    let size = 0;
+    for (let j = 0; j < this.n; j++) size += Math.abs(row[j] * this.values[j]);
+    return size;
+  }
+
   evaluate(was, available) {
     const { q, chemistry, net, supply, n, values } = this;
     if (q.died) return;
@@ -489,7 +505,10 @@ export class CellBudget {
       // Inside, a loose compound is never below what it takes to run the
       // enzymes using it, so an empty pool gains rather than loses it.
       if (loose) net[i] = supply[i] ? net[i] : Math.max(0, net[i]);
-      else net[i] = caught?.length ? caught.reduce((v, [j, a]) => v - a * values[j], -supply[i]) : -supply[i] || 0;
+      else {
+        const bound = caught.reduce((v, [j, a]) => v - a * values[j], -supply[i]) || 0;
+        net[i] = nearer(net[i], bound, supply[i] + this.#size(index));
+      }
       chemistry[i] = net[i] + rate * q.body[i];
     }
     // A catch limited by the flakes in the water, or a maker slowed by its product's level there, also
@@ -499,21 +518,16 @@ export class CellBudget {
       (q.forced ?? []).forEach((_, m) => { if (this.regulated[m] >= 0 && !values[n + this.pushed + m]) this.bound |= 1 << this.regulated[m]; });
       for (let j = this.first; j < this.catches; j++) if (this.saturated[j] >= 0 && !values[n + j]) this.bound |= 1 << this.saturated[j];
     }
-    for (const { index, i, spill } of this.outlets) {
-      const most = q.free ? spill.reduce((s, [j, v]) => s + v * values[j], 0) : q.release[i];
-      if (!values[n + index]) {
-        net[i] = most;
-        chemistry[i] = net[i] + rate * q.body[i];
-      } else if (q.free && net[i] > most) {
-        // Cancel roundoff across catches, enzymes and newborns.
-        const row = this.initial[index];
-        let scale = 0;
-        for (let j = 0; j < n; j++) scale += Math.abs(row[j] * values[j]);
-        if (net[i] - most <= 1e-9 * scale) {
-          net[i] = most;
-          chemistry[i] = net[i] + rate * q.body[i];
-        }
-      }
+    for (const { index, i, spill, caught } of this.outlets) {
+      const most = caught.reduce((v, [j, a]) => v - a * values[j], q.free ? spill.reduce((s, [j, v]) => s + v * values[j], 0) : q.release[i]);
+      if (q.free) {
+        // A sealed store gives off at most what its makers spill. Lower a reading above that when the row binds or
+        // roundoff across catches, enzymes and newborns carries it over, but never raise one, so a cell never gives
+        // off more than its paths make.
+        if (!(net[i] > most) || values[n + index] && net[i] - most > 1e-9 * this.#size(index)) continue;
+      } else if (values[n + index]) continue;
+      net[i] = most;
+      chemistry[i] = net[i] + rate * q.body[i];
     }
   }
 }
