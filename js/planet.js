@@ -1011,7 +1011,7 @@ export class Planet {
     const washout = WATERS[k].exchangesPerYear * 1e6 * GEO.myr / this.turnover;
     const strains = l.strains.map(virus => ({
       virus, hosts: [], target: 0,
-      fade: decay(virus.p, at.T, at.pH, at.light, BIOME[k].silt) / LASTS + washout,
+      fade: decay(virus.p, at.T, at.pH, at.light, BIOME[k].silt, this.climate.reach(at.light)) / LASTS + washout,
     }));
     const claims = [];
     for (const { s, rate, starve } of active) {

@@ -9,4 +9,4 @@ export { modName, patch } from './data.js';
 export function compile(model) {
   return compileModel(model,(key,chem) => Object.hasOwn(RX,key) ? RX[key] : abioticReaction(key,chem));
 }
-export const { climateModel, skyLaws, ecology, definitions, plan, chem, reactions, land, luminosity, incidentUV } = compile(geology);
+export const { climateModel, skyLaws, ecology, definitions, plan, chem, reactions, land, luminosity, incidentUV, uvReach } = compile(geology);

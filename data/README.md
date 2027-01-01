@@ -222,7 +222,10 @@ methane warming while keeping methane chemistry.
   expressions for `uv` and `oxygenAvailability`. Both read `incidentUV`,
   `ozone` in modern columns, `freeOxygen` and `freeToday` in units of the
   modern total oxygen inventory, and named constants. The engine solves
-  the conserving O₂–O₃ partition before evaluating the two laws.
+  the conserving O₂–O₃ partition before evaluating the two laws. The
+  optional `reach` reads only `sunlight` and gives the share of the UV
+  that gets into a habitat's water, between 0 and 1. It defaults to
+  `"sunlight"`. The default geology uses `"sunlight ^ 3"`.
 * **Climate** adds the `greenhouse` terms in W/m². Each sees `co2`, `ch4`,
   `n2o` and `referenceCO2` in bar equivalents. Both `cooling` (W/m²) and
   `deep` (K) read `temperature` in K. By default the game searches for the
@@ -259,7 +262,8 @@ methane warming while keeping methane chemistry.
   `maintenance` and `maintenancePerMass` set ATP costs. `substrateHalf`
   and `reserveFraction` are fractions of cell storage. `phageLoss` is a
   positive multiplier on the decay rate from `phageHalfLife` in cell seconds.
-  It reads local `fit`, `light` and `silt`.
+  It reads local `fit`, `light`, `silt` and `uvReach`, the share of the UV
+  above that gets into the water there.
   `antennaGain` compares the light caught by one antenna unit with the
   light caught by a bare reaction centre per unit of rate. All centres
   share the same light. `photoATPPerPair` is the ATP made per net electron
@@ -879,15 +883,17 @@ and climate rates.
 * Atmospheric `o2` stores the combined O₂ and O₃ inventory in O₂ equivalents.
   The [oxygen–ozone balance](../tools/physical-rates.md#oxygen-ozone-and-shared-uv)
   gives all habitats the same `uv` below the ozone layer. Multiply by
-  `sunlight` for local illumination. It covers depth and ice but not the
-  Sun's brightness, since incident UV is set apart from luminosity. Use `incidentUV` above the layer.
+  `uvReach` for the share that gets into a habitat's water, which is
+  `photochemistry.reach` of its `sunlight`. Both cover depth and ice but
+  not the Sun's brightness, since incident UV is set apart from luminosity.
+  Use `incidentUV` above the layer.
   For oxygen-dependent gas oxidation, `uv / modernUV * oxygenAvailability`
   gives the rate relative to modern air at the same gas concentration.
   The default `oxygenAvailability` is `freeOxygen / freeToday`, so doubling
   free O₂ at fixed UV doubles the rate. The solver recalculates both
   factors from the atmospheric oxygen in each trial, even in water reactions.
 * Kinetic expressions read compound IDs in local simulation units, `pH`,
-  `depth`, `sunlight`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,
+  `depth`, `sunlight`, `uvReach`, `airOxygen`, `dic`, `sulfideIons`, `carbonateFraction`,
   `phosphateFraction` and `oxygenEquilibrium`. See the default expressions
   for saturation constants, conversion factors and thresholds. Use
   `yearsRate(years)` for an inverse lifetime, `ironRate` or `nitrogenRate`

@@ -40,7 +40,8 @@
       "type":"object","additionalProperties":false,"required":["modernDU","uv","oxygenAvailability"],
       "properties":{
         "$comment":{"$ref":"#/$defs/text"},"modernDU":{"$ref":"#/$defs/positive"},
-        "uv":{"$ref":"#/$defs/expression"},"oxygenAvailability":{"$ref":"#/$defs/expression"}
+        "uv":{"$ref":"#/$defs/expression"},"oxygenAvailability":{"$ref":"#/$defs/expression"},
+        "reach":{"$ref":"#/$defs/expression"}
       }
     },
     "history": {

@@ -41,8 +41,9 @@ The same solar luminosity curve sets how much light reaches life. The
 habitat tables give light as it was at 1.7 Ga, where the calibration runs
 end. Earlier, each habitat receives that light times the Sun's brightness
 relative to 1.7 Ga: 84% at 4.2 Ga, 92% at 2.8 Ga and 96% at 2.2 Ga. Ice
-shading applies on top. The `sunlight` variable in process rates keeps
-only depth and ice shading, because incident UV is set separately.
+shading applies on top. The `sunlight` and `uvReach` variables in process
+rates and virus decay keep only depth and ice shading, because incident UV
+is set separately.
 
 All eras share one reference climate. The temperature solver starts on
 the warm branch at 288 K with present solar luminosity, $p_0 = 280$ ppm
@@ -604,8 +605,18 @@ reaction or transfer. Ozone has no separate save slot.
 * $K=$ `ozoneHalfPAL` is 0.02. This simple column model gives about 102 DU
   at 1% PAL. [Ji et al. (2023)](https://doi.org/10.1098/rsos.230056)
   compare model estimates of 66 to 124 DU at that oxygen level.
-* NH₃, N₂O and H₂S photolysis use $U$. Iron photooxidation also scales with
-  local light. Direct methane photolysis high in the atmosphere uses $I$.
+* NH₃, N₂O and H₂S photolysis use $U$. Direct methane photolysis high in
+  the atmosphere uses $I$.
+* Iron photooxidation in water uses $U r$. The reach $r = s^3$ is the share
+  of that UV which gets into a habitat's water, where $s$ is the habitat's
+  sunlight relative to the shallows, from depth and ice. In the south east
+  Pacific, UV-B at 305 nm fades with depth 3.1 to 5.3 times as fast as
+  visible light, and UV-A at 340 nm 1.4 to 2.7 times
+  ([Tedetti et al. 2007](https://doi.org/10.1029/2007GL029823), table 1).
+  The cube falls between them. `photochemistry.reach` sets it.
+* Loose viruses break up 24 × $r$ faster than in the dark, so 25 times as
+  fast in full sun. That rate describes sunlit water under today's ozone,
+  so it does not read $U$. Ozone does not yet protect them.
 * Without oxygen, UV can still break down H₂S. The net reaction
   $8\,\mathrm{H_2S}\rightarrow 8\,\mathrm{H_2}+\mathrm{S_8}$ represents
   [photolysis, hydrogen abstraction and sulfur polymerization](https://doi.org/10.1088/0004-637X/769/1/6).

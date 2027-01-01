@@ -15,7 +15,7 @@ const positive = x => number(x) && x > 0;
 const text = s => typeof s === 'string' && s.length > 0;
 const forcing = ['ventActivity','sea','exposedLand','ageMa','temperature','ice','o2','co2','sulfate'];
 const climate = ['ventFlow','temperature','temperature0','ice','exposedLand','pressure','pressure0','free0','deep','deep0'];
-const kinetic = ['pH','depth','sunlight','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
+const kinetic = ['pH','depth','sunlight','uvReach','airOxygen','incidentUV','uv','oxygenAvailability','dic','sulfideIons','carbonateFraction',
   'phosphateFraction','oxygenEquilibrium','FeS','FeCO3','vivianiteK','pyriteK','openOxygen',
   'minutes','molPerM3','airDepth','oceanVolume','bottomVolume','co2Mix','oxidationScale','hydrogenThreshold','settlingTime','rainArea',
   'exposedLand','receivingVolume','liquid','thaw','targetArea','footprint'];
@@ -267,8 +267,11 @@ export function compileModel(model, resolve = stoichiometry) {
   for (const [k,v] of Object.entries(constants))
     check(number(v) && /^\w+$/.test(k) && ![...kinetic,...climate,...exchange,'ozone','freeOxygen','freeToday','deepVolume',...Object.keys(IX)].includes(k),k);
   const photo = model.photochemistry;
-  fields(photo,'photochemistry',['modernDU','uv','oxygenAvailability']);
+  fields(photo,'photochemistry',['modernDU','uv','oxygenAvailability'],['reach']);
   check(positive(photo.modernDU),'photochemistry.modernDU');
+  // How much of the UV at the surface gets into a habitat's water, from its sunlight. Older files let it in as sunlight does.
+  const reach = expression(photo.reach ?? 'sunlight',['sunlight']);
+  for (const sunlight of [0, 0.5, 1]) { const x = reach({ sunlight }); check(number(x) && x >= 0 && x <= 1,'photochemistry.reach'); }
   const skyNames = ['incidentUV','ozone','freeOxygen','freeToday'];
   const skyLaws = {
     uv:formula(photo.uv,[...Object.keys(constants),...skyNames],'photochemistry.uv'),
@@ -360,6 +363,7 @@ export function compileModel(model, resolve = stoichiometry) {
     land(ageMa) { const x = land({ ageMa }); check(x >= 0 && x < 1, 'land fraction'); return x; },
     luminosity(ageMa) { const x = sun({ ageMa }); check(x > 0, 'luminosity'); return x; },
     incidentUV(ageMa) { const x = uv({ ageMa }); check(x >= 0, 'incident UV'); return x; },
+    uvReach(sunlight) { const x = reach({ sunlight }); check(x >= 0 && x <= 1, 'UV reach'); return x; },
   };
 }
 

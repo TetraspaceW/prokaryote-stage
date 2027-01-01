@@ -25,8 +25,9 @@ const material = size => ({ aa: 2.2 * size, nuc: 0.35 * size });
 export const costOf = p => material(p.size);
 
 // The swimming cell and the bulk ecology use the same environmental loss.
-export function decay(p, T, pH, light, silt) {
-  const loss = ecology.phageLoss({ fit:fit(p,T,pH), light, silt });
+// reach: the share of the UV above that gets into the water there (Climate.reach)
+export function decay(p, T, pH, light, silt, reach) {
+  const loss = ecology.phageLoss({ fit:fit(p,T,pH), light, silt, uvReach:reach });
   if (!(loss > 0)) throw Error('Expected positive ecology.phageLoss');
   return Math.LN2 / ecology.phageHalfLife * loss;
 }
@@ -261,7 +262,7 @@ export function stepViruses(w, dt) {
       // particles stay with their host.
       const flow = WATERS[v.s.k]?.exchangesPerYear;
       if (flow && Math.random() < -Math.expm1(-v.lag * flow / ecology.ticksPerYear)) continue;
-      const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const odds = 1 - Math.exp(-v.lag * decay(p, T, w.pH(v.x, v.y), w.light(v.x, v.y), w.silt(v.x, v.y))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
+      const T = w.T(v.x, v.y); v.good = fit(p, T, w.pH(v.x, v.y)); v.push = Math.sqrt(brownian(T, BODY(p)) / LAG); const L = w.light(v.x, v.y), odds = 1 - Math.exp(-v.lag * decay(p, T, w.pH(v.x, v.y), L, w.silt(v.x, v.y), w.planet.climate.reach(L))); let gone = 0; for (let i = 0; i < v.n; i++) if (Math.random() < odds) gone++;
       v.lag = 0; if (gone) { crumble(v, gone); v.n -= gone; if (v.n <= 0) continue; } }
     const good = v.good, [u, q] = w.flow(v.x, v.y), k = v.push * kick;
     v.bx = (v.bx || 0) * hold + norm() * k; v.by = (v.by || 0) * hold + norm() * k; v.ba = (v.ba || 0) * hold + norm() * spin;

@@ -14,9 +14,9 @@
 // [@Moody2024]. Great Oxygenation began around 2.43 billion years ago [@Gumsley2017].
 // By default each era starts at 10 °C, with ice on the polar seas and
 // enough CO₂ to compensate for the faint Sun. This sets initial conditions only.
-import { climateModel as model, luminosity } from './geology.js';
+import { climateModel as model, luminosity, uvReach } from './geology.js';
 import { clamp } from './util.js';
-import { BIOMES } from './habitats.js';
+import { BIOMES, sunlit } from './habitats.js';
 import { HOLDS, IX } from './chem.js';
 
 export const GEO = { myr: 1, hadean: 4200, archean: 2800, oxic: 2200 }; // Myr per planetary second and start ages in Myr
@@ -151,5 +151,8 @@ export class Climate {
   }
   // Ice exposure and weathering must see the same bands across a reload.
   save() { return { era: this.era, t0: this.t0, T: Array.from(this.T) }; }
+  // The share of the UV above the water that gets into water lit as brightly as light, as cells see it. The Sun's brightness, the
+  // same everywhere, comes back out: incident UV is reckoned apart from it (processes.js).
+  reach(light) { return uvReach(sunlit(light / this.sun)); }
   load(d, t = d.t0) { this.reset(d.era, d.t0); this.T.set(d.T); this.sun = brightness(this.ago(t)); this.feel(); } // t: the planet's time now
 }

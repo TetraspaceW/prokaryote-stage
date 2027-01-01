@@ -69,7 +69,7 @@ export function compileEcology(e, habitatsById = BIOME) {
   check(Array.isArray(e.plankton) && e.plankton.every(k => Object.hasOwn(habitatsById,k)) &&
     new Set(e.plankton).size === e.plankton.length,'ecology.plankton');
   const secondsPerTick = 3600 * e.doublingHours / e.copySeconds;
-  const phageLoss = expression(e.phageLoss,['fit','light','silt']);
-  check(phageLoss({fit:1,light:0,silt:0}) > 0,'ecology.phageLoss');
+  const phageLoss = expression(e.phageLoss,['fit','light','silt','uvReach']);
+  check(phageLoss({fit:1,light:0,silt:0,uvReach:0}) > 0,'ecology.phageLoss');
   return { ...e, secondsPerTick, ticksPerYear:365.25 * 86400 / secondsPerTick, phageLoss };
 }
