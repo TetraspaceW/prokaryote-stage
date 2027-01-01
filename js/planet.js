@@ -38,13 +38,13 @@
 // the onward flux. The swimming window samples releases and arrivals as
 // patches and flakes (world.js), without debiting the planet a second time.
 import { clamp, Rng } from './util.js';
-import { CHEM, IX, NF, HOLDS } from './chem.js';
+import { CHEM, GASES, IX, NF, HOLDS } from './chem.js';
 import { BIOMES, BIOME } from './biomes.js';
 import { PLANET_NEWS } from './copy.js';
 import { brownian, CellBudget, feedingSquares, biomass, express, fit } from './cell.js';
 import { feedingExchange } from './digestion.js';
 import { branch } from './species.js';
-import { Climate, MIX, GEO, P0, dissolvedCarbon, perSecond } from './climate.js';
+import { Climate, MIX, GEO, P0, dissolvedCarbon, perSecond, shares, startingAir } from './climate.js';
 import { Pool } from './bulk.js';
 import { biology, MADE } from './biology.js';
 import { decay, burst, poweredBurst, sweeps, sweptVolume, grip, LASTS, PATCHY, drift, coloniseViruses, disperseViruses } from './virus.js';
@@ -76,9 +76,8 @@ export const LOW_IRON = 0.02;
 // Only the news uses this threshold of 1% of today's atmospheric oxygen.
 // The calibration dates the rise independently of absolute abundance (tools/goe.md).
 const OXIC = 0.01 * TODAY;
-const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CH4 = IX.ch4, CO2 = IX.co2, SO4 = IX.so4, H2 = IX.h2, H2S = IX.h2s, N2 = IX.n2, N2O = IX.n2o, PHO = IX.pho;
+const FE2 = IX.fe2, FE3 = IX.fe3, O2 = IX.o2, CO2 = IX.co2, SO4 = IX.so4, H2 = IX.h2, H2S = IX.h2s, N2 = IX.n2, PHO = IX.pho;
 export const MEMORY = [...Array(NF).keys()];
-const GAS = MEMORY.filter(i => CHEM[i].gas);
 // Submarine activity scales vent gases and hydrothermal iron with the same
 // history of land emergence [@Gaillard2011, @Kump2005].
 // The reference window samples one nL per grid square. One cell per
@@ -240,7 +239,9 @@ export class Planet {
   carbonate(v) { return dissolvedCarbon(v) * this.air.scale(CO2) / DEEP_DEPTH; }
   // Distribute each annual flux to the marine habitats receiving it, by area.
   // The initial concentrations describe a transient, not a maintained state.
-  ground() {
+  // A new start (open) also finds its climate again once the water has
+  // supplied its gases. A loaded save keeps the climate it was saved with.
+  ground(open = true) {
     const ox = this.oxicStart, c = this.climate, from = this.land.from, x0 = new Float64Array(NF), s = this.sea.c;
     for (const [k,pool] of Object.entries(this.water)) {
       pool.liquid = 1;
@@ -256,17 +257,21 @@ export class Planet {
       else pool.c.fill(0);
     }
     s[FE2] = ox ? 0 : IRON.start; s[SO4] = ox ? ocean.sulfateStart : 0;
-    const air = { ...reservoirs.air.initial, ...reservoirs.air[c.era] };
-    x0[CO2] = air.co2 ?? c.p / MIX(CO2);
-    x0[CH4] = air.ch4 ?? c.m / MIX(CH4);
-    x0[O2] = air.o2 ?? 0;
-    c.p = x0[CO2] * MIX(CO2);
-    s[CO2] = this.carbonate(x0[CO2]);
-    c.feel();
-    for (const i of GAS) if (i !== CO2) {
+    // The start fixes some gases. If not CO₂, the climate found it.
+    const fixed = startingAir(c.era), searched = !Object.hasOwn(fixed, 'co2');
+    for (const i of GASES) x0[i] = fixed[CHEM[i].id] ?? 0;
+    const seaCarbon = () => {
+      if (searched) x0[CO2] = c.gases.co2 / MIX(CO2);
+      s[CO2] = this.carbonate(x0[CO2]);
+      c.feel();
+    };
+    const dissolve = i => { s[i] = this.even(i) * (i === O2 ? this.sky(x0[i]).o2 : x0[i]); };
+    seaCarbon();
+    for (const i of GASES) if (i !== CO2) {
       // Limit initial trace gases by geological supply and atmospheric
       // lifetime, rather than outgassing a biome's abundance planet-wide.
-      if (i !== CH4 && i !== O2) {
+      // Oxygen starts at none unless the start gives it.
+      if (!Object.hasOwn(fixed, CHEM[i].id) && i !== O2) {
         x0[i] = s[i] / this.even(i);
         const source = ROCK_MOL_YR[CHEM[i].id];
         if (source && x0[i] > 0) {
@@ -274,8 +279,17 @@ export class Planet {
           if (loss > 0) x0[i] *= Math.min(1, perSecond(i, source) / loss);
         }
       }
-      s[i] = this.even(i) * (i === O2 ? this.sky(x0[i]).o2 : x0[i]);
+      dissolve(i);
     }
+    // If those gases warm the planet, find the starting climate with them.
+    // Water then equilibrates again with the same air in the new climate.
+    const air = Object.fromEntries(GASES.map(i => [CHEM[i].id, x0[i]]));
+    if (searched) delete air.co2;
+    if (open && c.reset(c.era, c.t0, air)) {
+      seaCarbon();
+      for (const i of GASES) if (i !== CO2) dissolve(i);
+    }
+    c.gases = shares(x0);
     // Older scenarios may specify ammonia-poor deep water separately.
     const ammonia = s[IX.nh3];
     this.air.c.set(x0);
@@ -312,7 +326,7 @@ export class Planet {
     // Start exposed marine gases at local equilibrium. NH₃ shares the
     // finite fixed nitrogen supply partitioned above.
     for (const [k, t] of this.trades) if (WATERS[k].marine && WATERS[k].sky && t.eq) {
-      for (const i of GAS) if (i !== CO2 && i !== IX.nh3 && t.compounds.includes(i)) {
+      for (const i of GASES) if (i !== CO2 && i !== IX.nh3 && t.compounds.includes(i)) {
         t.a.c[i] = t.eq(i, this.air.c[i]);
       }
     }
@@ -340,9 +354,6 @@ export class Planet {
   columnMean(i) { return LAYERS.reduce((n,k) => n + this.water[k].amount(i), 0) / DEEP_DEPTH; }
   // The sea's iron, as oxygen it could burn, of the air's concentration
   get red() { return this.columnMean(FE2) * DEEP_DEPTH / (4 * AIR); }
-  // Methane and nitrous oxide in the air, as shares of it
-  methane() { return this.air.c[CH4] * MIX(CH4); }
-  nitrous() { return this.air.c[N2O] * MIX(N2O); }
   // Oxygen inventory in PAL, including ozone. The atmosphere equilibrates
   // during every trial, including retries and finite differences. All water
   // and air reactions at that trial share one transmitted UV calculation.
@@ -758,10 +769,10 @@ export class Planet {
   // saving or leaving the game mid-step cannot spend them twice.
   requestStep(phages, h) {
     const species = this.everyone().map(s => ({ s, ex: s.ex, g: s.g, pop: s.pop, mass: s.mass }));
-    const { era, t0, T, p, at, sun } = this.climate;
+    const { era, t0, T, gases, at, sun } = this.climate;
     const request = this.solver.solve({
       h, t: this.t, lifeScale: this.lifeScale,
-      climate: { era, t0, T, p, at, sun }, inventory: this.inventory.mol,
+      climate: { era, t0, T, gases, at, sun }, inventory: this.inventory.mol,
       pools: this.bulk.order.map(pool => pool.c),
       life: Object.keys(this.lives).map(k => [k, this.living(k).map(s => ({
         pop: s.pop, mass: s.mass, capacity: s.capacity, dying: s.dying, aggregation: s.aggregation,
@@ -785,7 +796,8 @@ export class Planet {
     if (!(h > 0 && Number.isFinite(t) && Number.isFinite(t + h) && t + h > t) ||
         !(input.lifeScale > 0 && Number.isFinite(input.lifeScale)) ||
         !finiteRow(c?.T, this.climate.T.length) || !Number.isFinite(GEO[c.era]) ||
-        !Number.isFinite(c.t0) || !Number.isFinite(c.p) || c.p < 0 || !(c.sun > 0 && Number.isFinite(c.sun)) ||
+        !Number.isFinite(c.t0) || !GASES.every(i => c.gases?.[CHEM[i].id] >= 0 && Number.isFinite(c.gases[CHEM[i].id])) ||
+        !(c.sun > 0 && Number.isFinite(c.sun)) ||
         pools?.length !== this.bulk.order.length || !this.bulk.order.every((_, i) => finiteRow(pools[i], NF, 0)) ||
         life?.length !== keys.length)
       throw RangeError('Invalid worker request');
@@ -813,7 +825,7 @@ export class Planet {
     if (this.t !== input.t) this.bulk.forgetPrediction();
     this.t = input.t; this.lifeScale = input.lifeScale;
     // The snapshot already supplies the era, reservoirs and funded populations.
-    this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.p = c.p; this.climate.sun = c.sun;
+    this.climate.era = c.era; this.climate.t0 = c.t0; this.climate.T.set(c.T); this.climate.gases = { ...c.gases }; this.climate.sun = c.sun;
     for (const k in this.water) {
       Object.assign(this.climate.at[k], c.at[k]);
       this.water[k].liquid = c.at[k].liquid; // worker receives concentrations already partitioned
@@ -936,7 +948,7 @@ export class Planet {
     this.stepLeft = remaining - h;
     this.catchup = !this.stepLeft && this.due >= STEP ? 0.1 : null;
     const into = this.into = new Float64Array(NF), c = this.climate; let rust = 0;
-    for (const [, t] of this.trades) for (const i of GAS) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
+    for (const [, t] of this.trades) for (const i of GASES) into[i] -= t.moved[i] * t.share / h; // what the biomes gave the air, each second
     for (const [r, a] of this.rusting) rust += a * r.depth * r.ran;
     if (this.seaRust) rust += this.seaRust.depth * this.seaRust.ran;
     this.rusted = rust / HOLDS[O2] / h; // what rusting burnt, as oxygen each second
@@ -973,7 +985,7 @@ export class Planet {
   // The accepted solve already includes volcanic input and weathering.
   // Settle climate once with the resulting atmospheric composition.
   carbon() {
-    this.climate.settle(this.t, this.air.c[CO2] * MIX(CO2), this.methane(), this.nitrous());
+    this.climate.settle(this.t, shares(this.air.c));
     this.partition(true);
     this.forcing(); // report exposed land with the new ice cover, including just before a save
   }
@@ -1198,7 +1210,7 @@ export class Planet {
     this.oxicStart = !!d.oxic;
     for (const b of BIOMES) this.land.from[b.id] = this.oxicStart ? b.c : b.start;
     this.t = d.t; this.next = this.t + SETTLE; this.told = d.told;
-    this.climate.load(d.climate, d.t); this.ground();
+    this.climate.load(d.climate, d.t); this.ground(false);
     this.savedLiquid = d.liquid ?? {};
     for (const [k,at] of Object.entries(this.climate.at)) at.thaw = d.thaw?.[k] ?? 0;
     for (const pool of this.core) if (d.pools?.[pool.id]) pool.c.set(d.pools[pool.id]);
@@ -1220,9 +1232,7 @@ export class Planet {
         for (let i = 0; i < NF; i++) w.c[i] = deep[i] / (w.capacity?.[i] ?? 1);
       }
     }
-    this.climate.p = this.air.c[CO2] * MIX(CO2);
-    this.climate.m = this.methane();
-    this.climate.n = this.nitrous();
+    this.climate.gases = shares(this.air.c);
     this.updateSources(0);
   }
 }

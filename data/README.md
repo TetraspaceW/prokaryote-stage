@@ -226,11 +226,16 @@ methane warming while keeping methane chemistry.
   optional `reach` reads only `sunlight` and gives the share of the UV
   that gets into a habitat's water, between 0 and 1. It defaults to
   `"sunlight"`. The default geology uses `"sunlight ^ 3"`.
-* **Climate** adds the `greenhouse` terms in W/m². Each sees `co2`, `ch4`,
-  `n2o` and `referenceCO2` in bar equivalents. Both `cooling` (W/m²) and
+* **Climate** adds the `greenhouse` terms in W/m². A term can read any
+  gas in the air by its molecule id, such as `co2`, `ch4`, `n2o`, `nh3`,
+  `h2` or `n2`, as its share of the air in bar equivalents, and
+  `referenceCO2`. Air `o2` includes ozone. Both `cooling` (W/m²) and
   `deep` (K) read `temperature` in K. By default the game searches for the
-  CO₂ pressure that gives `startK`. Set `"initialCO2": {"hadean": 0.12}`
-  inside `climate` to start that era at a specified pressure instead.
+  CO₂ pressure that gives `startK`, with every other gas at its starting
+  amount. `methane` sets each era's starting methane. Set
+  `"initialCO2": {"hadean": 0.12}` inside `climate` to start that era at a
+  specified pressure instead. Both are shares of the air. Gases set in the
+  [`air` reservoir](#reservoirs) take precedence over both.
   These options only set initial conditions. All starts use the same
   [reference climate for weathering and habitats](../tools/physical-rates.md#climate-and-environmental-feedbacks).
   For each habitat choose a `latitude` in degrees or `"deep": true`.
@@ -472,7 +477,8 @@ kinds of reservoir.
 Additional pools start empty. Set concentrations in `initial`, then override
 individual compounds with `archean` or `oxic` for a later start. In the required `air`
 and `sea` pools these fields override the existing climate and gas equilibrium
-initialization. Other column layers inherit the resulting `sea` profile
+initialization. A gas set in `air` also sets the starting climate, and the
+waters start in equilibrium with it. Other column layers inherit the resulting `sea` profile
 before applying their own overrides, unless they set `initialFrom`.
 
 The stock `water.h2o` tracks water. Its default `initialMol` of

@@ -35,7 +35,9 @@ sunlight and limits local light and gas exchange. Outgoing radiation
 increases linearly with temperature up to the blackbody limit. CO₂ warming
 grows logarithmically. Methane and nitrous oxide warming saturate. The
 coefficients are approximations. Each era starts at 10 °C by default,
-so changing the warming terms also changes the opening CO₂ inventory.
+so changing the warming terms or the other starting gases also changes
+the opening CO₂ inventory. The search holds every other gas at its
+starting amount, including the trace gases the starting water supplies.
 
 The same solar luminosity curve sets how much light reaches life. The
 habitat tables give light as it was at 1.7 Ga, where the calibration runs
@@ -47,7 +49,7 @@ is set separately.
 
 All eras share one reference climate. The temperature solver starts on
 the warm branch at 288 K with present solar luminosity, $p_0 = 280$ ppm
-CO₂ and zero CH₄ and N₂O. With the default table it settles at a global
+CO₂ and no other gas. With the default table it settles at a global
 mean of 288.83 K. Habitat temperature offsets use that reference's
 latitude bands or deep temperature. Changing an era's opening atmosphere
 leaves the reference unchanged.

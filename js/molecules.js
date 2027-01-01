@@ -95,6 +95,8 @@ export const CHEM = cells;
 export const RESOURCES = cells.filter(c => !c.unlimited);
 export const NF = RESOURCES.length;
 export const IX = Object.fromEntries(cells.map((c,i) => [c.id,i]));
+// The compounds that can be in the air, by slot. Mods cannot add slots, so this list is fixed once loaded.
+export const GASES = RESOURCES.flatMap((c,i) => c.gas ? [i] : []);
 
 // Alternate compilations can add or replace rocks. A different cell table
 // requires a fresh module load because enzyme enumeration has already run.

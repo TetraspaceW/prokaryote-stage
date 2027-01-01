@@ -4,7 +4,7 @@ import { headlessPlanet as planet } from './fixtures/planet.mjs';
 import { System } from '../js/bulk.js';
 import { ReactionSum } from '../js/cell.js';
 import { IX, HOLDS, NF } from '../js/chem.js';
-import { GEO, MIX, NA, P0, climateReference } from '../js/climate.js';
+import { GEO, MIX, NA, P0, climateReference, shares } from '../js/climate.js';
 import { geology } from '../js/geology.js';
 import { PlanetSystem, TODAY } from '../js/processes.js';
 import { AIR, AIR_BUF, MODERN_CRUST } from '../js/planet.js';
@@ -132,10 +132,10 @@ test('nearly balanced carbon flows keep late-Earth climate finite', () => {
   p.air.c[IX.co2] = 118.46e-6 / MIX(IX.co2);
   p.air.c[IX.ch4] = 2.33e-10 / MIX(IX.ch4);
   p.air.c[IX.n2o] = 0;
-  p.climate.settle(p.t - 0.5, 101e-6, p.methane(), p.nitrous());
+  p.climate.settle(p.t - 0.5, { ...shares(p.air.c), co2: 101e-6 });
   cycle(p, 0.5);
   assert.ok(p.climate.T.every(Number.isFinite));
-  assert.ok(p.climate.p > 0);
+  assert.ok(p.climate.gases.co2 > 0);
   close(p.air.holds(IX.co2), AIR);
 });
 

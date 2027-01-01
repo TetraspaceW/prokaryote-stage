@@ -2,9 +2,9 @@
 //   energy needed by a reaction = sum(reactants) - sum(products)
 // Checks out against nature: 6 CO2 + 6 H2O -> glucose + 6 O2 needs 2.77 MJ/mol (measured: 2.80).
 
-import { CHEM, EL, IX, NF, RESOURCES } from './molecules.js';
+import { CHEM, EL, GASES, IX, NF, RESOURCES } from './molecules.js';
 import { balance, stoichiometry } from './equations.js';
-export { CHEM, EL, IX, NF, RESOURCES };
+export { CHEM, EL, GASES, IX, NF, RESOURCES };
 export const HOLDS = RESOURCES.map(c => 4 * (c.rich || 1)); // units of each compound in any grid square at concentration 1
 // Relative spreading speed in the swimming water and around a single cell.
 export const MOBILITY = RESOURCES.map(c => (c.gas ? 2.4 : 1) * (c.quick ? 1.25 : 1));

@@ -2,6 +2,7 @@
 // are compiled once. Only the quantities named here are visible to a mod.
 import { check, fields, record } from './data.js';
 import { BIOME } from './habitats.js';
+import { CHEM, GASES } from './molecules.js';
 import { expression } from './expression.js';
 
 const positive = n => Number.isFinite(n) && n > 0;
@@ -34,17 +35,22 @@ export function compileClimate(c, habitatsById = BIOME) {
       Number.isFinite(h.latitude) && h.latitude >= 0 && h.latitude <= 90,path);
   }
   check(record(c.greenhouse),'climate.greenhouse');
+  // A term can read any gas in the air by its molecule id, as a share of the air.
+  const gases = GASES.map(i => CHEM[i].id);
   const warming = Object.entries(c.greenhouse).map(([key,term]) => {
     check(/^[a-zA-Z]\w*$/.test(key) && (typeof term === 'string' || Number.isFinite(term)),'climate.greenhouse.'+key);
-    return expression(String(term),['co2','ch4','n2o','referenceCO2']);
+    return expression(String(term),[...gases,'referenceCO2']);
   });
   const temperature = key => expression(c[key], name => name === 'temperature' ? t => t : undefined);
   return {
     ...c, habitats, acidityShift:expression(c.acidityShift, k => k === 'ratio' ? v => v : undefined),
     cooling:temperature('cooling'), deep:temperature('deep'),
-    warming(co2,ch4,n2o) {
-      const air = { co2, ch4, n2o, referenceCO2:c.referenceCO2 };
-      return warming.reduce((total,f) => total + f(air),0);
+    // The gases some term reads, in slot order
+    reads:gases.filter(id => warming.some(f => f.inputs.includes(id))),
+    // air: every gas's share of the air, by molecule id
+    warming(air) {
+      const v = { ...air, referenceCO2:c.referenceCO2 };
+      return warming.reduce((total,f) => total + f(v),0);
     },
   };
 }

@@ -578,12 +578,13 @@ test('climate, life and viral encounters use one patched set of inputs', t => {
     import { decay, PATCHY } from './js/virus.js';
     p.begin('hadean');
     const c = p.climate;
-    assert.equal(c.p,0.12);
-    c.settle(0,c.p,c.m);
+    assert.equal(c.gases.co2,0.12);
+    const air = c.gases;
+    c.settle(0,air);
     const tm = c.Tm;
-    c.settle(0,c.p,c.m,0.01);
+    c.settle(0,{ ...air, n2o:0.01 });
     assert.ok(Math.abs(c.Tm - tm) < 0.01);
-    c.settle(0,2*c.p,c.m);
+    c.settle(0,{ ...air, co2:2*air.co2 });
     assert.ok(c.Tm > tm);
     assert.equal(c.at.open.dT,0);
     assert.equal(MIN_COPY_SECONDS,60);
@@ -597,6 +598,45 @@ test('climate, life and viral encounters use one patched set of inputs', t => {
     assert.ok(Math.abs(density - 0.2 * ecology.bodyUnitMol / ecology.squareM3) < 1e-18);
     assert.equal(PATCHY,0.25);
     assert.equal(decay({T:20,Tw:1,pH:7,pHw:1},20,7,1,1),2*Math.LN2/100);
+  `);
+});
+
+test('the air reservoir sets the starting climate too, and any gas in the air can warm it', t => {
+  fixture(t,{
+    climate:{greenhouse:{ammonia:'5 * sqrt(nh3 / (nh3 + 1e-5))'}},
+    reservoirs:{air:{archean:{ch4:0.0007,nh3:0.0001}}},
+  },`
+    const { geology, climateModel } = await import('./js/geology.js');
+    const { shares } = await import('./js/climate.js');
+    const c = p.climate;
+    assert.equal(c.era,'archean');
+    assert.equal(p.air.c[IX.ch4],0.0007);
+    assert.equal(p.air.c[IX.nh3],0.0001);
+    assert.deepEqual(c.gases,shares(p.air.c));
+    assert.ok(climateModel.warming(c.gases) > climateModel.warming({ ...c.gases, nh3:0 }) + 1);
+    // The CO₂ search allowed for both, so the planet starts where the mod says
+    // and settling again with the same air keeps that climate.
+    assert.ok(Math.abs(c.Tm - geology.climate.startK) < 0.1);
+    const T = c.T.slice();
+    c.settle(p.t,shares(p.air.c));
+    assert.ok(c.T.every((v,i) => Math.abs(v - T[i]) < 1e-3));
+  `);
+});
+
+test('gases the starting water supplies are part of the starting climate', t => {
+  fixture(t,{ climate:{greenhouse:{hydrogen:'2000 * h2'}} },`
+    const { geology } = await import('./js/geology.js');
+    const { Climate, shares } = await import('./js/climate.js');
+    const c = p.climate;
+    assert.ok(c.gases.h2 > 1e-4);
+    assert.ok(Math.abs(c.Tm - geology.climate.startK) < 0.1);
+    // Without the water's hydrogen the same start needs more CO₂
+    assert.ok(new Climate('archean').gases.co2 > 1.05 * c.gases.co2);
+    // The deep water equilibrated with that air in the climate it started in
+    assert.ok(Math.abs(p.sea.c[IX.h2] / (p.even(IX.h2) * p.air.c[IX.h2]) - 1) < 1e-12);
+    const T = c.T.slice();
+    c.settle(p.t,shares(p.air.c));
+    assert.ok(c.T.every((v,i) => Math.abs(v - T[i]) < 1e-3));
   `);
 });
 
