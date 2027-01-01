@@ -89,37 +89,47 @@ and how a full store of its inputs limits it. Stores then drop out
 except for three things they decide:
 
 - A compound that leaks out (a gas, or one the cell does not keep)
-  sits near the water's level. Its makers run flat out while the water
-  holds less, and its users need the water to supply it
-  (substrate saturation, as tangent limits on uptake).
-- A kept store the cell fills itself never overflows unless a maker
-  keeps running once it is full. Otherwise it can only hold what the
-  cell uses.
-- A daughter takes half of every store. Each copy therefore also fills
-  a newborn's stores. The ATP store sits nearly full. A store filled
-  from the water sits where uptake, slowed as it fills, matches use, so
-  whatever limits growth sits at copying's reserve. A store the cell
-  fills itself counts only its reserve: it is topped up in bursts
-  after each division, and the ATP those bursts earn mostly overflows
-  the full ATP store.
+  sits inside at the water's level plus what the cell pushes out
+  through it. Its makers run flat out while that is below three
+  quarters of the store and stop when it is full, as ammonium shuts
+  off nitrogenase. A complex works on a leaking input at the level
+  inside, so it idles or runs flat out more slowly in water that holds
+  little of it, and its users need the water to supply it (substrate
+  saturation, as tangent limits on uptake).
+- A kept store holds what the cell uses. It overflows only from makers
+  running flat out for a leaking product.
+- A daughter takes half of every store. The ATP store sits nearly full,
+  so each copy costs a full store of ATP. Of the other stores a newborn
+  counts only the reserve that copying leaves. The rest of what a
+  daughter takes returns to the water when it dies, so the
+  population's books leave it in the water.
 
 ATP routes the cell does not need still idle at 4% of their rate, as a
 swimming cell's do with a full ATP store. [Agreement
 tests](../tests/agreement.test.mjs) run swimming cells for 24,000
 seconds in fixed water and compare their long-run average with the
-plan. Founders and evolved species agree on growth to within about
-20% at the median and exchange to within 5–10%. Cells close to
-break-even can differ more, because a few per cent more uptake there
-can multiply growth.
+plan, counting the stores each daughter takes as the plan does.
+Founders and random mutants agree on growth to within a few per cent
+at the median (0.9–2.3 from the 10th to the 90th percentile) and on
+exchange to within 2% at the median (28% at the 90th percentile). The
+worst are nitrogen-fixing phototrophs. A swimming cell's nitrogenase
+slows as it drains its own glucose store, which a plan without store
+levels does not see, so the plan grows them two to four times too
+fast. Cells close to break-even can also differ more, because a few per
+cent more uptake there can multiply growth.
 
 The [cell budget](../js/flux.js) solves the plan again on every
 chemistry trial, as a linear programme over how far each reaction runs.
-The cell pays for maintenance first, then makes as many complete copies
-as its food and energy allow, then runs the makers of leaking products
-and idles its ATP routes on what is left. Each reaction can slow
-independently. Its inputs, outputs, water and energy change together,
-so food enters only through uptake and richer or poorer water needs no
-new plan.
+The cell pays for maintenance first, then runs the makers of leaking
+products that the water feeds, then makes as many complete copies as
+its food and energy allow, then runs what is left: makers that draw on
+its own stores or pay with ATP, and its idling ATP routes. Each
+reaction can slow independently. Its inputs, outputs, water and energy
+change together. The water enters only as limits: uptake, catches of
+flakes, the room it leaves for leaking products, and how saturated it
+keeps leaking inputs. So richer or poorer water needs no new plan, and
+the chemistry solver's Jacobian sees every one of these limits that
+binds.
 
 ## How a habitat shares food
 
@@ -474,10 +484,11 @@ runs initialise each habitat this way at time zero, keeping migration on
 its ordinary schedule.
 
 A settled plan costs about as much as one solver substep (about
-0.3 ms), so the game and ensemble runner refit every species to each
-new water. A plan is only rebuilt when its machinery, its home water,
-or the temperature, pH or light there has changed. Solver retries and
-subdivided substeps do not trigger refits.
+0.3 ms). It is rebuilt only when its machinery changes, or when the
+temperature, pH or light at home (and, for cells that oxygen harms,
+the oxygen) has moved far enough to change its complexes' top rates:
+0.5 K, 0.05 pH units, 2% of the light or a fifth of the oxygen. Solver
+retries and subdivided substeps never rebuild it.
 Each substep checks uptake and ATP against the opening water. The
 [feeding fraction](#how-a-habitat-shares-food) responds to each trial
 concentration as the water balance settles.

@@ -5,12 +5,13 @@ import { BIOME, SUN } from '../js/biomes.js';
 import { WATERS } from '../js/hydrology.js';
 import { Transfer } from '../js/bulk.js';
 import { World, biota } from '../js/world.js';
-import { ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js';
+import { CellBudget, ReactionSum, COPY_ATP, brownian, MIN_COPY_SECONDS } from '../js/cell.js';
 import { makePart } from '../js/parts.js';
 import { Selection, TRAITS } from '../js/selection.js';
 import { HOLDS, IX, NF, RX } from '../js/chem.js';
 import { antenna, enzymeGenome, fermenter, richWater } from './fixtures/cells.mjs';
 
+// The water enters a settled plan on every trial, so food that comes back restarts a pathway without a new plan.
 test('a returning trace substrate can restart an inactive metabolic pathway', () => {
   const w = new World('trace', 'open'), p = w.planet, s = fermenter(w, 'open');
   const at = richWater();
@@ -22,17 +23,20 @@ test('a returning trace substrate can restart an inactive metabolic pathway', ()
     for (let i = 0; i < NF; i++) water.c[i] = at.c[i] * water.depth / water.holds(i);
     return p.freshen(s);
   }
+  function fed(glucose) {
+    at.c[IX.glc] = glucose;
+    assert.equal(measure(), false);
+    const budget = new CellBudget(s.ex.q);
+    budget.evaluate(at.c, at.c);
+    return budget;
+  }
   at.c[IX.glc] = 0;
   measure();
   assert.equal(s.ex.q.rate, 0);
-  assert.equal(measure(), false); // unchanged water needs no new plan
-  at.c[IX.glc] = 0.007;
-  assert.equal(measure(), true);
-  assert.ok(s.ex.q.rate > 0);
-  assert.ok(s.ex.q[IX.glc] < 0);
-  at.c[IX.glc] = 0;
-  assert.equal(measure(), true);
-  assert.equal(s.ex.q.rate, 0);
+  assert.equal(fed(0).rate, 0);
+  const restarted = fed(0.007);
+  assert.ok(restarted.rate > 0 && restarted.net[IX.glc] < 0);
+  assert.equal(fed(0).rate, 0);
 });
 
 test('light, heat and acidity change a resident even when all solutes stay fixed', () => {

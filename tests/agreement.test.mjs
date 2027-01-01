@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IX, NF } from '../js/chem.js';
 import { BIOMES, SUN } from '../js/biomes.js';
-import { BUILD, CellBudget, cruise, cruiseCost, exchange, express, live, newCell, pond, settledExchange, unlaid } from '../js/cell.js';
+import { BUILD, CellBudget, cruise, cruiseCost, exchange, express, live, newCell, newbornStores, pond, settledExchange, unlaid } from '../js/cell.js';
 import { newSpecies, mutate } from '../js/species.js';
 import { World } from '../js/world.js';
 import { Rng } from '../js/util.js';
@@ -13,17 +13,19 @@ import { Rng } from '../js/util.js';
 
 // The swimming cell's long-run average in a fixed water: what crossed its membrane per second, and how fast it copies
 // itself. A division waits for the slowest building block still being laid down. Stores fill for hours at the idle
-// rate, so measure after they have.
+// rate, so measure after they have. The half of its stores each daughter takes counts as the population's books do
+// (newbornStores): what it holds beyond them stays in the water.
 export function swimming(ph, at, settle = 20000, span = 4000, dt = 0.25) {
   const env = pond(ph, at, cruise(ph, at), dt, true), work = cruiseCost(ph, at);
   const c = newCell({ ph }, 0, 0, () => 0);
   c.st.fill(0);
-  const net = new Float64Array(NF), laid = BUILD.map(() => 0), progress = () => BUILD.map(b => c[b.g]);
+  const net = new Float64Array(NF), laid = BUILD.map(() => 0), progress = () => BUILD.map(b => c[b.g]), carried = newbornStores(ph);
   const measure = { transfer(i, out) { net[i] += out; }, run() {}, cycle() {} };
   let reactions = null, from;
   for (let t = 0; t < settle + span; t += dt) {
     if (c.grow >= 1) {
       if (reactions) BUILD.forEach((b, k) => { laid[k] += ph.cost[b.k] - from[k]; from[k] = 0; });
+      if (reactions) for (let i = 0; i < NF; i++) net[i] += 0.5 * c.st[i] - carried[i];
       for (let i = 0; i < NF; i++) c.st[i] *= 0.5;
       c.atp *= 0.5;
       unlaid(c);

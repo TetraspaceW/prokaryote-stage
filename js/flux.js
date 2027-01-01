@@ -44,18 +44,25 @@ function inputs(q) {
   if (![q.limit, q.upkeep, q.copyATP, q.died].every(nonnegative) ||
       (q.draw == null) === (q.imports == null) || !q.body)
     throw TypeError('Invalid cell exchange');
-  for (const key of ['forced', 'idle']) if (q[key] != null) {
-    q[key] = Object.freeze(Array.from(q[key]));
-    if (!q[key].every(j => Number.isInteger(j) && j >= 0 && j < q.paths.length)) throw TypeError('Invalid cell exchange');
+  const path = j => Number.isInteger(j) && j >= 0 && j < q.paths.length;
+  if (q.idle != null) {
+    q.idle = Object.freeze(Array.from(q.idle));
+    if (!q.idle.every(path)) throw TypeError('Invalid cell exchange');
   }
   if (q.idle?.length && !(q.share > 0 && q.share < 1)) throw TypeError('Invalid cell exchange');
+  if (q.forced != null) {
+    q.forced = Object.freeze(Array.from(q.forced, f => Object.freeze({ j: f.j, stores: Object.freeze(Array.from(f.stores, ([i, r, m]) => Object.freeze([i, r, m]))) })));
+    if (!q.forced.every(f => path(f.j) && f.stores.length && f.stores.every(([i, r, m]) => Number.isInteger(i) && i >= 0 && i < NF && r > 0 && Number.isFinite(r) && m >= 0 && m <= 1)))
+      throw TypeError('Invalid cell exchange');
+  }
+  if (q.forced?.length && !(q.room > 1 && Number.isFinite(q.room))) throw TypeError('Invalid cell exchange');
   if (q.graze != null) {
     q.graze = Object.freeze(Array.from(q.graze, g => Object.freeze({ i: g.i, rate: g.rate, stock: g.stock, meal: g.meal, atp: g.atp, aa: g.aa })));
     if (!q.graze.every(g => Number.isInteger(g.i) && g.i >= 0 && g.i < NF && [g.rate, g.stock, g.meal, g.atp, g.aa].every(nonnegative)))
       throw TypeError('Invalid cell exchange');
   }
   if (q.free && (q.loose == null || q.sealed == null || q.draw == null)) throw TypeError('Invalid cell exchange');
-  for (const key of ['body', 'draw', 'imports', 'release', 'loose', 'sealed']) if (q[key] != null) {
+  for (const key of ['body', 'draw', 'imports', 'release', 'loose', 'half', 'sealed']) if (q[key] != null) {
     const amounts = Array.from(q[key]);
     if (amounts.length !== NF || !amounts.every(nonnegative)) throw TypeError('Invalid cell exchange');
     q[key] = Object.freeze(amounts);
@@ -125,13 +132,13 @@ export class ReactionSum {
       for (let i = 0; i < NF; i++) imports[i] = Math.max(0, imports[i] + rate * body[i]);
     }
     // A maker of a wanted product that leaks runs flat out (outputDemand).
-    const forced = transport?.forced && paths.flatMap((p, j) => transport.forced.includes(p.key) ? [j] : []);
+    const forced = transport?.forced && transport.forced.flatMap(f => paths.flatMap((p, j) => p.key === f.key ? [{ j, stores: f.stores }] : []));
     const idle = transport?.idle && paths.flatMap((p, j) => transport.idle.includes(p.key) ? [j] : []);
     const graze = transport?.graze?.filter(g => g.rate > 0 && g.meal > 0);
     const q = inputs(Object.assign(Array(NF).fill(0), {
       release, limit: died ? 0 : rate, body, upkeep, copyATP, died, paths,
-      draw: transport?.draw, imports, free: !!transport?.free, loose: transport?.loose, sealed: transport?.sealed, forced,
-      idle, share: transport?.share ?? 0, graze,
+      draw: transport?.draw, imports, free: !!transport?.free, loose: transport?.loose, half: transport?.half, sealed: transport?.sealed, forced,
+      idle, share: transport?.share ?? 0, room: transport?.room ?? 0, graze,
     }));
     // The nominal assay and every planetary trial use exactly the same
     // allocation. A supplied exchange without transport specifies its own
@@ -190,15 +197,20 @@ export class CellBudget {
     // its rate (IDLE in cell.js). One extra column per route measures it.
     // A grazer catches each kind of flake as often as it needs, up to its
     // catch rate, paying ATP and digestive enzyme for each (digestion.js).
-    const idle = q.free ? q.idle : [], graze = q.free ? q.graze ?? [] : [], first = 2 + q.paths.length;
-    const catches = this.catches = first + idle.length;
+    // A maker of a wanted product that leaks runs flat out while the water
+    // holds less than its store would (outputDemand): a column per maker,
+    // capped on each trial by the water's level (evaluate).
+    const idle = q.free ? q.idle : [], forced = q.free ? q.forced ?? [] : [], graze = q.free ? q.graze ?? [] : [];
+    const first = this.first = 2 + q.paths.length, pushed = this.pushed = first + idle.length;
+    const catches = this.catches = pushed + forced.length;
     const n = this.n = catches + graze.length, row = () => new Float64Array(n + 1);
-    const bounds = [q.upkeep, q.limit, ...q.paths.map(p => p.extent), ...idle.map(k => q.share * q.paths[k].extent), ...graze.map(() => 0)].map((max, j) => {
+    const bounds = [q.upkeep, q.limit, ...q.paths.map(p => p.extent), ...idle.map(k => q.share * q.paths[k].extent),
+      ...forced.map(f => q.paths[f.j].extent), ...graze.map(() => 0)].map((max, j) => {
       const a = row();
       a[j] = 1; a[n] = max;
       return a;
     });
-    const energy = row(), release = row(), maintain = row(), grow = row();
+    const energy = row(), release = row(), maintain = row(), grow = row(), push = row();
     energy[0] = 1; energy[1] = q.copyATP;
     maintain[0] = -1; grow[1] = -1;
 
@@ -217,8 +229,16 @@ export class CellBudget {
       const external = !q.release && !p.flux.some(([i,v]) => v < 0 || q.body[i]);
       if (!q.free && (!q.draw || !p.flux.length || external)) release[j] = -1;
     }
-    // A settled cell runs the makers of leaking products as fast as it can.
-    if (q.free) for (const j of q.forced) release[j + 2] = -1 / q.paths[j].extent;
+    forced.forEach(({ j }, m) => {
+      const below = row();
+      below[pushed + m] = 1; below[j + 2] = -1;
+      bounds.push(below);
+      // A maker fed from the water runs flat out whatever the cell does. One that draws on the cell's own stores
+      // slows as it drains them, and one paid with ATP spends only what is left once the cell has grown (live's
+      // RESERVE), so those use what growth leaves.
+      const own = q.paths[j].atp < 0 || q.paths[j].flux.some(([i, v]) => v < 0 && !q.loose[i]);
+      (own ? release : push)[pushed + m] = -1 / q.paths[j].extent;
+    });
     idle.forEach((k, m) => {
       const below = row();
       below[first + m] = 1; below[k + 2] = -1;
@@ -264,7 +284,14 @@ export class CellBudget {
       }
       if (q.free ? q.sealed[i] && t.some(v => v > 0) : q.release && t.some(v => v > 0)) {
         if (!q.free && q.release[i] > 0) for (let j = 1; j < n; j++) release[j] -= t[j];
-        this.outlets.push({ index: bounds.length, i });
+        // A sealed store gives off only what its makers make while running
+        // flat out for a leaking product.
+        const spill = [];
+        forced.forEach(({ j }, m) => {
+          const made = q.paths[j].flux.reduce((s, [k, v]) => k === i && v > 0 ? s + v : s, 0) / q.paths[j].extent;
+          if (made) { t[pushed + m] -= made; spill.push([pushed + m, made]); }
+        });
+        this.outlets.push({ index: bounds.length, i, spill });
         t[n] = q.free ? 0 : q.release[i];
         bounds.push(t);
       }
@@ -275,9 +302,10 @@ export class CellBudget {
     // the waste stream observed in the assay.
     // A prescribed ledger has no observed efflux. Reproduce its given
     // reaction extents first, including any ATP they cost.
-    // A settled cell runs the makers of leaking products and idles its ATP
-    // routes on what is left once it has grown.
-    const objectives = q.release ? [maintain, grow, release] : [release, maintain, grow];
+    // A settled cell keeps up, runs the makers of leaking products that the
+    // water feeds, grows, and then runs what is left: the other makers and
+    // its idling ATP routes.
+    const objectives = q.free ? [maintain, push, grow, release] : q.release ? [maintain, grow, release] : [release, maintain, grow];
     this.initial = bounds.concat(objectives);
     this.rows = this.initial.map(row);
     this.ids = new Int32Array(n + this.m);
@@ -340,12 +368,14 @@ export class CellBudget {
     this.#pivots = null;
     for (let i = 0; i < rows.length; i++) rows[i].set(this.initial[i]);
     for (let i = 0; i < ids.length; i++) ids[i] = i;
-    const first = rows[m], second = rows[m + 1], third = rows[m + 2];
+    const goals = rows.slice(m);
     for (let pivots = 0; ; pivots++) {
       if (pivots > 128) throw Error('Cell allocation failed to converge');
       let j = -1;
       for (let k = 0; k < n; k++) {
-        const cost = first[k] || second[k] || third[k] || this.#tieCost(k);
+        let cost = 0;
+        for (const g of goals) if ((cost = g[k])) break;
+        cost ||= this.#tieCost(k);
         if (cost < 0 && (j < 0 || ids[k] < ids[j])) j = k;
       }
       if (j < 0) break;
@@ -392,6 +422,32 @@ export class CellBudget {
     (q.free ? q.graze ?? [] : []).forEach((g, k) => {
       this.initial[this.catches + k][n] = g.stock ? g.rate * (available?.[g.i] ?? g.stock) / g.stock : g.rate;
     });
+    // Idling and flat-out running go at the saturation of the loose inputs at the water's level (live's fed).
+    const saturated = this.saturated ??= [];
+    const saturation = (j, slot) => {
+      let most = 1, by = -1;
+      for (const [i, v] of q.paths[j].flux) if (v < 0 && q.half?.[i] > 0) {
+        const c = Math.max(0, available?.[i] ?? 0), f = c / (c + q.half[i]);
+        if (f < most) { most = f; by = i; }
+      }
+      saturated[slot] = by;
+      return most;
+    };
+    if (q.free) (q.idle ?? []).forEach((k, m) => { this.initial[this.first + m][n] = q.share * q.paths[k].extent * saturation(k, this.first + m); });
+    // Inside, a loose store holds the water's level plus what the maker pushes out through the membrane and the water
+    // around it (c + made / draw), so a maker slows itself. The store with most room decides; the water moves the
+    // cap only between empty and full.
+    const regulated = this.regulated ??= [];
+    (q.free ? q.forced ?? [] : []).forEach(({ j, stores }, m) => {
+      let room = -Infinity, by = -1;
+      for (const [i, ratio, micro] of stores) {
+        const made = q.paths[j].flux.reduce((s, [k, v]) => k === i && v > 0 ? s + v : s, 0);
+        const r = q.room * (1 - micro - ratio * Math.max(0, available?.[i] ?? 0)) / (1 + q.room * ratio * made / q.draw[i]);
+        if (r > room) { room = r; by = i; }
+      }
+      regulated[m] = room > 0 && room < 1 ? by : -1;
+      this.initial[this.pushed + m][n] = q.paths[j].extent * Math.min(1, Math.max(0, room)) * saturation(j, this.pushed + m);
+    });
     if (!this.#pivots || !this.#replay()) this.#solve();
     values.fill(0);
     for (let i = 0; i < this.m; i++) values[this.ids[n + i]] = this.rows[i][n];
@@ -436,9 +492,28 @@ export class CellBudget {
       else net[i] = caught?.length ? caught.reduce((v, [j, a]) => v - a * values[j], -supply[i]) : -supply[i] || 0;
       chemistry[i] = net[i] + rate * q.body[i];
     }
-    for (const { index, i } of this.outlets) if (!values[n + index]) {
-      net[i] = q.free ? 0 : q.release[i];
-      chemistry[i] = net[i] + rate * q.body[i];
+    // A catch limited by the flakes in the water, or a maker slowed by its product's level there, also
+    // depends on that water.
+    if (q.free) {
+      (q.graze ?? []).forEach((g, k) => { if (g.stock && !values[n + this.catches + k]) this.bound |= 1 << g.i; });
+      (q.forced ?? []).forEach((_, m) => { if (this.regulated[m] >= 0 && !values[n + this.pushed + m]) this.bound |= 1 << this.regulated[m]; });
+      for (let j = this.first; j < this.catches; j++) if (this.saturated[j] >= 0 && !values[n + j]) this.bound |= 1 << this.saturated[j];
+    }
+    for (const { index, i, spill } of this.outlets) {
+      const most = q.free ? spill.reduce((s, [j, v]) => s + v * values[j], 0) : q.release[i];
+      if (!values[n + index]) {
+        net[i] = most;
+        chemistry[i] = net[i] + rate * q.body[i];
+      } else if (q.free && net[i] > most) {
+        // Cancel roundoff across catches, enzymes and newborns.
+        const row = this.initial[index];
+        let scale = 0;
+        for (let j = 0; j < n; j++) scale += Math.abs(row[j] * values[j]);
+        if (net[i] - most <= 1e-9 * scale) {
+          net[i] = most;
+          chemistry[i] = net[i] + rate * q.body[i];
+        }
+      }
     }
   }
 }

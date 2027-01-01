@@ -383,10 +383,12 @@ export class Planet {
     // Measure the same water the solver will debit, including aggregated food.
     const home = this.water[s.home.k];
     for (let i = 0; i < NF; i++) at.c[i] = home.amount(i) / home.wetDepth;
-    // A settled plan depends only on the machinery, the water and the light, heat and acidity, so it is
-    // only rebuilt when one of them has changed.
-    if (e?.at && e.g === s.g && e.recipe === s.replacing?.recipe && e.at.T === at.T && e.at.pH === at.pH &&
-        e.at.light === at.light && e.c.every((v, i) => v === at.c[i])) return false;
+    // The water enters a settled plan on every trial. The plan itself depends on the machinery and on the light, heat,
+    // acidity and, for cells that oxygen harms, the oxygen that set its complexes' top rates. Refit it when one of
+    // those has changed enough to matter to an enzyme.
+    if (e?.at && e.g === s.g && e.recipe === s.replacing?.recipe && Math.abs(e.at.T - at.T) < 0.5 &&
+        Math.abs(e.at.pH - at.pH) < 0.05 && Math.abs(e.at.light - at.light) <= 0.02 * e.at.light + 1e-12 &&
+        (!e.ph.sensesOxygen || Math.abs(at.c[IX.o2] - e.c[IX.o2]) < 1e-12 + 0.2 * e.c[IX.o2])) return false;
     if (e && e.g !== s.g) this.transition(s, e.active || e.g);
     const r = s.replacing, active = r?.from || s.g;
     // Changing the water reprices reactions, but the machinery being

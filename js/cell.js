@@ -256,6 +256,7 @@ export function express(g) {
   // determines how much can diffuse back out through the membrane.
   const sensesOxygen = ph.enz.some(e => e.rx.oxygenCost || e.rx.oxygenSensitive);
   ph.assayInputs = [...new Set([...ph.use, ...ph.makes, ...(sensesOxygen ? [IX.o2] : [])])];
+  ph.sensesOxygen = sensesOxygen;
   ph.mass = size + 0.12 * ph.dna + 2 * V;
   const w = wallOf(g.wall), nm = g.wall.nm, wallQ = sh.P * nm * 0.034;
   // In units of body (BUILD): the membrane is lipids and the genome nucleotides, each laying down as much body as chem.js says.
@@ -656,12 +657,19 @@ export function exchange(g, at, recipe) {
   return settledExchange(express(g), at, recipe);
 }
 
+// What a settled population's newborn holds in its stores besides its body: the reserve that copying leaves in held
+// stores (BUILD keep). Whatever else a daughter takes of its mother's stores returns to the water when it dies, so the
+// population's books leave it in the water.
+export const newbornStores = ph => RESOURCES.map((_, i) =>
+  ph.channels[i].loose || !ph.caps[i] ? 0 : (BUILD.find(b => b.i === i)?.keep ?? 0) * ph.cap);
 // A settled population: every store holds steady, so what the cells take in or make equals what they use, give off
 // or build into daughters. The rules that keep stores filled (saturation, room for products, thrift, the ATP
 // throttle) then only decide how full the stores sit. What is left is each complex's top rate here, by the swimming
 // cell's own rules (enzymeRate, enzymePrice), and the budget of uptake, ATP and daughters that CellBudget solves on
-// every chemistry trial. Food enters only through uptake, so richer or poorer water needs no new plan. Heat, acidity,
-// light and oxygen set the top rates. feeding: { stock, draw, graze } for particulate food (feedingExchange).
+// every chemistry trial. The water enters only there, through uptake, the saturation of loose inputs and the room it
+// leaves for leaking products, so a plan depends on the machinery and on the light, heat, acidity and oxygen that set
+// its top rates.
+// feeding: { stock, draw, graze } for particulate food (feedingExchange).
 export function settledExchange(ph, at, recipe, feeding) {
   const { body, copyATP } = recipe ?? biomass(ph);
   const habitat = adaptation(ph, at), v = cruise(ph, at);
@@ -673,50 +681,41 @@ export function settledExchange(ph, at, recipe, feeding) {
   const likes = habitat.enzymes.map(e => fit(e.p, at.T, at.pH));
   const loose = ph.channels.map(ch => +ch.loose);
   const draw = feeding?.draw ?? Float64Array.from(RESOURCES, (_, i) => drawRate(ph, i, v));
-  // Copying leaves a reserve in some held stores (BUILD keep), so a newborn has at least that much in them.
-  const floor = RESOURCES.map((_, i) => loose[i] || !ph.caps[i] ? 0 : Math.min(1, (BUILD.find(b => b.i === i)?.keep ?? 0) * ph.cap / ph.caps[i]));
-  // A loose store stays near the water's level, so it has room (outputDemand) only in water that holds less.
-  const room = i => loose[i] && c[i] * ph.cap < ph.caps[i] * reserveFraction;
-  const forced = habitat.enzymes.filter(e => e.wanted && e.storage.some(room)).map(e => e.rx.key);
+  // A loose store holds the water's level plus what the cell pushes out through it, so its makers run flat out while
+  // that is below three quarters of the store (outputDemand); CellBudget caps them by the water on each trial.
+  // [compound, store volume per store, micro-store share]
+  const forced = habitat.enzymes.flatMap(e => {
+    const stores = e.wanted ? e.storage.filter(i => loose[i] && ph.caps[i] > 0).map(i => [i, ph.cap / ph.caps[i], ph.M[i] / ph.caps[i]]) : [];
+    return stores.length ? [{ key: e.rx.key, stores }] : [];
+  });
   const idle = habitat.enzymes.filter(e => !e.wanted && !buys(e)).map(e => e.rx.key);
-  // A held store overflows only when something keeps making it once it is full: a maker that idles, leaks, or fills
-  // another store as well (outputDemand). A store with no such maker is sealed: what it takes in, the cell uses.
-  const makes = (e, i) => e.rx.prL.some(([k]) => k === i);
-  const full = k => loose[k] && !room(k);
-  const sealed = loose.map((l, i) => +(!l && habitat.enzymes.every(e => !makes(e, i) || (e.wanted && e.storage.every(k => k === i || full(k))))));
+  // A held store gives off only what overflows from those makers (live).
+  const sealed = loose.map(l => +!l);
   // An enzyme works no faster than a full store of its held inputs allows (live's fed).
   const held = habitat.enzymes.map(e => e.rx.reL.reduce((f, [i]) => loose[i] ? f : Math.min(f, fed(ph.caps[i], ph.cap)), 1));
-  // A daughter takes half of each store, so a growing population also fills every newborn's stores to where they sit.
-  // The ATP store sits nearly full, since its routes idle only once it is (live's throttle). A store filled from the
-  // water sits where uptake, slowed as it fills, matches use, so whatever limits growth sits at copying's reserve.
-  // A store the cell fills itself is topped up in bursts after each division, and the ATP those bursts earn mostly
-  // overflows a full ATP store: count only its reserve, so that newborns are not a sink that pays for growth.
-  const kept = ph.channels.flatMap((_, i) => !loose[i] && ph.caps[i] > 0 && (ph.use.includes(i) || ph.makes.includes(i)) ? [i] : []);
-  const fill = Float64Array.from(floor), charge = copyATP + ph.atpCap;
-  const sensitive = ph.enz.some(e => e.rx.oxygenSensitive || e.rx.oxygenCost);
+  // A daughter takes half of each store. The ATP store sits nearly full, since its routes idle only once it is (live's
+  // throttle), so each newborn costs a full store. Of the rest, a newborn counts only what copying must leave.
+  const carried = newbornStores(ph), newborn = body.map((n, i) => n + carried[i]);
+  const charge = copyATP + ph.atpCap;
+  // A complex works on a loose input at the level inside, near the water's (live's fed), so idling and
+  // flat-out running slow where the water holds little of it.
+  const half = RESOURCES.map((_, i) => loose[i] && ph.caps[i] > 0 ? substrateHalf * ph.caps[i] / ph.cap : 0);
+  const transport = { draw, c, free: true, loose, half, sealed, forced, room: 1 / (1 - reserveFraction), idle, share: IDLE, graze: feeding?.graze };
   // Free oxygen inside: the water's, plus what the cell makes itself and
   // must push out through the same membrane and surrounding water.
-  let inside = Math.max(0, c[IX.o2]), q, last = -1;
-  for (let pass = 0; pass < 6; pass++) {
+  let inside = Math.max(0, c[IX.o2]), q;
+  for (let pass = 0; pass < 4; pass++) {
     const risk = oxygenExposure(inside * ph.cap, ph.cap), sum = new ReactionSum();
     habitat.enzymes.forEach((e, j) => {
-      const most = enzymeRate(e, likes[j], pushOf(e, habitat.pool, 1), risk) / e.rx.norm, extent = most * held[j];
-      if (extent > 0) sum.run(e.rx, extent, buys(e) ? -e.price : e.atp, j, e.rx.oxygenCost * risk, idleYield(e));
+      const most = enzymeRate(e, likes[j], pushOf(e, habitat.pool, 1), risk) / e.rx.norm, top = most * held[j];
+      if (top > 0) sum.run(e.rx, top, buys(e) ? -e.price : e.atp, j, e.rx.oxygenCost * risk, idleYield(e));
       // Cyclic flow is not limited by the stores, so it can also use what they leave of the complex (live).
-      if (most > extent) sum.cycle((most - extent) * idleYield(e));
+      if (most > top) sum.cycle((most - top) * idleYield(e));
     });
-    const transport = { draw, c, free: true, loose, sealed, forced, idle, share: IDLE, graze: feeding?.graze };
-    q = sum.exchange(1, limit, body.map((n, i) => n + fill[i] * ph.caps[i]), upkeep, 0, charge, transport);
+    q = sum.exchange(1, limit, newborn, upkeep, 0, charge, transport);
     const next = Math.max(0, c[IX.o2]) + (draw[IX.o2] > 0 ? Math.max(0, q[IX.o2]) / draw[IX.o2] : 0);
-    if ((!sensitive || Math.abs(next - inside) <= 1e-3 * next) && Math.abs(q.rate - last) <= 1e-3 * q.rate) break;
+    if (!ph.sensesOxygen || Math.abs(next - inside) <= 1e-3 * next) break;
     inside = next;
-    last = q.rate;
-    const r = q.rate;
-    for (const i of kept) {
-      const supply = draw[i] * c[i], uptake = -q[i];
-      const f = supply > 0 && uptake >= 0 ? (supply - uptake + r * fill[i] * ph.caps[i]) / (supply + r * ph.caps[i]) : 0;
-      fill[i] = Math.min(1, Math.max(floor[i], f));
-    }
   }
   return q;
 }
